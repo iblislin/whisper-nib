@@ -33,7 +33,7 @@ class Hook(unittest.TestCase):
                             os.path.join(FOLDER, 'evidence_hook_test.cpp'), '-o', program], check=True)
             done = subprocess.run([program], capture_output=True, text=True, errors='replace')
         self.assertEqual(done.returncode, 0, done.stdout)
-        self.assertRegex(done.stdout, r'\n1\d tests, 0 failed\n$')
+        self.assertRegex(done.stdout, r'\n2\d tests, 0 failed\n$')
 
 
 class Weights(unittest.TestCase):

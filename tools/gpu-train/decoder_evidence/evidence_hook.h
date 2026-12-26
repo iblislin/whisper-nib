@@ -22,9 +22,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
+#include <cstdint>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -78,26 +79,44 @@ inline bool is_han(const std::string & c) {
     return (p >= 0x4E00 && p <= 0x9FFF) || (p >= 0x3400 && p <= 0x4DBF) || (p >= 0xF900 && p <= 0xFAFF);
 }
 
-// The units of the character n-gram: homophone_candidates.ngram_tokens without the pause marks, and only what stands
-// after the last end of a sentence (homophone_candidates.SENTENCE_END), for the n-gram was trained on sentences.
-inline std::vector<std::string> ngram_units(const std::string & text) {
-    std::vector<std::string> out;
+// A unit of the n-grams: one Chinese character, one word in Latin letters (small), `<num>` for a number.
+struct Unit {
+    std::string text;
+    bool latin = false;
+    bool open  = false; // a word in Latin letters at the very end: letters may still follow
+    bool operator==(const Unit & o) const { return text == o.text && open == o.open; }
+};
+
+// homophone_candidates.ngram_tokens without the pause marks. `last`: only what stands after the last end of a sentence
+// (homophone_candidates.SENTENCE_END); else only what stands before the first one.
+inline std::vector<Unit> units_of(const std::string & text, bool last) {
+    std::vector<Unit> out;
     char run = 0; // 'a' in a run of letters, '0' in a run of digits
+    size_t at = 0;
     for (const std::string & c : characters(text)) {
         const unsigned char b = c[0];
         const char kind = c.size() > 1 || !alnum(b) ? 0 : b <= '9' ? '0' : 'a';
         if (kind == 'a') {
-            if (run != 'a') { out.push_back(""); }
-            out.back() += (char) (b | 0x20);
+            if (run != 'a') { out.push_back({ "", true, false }); }
+            out.back().text += (char) (b | 0x20);
         } else if (kind == '0') {
-            if (run != '0') { out.push_back("<num>"); }
+            if (run != '0') { out.push_back({ "<num>", false, false }); }
         } else if (is_han(c)) {
-            out.push_back(c);
+            out.push_back({ c, false, false });
         } else if (c == "。" || c == "！" || c == "？" || c == "!" || c == "?" || c == "\n") {
+            if (!last) { return out; }
             out.clear();
         }
         run = kind;
+        at += c.size();
     }
+    if (run == 'a' && at == text.size()) { out.back().open = true; }
+    return out;
+}
+
+inline std::vector<std::string> ngram_units(const std::string & text) {
+    std::vector<std::string> out;
+    for (const Unit & u : units_of(text, true)) { out.push_back(u.text); }
     return out;
 }
 
@@ -109,38 +128,180 @@ struct Ngram {
     virtual double ln_p(const std::vector<std::string> & before, const std::vector<std::string> & units) const = 0;
 };
 
+// How likely some units are after the text before. The arms G, P and GP differ in this alone.
+struct Likelihood {
+    virtual ~Likelihood() = default;
+    virtual bool knows_latin() const = 0;
+    // ln P(units | before). `latin`: one of the two sides of the comparison has Latin letters
+    virtual double ln_p(const std::vector<std::string> & before, const std::vector<Unit> & units, bool latin) const = 0;
+};
+
+struct General : Likelihood { // the general n-gram: it knows whole words only, so nothing about Latin letters
+    const Ngram & ngram;
+    explicit General(const Ngram & n) : ngram(n) {}
+    bool knows_latin() const override { return false; }
+    double ln_p(const std::vector<std::string> & before, const std::vector<Unit> & units, bool) const override {
+        std::vector<std::string> texts;
+        for (const Unit & u : units) { texts.push_back(u.text); }
+        return ngram.ln_p(before, texts);
+    }
+};
+
 struct Contest {
-    bool   held  = false; // both sides hold a Chinese character at the first place where they differ
+    bool   held  = false; // the two were compared
     bool   same  = false; // no difference as far as both go: the same candidate text
     double ratio = 0;     // ln P(candidate) - ln P(best), from the text before alone
 };
 
-// The two tokens are compared from the first character in which they differ, on as many characters as both hold whole.
-inline Contest contest(const Ngram * ngram, const std::string & before, const std::string & best, const std::string & other) {
-    const size_t open = open_bytes(before);
-    const std::string head = before.substr(0, before.size() - open), begun = before.substr(before.size() - open);
-    auto side = [&](const std::string & t) {
-        const std::string s = begun + t;
-        return characters(s[0] == ' ' ? s.substr(1) : s);
-    };
-    const auto a = side(best), b = side(other);
-    size_t from = 0;
-    while (from < a.size() && from < b.size() && a[from] == b[from]) { ++from; }
-    Contest out;
-    if (from == std::min(a.size(), b.size())) {
-        out.same = from > 0;
+// The tokens of one place against the best one. They are compared from the first unit in which they differ, on as many
+// units as both have. A word in Latin letters, or a character, that `before` has begun belongs to both sides.
+class Contests {
+public:
+    Contests(const Likelihood * likelihood, const std::string & before, const std::string & best) : likelihood_(likelihood) {
+        size_t begun = open_bytes(before);
+        if (begun == 0) {
+            const auto letter = [](char c) { return alnum(c) && c > '9'; };
+            while (begun < before.size() && letter(before[before.size() - 1 - begun])) { ++begun; }
+        }
+        begun_ = before.substr(before.size() - begun);
+        head_  = ngram_units(before.substr(0, before.size() - begun));
+        best_  = characters(side(best));
+        units_ = units_of(side(best), false);
+    }
+
+    Contest with(const std::string & other) const {
+        Contest out;
+        const auto text = characters(side(other));
+        size_t n = 0;
+        while (n < best_.size() && n < text.size() && best_[n] == text[n]) { ++n; }
+        if (n == std::min(best_.size(), text.size())) {
+            out.same = n > 0;
+            return out;
+        }
+        const auto units = units_of(side(other), false);
+        const size_t to = std::min(units_.size(), units.size());
+        size_t from = 0;
+        while (from < to && units_[from] == units[from]) { ++from; }
+        if (from == to) { return out; }
+        bool latin = false;
+        for (size_t i = from; i < to; ++i) { latin = latin || units_[i].latin || units[i].latin; }
+        if (latin && likelihood_ && !likelihood_->knows_latin()) { return out; }
+        out.held = true;
+        if (!likelihood_) { return out; }
+        std::vector<std::string> before = head_;
+        for (size_t i = 0; i < from; ++i) { before.push_back(units_[i].text); }
+        out.ratio = likelihood_->ln_p(before, { units.begin() + from, units.begin() + to }, latin) -
+                    likelihood_->ln_p(before, { units_.begin() + from, units_.begin() + to }, latin);
         return out;
     }
-    size_t to = from;
-    while (to < a.size() && to < b.size() && is_han(a[to]) && is_han(b[to])) { ++to; }
-    out.held = to > from;
-    if (!out.held || !ngram) { return out; }
-    std::string known = head;
-    for (size_t i = 0; i < from; ++i) { known += a[i]; }
-    const auto context = ngram_units(known);
-    out.ratio = ngram->ln_p(context, { b.begin() + from, b.begin() + to }) - ngram->ln_p(context, { a.begin() + from, a.begin() + to });
-    return out;
-}
+
+private:
+    std::string side(const std::string & token) const {
+        return begun_.empty() && token[0] == ' ' ? token.substr(1) : begun_ + token;
+    }
+    const Likelihood * likelihood_;
+    std::string begun_;
+    std::vector<std::string> head_, best_;
+    std::vector<Unit> units_; // of the best token
+};
+
+// ---- the user's own n-gram (rule P of #224) -------------------------------------------------------------------------
+
+// Counts of 1 to 3 units in a row. A row holds the numbers of the texts it stands in, one for each sighting; after
+// `know(k)` only the texts below k count.
+//     P_k(w | h) = ( c(h w) + mu * P_(k-1)(w | h without its first unit) ) / ( c(h) + mu ),   c(h) = sum of c(h w) over w
+// Below k = 1 stands `floor`, or the value of the general n-gram. That one knows no beginning of a word, so a comparison
+// with Latin letters uses the floor. A word that is not finished has the sum over all the user's words that begin so.
+class Personal : public Likelihood {
+public:
+    Personal(double mu, double floor, const Ngram * general) : mu_(mu), floor_(floor), general_(general) {}
+
+    // false: not 1 to 3 units with growing numbers, or a second row for the same units
+    bool add(const std::vector<std::string> & units, std::vector<int> texts) {
+        if (units.empty() || units.size() > 3 || texts.empty() || !std::is_sorted(texts.begin(), texts.end())) { return false; }
+        std::vector<int> id;
+        for (const std::string & u : units) {
+            if (u.empty()) { return false; }
+            id.push_back(ids_.emplace(u, (int) ids_.size() + 1).first->second);
+        }
+        const uint64_t context = id.size() == 1 ? 0 : id.size() == 2 ? pack(0, id[0]) : pack(id[0], id[1]);
+        const int at = contexts_.emplace(context, (int) contexts_.size()).first->second;
+        if (!rows_.emplace(pack(context, id.back()), (int) texts_.size()).second) { return false; }
+        texts_.push_back(std::move(texts));
+        context_of_.push_back(at);
+        if (id.size() == 1 && alnum(units[0][0])) { words_[units[0]] = id[0]; }
+        return true;
+    }
+
+    void know(int below) {
+        count_.assign(texts_.size(), 0);
+        total_.assign(contexts_.size(), 0);
+        for (size_t i = 0; i < texts_.size(); ++i) {
+            count_[i] = (int) (std::lower_bound(texts_[i].begin(), texts_[i].end(), below) - texts_[i].begin());
+            total_[context_of_[i]] += count_[i];
+        }
+    }
+
+    bool knows_latin() const override { return true; }
+    double ln_p(const std::vector<std::string> & before, const std::vector<Unit> & units, bool latin) const override {
+        const Ngram * general = latin ? nullptr : general_;
+        const double ln_floor = std::log(floor_);
+        std::vector<std::string> h = before;
+        double sum = 0;
+        for (const Unit & u : units) {
+            if (u.open) {
+                double p = floor_;
+                for (auto it = words_.lower_bound(u.text); it != words_.end() && it->first.compare(0, u.text.size(), u.text) == 0; ++it) {
+                    if (count(0, it->second) > 0) { p += std::exp(ln_unit(h, it->second, ln_floor)); }
+                }
+                sum += std::log(p);
+            } else {
+                const auto id = ids_.find(u.text);
+                sum += ln_unit(h, id == ids_.end() ? 0 : id->second, general ? general->ln_p(h, { u.text }) : ln_floor);
+            }
+            h.push_back(u.text);
+        }
+        return sum;
+    }
+
+private:
+    static uint64_t pack(uint64_t first, int last) { return first << 21 | (uint64_t) last; }
+    int count(uint64_t context, int w) const {
+        const auto it = rows_.find(pack(context, w));
+        return it == rows_.end() || count_.empty() ? 0 : count_[it->second];
+    }
+    int total(uint64_t context) const {
+        const auto it = contexts_.find(context);
+        return it == contexts_.end() || total_.empty() ? 0 : total_[it->second];
+    }
+    double ln_unit(const std::vector<std::string> & before, int w, double ln_base) const {
+        std::vector<uint64_t> contexts = { 0 };
+        int last = 0;
+        for (size_t i = 1; i <= 2 && i <= before.size(); ++i) {
+            const auto it = ids_.find(before[before.size() - i]);
+            if (it == ids_.end()) { break; } // c(h) = 0 from here on, which changes nothing
+            contexts.push_back(i == 1 ? pack(0, it->second) : pack(it->second, last));
+            last = it->second;
+        }
+        double p = 0;
+        bool seen = false; // without a sighting the base goes back as it came, bit for bit
+        for (const uint64_t h : contexts) {
+            const int all = total(h);
+            if (all == 0) { continue; }
+            p = (count(h, w) + mu_*(seen ? p : std::exp(ln_base)))/(all + mu_);
+            seen = true;
+        }
+        return seen ? std::log(p) : ln_base;
+    }
+
+    double mu_, floor_;
+    const Ngram * general_;
+    std::unordered_map<std::string, int> ids_; // from 1
+    std::map<std::string, int> words_;         // those in Latin letters
+    std::unordered_map<uint64_t, int> rows_, contexts_;
+    std::vector<std::vector<int>> texts_;
+    std::vector<int> context_of_, count_, total_;
+};
 
 // ---- what a bonus is worth ----------------------------------------------------------------------------------------
 
@@ -158,7 +319,7 @@ struct Piece {
     double to_best      = 0;
 };
 
-// The arms N, E, G and GE are Rule with its settings. C, T and M of the public twin (#229) are a class derived from it:
+// The arms N, E, G, GE, P and GP are Rule with its settings; G, P and GP differ in their Likelihood. C, T and M of the public twin (#229) are a class derived from it:
 // `word` is given back when the path leaves the word, `piece` belongs to the token alone.
 struct Rule {
     double gap         = 1.5;           // G
@@ -295,7 +456,7 @@ inline bool fits(const std::string & t, const std::string & rest) {
 // `before`: all text so far; `run`: where the text after the last time stamp begins in it (a word does not go over one).
 // `logits`: with every token taken out that the decoder will take out; `scale`: the temperature, 1 when it is 0;
 // `text_allowed`: false when a time stamp comes next in any case; `end`: the logit of the end of the text.
-inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, const Rule & rule, const Ngram * ngram,
+inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, const Rule & rule, const Likelihood * likelihood,
                  const std::string & before, size_t run, const std::vector<Live> & live,
                  const float * logits, double scale, bool text_allowed, float end) {
     Plan out;
@@ -389,8 +550,9 @@ inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, cons
         if (rule.wants_pieces()) {
             double to_best = 0;
             std::vector<int> as_best;
+            const Contests contests(likelihood, before, best);
             for (const int id : close()) {
-                const Contest c = contest(ngram, before, best, vocab.text(id));
+                const Contest c = contests.with(vocab.text(id));
                 if (c.same) { as_best.push_back(id); continue; }
                 const double weight = weights.count(id) ? weights[id] : 0;
                 if (!c.held && weight == 0) { continue; }

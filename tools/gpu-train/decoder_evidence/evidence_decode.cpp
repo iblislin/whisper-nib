@@ -4,20 +4,27 @@
 // #224: decode clips with whisper.cpp + packaging/whisper.cpp/patches as whisper-server does it for the program, and
 // move the choice between two candidates that the model itself holds close together (evidence_hook.h). Research only.
 //
-//   evidence_decode --model M.bin --vad V.bin --jobs JOBS.jsonl --out OUT.jsonl [--arm N|E|G|GE]
-//                   [--gap 1.5] [--beta 2] [--beta-ngram 0.2] [--ngram LM.klm] [--trace TRACE.jsonl]
-//                   [--ngram-from-loser]
+//   evidence_decode --model M.bin --vad V.bin --jobs JOBS.jsonl --out OUT.jsonl [--arm N|G|P|GP|E|GE]
+//                   [--ngram LM.klm] [--personal T.tsv] [--gap 1.5] [--weight 0.2] [--threshold 4.605] [--most 5]
+//                   [--mu 4] [--floor 5e-5] [--beta 2] [--from-loser] [--trace TRACE.jsonl]
 //                   [--threads 4] [--cpu] [--no-flash-attn] [--no-previous-text]
-//   evidence_decode --ngram LM.klm --ngram-values      stdin "<text before>\t<characters>" -> ln P, one for each line
+//   evidence_decode --compare --arm G|P|GP [--ngram ...] [--personal ... --known K]
+//                   stdin "<text before>\t<best>\t<other>" -> d = ln P(other) - ln P(best) or "none", one for each line
 //
-// A job: {"id": "1", "sound": "a.wav", "language": "zh", "prompt": "", "start": "", "evidence": [{"from": "A",
-// "to": "B", "weight": 0.13}]}; all but `sound` may be left out. `prompt` is the list of words (arm L is N with it),
-// `start` the text that only the first window reads. The weights come from evidence_weights.py. The sound is a 16 kHz
-// mono 16-bit WAV that the caller has levelled as the program does (transcription.levelled).
+// The arms: N nothing, G a general n-gram, P the user's own, GP the own one on top of the general one (rule P of #224),
+// E pairs from corrections, GE pairs and G. Between the best token and another less than `gap` behind it, the side that
+// d speaks for gets weight*min(|d|, most) when |d| >= threshold (natural logarithm).
+//
+// A job: {"id": "1", "sound": "a.wav", "language": "zh", "prompt": "", "start": "", "known": 0, "evidence": [{"from":
+// "A", "to": "B", "weight": 0.13}]}; all but `sound` may be left out. `prompt` is the list of words (arm L is N with
+// it), `start` the text that only the first window reads. The weights come from evidence_weights.py. The sound is a
+// 16 kHz mono 16-bit WAV that the caller has levelled as the program does (transcription.levelled).
+// T.tsv: "<1 to 3 units with spaces between them>\t<numbers of the texts they stand in, growing, one for each
+// sighting>". Only sightings in texts with a number below the job's `known` count.
 //
 // A row of OUT: id, text (the segments joined, as the program does), segments [begin, end, text] in seconds, sound_s,
-// ms (whisper_full), hook_ms (inside the hook, added up over its threads), gates (places on the path of the text where
-// two candidates were compared), moved (places where the text has the candidate that got a bonus).
+// ms (whisper_full), hook_ms (inside the hook, added up over its threads, and the counting for `known`), gates (places on
+// the path of the text where two candidates were compared), moved (places where the text has the one that got a bonus).
 // Both files hold text: the caller sets the umask. stderr gets counts and job numbers, never a text or a file name.
 //
 // whisper.cpp itself is included, not linked: the hook has to change a path's sum of log probabilities
@@ -80,7 +87,7 @@ static std::unique_ptr<evidence::Ngram> load_ngram(const std::string & path) {
 struct Hook {
     const evidence::Vocabulary * vocab = nullptr;
     const evidence::Rule       * rule  = nullptr;
-    const evidence::Ngram      * ngram = nullptr;
+    const evidence::Likelihood * likelihood = nullptr;
     std::vector<int>             never;  // the tokens that suppress_nst takes out after the hook
     std::vector<evidence::Pair>  pairs;  // of this clip
 
@@ -151,7 +158,7 @@ void Hook::run(whisper_context & ctx, whisper_state & state, float * logits) {
     if (logits[top] != raw[top] && logits[top] != 0 && std::isfinite(logits[top])) { scale = raw[top]/logits[top]; }
 
     const bool text_allowed = !time_comes_next(v, logits, n_logits);
-    evidence::Plan plan = evidence::plan(*vocab, pairs, *rule, ngram, before, run, open, logits, scale, text_allowed, logits[v.token_eot]);
+    evidence::Plan plan = evidence::plan(*vocab, pairs, *rule, likelihood, before, run, open, logits, scale, text_allowed, logits[v.token_eot]);
     if (!plan.idle()) {
         const double shift = evidence::apply(plan, *vocab, logits, n_logits);
         decoder->sequence.sum_logprobs_all += shift; // orders the paths of the beam search
@@ -212,6 +219,7 @@ static bool read_wav(const std::string & path, std::vector<float> & out) {
 struct Job {
     std::string id, sound, language, prompt, start;
     std::vector<evidence::Pair> pairs;
+    int known = 0;
 };
 
 static std::vector<Job> read_jobs(const std::string & path) {
@@ -223,7 +231,7 @@ static std::vector<Job> read_jobs(const std::string & path) {
         if (line.empty()) { continue; }
         try { // the text of a json error quotes the line
             const json j = json::parse(line);
-            Job job { j.value("id", std::to_string(out.size())), j.at("sound"), j.value("language", "zh"), j.value("prompt", ""), j.value("start", ""), {} };
+            Job job { j.value("id", std::to_string(out.size())), j.at("sound"), j.value("language", "zh"), j.value("prompt", ""), j.value("start", ""), {}, j.value("known", 0) };
             for (const auto & e : j.value("evidence", json::array())) {
                 evidence::Pair p { e.at("from"), e.at("to"), e.at("weight") };
                 if (p.weight > 0 && !p.from.empty() && !p.to.empty() && p.from != p.to) { job.pairs.push_back(p); }
@@ -288,17 +296,65 @@ static json traced(const Hook & hook, const std::string & text) {
     return out;
 }
 
+static std::vector<std::string> split(const std::string & s, char by) {
+    std::vector<std::string> out(1);
+    for (const char c : s) {
+        if (c == by) { out.push_back(""); } else { out.back() += c; }
+    }
+    return out;
+}
+
+static void read_table(const std::string & path, evidence::Personal & table) {
+    std::ifstream f(path);
+    if (!f) { throw std::runtime_error("the table cannot be read"); }
+    std::string line;
+    for (int n = 1; std::getline(f, line); ++n) {
+        const auto parts = split(line, '\t');
+        std::vector<int> texts;
+        bool good = parts.size() == 2;
+        for (const auto & t : split(good ? parts[1] : "", ' ')) {
+            good = good && !t.empty() && t.size() < 10 && t.find_first_not_of("0123456789") == std::string::npos;
+            if (good) { texts.push_back(std::stoi(t)); }
+        }
+        if (!good || !table.add(split(parts[0], ' '), texts)) { throw std::runtime_error("row " + std::to_string(n) + " of the table cannot be read"); }
+    }
+    if (f.bad()) { throw std::runtime_error("the table cannot be read"); }
+}
+
+struct Evidence { // what an arm knows about the text before a place
+    std::unique_ptr<evidence::Ngram>    ngram;
+    std::unique_ptr<evidence::General>  general;
+    std::unique_ptr<evidence::Personal> personal;
+
+    explicit Evidence(std::map<std::string, std::string> & o) {
+        const std::string arm = o["arm"];
+        if (arm == "G" || arm == "GE" || arm == "GP") {
+            ngram = load_ngram(o["ngram"]);
+            general.reset(new evidence::General(*ngram));
+        }
+        if (arm == "P" || arm == "GP") {
+            personal.reset(new evidence::Personal(std::stod(o["mu"]), std::stod(o["floor"]), ngram.get()));
+            read_table(o["personal"], *personal);
+        }
+    }
+    const evidence::Likelihood * likelihood() const {
+        if (personal) { return personal.get(); }
+        return general.get();
+    }
+};
+
 static int decode(std::map<std::string, std::string> & o) {
     const std::string arm = o["arm"];
-    if (arm != "N" && arm != "E" && arm != "G" && arm != "GE") { throw std::runtime_error("no such arm"); }
-    const bool pairs = arm == "E" || arm == "GE", general = arm == "G" || arm == "GE";
+    if (!std::set<std::string>{ "N", "G", "P", "GP", "E", "GE" }.count(arm)) { throw std::runtime_error("no such arm"); }
+    const bool pairs = arm == "E" || arm == "GE";
+    const Evidence known(o);
     evidence::Rule rule;
-    rule.gap        = std::stod(o["gap"]);
-    rule.beta       = pairs ? std::stod(o["beta"]) : 0;
-    rule.beta_ngram = general ? std::stod(o["beta-ngram"]) : 0;
-    rule.from_loser = o.count("ngram-from-loser") > 0;
-    std::unique_ptr<evidence::Ngram> ngram;
-    if (general) { ngram = load_ngram(o["ngram"]); }
+    rule.gap         = std::stod(o["gap"]);
+    rule.beta        = pairs ? std::stod(o["beta"]) : 0;
+    rule.beta_ngram  = known.likelihood() ? std::stod(o["weight"]) : 0;
+    rule.ngram_least = std::stod(o["threshold"]);
+    rule.ngram_most  = std::stod(o["most"]);
+    rule.from_loser  = o.count("from-loser") > 0;
     auto jobs = read_jobs(o["jobs"]);
     for (auto & j : jobs) {
         if (!j.start.empty()) { j.start = " " + j.start; }
@@ -314,7 +370,7 @@ static int decode(std::map<std::string, std::string> & o) {
     for (int i = 0; i < whisper_token_eot(ctx.get()); ++i) { texts.push_back(whisper_token_to_str(ctx.get(), i)); }
     const evidence::Vocabulary vocab(texts);
     std::vector<int> never;
-    const auto & by_text = ctx->vocab.token_to_id;
+    const auto & by_text = ctx->vocab.token_to_id; // as whisper_process_logits
     for (const std::string & t : non_speech_tokens) {
         for (const std::string & s : { t, " " + t }) {
             if (by_text.count(s)) { never.push_back(by_text.at(s)); }
@@ -338,8 +394,13 @@ static int decode(std::map<std::string, std::string> & o) {
         Hook hook;
         hook.vocab = &vocab;
         hook.rule  = &rule;
-        hook.ngram = ngram.get();
+        hook.likelihood = known.likelihood();
         hook.never = never;
+        if (known.personal) {
+            const int64_t t = ggml_time_us();
+            known.personal->know(job.known);
+            hook.us += ggml_time_us() - t;
+        }
         if (pairs) { hook.pairs = job.pairs; }
         if (arm != "N") {
             p.logits_filter_callback = hook_callback;
@@ -374,21 +435,26 @@ static int decode(std::map<std::string, std::string> & o) {
     return 0;
 }
 
-static int ngram_values(const std::string & path) {
-    const auto ngram = load_ngram(path);
+static int compare(std::map<std::string, std::string> & o) {
+    const Evidence known(o);
+    if (!known.likelihood()) { throw std::runtime_error("this arm has nothing to compare with"); }
+    if (known.personal) { known.personal->know(std::stoi(o["known"])); }
     std::string line;
     while (std::getline(std::cin, line)) {
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos) { throw std::runtime_error("a line without a tab"); }
-        printf("%.9g\n", ngram->ln_p(evidence::ngram_units(line.substr(0, tab)), evidence::characters(line.substr(tab + 1))));
+        const auto parts = split(line, '\t');
+        if (parts.size() != 3 || parts[1].empty() || parts[2].empty()) { throw std::runtime_error("a line that is not three texts"); }
+        const auto c = evidence::Contests(known.likelihood(), parts[0], parts[1]).with(parts[2]);
+        if (c.held) { printf("%.9g\n", c.ratio); } else { puts("none"); }
     }
     return 0;
 }
 
 int main(int argc, char ** argv) {
-    std::map<std::string, std::string> o = { { "arm", "N" }, { "gap", "1.5" }, { "beta", "2" }, { "beta-ngram", "0.2" }, { "threads", "4" } };
-    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "ngram-from-loser", "ngram-values" };
-    const std::set<std::string> values = { "model", "vad", "jobs", "out", "arm", "gap", "beta", "beta-ngram", "ngram", "trace", "threads" };
+    std::map<std::string, std::string> o = { { "arm", "N" }, { "gap", "1.5" }, { "beta", "2" }, { "weight", "0.2" }, { "threshold", "4.605170186" },
+        { "most", "5" }, { "mu", "4" }, { "floor", "5e-5" }, { "known", "0" }, { "threads", "4" } };
+    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "from-loser", "compare" };
+    const std::set<std::string> values = { "model", "vad", "jobs", "out", "arm", "ngram", "personal", "known", "gap", "weight", "threshold", "most", "mu", "floor",
+        "beta", "trace", "threads" };
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string name = std::string(argv[i]).substr(0, 2) == "--" ? argv[i] + 2 : "";
@@ -398,7 +464,7 @@ int main(int argc, char ** argv) {
         }
         whisper_log_set(quiet, nullptr);
         ggml_log_set(quiet, nullptr);
-        return o.count("ngram-values") ? ngram_values(o["ngram"]) : decode(o);
+        return o.count("compare") ? compare(o) : decode(o);
     } catch (const std::exception & e) {
         fprintf(stderr, "failed: %s\n", e.what());
         return 1;

@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 using namespace evidence;
 
@@ -37,7 +38,8 @@ struct Path { // one path of the beam search, as evidence_decode.cpp leads it
     std::vector<Pair> pairs;
     Rule rule;
     const Rule * other_rule = nullptr;
-    const Ngram * ngram = nullptr;
+    const Ngram * ngram = nullptr;           // the general one alone
+    const Likelihood * likelihood = nullptr; // or this
     double scale = 1;
     bool text_allowed = true;
     std::string before;
@@ -51,7 +53,8 @@ struct Path { // one path of the beam search, as evidence_decode.cpp leads it
         logits.assign(N, -12.0f);
         for (const auto & s : scores) { logits[s.first == "END" ? END : s.first == "TIME" ? TIME : id(s.first)] = s.second; }
         model = logits;
-        p = plan(VOCAB, pairs, other_rule ? *other_rule : rule, ngram, before, run, live, logits.data(), scale, text_allowed, logits[END]);
+        const std::unique_ptr<General> general(ngram ? new General(*ngram) : nullptr);
+        p = plan(VOCAB, pairs, other_rule ? *other_rule : rule, likelihood ? likelihood : general.get(), before, run, live, logits.data(), scale, text_allowed, logits[END]);
         sum = start + apply(p, VOCAB, logits.data(), N);
     }
     double own_score(int t) const { return own + model[t] - log_sum_exp(model.data(), N); }
@@ -319,8 +322,17 @@ static void the_ngram_agrees_with_the_best() {
     NEAR(a.bonus("不"), -2.0);
 }
 
+static Contest contest(const Ngram * ngram, const std::string & before, const std::string & best, const std::string & other) {
+    const General general(*ngram);
+    return Contests(&general, before, best).with(other);
+}
+
 static void contests() {
     Toy toy;
+    CHECK(contest(&toy, "", "2", "他").held);      // a number is a unit
+    CHECK(!contest(&toy, "", "他", "a他").held);   // Latin letters on one side: nothing in G
+    CHECK(contest(&toy, "", "2", "他a").held);     // one unit against one: the letters are not compared
+    CHECK(!contest(&toy, "", "Git", "Gix").held);
     CHECK(!contest(&toy, "", "他", "a").held);
     CHECK(contest(&toy, "", "部", "部署").same);
     CHECK(contest(&toy, "", "不屬", "部署").held);
@@ -328,6 +340,120 @@ static void contests() {
     CHECK(!contest(&toy, "", "部", "\xE7\xBD").held); // not a character yet
     CHECK(contest(&toy, "好\xE7\xBD", "\xB2", "\xB5").held);
     CHECK((toy.before == std::vector<std::string>{ "好" }));
+}
+
+static void the_units() { // the made-up texts of rule P (units-example.json)
+    const auto joined = [](const std::string & text) {
+        std::string out;
+        for (const auto & u : ngram_units(text)) { out += u + "|"; }
+        return out;
+    };
+    CHECK(joined("公園很大。大家去公園") == "大|家|去|公|園|");
+    CHECK(joined("公園很大。") == "");
+    CHECK(joined("用 GitHub 開 20 個 issue，再看 Python3") == "用|github|開|<num>|個|issue|再|看|python|<num>|");
+    CHECK(joined("GPT-4 跟 gpt4o 不同") == "gpt|<num>|跟|gpt|<num>|o|不|同|");
+    CHECK(joined("不同！3.5 倍") == "<num>|<num>|倍|");
+    CHECK(joined("3.5 倍\n第二行") == "第|二|行|");
+    CHECK(joined("don't 說 e-mail") == "don|t|說|e|mail|");
+    CHECK(units_of("用 Gi", true).back().open);
+    CHECK(!units_of("用 Gi ", true).back().open);
+    CHECK(!units_of("Gi\xE7", true).back().open);
+}
+
+// 部署 in the texts 0, 1 and 5; 部長 in 1; 他 in 0; github in 0 and 2, gitlab in 3
+static std::unique_ptr<Personal> table(const Ngram * general = nullptr) {
+    std::unique_ptr<Personal> t(new Personal(4, 5e-5, general));
+    CHECK(t->add({ "部" }, { 0, 1, 1, 5 }));
+    CHECK(t->add({ "署" }, { 0, 1, 5 }));
+    CHECK(t->add({ "長" }, { 1 }));
+    CHECK(t->add({ "他" }, { 0 }));
+    CHECK(t->add({ "github" }, { 0, 2 }));
+    CHECK(t->add({ "gitlab" }, { 3 }));
+    CHECK(t->add({ "部", "署" }, { 0, 1, 5 }));
+    CHECK(t->add({ "部", "長" }, { 1 }));
+    CHECK(t->add({ "他", "部", "署" }, { 0 }));
+    CHECK(!t->add({ "部" }, { 9 }));                 // twice
+    CHECK(!t->add({ "a", "b", "c", "d" }, { 1 }));
+    CHECK(!t->add({ "處" }, { 3, 1 }));
+    return t;
+}
+
+static void the_users_own_ngram() {
+    const auto t = table();
+    const auto ln = [&](const std::vector<std::string> & before, const std::string & u) { return t->ln_p(before, { { u, false, false } }, false); };
+    const double f = 5e-5;
+    NEAR(ln({}, "部"), std::log(f));                 // nobody has called `know`
+    t->know(6);                                      // 部 4, 署 3, 長 1, 他 1, github 2, gitlab 1: 12 units
+    NEAR(ln({}, "部"), std::log((4 + 4*f)/16));
+    const double one = (3 + 4*f)/16, two = (3 + 4*one)/8, three = (1 + 4*two)/5;
+    NEAR(ln({}, "署"), std::log(one));
+    NEAR(ln({ "部" }, "署"), std::log(two));
+    NEAR(ln({ "他", "部" }, "署"), std::log(three));
+    NEAR(ln({ "處", "部" }, "署"), std::log(two));   // an unknown unit before: as if it were not there
+    NEAR(ln({ "處" }, "署"), std::log(one));
+    NEAR(t->ln_p({}, { { "部", false, false }, { "署", false, false } }, false), std::log((4 + 4*f)/16) + std::log(two));
+    t->know(1);                                      // text 0 alone: 部 1, 署 1, 他 1, github 1
+    NEAR(ln({ "部" }, "署"), std::log((1 + 4*(1 + 4*f)/8)/5));
+    NEAR(ln({ "部" }, "長"), std::log((0 + 4*(4*f)/8)/5));
+    t->know(0);
+    CHECK(ln({ "部" }, "署") == std::log(f));
+}
+
+static void a_word_that_is_not_finished() {
+    const auto t = table();
+    t->know(6);
+    const double f = 5e-5, hub = (2 + 4*f)/16, lab = (1 + 4*f)/16, none = 4*f/16;
+    const auto ln = [&](const std::string & u, bool open) { return t->ln_p({}, { { u, true, open } }, true); };
+    NEAR(ln("git", true), std::log(hub + lab + f));
+    NEAR(ln("github", true), std::log(hub + f));
+    NEAR(ln("github", false), std::log(hub));
+    NEAR(ln("gix", true), std::log(f));
+    t->know(3);                                      // gitlab is not known yet: 部 3, 署 2, 長 1, 他 1, github 2
+    NEAR(ln("git", true), std::log((2 + 4*f)/13 + f));
+
+    t->know(6);                                      // " Gi", "tHu" and "b": each goes on with what was begun
+    const auto d = [&](const std::string & before, const std::string & best, const std::string & other) {
+        const Contest c = Contests(t.get(), before, best).with(other);
+        CHECK(c.held);
+        return c.ratio;
+    };
+    NEAR(d("處", " a", " Gi"), std::log(hub + lab + f) - std::log(f));
+    NEAR(d("處 Gi", "ka", "tHu"), std::log(hub + f) - std::log(f));
+    NEAR(d("處 GitHu", "，", "b"), std::log(hub + f) - std::log(none)); // the mark ends the word "githu", which nobody wrote
+    NEAR(d("處 GitHu", "他", "b"), std::log(hub + f) - std::log(none)); // 他 is a second unit, and "github" is one
+    CHECK(!Contests(t.get(), "處 Gi", "tHub").with("thub").held);       // capitals make no other word
+}
+
+static void both_ngrams() {
+    struct Flat : Ngram {
+        double ln_p(const std::vector<std::string> &, const std::vector<std::string> & u) const override { return u[0] == "署" ? -2 : -7; }
+    } general;
+    const auto t = table(&general);
+    const auto ln = [&](const std::vector<std::string> & before, const std::string & u, bool latin) { return t->ln_p(before, { { u, false, false } }, latin); };
+    CHECK(ln({}, "署", false) == -2);                // no sighting: the general value, bit for bit
+    t->know(6);
+    NEAR(ln({}, "署", false), std::log((3 + 4*std::exp(-2.0))/16));
+    NEAR(ln({ "部" }, "長", false), std::log((1 + 4*(1 + 4*std::exp(-7.0))/16)/8));
+    NEAR(ln({}, "署", true), std::log((3 + 4*5e-5)/16)); // Latin letters on the other side: as P
+}
+
+static void a_strong_word_of_the_user() {
+    Personal t(4, 5e-5, nullptr);
+    CHECK(t.add({ "署" }, std::vector<int>(50, 3)));
+    Path a;
+    a.likelihood = &t;
+    a.rule.beta_ngram = 0.4;
+    a.rule.gap = 3;
+    a.before = "部";
+    for (const int known : { 0, 3 }) {               // it stands in text 3 only
+        t.know(known);
+        a.step({ { "屬", 0 }, { "署", -1 } });
+        CHECK(a.p.idle() && a.p.gate);
+    }
+    t.know(4);
+    a.step({ { "屬", 0 }, { "署", -1 } });
+    NEAR(a.bonus("署"), 2.0);
+    NEAR(a.bonus("屬"), 0.0);
 }
 
 struct Cache : Rule { // as C of the public twin could be: a bonus for a token that a function likes
@@ -377,7 +503,8 @@ int main() {
 #define T(f) { #f, f }
         T(text_in_pieces), T(the_gate), T(a_common_beginning), T(characters_cut_into_bytes), T(a_word_goes_on),
         T(a_begun_word_is_given_back), T(a_whole_word_keeps_it), T(words_in_latin_letters), T(words_that_share_a_token),
-        T(at_a_temperature), T(the_ngram), T(the_ngram_agrees_with_the_best), T(contests), T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
+        T(at_a_temperature), T(the_ngram), T(the_ngram_agrees_with_the_best), T(contests), T(the_units),
+        T(the_users_own_ngram), T(a_word_that_is_not_finished), T(both_ngrams), T(a_strong_word_of_the_user), T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
     };
     int failed = 0;
     for (const auto & t : tests) {
