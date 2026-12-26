@@ -134,6 +134,18 @@ class TheButtons(KeptCase):
         window.kept_message.folder_button.click()
         self.assertEqual([os.path.dirname(path) for path in self.opened], [self.folder])
 
+    def test_open_folder_opens_each_folder_that_holds_copies_once(self):
+        """The red button deletes what is in all of them, so all of them can be looked at."""
+        paths = []
+        for folder, name in (('one', '1-a'), ('one', '1-b'), ('two', '1-c'), ('gone', '1-d')):
+            os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
+            paths.append(os.path.join(self.tmp, folder, f'{name}.kept-1.json'))
+        with mock.patch.object(unsaved_copies, 'kept', return_value=paths):
+            window = self.page()
+        os.rmdir(os.path.join(self.tmp, 'gone'))        # since the look
+        window.kept_message.folder_button.click()
+        self.assertEqual(self.opened, [paths[0], paths[2]])
+
     def test_delete_is_red_and_asks_once(self):
         _tid, window = self.one_kept()
         message = window.kept_message
@@ -143,6 +155,12 @@ class TheButtons(KeptCase):
             message.delete_button.click()
         self.assertEqual((self.on_disk(), ask.call_count), (before, 1), 'declining deletes nothing')
         self.assertEqual((ask.call_args.kwargs['yes'], ask.call_args.kwargs['variant']), ('刪除', 'red'))
+        # how many go, and that text may be lost which is nowhere else, also with the transcript there
+        self.assertEqual(ask.call_args.args[2], '要刪除留下的 1 份副本嗎？有些副本可能有別處沒有的文字，'
+                                                '逐字稿還在清單上的也一樣。這些文字會不見，無法復原。')
+        self.assertEqual(kept_copies.DELETE_TEXT,
+                         'Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their '
+                         'transcript is still in the list. That text is lost. This cannot be undone.')
         self.assertNotIn(self.tmp, str(ask.call_args.args[1:]))
         self.assertTrue(message.isVisible())
         with mock.patch.object(kept_copies.Modal, 'confirm', return_value=True) as ask:
