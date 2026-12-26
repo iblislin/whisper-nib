@@ -240,6 +240,13 @@ def finish(job, args):
     cm.schema = cm.load_config_schema()
     cm.config = shipped.deep_merge(cm.load_default_config(), shipped.build_config())
     ConfigManager._instance = cm
+    known = {}                                   # the steps are slow, and the arms mostly write the same
+
+    def cleaned(raw):
+        if raw not in known:
+            text = transcription.post_process_content(raw)
+            known[raw] = '' if transcription.is_only_punctuation(text) else text
+        return known[raw]
     bad = 0
     for arm in args.arms.split(','):
         for file in args.files.split(',') if args.files else job.outputs:
@@ -261,8 +268,7 @@ def finish(job, args):
                 for r, key in zip(job.rows(spec['set']), keys):
                     if key in got:
                         d = got[key]
-                        text = transcription.post_process_content(d['raw'])
-                        text = '' if transcription.is_only_punctuation(text) else text
+                        text = cleaned(d['raw'])
                         fields = dict(zip(job.job['sets'][spec['set']]['id'], d['key']))
                         f.write(json.dumps({**fields, 'raw': d['raw'], 'text': text, 'tokens': d['tokens'], 'ids': d['parts'], 'windows': d['windows'], 'fallback': d['fallback']}, ensure_ascii=False) + '\n')
             with open(out + '.meta.json', 'w', encoding='utf-8') as f:
