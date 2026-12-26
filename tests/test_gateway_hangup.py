@@ -31,8 +31,10 @@ import socket
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import wave
+from unittest import mock
 
 from wait_support import assert_within, sleep_pump
 
@@ -43,6 +45,7 @@ for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
 
 MISSING = None
 try:
+    import httpcore
     import uvicorn
 
     from gateway import app as gateway_app
@@ -412,6 +415,21 @@ class AccountingTest(HangUpCase):
             self.assertEqual(self.client(key=self.key).answer()[0], 200)
         self.assertEqual(self.client(key=self.key).answer()[0], 429)     # control: a quota is on
 
+    def test_a_key_that_is_revoked_during_a_slow_upload(self):
+        # #370: only a request that waited in the queue asked for its key again
+        with mock.patch.object(gateway_app, 'ASK_AGAIN_S', 0.05):
+            self.serve_with_a_key(StandIn(at_once=True))
+            self.assertEqual(self.client(key=self.key).answer()[0], 200)        # the key is in the cache now
+            whole = request_bytes(key=self.key)
+            with socket.create_connection(('127.0.0.1', self.port), timeout=WAIT) as slow:
+                slow.sendall(whole[:-1000])
+                time.sleep(0.2)
+                store = keys.KeyStore(self.db)          # another process: the service or keyctl
+                store.revoke(store.list()[0].id)
+                slow.sendall(whole[-1000:])
+                self.assertIn(b' 401 ', slow.recv(65536).split(b'\r\n')[0])
+        self.assertEqual(len(self.backend.decodes), 1, 'nothing was decoded for it')
+
 
 class RealBackendsTest(HangUpCase):
     """What the two HTTP backends do to their upstream, over a real socket."""
@@ -463,6 +481,52 @@ class RealBackendsTest(HangUpCase):
         client.hang_up()
         self.assertTrue(self.hung_up.wait(WAIT), 'LocalAI was left decoding for nobody')
         self.until_queue(0, 0)
+
+    def refunds(self):
+        """The seconds that are given back to a daily quota from now on."""
+        found, real = [], limits.Quota.refund
+
+        def refund(quota, key, seconds, day=None):
+            found.append(seconds)
+            return real(quota, key, seconds, day)
+        patch = mock.patch.object(limits.Quota, 'refund', refund)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return found
+
+    def test_a_hang_up_during_the_connection_uses_up_no_quota(self):
+        # #370: nothing has been sent, so nothing is decoded
+        connecting = threading.Event()
+
+        class NoAnswer(httpcore.AsyncNetworkBackend):
+            """A host that does not answer: the connection is never made."""
+
+            async def connect_tcp(self, *args, **kwargs):
+                connecting.set()
+                await asyncio.sleep(WAIT * 6)
+
+        class Backend(backends.LocalAIBackend):
+            def _client(self, timeout=None):
+                client = super()._client(timeout)
+                client._transport._pool._network_backend = NoAnswer()
+                return client
+        found = self.refunds()
+        self.serve(Backend('http://127.0.0.1:9', default_model='m'), daily_audio_seconds=60)
+        client = self.client()
+        self.assertTrue(connecting.wait(WAIT))
+        client.hang_up()
+        self.until_queue(0, 0)
+        self.until(lambda: found == [limits.audio_seconds(silence())], 'the seconds to be given back')
+
+    def test_a_hang_up_after_the_sending_is_charged(self):
+        found = self.refunds()
+        self.serve(backends.LocalAIBackend(self.upstream(), default_model='m'), daily_audio_seconds=60)
+        client = self.client()
+        self.assertTrue(self.asked.wait(WAIT))
+        client.hang_up()
+        self.assertTrue(self.hung_up.wait(WAIT))
+        self.until_queue(0, 0)
+        self.assertEqual(found, [])
 
     def test_speaches_is_waited_for(self):
         self.serve(backends.SpeachesBackend(self.upstream(), default_model='m'))

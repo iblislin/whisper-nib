@@ -3456,6 +3456,14 @@ This cannot be undone.</source>
         <translation>文字還沒有貼上</translation>
     </message>
     <message>
+        <source>The engine did not start</source>
+        <translation>轉寫引擎沒有啟動</translation>
+    </message>
+    <message>
+        <source>The transcription engine stood still while it started, twice, and was stopped</source>
+        <translation>轉寫引擎啟動時停住了，試了兩次都一樣，已經結束它</translation>
+    </message>
+    <message>
         <source>The desktop does not answer, so the text is not pasted yet. It may still be pasted</source>
         <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
     </message>
@@ -3558,6 +3566,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the model in the settings, or download it again</source>
         <translation>請檢查設定中的模型，或重新下載</translation>
+    </message>
+    <message>
+        <source>Restart WhisperNib. If it happens again, restart the computer</source>
+        <translation>請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
     </message>
     <message>
         <source>Try again; the details are below</source>
@@ -3694,6 +3706,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the model in the settings</source>
         <translation>請檢查設定中的模型</translation>
+    </message>
+    <message>
+        <source>Restart WhisperNib</source>
+        <translation>請重新啟動 WhisperNib</translation>
     </message>
     <message>
         <source>Please try again</source>
@@ -7622,6 +7638,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Transcription failed</source>
         <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>whisper-server stood still while it started, twice, and was stopped. Please restart WhisperNib. If it happens again, restart the computer</source>
+        <translation>whisper-server 啟動時停住了，試了兩次都一樣，已經結束它。請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
     </message>
     <message>
         <source>The GPU failed; switched to the CPU (slower). Please send {logs} to the developer</source>
