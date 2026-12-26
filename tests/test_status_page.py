@@ -590,7 +590,7 @@ class BarsFillTheirCells(unittest.TestCase):
         self.assert_full(page)
 
     def test_the_column_is_never_narrower_than_the_bar_was(self):
-        page = self.shown(width=400)
+        page = self.shown(width=250)        # narrower than the page ever is: the column is squeezed
         bar = page.memory_table.cell_widget(1, 2)
         self.assertGreaterEqual(bar.width(), bar.sizeHint().width())
 

@@ -639,7 +639,10 @@ class StatusPage(QWidget):
                     self._bars[key] = TinyProgress()
                     self._bars[key].set_percent(shares[key])
                     self._bars[key].setToolTip(f'{shares[key]:.0f} %')
-                    bar = Block(self._bars[key])      # #451: as wide as its column
+                    # #451: as wide as its column, and never less than it was as a plain widget
+                    # (a block's least width is the bar's minimum, which is smaller)
+                    self._bars[key].setMinimumWidth(self._bars[key].sizeHint().width())
+                    bar = Block(self._bars[key])
             rows.append((label, value, bar) if table.column_count() > 2 else (label, value))
         table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
         if table is self.table:
