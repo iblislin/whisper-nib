@@ -135,6 +135,8 @@ PASTE_NOT_READ = 'paste-not-read'
 PASTE_OVERTAKEN = 'paste-overtaken'
 # Another window than the target is in front, and the target does not come back
 ANOTHER_WINDOW = 'another-window'
+# Nobody knows which window the text is for (NO_WINDOW, #399)
+WINDOW_UNKNOWN = 'window-unknown'
 # While old text was being deleted (#353): the user clicked, or held Ctrl, Alt or the Windows key
 INTERRUPTED = 'interrupted'
 # X11 (#353): the program in front has not taken the text before from the clipboard yet
@@ -210,7 +212,7 @@ class PasteNotSent(Exception):
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or none could be sent (NO_PASTE_KEY:
     Wayland #49, X11 #300; NOT_TYPED: ydotool, #300); or GNOME's paste permission is not set up
     (PASTE_NOT_SET_UP, #180); or it would have gone somewhere else than meant (ANOTHER_WINDOW, INTERRUPTED,
-    PROGRAM_BUSY, #353). The text is on the clipboard; error_log reports this as a paste failure with its own
+    PROGRAM_BUSY, #353), or nobody knows where (WINDOW_UNKNOWN, #399). The text is on the clipboard; error_log reports this as a paste failure with its own
     code."""
 
     text_gone = False       # is the text not even on the clipboard
@@ -1897,7 +1899,7 @@ class InputSimulator:
 
         `target`: the window `text` is for (None: the one in front). Without it, the one that
         remember_target_window() saw last, which may be that of a newer recording by now. NO_WINDOW: nobody
-        knows it, so this is PasteNotSent(ANOTHER_WINDOW).
+        knows it, so this is PasteNotSent(WINDOW_UNKNOWN).
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
         correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
@@ -1910,7 +1912,7 @@ class InputSimulator:
             try:
                 if target is NO_WINDOW:
                     self.route.set_selections(text)
-                    raise PasteNotSent(ANOTHER_WINDOW)
+                    raise PasteNotSent(WINDOW_UNKNOWN)
                 if target is REMEMBERED:
                     return self._typewrite(text, replace)
                 return self._typewrite(text, replace, target)

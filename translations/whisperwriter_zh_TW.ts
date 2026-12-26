@@ -3416,6 +3416,10 @@ This cannot be undone.</source>
         <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
     </message>
     <message>
+        <source>WhisperNib does not know which window this recording was for, so the text was not pasted</source>
+        <translation>不知道這段錄音要貼到哪個視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
         <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
