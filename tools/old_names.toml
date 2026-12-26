@@ -77,7 +77,7 @@ links = [["bin/whisperwriter", "whispernib"]]
 [[stays]]
 name = "python -m whisperwriter"
 why = "a service file or script that somebody wrote; and a program of the old version that restarts itself after `git pull`"
-match = ['`python -m whisperwriter` still']
+match = ['`python -m whisperwriter` still', '\bwhisperwriter\.py\b']
 alias = "src/whisperwriter.py"
 
 [[stays]]
