@@ -210,6 +210,10 @@ extend this section rather than styling a page by hand.
      the movement still ends in time;
   4. with less motion asked for by the system it does not move at all.
 
+  Point 4 holds for OUR animations. What comes from fomantic-qt does what Fomantic does, with no code of
+  ours against it: the update page's indeterminate `Progress` moves whatever the setting says
+  (fomantic-qt #90).
+
   **Fewer frames on purpose** are allowed only for a soft change without a moving edge (the sheen on a bar),
   as a whole divisor of the same pace, with the reason beside the number, and for that effect alone: the
   update bar slid with 27 frames a second because it shared the clock of the sheen (#407). What follows
