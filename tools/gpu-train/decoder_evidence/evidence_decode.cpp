@@ -6,6 +6,7 @@
 //
 //   evidence_decode --model M.bin --vad V.bin --jobs JOBS.jsonl --out OUT.jsonl [--arm N|E|G|GE]
 //                   [--gap 1.5] [--beta 2] [--beta-ngram 0.2] [--ngram LM.klm] [--trace TRACE.jsonl]
+//                   [--ngram-from-loser]
 //                   [--threads 4] [--cpu] [--no-flash-attn] [--no-previous-text]
 //   evidence_decode --ngram LM.klm --ngram-values      stdin "<text before>\t<characters>" -> ln P, one for each line
 //
@@ -295,6 +296,7 @@ static int decode(std::map<std::string, std::string> & o) {
     rule.gap        = std::stod(o["gap"]);
     rule.beta       = pairs ? std::stod(o["beta"]) : 0;
     rule.beta_ngram = general ? std::stod(o["beta-ngram"]) : 0;
+    rule.from_loser = o.count("ngram-from-loser") > 0;
     std::unique_ptr<evidence::Ngram> ngram;
     if (general) { ngram = load_ngram(o["ngram"]); }
     auto jobs = read_jobs(o["jobs"]);
@@ -385,7 +387,7 @@ static int ngram_values(const std::string & path) {
 
 int main(int argc, char ** argv) {
     std::map<std::string, std::string> o = { { "arm", "N" }, { "gap", "1.5" }, { "beta", "2" }, { "beta-ngram", "0.2" }, { "threads", "4" } };
-    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "ngram-values" };
+    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "ngram-from-loser", "ngram-values" };
     const std::set<std::string> values = { "model", "vad", "jobs", "out", "arm", "gap", "beta", "beta-ngram", "ngram", "trace", "threads" };
     try {
         for (int i = 1; i < argc; ++i) {

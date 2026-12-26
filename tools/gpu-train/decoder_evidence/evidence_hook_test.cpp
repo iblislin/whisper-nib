@@ -298,6 +298,27 @@ static void the_ngram() {
     NEAR(b.bonus("她"), 0.0);
 }
 
+struct Near : Ngram { // 他 is much likelier than 不, and hardly likelier than 她
+    double ln_p(const std::vector<std::string> &, const std::vector<std::string> & u) const override {
+        return u[0] == "他" ? -1 : u[0] == "她" ? -4 : -9;
+    }
+};
+
+static void the_ngram_agrees_with_the_best() {
+    Near near;
+    Path a;
+    a.ngram = &near;
+    a.rule.beta_ngram = 0.4;
+    a.step({ { "他", 0 }, { "她", -0.05f }, { "不", -1 } });
+    NEAR(a.bonus("他"), 2.0);            // the rule: it moves away from 她 too, with which it was not to be parted
+    NEAR(a.bonus("她"), 0.0);
+    a.rule.from_loser = true;
+    a.step({ { "他", 0 }, { "她", -0.05f }, { "不", -1 } });
+    NEAR(a.bonus("他"), 0.0);
+    NEAR(a.bonus("她"), 0.0);
+    NEAR(a.bonus("不"), -2.0);
+}
+
 static void contests() {
     Toy toy;
     CHECK(!contest(&toy, "", "他", "a").held);
@@ -356,7 +377,7 @@ int main() {
 #define T(f) { #f, f }
         T(text_in_pieces), T(the_gate), T(a_common_beginning), T(characters_cut_into_bytes), T(a_word_goes_on),
         T(a_begun_word_is_given_back), T(a_whole_word_keeps_it), T(words_in_latin_letters), T(words_that_share_a_token),
-        T(at_a_temperature), T(the_ngram), T(contests), T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
+        T(at_a_temperature), T(the_ngram), T(the_ngram_agrees_with_the_best), T(contests), T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
     };
     int failed = 0;
     for (const auto & t : tests) {

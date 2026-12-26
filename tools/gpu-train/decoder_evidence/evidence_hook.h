@@ -166,13 +166,18 @@ struct Rule {
     double beta_ngram  = 0;             // 0: arm without the n-gram
     double ngram_least = std::log(100.0);
     double ngram_most  = 5;
+    // When the n-gram agrees with the best token: false adds the bonus to it, as the rule of #224 says. It then moves
+    // away from ALL others, also from one that the n-gram holds nearly as likely. true takes the bonus from the loser,
+    // so that only the two that were compared move against each other.
+    bool from_loser    = false;
 
     virtual ~Rule() = default;
     virtual double word(const Candidate & c) const { return beta*c.weight; }
     virtual Piece piece(const Candidate & c) const {
         Piece out;
         if (beta_ngram > 0 && std::fabs(c.ngram) >= ngram_least) {
-            (c.ngram > 0 ? out.to_candidate : out.to_best) = beta_ngram*std::min(std::fabs(c.ngram), ngram_most);
+            const double bonus = beta_ngram*std::min(std::fabs(c.ngram), ngram_most);
+            if (c.ngram > 0) { out.to_candidate = bonus; } else if (from_loser) { out.to_candidate = -bonus; } else { out.to_best = bonus; }
         }
         return out;
     }
