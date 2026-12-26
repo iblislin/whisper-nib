@@ -27,6 +27,27 @@ Sometimes the program pastes nothing:
 
 Then the text is on the clipboard, and the program tells you. Press Ctrl+V where you want the text.
 
+## Pick a Chinese word from a list
+
+A wrong Chinese word often has the same sound as the right one. You can pick the right one from a list.
+
+1. Double-click the wrong word in the text box. The list opens.
+2. Press the number of the right word, or click it.
+
+- If you do not want the list, type. The list closes.
+- If two or more characters are wrong, drag over them first.
+- Ctrl+Z brings the old word back.
+- With a Zhuyin input method, press Alt and the number.
+
+The words 1 to 9 have the same sound or almost the same sound.
+Sometimes there is one more, with the number **0** and a line before it.
+It sounds different, but it fits the sentence clearly better. Example: 卡出 is selected, and 0 is 卡住.
+If this word is not there, the key 0 does nothing.
+
+The list never changes your text by itself.
+
+## Keys
+
 | Key | What it does |
 |---|---|
 | Enter | Pastes the corrected text. The old text stays |
