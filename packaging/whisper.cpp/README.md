@@ -30,8 +30,10 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0018-common-read-the-sound-in-pieces.patch` | 聲音分段讀，每段 30 秒，讀到檔案結尾為止。自我測試是 `files` | `examples/common-whisper.cpp` +27 / −5 |
 | `0019-whisper-a-small-context-and-a-late-offset.patch` | `max_context` 是 1 時照樣解碼。`--processors` 大於 1 時，`offset_t` 最多到錄音結尾。自我測試是 `fields` | `src/whisper.cpp` ±2 |
 | `0020-server-check-the-range-of-every-number-of-a-request.patch` | 請求裡的每個數字都有範圍，超出就是 400，欄位名稱寫在 log。`diarize`、`tinydiarize`、`debug_mode` 只能在啟動時指定。自我測試是 `fields` | `examples/server/server.cpp` +65 / −90 |
+| `0021-server-a-request-s-sound-is-WAV-and-a-request-has-li.patch` | 請求裡的聲音只讀 WAV（PCM 或 float，8000 Hz 以上）。一個請求有上限，見下面「請求的上限」。log 不再印上傳檔案的名稱。自我測試是 `program`、`files`、`fields` | `examples/common-whisper.cpp` +35 / −10、`examples/common-whisper.h` +6 / −2、`examples/server/server.cpp` +60 / −10 |
+| `0022-whisper-a-call-needs-samples-and-voice-detection-cou.patch` | 沒有樣本的呼叫是錯誤，結果清空。`--processors` 大於 1 而沒有語音時，結果也清空。語音偵測用 64 位元計數。自我測試是 `files`、`fields` | `src/whisper.cpp` +33 / −7 |
 
-20 個 patch，合計 17 個檔；ggml 與 `include/whisper.h` 沒有改。
+22 個 patch，合計 18 個檔；ggml 與 `include/whisper.h` 沒有改。
 
 ## 套用
 
@@ -47,7 +49,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`7bbf51e82c5d1a8046dc8789385053b150f1ae20`，20 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`90bb1fb1e4397d4c9363b274ba77757a642e4d0f`，22 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
@@ -64,6 +66,22 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 - 403 的內容是 `{"status":"forbidden","error":"..."}`，然後連線結束。
 - `--host` 不是本機的位址時，不檢查 `Host`。
 - 首頁 `/` 與 `/load` 都拿掉了，會得到 404。要換模型，就重新啟動 server。
+
+## 請求的上限（0021）
+
+| 請求 | 回答 |
+|---|---|
+| 有 body 卻沒有 `Content-Length`，或有 `Transfer-Encoding` | 411，body 不讀 |
+| `Content-Length` 超過 24 小時的 16 bit 單聲道 WAV 再加 1 MiB | 413，body 不讀 |
+| 聲音不是 WAV，或不是 PCM 或 float，或低於 8000 Hz | 400 |
+| 聲音超過 24 小時，或沒有樣本 | 400 |
+| `prompt` 超過 64 KiB | 照常回答，只用最後 64 KiB |
+
+- 411 與 413 的內容是 `{"status":"...","error":"..."}`，然後連線結束。
+- WhisperNib 送的是 16 kHz、16 bit 單聲道 WAV，一定帶 `Content-Length`。
+- 24 小時約是 `int` 能數的樣本的三分之二。
+- `prompt` 從一個 UTF-8 字元的開頭切。log 只說一次，不印內容。
+- 解碼只用 `prompt` 最後的 223 個 token，它們都在最後 64 KiB 裡。所以結果不變。
 
 ## server 的串流路由（0015）
 

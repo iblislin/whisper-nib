@@ -163,6 +163,59 @@ class WhoAsks(unittest.TestCase):
         for method, path, headers in self.seen:
             self.assertEqual(headers.get_all('Host'), [f'127.0.0.1:{self.http.server_port}'], f'{method} {path}')
             self.assertEqual([h for h in headers if h.lower() == 'origin' or h.lower().startswith('sec-')], [], f'{method} {path}')
+        # patch 0021 refuses a body without Content-Length, or with Transfer-Encoding (411)
+        posts = [(path, headers) for method, path, headers in self.seen if method == 'POST']
+        self.assertGreaterEqual(len(posts), 5)
+        for path, headers in posts:
+            self.assertEqual(len(headers.get_all('Content-Length') or []), 1, path)
+            self.assertIsNone(headers.get('Transfer-Encoding'), path)
+
+    def test_a_long_word_list_keeps_what_the_decoder_uses(self):
+        """The program sends the whole word list as the prompt; the settings have no limit for it. Patch 0021 keeps
+        its last 64 KiB, cut at the start of a character. The decoder takes only the last 223 tokens (with
+        carry_initial_prompt; 224 with the marker without it): those are the same in the whole list and in its end."""
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from test_whispercpp_tokens import bundled_vocabulary
+        from whisperwriter import whispercpp_tokens
+        text = added('0021-')
+        self.assertIn('params.prompt.erase(0, cut);', text)
+        self.assertNotIn('is too long', text)
+        words = [f'專名{i:05d}號碼' for i in range(5000)]       # 94,998 bytes; the cut falls inside a character
+        fields = whispercpp_backend.build_request_fields(options(hotwords=words), None, whispercpp_backend.RESPONSE_TEXT)
+        prompt, = [v for k, v in fields if k == 'prompt']
+        data = prompt.encode()
+        self.assertGreater(len(data), 65536, 'the program sends it whole')
+        cut = len(data) - 65536
+        self.assertEqual(data[cut] & 0xC0, 0x80, 'control: the cut falls inside a character')
+        while data[cut] & 0xC0 == 0x80:
+            cut += 1
+        kept = data[cut:].decode()
+        vocabulary = bundled_vocabulary()
+        whole, end = whispercpp_tokens.tokenize(vocabulary, prompt), whispercpp_tokens.tokenize(vocabulary, kept)
+        self.assertGreater(len(end), 224 * 4)
+        self.assertEqual(whole[-224:], end[-224:])
+        # whatever the text: 224 tokens never need 64 KiB, so the kept end holds all that the decoder takes
+        self.assertLess(224 * vocabulary.longest, 65536)
+
+    def test_the_longest_take_fits_the_body_limit(self):
+        """A take of 24 h, the most patch 0021 reads, is a body inside its limit, with the longest prompt."""
+        text = added('0021-')
+        self.assertIn('MAX_REQUEST_SAMPLES = (size_t) 24*3600*WHISPER_SAMPLE_RATE;', text)
+        samples = 24 * 3600 * 16000
+        self.assertIn('MAX_REQUEST_BODY    = MAX_REQUEST_SAMPLES*sizeof(int16_t) + 1024*1024;', text)
+        self.assertIn('MAX_PROMPT_BYTES    = 64*1024;', text)
+        limit = samples * 2 + 1024 * 1024
+        # the WAV is 44 bytes of header and 2 bytes for each sample
+        for n in (1, 16000, 160001):
+            self.assertEqual(len(whispercpp_backend.wav_bytes(np.zeros(n, dtype=np.int16), 16000)), 44 + 2 * n)
+        # what is not the sound, with the most fields and the longest prompt the program sends
+        longest = max((whispercpp_backend.build_request_fields(options(0.5, ('a' * 5000,), True, True), tokens, kind)
+                       for tokens in (0, 223) for kind in (whispercpp_backend.RESPONSE_TEXT, whispercpp_backend.RESPONSE_VERBOSE_JSON)),
+                      key=lambda fields: len(whispercpp_backend.encode_multipart(fields, b'')[0]))
+        rest = len(whispercpp_backend.encode_multipart(longest, b'')[0])
+        self.assertTrue(all(len(v.encode()) <= 64 * 1024 for k, v in longest if k == 'prompt'))
+        self.assertLess(44 + 2 * samples + rest, limit)
+        self.assertGreater(44 + 2 * (samples + 1024 * 1024) + rest, limit, 'control: the limit is near 24 h, not far above it')
 
     def test_the_server_knows_that_name(self):
         text = added('0017-')
