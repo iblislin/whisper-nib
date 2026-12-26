@@ -506,7 +506,7 @@ class BesideQ6K(ListCase):
              'local': {'backend': 'whispercpp'}, 'common': {}}, True)
         trash = self.list().delete_button('r6-q8_0')
         self.assertFalse(trash.isEnabled())
-        self.assertEqual(trash.toolTip(), '即時預覽無法啟動時會改用這個檔案。')
+        self.assertEqual(trash.toolTip(), '即時預覽無法啟動時，會改用這個檔案。要刪除它，請先關閉即時預覽並套用。')
         self.assertTrue(os.path.exists(q8))
 
 

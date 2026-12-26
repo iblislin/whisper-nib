@@ -851,6 +851,18 @@ class Settings(Files):
         self.assertEqual(self.started()[3:], [(Q8, None)])
         self.assertOneAtATime()
 
+    def test_turning_the_preview_off_lets_go_of_the_second_file(self):
+        """#464: what the tooltip of that file tells the user to do."""
+        host = Host(self, self.start(precision='f16', stream={}))
+        second = model_delete._norm(self.path(Q8))
+
+        def held(on):
+            return model_delete.in_use(self.cm.config['model_options'], on, host.local_model)
+        self.assertEqual(held(True).get(second), model_delete.STANDBY)
+        self.cm.config['misc']['whisper_stream_preview'] = False
+        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
+        self.assertNotIn(second, held(False))
+
     def test_a_toggle_that_changes_nothing_for_the_server_does_not_restart_it(self):
         self.put(R4_Q8)
         host = Host(self, self.start(R4_Q8, preview=False, stream={}))

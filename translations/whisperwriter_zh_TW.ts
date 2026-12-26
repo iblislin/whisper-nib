@@ -4685,8 +4685,8 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>即時預覽正在使用這個檔案，請先關閉即時預覽並套用。</translation>
     </message>
     <message>
-        <source>The live preview switches to this file when it cannot start.</source>
-        <translation>即時預覽無法啟動時會改用這個檔案。</translation>
+        <source>The live preview switches to this file when it cannot start. To delete it, turn the live preview off and apply first.</source>
+        <translation>即時預覽無法啟動時，會改用這個檔案。要刪除它，請先關閉即時預覽並套用。</translation>
     </message>
     <message>
         <source>The profile {name} uses this model.</source>

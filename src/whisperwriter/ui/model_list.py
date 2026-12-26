@@ -177,7 +177,8 @@ WHY_IN_USE = QT_TRANSLATE_NOOP(
 WHY_PREVIEW = QT_TRANSLATE_NOOP(
     'model_list', 'The live preview is using this file. Turn the live preview off and apply first.')
 WHY_STANDBY = QT_TRANSLATE_NOOP(
-    'model_list', 'The live preview switches to this file when it cannot start.')
+    'model_list', 'The live preview switches to this file when it cannot start. To delete it, '
+    'turn the live preview off and apply first.')
 WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
 WHY_PROFILE_PREVIEW = QT_TRANSLATE_NOOP('model_list', 'The live preview of the profile {name} uses this file.')
 WHY_BELOW_PROFILE = QT_TRANSLATE_NOOP('model_list', 'Without a profile, your settings use this file.')
