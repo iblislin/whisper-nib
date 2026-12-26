@@ -144,7 +144,7 @@ jobs:
         run: |
           set -o pipefail
           "$RUNNER_TEMP/server-venv/bin/python" tools/run_tests_parallel.py --jobs 4 --log-dir test-logs --coverage recorded \
-            --modules test_gateway_core test_gateway_keys test_gateway_limits test_gateway_hangup test_gateway_accounting test_gateway_telemetry test_accounts test_accounts_app_codes test_accounts_app_sign_in test_accounts_i18n test_accounts_recheck test_app_sign_in_e2e \
+            --modules test_gateway_core test_gateway_keys test_gateway_limits test_gateway_hangup test_gateway_accounting test_gateway_telemetry test_accounts test_accounts_app_codes test_accounts_app_sign_in test_accounts_i18n test_accounts_key_calendar test_accounts_key_ends test_accounts_recheck test_app_sign_in_e2e \
             2>&1 | tee test-run.txt
 
       - name: Upload the logs

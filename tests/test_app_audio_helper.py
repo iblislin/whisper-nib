@@ -5,11 +5,13 @@ The Windows helper for the sound of one program (tools/app-audio, #376), as far 
 without Rust and without Windows. Its own tests are in its sources; .github/workflows/app-audio.yml
 runs them.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import array
 import importlib.util
-import os
 import re
-import sys
 import tempfile
 import unittest
 import wave

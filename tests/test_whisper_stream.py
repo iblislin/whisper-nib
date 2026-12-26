@@ -380,13 +380,16 @@ class TheTakeIsUnchanged(ConfigBase):
 
         def source():
             raise RuntimeError('out of GPU memory')
+        workers = []
 
         def start(recorder):
             w = ws.PreviewWorker(source, lambda f, p: None)
             self.addCleanup(w.close, 5.0)
+            workers.append(w)
             return w
         with self.assertLogs('whisper_stream', 'ERROR'):
             audio, text = self.record(start)
+            workers[0].close(5.0)       # the take does not wait for it, and may end before it has failed
         np.testing.assert_array_equal(audio[0], base_audio[0])
         self.assertEqual(text, base_text)
 
