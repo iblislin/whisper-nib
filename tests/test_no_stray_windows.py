@@ -97,7 +97,7 @@ class TranscriptsPageShowsNoStrayWindow(unittest.TestCase):
         for patcher in (
                 mock.patch.object(tempfile, 'tempdir', temp_dir),
                 mock.patch.object(job, 'WAIT_RETRY_S', 0.01),
-                mock.patch.object(export_toolbox.app_paths, 'ui_state_path',
+                mock.patch.object(export_toolbox.ui_state.app_paths, 'ui_state_path',
                                   return_value=os.path.join(self.tmp, 'ui-state.json'))):
             patcher.start()
             self.addCleanup(patcher.stop)
