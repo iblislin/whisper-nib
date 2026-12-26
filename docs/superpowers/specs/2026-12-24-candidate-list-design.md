@@ -167,30 +167,30 @@ second half was seen, so only the reserved clips can judge it.
   ㄑ > ㄒ, ㄘ/ㄔ > ㄙ/ㄕ, ㄙ/ㄕ > ㄘ/ㄔ, ㄌ > ㄖ, -ong > -ou, -an > -en.
 - **ㄓ > ㄔ, the example of the issue (卡住 written 卡出), did not come in:** 1 case in 6,723 for either model, no more than chance. With so few
   cases that is not proof of a rare exchange: it is "not shown".
-- **The order:** the first three rows are those of the list without close sounds, then the score with the price decides. The close words have
-  200 places of their own in the call of the ranker, beside the 400: a click has 386 replacements of the same sound in the middle.
-- **Judged on `dev`** (13,325 places; a click; `test` and the reserved clips not opened), against the same program with an empty table:
+- **The order:** the first three rows are those of the list without close sounds; a word that the user corrected to before keeps its place too. Behind them
+  the score with the price decides, with two brakes: a close word goes only before what is 2 nats below it (`CLOSE_MARGIN`), and at most two of them
+  stand in the nine rows (`CLOSE_ROWS`). They have 200 places of their own in the call of the ranker, beside the 400: a click has 386 replacements of
+  the same sound in the middle.
+- **The limit behind the brakes:** of the right words that stand in rows 4 to 9 without close words, at most 1 in 50 may fall out of the nine rows. Without the
+  brakes the trigram lost 72 of 766 on `dev`, and keeping more rows did not help. The two numbers were chosen on `dev` among twelve pairs, by a rule written before.
+- **The narrow case, `close_sounds.NARROW`.** Its reason is the maintainer's report (卡住 written 卡出), not the count. When the text to replace has two to four
+  characters and is no word, neither of the dictionary nor of the user, the pairs that differ in aspiration count too: ㄓㄔ, ㄗㄘ, ㄐㄑ, ㄅㄆ, ㄉㄊ, ㄍㄎ, both ways. The
+  candidate has to be a word of the same length. The whole selection counts, not a part of it. A double click takes one character of 卡出, so the word is reached by
+  dragging over both. With the trigram 卡住 comes in row 4; **ordered by word frequency it comes far below the nine rows** (row 153 in a made-up sentence).
+- **Judged once on `test`** (#275 had looked at that part before, for its own lists). Right words among the nine rows, rows 4 to 9 of the list before:
 
-  | | trigram, before | trigram, with | difference | frequency, difference |
-  |---|---|---|---|---|
-  | same sound, first 3 | 68.40 % | 68.40 % | 0 | 0 |
-  | same sound, first 5 | 73.65 % | 72.83 % | −0.82 [−1.46, −0.43] | −0.10 [−0.18, −0.03] |
-  | same sound, first 9 | 78.57 % | 77.88 % | −0.69 [−0.89, −0.50] | −0.14 [−0.26, −0.05] |
-  | all places on clips not counted, first 9 | 41.37 % | 42.52 % | +1.15 [+0.78, +1.57] | +0.85 [+0.58, +1.18] |
-  | 95 % of the lists, one core of a test host | 41.0 ms | 44.3 ms | | 28.2 to 32.5 ms |
+  | | asked | before | after | lost of rows 4 to 9 | won |
+  |---|---|---|---|---|---|
+  | counted pairs, a click, trigram | 2,346 | 738 | 744 | 2 of 156 | 8 |
+  | counted pairs, a click, frequency | 2,346 | 635 | 636 | 0 of 199 | 1 |
+  | counted pairs, the word selected, trigram | 1,558 | 658 | 660 | **5 of 157** | 7 |
+  | narrow case, the word selected, trigram | 1,558 | 660 | 663 | 0 of 159 | 3 |
+  | narrow case, the word selected, frequency | 1,558 | 635 | 635 | 0 of 210 | 0 |
 
-- **One limit is NOT met with the trigram, so this is not ready to ship:** of the right words that stand in rows 4 to 9 today, at most 1 in 50 may
-  fall out of the nine rows. By clicks, on the same `dev` places:
-
-  | Kept rows | trigram: lost of 766 | won | frequency: lost of 936 | won |
-  |---|---|---|---|---|
-  | 3 (built) | 72 (9.4 %) | 217 | 12 (1.3 %) | 125 |
-  | 6 | 46 (6.0 %) | 210 | 12 (1.3 %) | 125 |
-  | 8 | 31 (4.0 %) | 186 | 12 (1.3 %) | 108 |
-  | 9 (no close word is seen) | 0 | 2 | 0 | 2 |
-
-- A word that the user corrected to before keeps its place: no close word goes in front of it.
-- The time on a slow computer is not measured.
+  The first three rows were the same in every place. The rule decided by clicks for the counted pairs, and there the limit is kept; for a selected word it is **not** kept
+  (3.2 %). On `dev` (13,325 places) the counted pairs lost 6 of 766 and won 181 with the trigram, 0 and 42 with the frequencies. So on `test` the gain is small, and so is `test`.
+- **Time,** one process on one core of a busy test host, 95 % of the lists: a click 90.7 ms with the trigram (83.9 without close words), 74.4 ms with the frequencies (65.7).
+  On a slow computer it is not measured.
 
 ### (d) The table of confusion costs
 

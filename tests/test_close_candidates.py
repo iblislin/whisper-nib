@@ -121,9 +121,10 @@ class List(unittest.TestCase):
             self.assertEqual(found.index('住'), row, (margin, found))
 
     def test_at_most_so_many_close_words_stand_in_the_rows_of_the_window(self):
-        with mock.patch.object(hc, 'WINDOW_ROWS', 5):
-            for most, last in ((1, ['住', '楚', '注']), (2, ['住', '注', '楚'])):
-                self.brakes(0.0, most)
+        # below the window the score alone decides again
+        for window, most, last in ((5, 1, ['住', '楚', '注']), (5, 2, ['住', '注', '楚']), (4, 1, ['住', '注', '楚'])):
+            self.brakes(0.0, most)
+            with self.subTest(window=window, most=most), mock.patch.object(hc, 'WINDOW_ROWS', window):
                 found = engine(Likes(卡住=9.0, 卡注=8.0, 卡初=3.0, 卡除=2.0, 卡處=1.0)).suggest(self.SENTENCE, 2, 3)
                 self.assertEqual(texts(found), ['初', '除', '處'] + last)
                 self.assertEqual([s.rank for s in found], [1, 2, 3, 4, 5, 6])
@@ -226,7 +227,8 @@ class List(unittest.TestCase):
             self.assertEqual((sounds.count('homophone'), sounds.count('close')), (min(same, 4), close))
 
     def test_the_engine_of_the_app_has_the_table_that_ships(self):
-        self.assertEqual(hc.CandidateEngine(lexicon).close, cs.PRICES)
+        app = hc.CandidateEngine(lexicon)
+        self.assertEqual((app.close, app.narrow), (cs.PRICES, cs.NARROW))
         self.assertTrue(cs.PRICES)
 
 
