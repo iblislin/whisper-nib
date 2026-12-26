@@ -1067,6 +1067,35 @@ def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
 
+RELOAD_POSTPONED = 'Engine reload postponed until the current recording or reload has finished.'      # (the log)
+# #448: who may take the engine, a recording that starts (the key listener's thread, or the worker of a
+# shortcut or of --record) or a rebuild (the GUI thread). Both look and note what they do with this held, for a few
+# assignments only. Nothing that takes time is done inside, so neither thread waits for the other's work.
+_ENGINE_TURN = threading.Lock()
+
+
+def _claim_engine(host):
+    """A recording is about to start: from now on a rebuild waits for its end. None, or why it may not start:
+    'reloading', or 'starting' when another press is as far as this. _recorder_started() ends the claim."""
+    with _ENGINE_TURN:
+        if getattr(host, '_backend_reloading', False):
+            return 'reloading'
+        if getattr(host, '_recorder_starting', False):
+            return 'starting'
+        host._recorder_starting = True
+        return None
+
+
+def _recorder_started(host):
+    """The recorder runs, or could not be started. A rebuild that was put off meanwhile is asked for again: it
+    waits for the end of the recording, or begins now when there is none."""
+    with _ENGINE_TURN:
+        host._recorder_starting = False
+        waits = getattr(host, '_backend_reload_pending', False)
+    if waits:
+        _run_on_gui(host, host.reload_backend_if_pending)
+
+
 def _unless_held(start):
     """A press of the activation key, on its way to a recording (#355). While `_dictations_held`
     (an update is about to end the program) it starts nothing; while it runs `_activating` says so,
@@ -2095,8 +2124,7 @@ class WhisperWriterApp(QObject):
         if (self._backend_reloading or getattr(self, '_engine_loading', False)
                 or _thread_running(self.result_thread)):
             self._backend_reload_pending = True
-            ConfigManager.console_print(
-                'Engine reload postponed until the current recording or reload has finished.')
+            ConfigManager.console_print(RELOAD_POSTPONED)
             return
         self.rebuild_backend()
 
@@ -2105,14 +2133,20 @@ class WhisperWriterApp(QObject):
             self.reload_backend()
 
     def rebuild_backend(self):
+        with _ENGINE_TURN:
+            # (again: the hotkey may have been pressed since reload_backend() looked)
+            busy = getattr(self, '_recorder_starting', False) or _thread_running(getattr(self, 'result_thread', None))
+            self._backend_reload_pending = busy
+            if not busy:
+                self._backend_reloading = True
+                # Until the new engine is ready there is none; activations are refused meanwhile.
+                old, self.local_model = self.local_model, None
+        if busy:
+            ConfigManager.console_print(RELOAD_POSTPONED)
+            return
         # a download may have put another model in use without any setting changing (#13):
         # the window then shows that model's values, or its next Apply would carry the old ones
         _run_logged('the model switch', self._follow_model_switch)
-        self._backend_reload_pending = False
-        self._backend_reloading = True
-        old = self.local_model
-        # Until the new engine is ready there is none; activations are refused meanwhile.
-        self.local_model = None
         self._reload_key = load_times.model_key(_model_options())
         self._reload_started = _clock_of(self)()
         store = getattr(self, 'load_times', None)
@@ -3292,12 +3326,20 @@ class WhisperWriterApp(QObject):
                 self.result_thread.stop_recording()
             return
 
-        self._take = None
-        if self.input_simulator:
-            # Before recording starts, so the paste target is the window that had the focus.
-            # The take's number goes to start_result_thread(), on this same thread (#180).
-            self._take = self.input_simulator.remember_target_window()
-        self.start_result_thread()
+        refused = _claim_engine(self)
+        if refused is not None:
+            if refused == 'reloading':      # it has begun since the look above
+                _run_on_gui(self, lambda: self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING)))
+            return
+        try:
+            self._take = None
+            if self.input_simulator:
+                # Before recording starts, so the paste target is the window that had the focus.
+                # The take's number goes to start_result_thread(), on this same thread (#180).
+                self._take = self.input_simulator.remember_target_window()
+            self.start_result_thread()
+        finally:
+            _recorder_started(self)
 
     def on_deactivation(self):
         if getattr(self, '_engine_loading', False):

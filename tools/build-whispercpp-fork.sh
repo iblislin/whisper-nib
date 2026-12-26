@@ -30,7 +30,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${XDG_DATA_HOME:-$HOME/.local/share}/whispernib/whisper.cpp-fork"
 build_args=()
-usage() { sed -n '5,27p'"${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() { sed -n '5,27p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;

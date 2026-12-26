@@ -269,7 +269,12 @@ correction window notes the window it is opened over through it as well.
 
 ### 5.2a The windows of the entries (#289, #296)
 
-- `window_of_this_take()`: `EntryWindow(target_window_id, window_identity(target_window_id))`.
+- `window_of_this_take()`: `EntryWindow(target_window_id, <the identity noted with it>)`.
+- `target_window_id` is a `TargetWindow` (#448): the number, a `str`, with the `window_identity()` that the
+  window had when the recording began. It goes on with the text (`TakeText.target`, `SessionBuffer.target`).
+  `number_was_given_away(window)`: the identity is another one now. `False` when either cannot be read.
+  Then `window_exists()` is `False`. `typewrite` asks after step 1b, and again right before the paste key, or
+  the first typed one: the text goes to the clipboard and `TargetWindowGone` is raised.
 - `window_identity(window)`: `(process, class)`, or `None` when there is no such window or nobody can tell;
   never raises. X11: the process the server knows for the client (XRes), and `WM_CLASS`; Windows:
   `GetWindowThreadProcessId` and the class name. Left open: the same process makes a new window of the same
@@ -310,7 +315,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 3. Dispatch on `input_method`:
    - `clipboard` → §6; its `PasteResult` is returned as is.
    - `pynput` → for each character: press it, release it, then sleep the delay (also after the last
-     character).
+     character). Every 0.25 s it asks again which window is in front, where step 2a did. Another one:
+     nothing more is typed, the whole text goes to the clipboard, and `PasteNotSent('typing-stopped')` is raised,
+     or `TargetWindowGone` when the target is closed. No answer changes nothing.
    - `ydotool` → `run_command(['ydotool', 'type', '--key-delay', D, '--', text])` where `D` is `str(delay * 1000)` — the millisecond value formatted from a float, so a
      delay of `0.005` gives `'5.0'`. `False` (#300): the text goes to the clipboard and
      `PasteNotSent('not-typed')` is raised; part of it may have been typed.

@@ -3594,6 +3594,10 @@ This cannot be undone.</source>
         <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
     </message>
     <message>
+        <source>Another window came to the front, so only a part of the text was typed</source>
+        <translation>另一個視窗跑到最前面，所以文字只打了一部分</translation>
+    </message>
+    <message>
         <source>WhisperNib does not know which window this recording was for, so the text was not pasted</source>
         <translation>不知道這段錄音要貼到哪個視窗，所以沒有貼上文字</translation>
     </message>
@@ -3740,6 +3744,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is in the correction window: paste it from there. The clipboard keeps what was copied</source>
         <translation>文字在修正視窗裡，請從那裡貼上。剪貼簿保留後來複製的內容</translation>
+    </message>
+    <message>
+        <source>Delete the part that was typed, then paste: the whole text is on the clipboard and in the correction window</source>
+        <translation>先刪掉已經打出來的部分，再貼上。完整的文字在剪貼簿和修正視窗裡</translation>
     </message>
     <message>
         <source>Look how much of the old text is left, then press Ctrl+V: the corrected text is on the clipboard</source>

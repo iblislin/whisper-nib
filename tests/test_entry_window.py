@@ -318,7 +318,7 @@ class NothingIsPasted(Case):
         self.dictate(2, 'two', B)
         self.stubborn.add(A)
         self.popup.open_popup()
-        self.rig.sim._type_with_pynput = lambda text, delay: self.pasted.append((self.rig.active, text))
+        self.rig.sim._type_with_pynput = lambda text, delay, window: self.pasted.append((self.rig.active, text))
         for method in ('clipboard', 'pynput'):
             with self.subTest(method=method):
                 self.rig.sim.input_method = method
@@ -333,7 +333,7 @@ class NothingIsPasted(Case):
     def test_nor_is_it_typed_in_a_wayland_session(self):
         # there only the windows of X11 programs have a name, and #353 leaves the session out
         sim, typed = self.rig.sim, []
-        sim.input_method, sim._type_with_pynput = 'pynput', lambda text, delay: typed.append((self.rig.active, text))
+        sim.input_method, sim._type_with_pynput = 'pynput', lambda text, delay, window: typed.append((self.rig.active, text))
         self.rig.active = B
         self.stubborn.add(A)
         self.assertIsInstance(sim.route, input_simulation.X11Route)     # (chosen now: there is no compositor here)

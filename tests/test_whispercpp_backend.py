@@ -14,12 +14,14 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import http.client
 import io
 import json
 import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 import wave
 from email.parser import BytesParser
@@ -34,6 +36,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from wait_support import assert_within, sleep_pump  # noqa: E402
+from whisperwriter import api_watch  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_tokens  # noqa: E402
@@ -745,6 +749,84 @@ class ServerDeath(FakeServerCase):
             b.transcribe(SILENCE)
         self.assertEqual(b.restarts, 0)
         self.assertTrue(b.server.alive())
+
+
+class ClosedUnderARequest(FakeServerCase):
+    """The program ends, or starts again, while the engine works (#448): that is no fault of the GPU, and
+    nothing starts any more."""
+    CARD = {'device_lines': ['ggml_vulkan: 0 = Some Card (driver) | uma: 0 | fp16: 1'],
+            'using': 'Vulkan0'}
+
+    def take(self, b):
+        """transcribe() on a thread of its own; its ending comes into `ended`."""
+        self.seen, ended = [], []
+        b.set_notifier(lambda title, message: self.seen.append(title))
+
+        def run():
+            try:
+                ended.append(b.transcribe(SILENCE))
+            except Exception as error:
+                ended.append(error)
+        thread = threading.Thread(target=run)
+        self.addCleanup(thread.join, 30)
+        thread.start()
+        return thread, ended
+
+    def nothing_came_after(self, b, thread, ended, starts):
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertIsInstance(ended[0], wcpp.WhisperCppError)
+        self.assertIsInstance(ended[0], api_watch.WaitEnded, 'the recorder reports no failure')
+        self.assertEqual(len(self.argvs()), starts)
+        self.assertFalse(b.server.alive())
+        self.assertEqual(self.seen, [])
+
+    def test_the_request_ends_and_no_server_starts(self):
+        busy = os.path.join(self.tmp.name, 'busy')
+        open(busy, 'w').close()
+        b = self.backend(prompt_tokens=7, infer_while=busy, **self.CARD)
+        thread, ended = self.take(b)
+        assert_within(self, self.requests, 'the request to be at the server', pump=sleep_pump)
+        b.close()
+        self.nothing_came_after(b, thread, ended, 1)
+        self.assertFalse(b.cpu_fallback)
+        self.assertNotIn('lost on the GPU', self.server_log_text())
+
+    def test_a_server_that_is_just_starting_again_is_stopped(self):
+        b = self.backend(prompt_tokens=7, die_times=1, **self.CARD)
+        b.opts = self.opts(prompt_tokens=7, die_times=1, loading_s=60, **self.CARD)
+        thread, ended = self.take(b)
+        assert_within(self, lambda: len(self.argvs()) == 2, 'the start after the crash', pump=sleep_pump)
+        b.close()
+        self.nothing_came_after(b, thread, ended, 2)
+
+    def test_a_request_after_the_end_starts_nothing(self):
+        b = self.backend(prompt_tokens=7)
+        b.close()
+        thread, ended = self.take(b)
+        self.nothing_came_after(b, thread, ended, 1)
+
+    def test_control_a_server_that_really_dies_is_started_again(self):
+        b = self.backend(prompt_tokens=7, die_times=1, **self.CARD)
+        thread, ended = self.take(b)
+        thread.join(30)
+        self.assertEqual((ended, len(self.argvs()), b.cpu_fallback), ([' 第一段 第二段'], 2, True))
+
+
+class AnAnswerCutShort(FakeServerCase):
+    def test_a_server_that_dies_in_the_middle_of_its_answer_is_started_again(self):
+        # http.client's own exceptions are no OSError (#448)
+        b = self.backend(prompt_tokens=7)
+        infer, cut = wcpp.WhisperCppServer.infer, [http.client.IncompleteRead(b'ab', 3)]
+
+        def cut_once(server, fields, wav):
+            if cut:
+                server.proc.kill()
+                raise cut.pop()
+            return infer(server, fields, wav)
+        with mock.patch.object(wcpp.WhisperCppServer, 'infer', cut_once):
+            self.assertEqual(b.transcribe(SILENCE), ' 第一段 第二段')
+        self.assertEqual(len(self.argvs()), 2)
 
 
 class Http500OnTheGpu(FakeServerCase):

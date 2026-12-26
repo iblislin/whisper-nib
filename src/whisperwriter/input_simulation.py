@@ -140,6 +140,8 @@ PASTE_NOT_READ = 'paste-not-read'
 PASTE_OVERTAKEN = 'paste-overtaken'
 # Another window than the target is in front, and the target does not come back
 ANOTHER_WINDOW = 'another-window'
+# the same while a text was being typed key by key: a part of it is in the window that it was for (#448)
+TYPING_STOPPED = 'typing-stopped'
 # Nobody knows which window the text is for (NO_WINDOW, #399)
 WINDOW_UNKNOWN = 'window-unknown'
 # While old text was being deleted (#353): the user clicked, or held Ctrl, Alt or the Windows key
@@ -217,8 +219,9 @@ class PasteNotSent(Exception):
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or none could be sent (NO_PASTE_KEY:
     Wayland #49, X11 #300; NOT_TYPED: ydotool, #300); or GNOME's paste permission is not set up
     (PASTE_NOT_SET_UP, #180); or it would have gone somewhere else than meant (ANOTHER_WINDOW, INTERRUPTED,
-    PROGRAM_BUSY, #353), or nobody knows where (WINDOW_UNKNOWN, #399). The text is on the clipboard; error_log reports this as a paste failure with its own
-    code."""
+    PROGRAM_BUSY, #353), or nobody knows where (WINDOW_UNKNOWN, #399). TYPING_STOPPED is the one with keys
+    that went out: a part was typed. The text is on the clipboard; error_log reports this as a paste failure
+    with its own code."""
 
     text_gone = False       # is the text not even on the clipboard
 
@@ -512,8 +515,9 @@ def active_window_id():
 
 def window_exists(window_id):
     """Whether `window_id` (as active_window_id() gave it) is still a window: False for nothing,
-    and for a window that has been closed since (#75). The one platform seam of that check."""
-    if not window_id:
+    and for a window that has been closed since (#75), also when another one has its number now. The one
+    platform seam of that check."""
+    if not window_id or number_was_given_away(window_id):
         return False
     if sys.platform == 'win32':
         return bool(_user32.IsWindow(int(window_id)))
@@ -571,6 +575,24 @@ def window_identity(window_id):
         return _x11_window_identity(number)
     except Exception:
         return None
+
+
+class TargetWindow(str):
+    """A window's number, as active_window_id() gives it, with the window_identity() it had then: the system may
+    give the number to a new window once this one is closed. Whoever only wants the number has a str."""
+
+    def __new__(cls, window_id, identity):
+        made = super().__new__(cls, window_id)
+        made.identity = identity
+        return made
+
+
+def number_was_given_away(window_id):
+    """Is the window of this number another one than the TargetWindow `window_id` was? False when nobody can
+    tell: then, now, or for a plain number."""
+    was = getattr(window_id, 'identity', None)
+    now = None if was is None else window_identity(window_id)
+    return now is not None and now != was
 
 
 def _x11_window_identity(number):
@@ -898,6 +920,10 @@ class X11Route:
         """Right before a key: raise, with the text on the clipboard, unless `target` is in front (#353).
         `again`: ask it to the front once more first. An answer that took X11_LOOK_S may be old by now: it
         counts for none, and nothing else is asked."""
+        if number_was_given_away(target):       # (first: the look has to be the last thing before the key)
+            self.set_selections(text)
+            raise TargetWindowGone(target)
+
         def look():
             begun = time.monotonic()
             front = active_window_id()
@@ -1131,6 +1157,9 @@ class WindowsRoute(X11Route):
         if simulate.take(ANOTHER_WINDOW):       # (the dev switch: any paste, as if Windows had refused)
             self._leave_there(text)
             raise PasteNotSent(ANOTHER_WINDOW)
+        if number_was_given_away(target):
+            self._leave_there(text)
+            raise TargetWindowGone(target)
         if not target or active_window_id() == target:
             return
         there = window_exists(target)
@@ -1945,7 +1974,10 @@ class InputSimulator:
         """
         self.takes += 1
         take = self.takes
-        self.target_window_id = self.target_for(self.route.target())
+        window = self.route.target()
+        if window and window not in self.own_targets:
+            window = TargetWindow(window, window_identity(window))
+        self.target_window_id = self.target_for(window)
         # Windows: text that is typed never takes the clipboard, so nobody is asked for what is there
         if self.input_method == 'clipboard' or not isinstance(self.route, WindowsRoute):
             self.route.recording_started()
@@ -1967,7 +1999,8 @@ class InputSimulator:
 
     def window_of_this_take(self):
         """The EntryWindow of the recording that has just begun (remember_target_window())."""
-        return EntryWindow(self.target_window_id, window_identity(self.target_window_id))
+        window = self.target_window_id
+        return EntryWindow(window, window.identity if isinstance(window, TargetWindow) else window_identity(window))
 
     def take_over(self, take):
         """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
@@ -2045,9 +2078,10 @@ class InputSimulator:
             self.route.set_selections(text)
             raise PasteNotSent(OWN_WINDOW)
         _stop_if_blocked(text, self.route)
-        if only_there is not None and window_identity(target) != only_there.identity:
+        if (number_was_given_away(meant) if only_there is None else
+                window_identity(target) != only_there.identity):
             self.route.set_selections(text)
-            raise TargetWindowGone(target)
+            raise TargetWindowGone(meant)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
@@ -2059,8 +2093,10 @@ class InputSimulator:
             # #353: these type into the window in front, whichever that is
             self.route.activate(window)
             self.route.only_into(window, text, again=False)
+        else:
+            window = None
         if method == 'pynput':
-            self._type_with_pynput(text, delay)
+            self._type_with_pynput(text, delay, window)
         elif method == 'ydotool':
             if not run_command(['ydotool', 'type', '--key-delay', str(delay * 1000), '--', text]):
                 self.route.set_selections(text)
@@ -2073,11 +2109,15 @@ class InputSimulator:
         note = f'input_method is {method}, not clipboard' if replace is not None else None
         return PasteResult(True, 0, note)
 
-    def _type_with_pynput(self, text, delay):
+    def _type_with_pynput(self, text, delay, window):
+        """`window`: the one that has to stay in front, or None when nobody can tell which one is."""
         checked = time.monotonic()
         for char in text:
             if time.monotonic() - checked >= _TYPING_CHECK_S:
                 _stop_if_blocked(text, self.route)      # a long text takes seconds
+                if window and active_window_id() not in (window, None):     # (None: no answer this time)
+                    self.route.set_selections(text)
+                    raise PasteNotSent(TYPING_STOPPED) if window_exists(window) else TargetWindowGone(window)
                 checked = time.monotonic()
             with self._key_lock:
                 if self._ended:

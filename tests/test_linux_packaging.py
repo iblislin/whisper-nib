@@ -451,6 +451,15 @@ class ForkPatches(unittest.TestCase):
         self.assertIn('tools/build-whispercpp-fork.sh', doc)
         self.assertIn('server_path', doc)
 
+    def test_its_help_is_the_text_at_its_top(self):
+        script = os.path.join(REPO, 'tools', 'build-whispercpp-fork.sh')
+        told = subprocess.run(['bash', script, '--help'], capture_output=True, text=True)
+        self.assertEqual((told.returncode, told.stdout), (2, ''))
+        lines = told.stderr.splitlines()
+        self.assertTrue(lines[0].startswith('# Build the fork of whisper.cpp'), lines[:2])
+        self.assertIn('--test-programs', told.stderr)
+        self.assertIn('vad_model_path', lines[-1])
+
     # --- apply_wcpp_patches itself, on a throwaway repository ------------------------------------
 
     GIT = ['git', '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false']

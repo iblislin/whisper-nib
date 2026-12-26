@@ -586,6 +586,9 @@ one exists → `hide()`, `deleteLater()`, attribute set to `None`. Neither → n
 
 ### 11.4 `rebuild_backend()`
 
+0. (#448) Steps 1 and 2 are done with the module's lock `_ENGINE_TURN` held. Under it, first: a recorder
+   that is just being started (`_recorder_starting`, missing → false, §17.1 step 7) or that runs by now puts the
+   rebuild off as §11.3 does, and nothing below is done.
 1. `_backend_reload_pending = False`, `_backend_reloading = True`.
 2. The old engine is detached: `local_model = None` (so until the rebuild is done there is **no
    engine**, and an activation is refused, §17.1).
@@ -978,6 +981,10 @@ In this order; the first rule that applies ends the call:
 7. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
    the recording starts, so the paste target is the window that had focus), its answer (the take's
    number, #180) kept as `_take` (None without a simulator), then `self.start_result_thread()`.
+   (#448) Before that, under `_ENGINE_TURN`: a rebuild that has begun since step 3 → as step 3; another press
+   that is as far as this → return; else `_recorder_starting = True`, so that the engine stays until the recorder
+   has it. Afterwards, also after an exception, it is false again, and a rebuild that was put off meanwhile is asked
+   for on the GUI thread. The lock is held for these assignments only: neither thread waits for the other's work.
 
 ### 17.2 `on_deactivation()` — the chord was released
 

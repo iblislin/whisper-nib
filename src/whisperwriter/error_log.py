@@ -97,6 +97,7 @@ PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no k
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
+TYPING_STOPPED = 'typing-stopped'   # the same in the middle of a text that is typed key by key (#448)
 WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a correction is for (#399, #289)
 INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
@@ -122,7 +123,7 @@ RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upl
 ENGINE_STOOD_STILL = 'engine-stood-still'   # our whisper-server at its start, twice (#340)
 CODES = (ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MARK_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
+         NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, TYPING_STOPPED, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
 # tables below, its words are those of ui.failure_words for the text that the entry keeps.
@@ -191,6 +192,7 @@ _TITLES = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
@@ -253,6 +255,8 @@ _SUMMARIES = {
         'was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another window came to the front, so only a part of the text was typed'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib does not know which window this recording was for, so the text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP(
@@ -352,6 +356,9 @@ _ADVICE = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP(
+        'error_log', 'Delete the part that was typed, then paste: the whole text is on the clipboard and in '
+        'the correction window'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
@@ -443,6 +450,7 @@ _HINTS = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text is in the correction window'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'Check the text; it is on the clipboard'),
@@ -591,7 +599,7 @@ def classify(exc, stage=None):
     for error in chain:
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY, PASTE_KEY_LATE,
                                                      NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN,
-                                                     ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY):
+                                                     ANOTHER_WINDOW, TYPING_STOPPED, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
         return PASTE, CLIPBOARD_NOT_KEPT    # #257

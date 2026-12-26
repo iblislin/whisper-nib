@@ -91,6 +91,7 @@ import wave
 
 import numpy as np
 
+from whisperwriter import api_watch
 from whisperwriter import app_paths
 from whisperwriter import config_models
 from whisperwriter import cpu_threads
@@ -195,6 +196,14 @@ class WhisperCppError(RuntimeError):
 class ServerLost(WhisperCppError):
     """The server ended during a request, and the one restart did not help. The next request starts
     it again, so what was asked can be asked later (#271)."""
+
+
+class EngineClosed(ServerLost, api_watch.WaitEnded):
+    """close() came: the program ends or starts again (#448). Not a failure, and the recorders report
+    none, as for a WaitEnded."""
+
+    def __init__(self):
+        super().__init__('the engine was closed')
 
 
 class ServerDied(WhisperCppError):
@@ -1042,7 +1051,8 @@ class WhisperCppServer:
     # lifecycle
 
     def alive(self):
-        return self.proc is not None and self.proc.poll() is None
+        proc = self.proc        # (read once: stop() takes it away on another thread)
+        return proc is not None and proc.poll() is None
 
     def start(self, abort_if=None):
         """
@@ -1330,6 +1340,7 @@ class WhisperCppBackend:
         self.notify = notify
         self.pending_notices = []
         self.server = None
+        self._closed = False        # close() was called, on whichever thread: no server starts any more
         self.probe = None
         self.prompt_tokens = None
         self.prompt_source = None   # 'none' | 'local' | 'server probe', see _count_prompt
@@ -1414,6 +1425,7 @@ class WhisperCppBackend:
         self._first_take = True
         if self.server is not None:
             self.server.stop()
+        self._end_if_closed()
         server = self._factory(dict(self.opts, model_path=model, stream_adapter=adapter,
                                     use_gpu=use_gpu, flash_attn=flash_attn),
                                server_log=self.server_log)
@@ -1421,8 +1433,20 @@ class WhisperCppBackend:
         reporter = load_progress.current()
         if reporter is not None:
             server.line_hook = reporter.line
-        server.start(abort_if=abort_if)
+        try:
+            # (a close() that comes before the process is there finds nothing to stop: so it is asked here)
+            server.start(abort_if=lambda srv: self._closed or (abort_if is not None and abort_if(srv)))
+        except Exception as error:
+            self._end_if_closed(error)
+            raise
+        if self._closed:
+            server.stop()
+            raise EngineClosed()
         return server
+
+    def _end_if_closed(self, cause=None):
+        if self._closed:
+            raise EngineClosed() from cause
 
     def _stream_key(self):
         return tuple(self.opts.get(k) for k in ('model_path', 'stream_adapter', 'stream_fallback'))
@@ -1691,6 +1715,7 @@ class WhisperCppBackend:
             last = False        # whether one more loss of the server fails the request
             before = None       # _gpu_state() at an HTTP 500 that nobody has explained yet
             while True:
+                self._end_if_closed()
                 try:
                     if not self.server.alive():
                         raise ConnectionError(f'whisper-server is not running (exit code '
@@ -1722,6 +1747,7 @@ class WhisperCppBackend:
                                           f'in {time.monotonic() - t0:.2f} s on {self.vendor}')
                     return result
                 except urllib.error.HTTPError as e:
+                    self._end_if_closed(e)
                     # the server's own fixed words or an exception's, never text of the take
                     words = ' '.join(e.read()[:200].decode('utf-8', 'replace').split())
                     said = f'HTTP {e.code} ({words})'
@@ -1739,7 +1765,8 @@ class WhisperCppBackend:
                     if before is not None:
                         self._give_gpu_back(n, before)
                     raise WhisperCppError(f'whisper-server answered {said}') from e
-                except (urllib.error.URLError, ConnectionError, OSError) as e:
+                except (OSError, http.client.HTTPException) as e:     # (the second: in the middle of its answer)
+                    self._end_if_closed(e)
                     if last:
                         self._event(f'request {n}: failed again after the restart ({e})')
                         if before is not None:      # it stays on the CPU
@@ -1769,6 +1796,8 @@ class WhisperCppBackend:
                     'restarting it without the preview for this session')
         try:
             self._start()
+        except EngineClosed:
+            raise
         except WhisperCppError as e:
             self.preview = self._lost_with_preview
             self._event(f'request {n}: restart without the live preview failed: {e}')
@@ -1783,6 +1812,7 @@ class WhisperCppBackend:
         """The CPU could not do the take that the GPU answered with HTTP 500 either: start the
         server that was there before, the preview included. When that fails the next request finds no
         server and goes the usual way."""
+        self._end_if_closed()
         self._request_at_fault = True
         self.cpu_fallback = False
         self._settled, self._lost_with_preview, self.preview, self.device_name, self.vendor = before
@@ -1792,6 +1822,8 @@ class WhisperCppBackend:
         self.restarts += 1
         try:
             self._start()
+        except EngineClosed:
+            raise
         except WhisperCppError as e:
             self._event(f'request {n}: the server on the GPU did not start again: {e}')
 
@@ -1809,6 +1841,8 @@ class WhisperCppBackend:
             self._event(f'request {n}: server unavailable ({error}); restarting it once')
         try:
             self._start()
+        except EngineClosed:
+            raise
         except WhisperCppError as e:
             self._event(f'request {n}: restart failed: {e}')
             self._notice(failed_title(), failed_message(self.log_dir))
@@ -1817,6 +1851,9 @@ class WhisperCppBackend:
             self._notice(NOTICE_TITLE, cpu_fallback_message(self.log_dir))
 
     def close(self):
+        """For good, on any thread and without waiting for a request: one that runs ends with EngineClosed.
+        Who wants an engine again makes a new one (main._build_engine)."""
+        self._closed = True         # (first: the request sees its server go)
         if self.server is not None:
             self.server.stop()
             models.note_server_device(False)
