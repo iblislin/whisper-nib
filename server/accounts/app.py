@@ -173,6 +173,10 @@ def static_files(root=STATIC):
     return found
 
 
+class _RuleChanged(Exception):
+    """The rule for new keys no longer allows what was asked for, found while writing."""
+
+
 class Raw(str):
     """Markup that is already safe: the output of render(). Everything else is escaped."""
 
@@ -376,7 +380,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     signer = _signer(settings)
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
     # before anything acts on an owner: the re-check would take stored tokens to the new address
-    issuers_mod.check(store.path, providers)
+    issuers_mod.check(store.path, providers, record=False)
     ledger = accounting_mod.Accounting.from_settings(settings, clock=clock)
     admins = Admins(settings.key_db, clock=clock)
     policies = key_ends.PolicyStore(settings.key_db)
@@ -551,6 +555,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def need_admin(user):
         if not admins.is_admin(*user):
             raise HTTPException(status_code=403)
+
+    def still_admin(session, user):
+        """need_admin() again, for inside the transaction that writes: the role and the access of
+        the session may have ended since the request was let in."""
+        def check(db):
+            if not admins.is_admin_in(db, *user) or not keys_mod.access_holds(
+                    db, user, session['user'].get('g', 0), clock()):
+                raise HTTPException(status_code=403)
+        return check
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request, exc):
@@ -917,15 +930,21 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         try:
             key = store.issue(result.owner, (KEY_NAME_PREFIX + result.device_name)[:MAX_NAME],
                               expires=clock() + days * 86400,
-                              max_active=settings.max_keys_per_user)
+                              max_active=settings.max_keys_per_user,
+                              # one write: a crash in between left a key that nobody had seen
+                              attach=lambda key_id, db: codes.attach_key(result.code_hash, key_id, db))
         except keys_mod.KeyLimitError:
             log.info('app token result=key_limit')
             return invalid
+        except keys_mod.OwnerChangedError:
+            log.info('app token result=access_ended_or_reused')
+            return invalid
         record = store.lookup(key, include_suspended=True)
-        if record is None or not codes.attach_key(result.code_hash, record.id):
-            # the owner's access ended meanwhile, before or after the key was made, or the code
-            # was presented a second time. Nobody has seen the key: revoke it, also when the
-            # owner is only suspended
+        if record is None or record.status(clock()) != 'active' \
+                or not codes.attach_key(result.code_hash, record.id):
+            # the owner's access ended, or the code was presented a second time, right after the
+            # key was made. Nobody has seen the key: revoke it, also when the owner is only
+            # suspended
             log.info('app token result=access_ended_or_reused')
             if record is not None:
                 store.revoke(record.id)
@@ -1021,13 +1040,17 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         return key_ends.zone_or_default(request.cookies.get(ZONE_COOKIE))
 
     def has_calendar(record):
-        return record.expires is not None and record.status(clock()) in REVOCABLE
+        return record.expires is not None and record.expires <= keys_mod.MAX_EXPIRES \
+            and record.status(clock()) in REVOCABLE
 
-    def calendar_button(record, style):
+    def calendar_button(record, style, zone):
         """The link that downloads the end of a key as a calendar file; nothing for a key that has
-        no end or works no more. `download` keeps the page where it is, whatever the answer is: the
-        page may be the one that shows a new key."""
-        return render('calendar_button.html', href='/keys/%d/calendar' % record.id,
+        no end or works no more. The link names `zone`, the one the page shows its dates in, so the
+        file has the page's day also when the browser keeps or sends no zone cookie. `download`
+        keeps the page where it is, whatever the answer is: the page may be the one that shows a new
+        key."""
+        href = '/keys/%d/calendar?%s' % (record.id, urlencode({'zone': zone}))
+        return render('calendar_button.html', href=href,
                       style=style) if has_calendar(record) else Raw('')
 
     def keys_page(session, user, zone, notice=Raw(''), status=200, switch=True, form=None):
@@ -1038,15 +1061,19 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         now = clock()
         rows, in_calendar = [], False
         for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
-            action = calendar_button(record, 'ui compact button')
+            action = calendar_button(record, 'ui compact button', zone)
             in_calendar = in_calendar or bool(action)
             if record.status(now) in REVOCABLE:
                 action = Raw(action + render(
                     'post_button.html', action='/keys/%d/revoke' % record.id,
                     csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON))
             created = key_ends.local(record.created, zone).strftime('%Y-%m-%d %H:%M')
-            expires = _('Never') if record.expires is None else \
-                key_ends.local(record.expires, zone).date().isoformat()
+            if record.expires is None:
+                expires = _('Never')
+            elif record.expires > keys_mod.MAX_EXPIRES:     # an older keyctl took any number
+                expires = _('After the year 9999')
+            else:
+                expires = key_ends.local(record.expires, zone).date().isoformat()
             rows.append(render('key_row.html', name=record.name, prefix=record.display_prefix,
                                created=created, expires=expires,
                                status=_status_label(record.status(now)), action=action))
@@ -1080,11 +1107,12 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def error_notice(text):
         return Raw('<div class="ui negative message"><p>%s</p></div>' % html.escape(text))
 
-    def parse_end(end, end_date, zone):
+    def parse_end(end, end_date, zone, policy=None):
         """(expires, problem) of the form's three fields: the time the key ends, or None for a key
         without an end, or a reason. This is where the limit is enforced; nothing the page
-        offered is taken for granted. A key without an end is only ever made by asking for it."""
-        policy = key_policy()
+        offered is taken for granted. A key without an end is only ever made by asking for it.
+        `policy`: the rule to judge by, when the caller has read it already."""
+        policy = policy or key_policy()
         if end == 'never':
             return None, None if policy.allow_never else \
                 _('This server does not allow keys without an end.')
@@ -1102,7 +1130,9 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         else:
             day = today + timedelta(days=int(end))
         if not today <= day <= last or key_ends.last_second(day, zone) <= now:
-            return None, _('The last day must be from {first} to {last}.').format(first=today,
+            # in today's last second the first day that can still be chosen is tomorrow
+            first = today if key_ends.last_second(today, zone) > now else today + timedelta(days=1)
+            return None, _('The last day must be from {first} to {last}.').format(first=first,
                                                                                   last=last)
         return key_ends.last_second(day, zone), None
 
@@ -1126,11 +1156,25 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         expires, problem = parse_end(end, end_date, zone)
         if problem:
             return keys_page(session, user, shown, error_notice(problem), 400, form=form)
+
+        def day_is_over():      # the chosen day ended while this request ran: say what may be chosen
+            return keys_page(session, user, shown,
+                             error_notice(parse_end(end, end_date, zone)[1]), 400, form=form)
+
+        def rule_still_allows(db):      # an administrator may have changed it since parse_end()
+            rule = key_ends.configured(settings.max_key_days) or policies.read(db)
+            problem = parse_end(end, end_date, zone, rule)[1]
+            if problem:
+                raise _RuleChanged(problem)
         try:      # the count and the insert are one transaction: concurrent posts cannot all pass
             key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user,
-                              generation=session['user'].get('g', 0))
+                              generation=session['user'].get('g', 0), check=rule_still_allows)
+        except _RuleChanged as err:
+            return keys_page(session, user, shown, error_notice(str(err)), 400, form=form)
         except keys_mod.OwnerChangedError:      # their access ended while this request ran
             raise HTTPException(status_code=303, headers={'Location': '/'})
+        except keys_mod.KeyExpiredError:
+            return day_is_over()
         except keys_mod.KeyLimitError:
             return keys_page(session, user, shown, error_notice(
                 _('You already hold the most active keys allowed ({max}); revoke one first.')
@@ -1139,21 +1183,23 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         if record is None or record.status(clock()) != 'active':        # ... or just after it
             if record is not None:
                 store.revoke(record.id)         # nobody has seen it, so nobody could use it later
+            elif expires is not None and expires <= clock():    # lookup() leaves such a key out
+                return day_is_over()
             raise HTTPException(status_code=303, headers={'Location': '/'})
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         ends = _('It has no end.') if expires is None else _('Its last day is {day}.').format(
             day=key_ends.local(expires, shown).date())
         notice = render('new_key.html', name=name, key=key, ends=ends,
-                        calendar=calendar_button(record, 'ui button'))
+                        calendar=calendar_button(record, 'ui button', shown))
         # no language switch here: following it would lose the key that is shown only now
         response = keys_page(session, user, shown, notice, switch=False)
         response.set_cookie(ZONE_COOKIE, shown, max_age=LANG_COOKIE_AGE_S, httponly=True,
                             secure=True, samesite='lax', path='/')
         return response
 
-    def revoke(actor, record, **detail):
+    def revoke(actor, record, check=None, **detail):
         if record.revoked is None:      # revoking twice keeps the first time, and one audit row
-            store.revoke(record.id)
+            store.revoke(record.id, check=check)
             audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix,
                   **detail)
 
@@ -1165,18 +1211,21 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
 
     @app.get('/keys/{key_id}/calendar')
     def key_calendar_file(key_id: str, request: Request):
-        """The dates are those of the list: in the person's remembered time zone. Only the owner
-        gets the file, an administrator does not either: it is for the owner's calendar."""
+        """The dates are those of the page whose link was followed: it names its time zone. An
+        address without a zone of the list counts as the list page does. Only the owner gets the
+        file, an administrator does not either: it is for the owner's calendar."""
         session, user = need_user(request)
         record = key_by_id(key_id)
         if record is None or (record.owner_provider, record.owner_subject) != user \
                 or not has_calendar(record):
             raise HTTPException(status_code=404)
-        zone, now = zone_of(request), clock()
+        asked = request.query_params.get('zone')
+        zone, now = asked if asked in key_ends.zones() else zone_of(request), clock()
         last_day = key_ends.local(record.expires, zone).date()
         # the file's name holds the date only: nothing a person typed goes into a header
         return Response(
-            key_calendar.key_events(record, last_day, key_ends.local(now, zone).date(), now, public),
+            key_calendar.key_events(record, last_day, key_ends.local(now, zone).date(), now, public,
+                                    key_ends.zone_label(zone, record.expires)),
             headers={'Content-Type': key_calendar.CONTENT_TYPE, 'Content-Disposition':
                      'attachment; filename="whispernib-key-%s.ics"' % last_day.isoformat()})
 
@@ -1215,14 +1264,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         need_csrf(session, csrf)
         if key_policy().fixed:          # the page offers no button then
             raise HTTPException(status_code=403)
-        days = int(max_days) if re.fullmatch(r'[0-9]{1,4}', max_days.strip()) else 0
+        # no strip(): it takes off control characters that int() refuses; a number field sends none
+        days = int(max_days) if re.fullmatch(r'[0-9]{1,4}', max_days) else 0
         if not 1 <= days <= key_ends.MAX_DAYS or allow_never not in ('yes', 'no'):
             return admin_page(session, error_notice(
                 _('The longest lifetime must be a whole number of days from 1 to {max}.').format(
                     max=key_ends.MAX_DAYS)), 400)
         new = key_ends.KeyPolicy(days, allow_never == 'yes')
         try:
-            old = policies.set(new, user)
+            old = policies.set(new, user, check=still_admin(session, user))
         except key_ends.NotAdminError:          # removed since need_admin() looked
             raise HTTPException(status_code=403)
         if new != old:
@@ -1274,9 +1324,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         record = key_by_id(key_id)
         if record is None:
             raise HTTPException(status_code=404)
-        revoke(_label(*user), record)
+        revoke(_label(*user), record, check=still_admin(session, user))
         return RedirectResponse('/admin', status_code=303)
 
+    issuers_mod.check(store.path, providers, record=True)       # nothing of the start can fail any more
     return app
 
 

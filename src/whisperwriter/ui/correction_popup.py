@@ -54,7 +54,7 @@ from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
-from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, NO_WINDOW, active_window_id
+from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
 from whisperwriter.ui import theme
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.wayland.session import is_wayland
@@ -264,7 +264,8 @@ class CorrectionPopup(QWidget):
         self._save_timer.setInterval(SAVE_POSITION_DELAY_MS)
         self._save_timer.timeout.connect(self._save_position)
         self._prev = None
-        self._from_tray = False         # see _target()
+        self._from_tray = False         # see _submitted()
+        self._newest_then = ''          # the newest entry when `_prev` was set ('': there was none)
         # What to note for the window that has the focus: main.py gives the simulator's target_for,
         # which knows the windows that no text may go to (#254).
         self.target_for = lambda window: window
@@ -543,6 +544,7 @@ class CorrectionPopup(QWidget):
         self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
         # Read fresh on every open, so a new label shows; both views follow the state.
         self.state.reload()
+        self._newest_then = self._newest_wav()
         self.panel.show_history(select_newest=True)
 
         # Fit the screen it is about to appear on: where it was last put, else the pointer's.
@@ -572,8 +574,11 @@ class CorrectionPopup(QWidget):
             # The window the user is in right now is where the next paste should go.
             if prev:
                 self._prev = self.target_for(prev)
-                self._from_tray = False
+                self._from_tray, self._newest_then = False, self._newest_wav()
             self._take_focus()
+
+    def _newest_wav(self):
+        return self._entries[0][0] if self._entries else ''
 
     def _take_focus(self):
         if self.isMinimized():      # "show desktop" can do that although there is no button for it
@@ -663,16 +668,6 @@ class CorrectionPopup(QWidget):
     def submit(self, verified=False):
         self.panel.submit(verified)
 
-    def _target(self, submission):
-        """The window `submission` goes to: the one the popup was opened for. Opened from the tray, that is
-        the window of the newest dictation, and a text that came late (#296) is not of it: it goes to its own
-        window, or to none (NO_WINDOW) when nobody knows that one."""
-        if self._from_tray:
-            place = self.state.late_place(self.state.entries[submission.row][0], submission.session_id)
-            if place is not None:
-                return place.get('window') or NO_WINDOW
-        return self._prev
-
     def _submitted(self, text, submission):
         """The panel recorded the label: the paste goes out after a short delay. The popup is
         NOT closed: the paste moves keyboard focus to the target window and the popup stays on
@@ -680,7 +675,11 @@ class CorrectionPopup(QWidget):
 
         Not so in a Wayland session (#141): a program cannot give the focus to a Wayland window,
         so the popup hides and the desktop gives it back to the window that had it before."""
-        target = self._target(submission)
+        target = self._prev
+        # #289, #296: nobody chose `_prev` for this entry when the popup was opened from the tray, or before the
+        # entry was there (names are times). The paste goes into the window it was dictated in then.
+        if submission is not None and submission.wav is not None:
+            submission = submission._replace(unrelated=self._from_tray or submission.wav > self._newest_then)
         self.pastes_pending += 1
 
         def paste():

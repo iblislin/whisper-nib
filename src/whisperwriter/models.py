@@ -18,8 +18,9 @@ install is replaced. Everything about where a model lives and how it gets there 
   models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
   yet"), never an error (`model_missing()` is the question the app asks);
 - `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r7.1 is
-  the newest and recommended, r6, r4 and r3.2 stay listed as older) through the GitHub API, in the order of
-  MODEL_ASSETS, with their size, a short description and the SHA256SUMS.txt of their own release;
+  recommended, r8.1 stands beside it as another choice, r6, r4 and r3.2 stay listed as older)
+  through the GitHub API, in the order of MODEL_ASSETS, with their size, a short description and
+  the SHA256SUMS.txt of their own release;
 - `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
   and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
   digests are cached by (path, size, mtime), and the caller runs it on a worker thread; since
@@ -66,15 +67,22 @@ APP_VARIANT = 'app'                             # the app-only MSI's name in fil
 
 # --- the rounds of the model (#78) -----------------------------------------------------------------
 # Every round of whisper-turbo-zhtw is its own GitHub release with its own SHA256SUMS.txt and its own
-# file names; several are listed at once, the newest first and the only one recommended. A round
+# file names; several are listed at once, the recommended one first. A round
 # is never removed from here (an installed copy, a tag and a file name stay recognised for ever,
 # docs/model-rename-design.md): a new round is one new entry at the front of ROUNDS and one new
 # block of MODEL_ASSETS, and the older ones become "older" by position alone.
+#
+# A round may also be offered BESIDE the recommended one (#293: r8.1, better with a word list, but it
+# missed two limits of its own rule). It stands after the recommended round and is named in BESIDE: it
+# has a group of its own in the list, is never recommended, bundled, announced or taken by itself while
+# the recommended round is on the disk, and whoever uses it is not told of a "newer" one.
 ModelRound = collections.namedtuple('ModelRound', 'key name tag card')
 CARD_BASE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
 ROUNDS = (
     ModelRound('r7.1', 'whisper-turbo-zhtw r7.1', 'models-whisper-turbo-zhtw-r7.1',
                CARD_BASE + 'whisper-turbo-zhtw-r7.1.md'),
+    ModelRound('r8.1', 'whisper-turbo-zhtw r8.1', 'models-whisper-turbo-zhtw-r8.1',
+               CARD_BASE + 'whisper-turbo-zhtw-r8.1.md'),
     ModelRound('r6', 'whisper-turbo-zhtw r6', 'models-whisper-turbo-zhtw-r6',
                CARD_BASE + 'whisper-turbo-zhtw-r6.md'),
     ModelRound('r4', 'whisper-turbo-zhtw r4', 'models-whisper-turbo-zhtw-r4',
@@ -83,7 +91,8 @@ ROUNDS = (
                CARD_BASE + 'whisper-turbo-zhtw-r3.2.md'),
 )
 LEGACY_ROUND = 'r3.2'           # the round that went by the names of LEGACY_* below
-NEWEST = ROUNDS[0]
+BESIDE = ('r8.1',)              # offered as another choice, see above
+NEWEST = ROUNDS[0]              # the newest RECOMMENDED round
 MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundles and CI fetches
 
 # key: the row's identity (the first round predates the scheme and keeps its bare variant, 'q8_0';
@@ -94,6 +103,9 @@ MODEL_ASSETS = (
     # for computers without a graphics card (#272); a release that lacks it lists the others
     ModelAsset('r7.1-q6_k', 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin', False, 'r7.1', 'q6_k'),
     ModelAsset('r7.1-f16', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin', False, 'r7.1', 'f16'),
+    ModelAsset('r8.1-q8_0', 'ggml-whisper-turbo-zhtw-r8.1-q8_0.bin', False, 'r8.1', 'q8_0'),
+    ModelAsset('r8.1-q6_k', 'ggml-whisper-turbo-zhtw-r8.1-q6_k.bin', False, 'r8.1', 'q6_k'),
+    ModelAsset('r8.1-f16', 'ggml-whisper-turbo-zhtw-r8.1-f16.bin', False, 'r8.1', 'f16'),
     ModelAsset('r6-q8_0', 'ggml-whisper-turbo-zhtw-r6-q8_0.bin', False, 'r6', 'q8_0'),
     ModelAsset('r6-f16', 'ggml-whisper-turbo-zhtw-r6-f16.bin', False, 'r6', 'f16'),
     ModelAsset('r4-q8_0', 'ggml-whisper-turbo-zhtw-r4-q8_0.bin', False, 'r4', 'q8_0'),
@@ -196,6 +208,11 @@ def round_of(spec):
 
 def is_newest(spec):
     return spec.round == NEWEST.key
+
+
+def is_beside(spec):
+    """Whether the file is of a round that is offered beside the recommended one (BESIDE)."""
+    return spec.round in BESIDE
 
 
 def assets_of(round_key):
@@ -511,6 +528,11 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums pa
         """The sentence about this file; the arguments are `recommended_asset`'s, which decides
         whether it starts with "Recommended"."""
         from whisperwriter.i18n import translate
+        if is_beside(self.spec):
+            return translate('models', 'For people who keep a word list: finds the listed names more '
+                                       'often, but may write a listed word that only sounds the '
+                                       'same. Without a word list, stay with {newest}').format(
+                newest=NEWEST.key)
         if not is_newest(self.spec):
             return translate('models', 'An older round; {newest} is the newer one').format(
                 newest=NEWEST.key)

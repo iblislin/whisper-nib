@@ -721,6 +721,11 @@ class PopupIntegrationTests(unittest.TestCase):
         self.popup.paste_requested.connect(
             lambda text, target: paste_correction(
                 self.rig.sim, text, target, self.popup.submission, True, self.rig.announce))
+        identity = mock.patch.object(input_simulation, 'window_identity', lambda window: (1, 'editor'))
+        identity.start()
+        self.addCleanup(identity.stop)
+        for wav, _text in cp.read_recent():     # each was dictated into the one window (#289)
+            self.rig.sim.entry_windows.note(wav, window=input_simulation.EntryWindow('111', (1, 'editor')))
         self.rig.dictate(NEWEST)
 
     def tearDown(self):

@@ -1467,8 +1467,10 @@ class StatusFactsSpec(Base):
                                       'last_output_tokens', 'last_api_timing', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
                                       'engine_failure', 'path_problems',
-                                      'preview_problem'})       # #208
+                                      'preview_problem',        # #208
+                                      'device_question'})       # #307
         self.assertEqual(facts['preview_problem'], '')          # the preview is off
+        self.assertIsNone(facts['device_question'])             # nothing was measured
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
         self.assertIsNone(facts['engine_failure'])      # #62: only after a failed build
 

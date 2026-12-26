@@ -17,6 +17,16 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 - A click on the taskbar or on the correction window does not count as a move, and Alt+Tab does not. A click on another window does. With a touch screen, use Win+Q.
 - On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
 
+To correct an older dictation, select it in the list, change the text and press Enter. The text goes into the window of that dictation.
+
+Sometimes the program pastes nothing:
+
+- The window is closed, or it does not come to the front.
+- The dictation is from before the last start of WhisperNib. This is also true for the last dictation.
+- On Linux with Wayland, the program possibly does not know the window.
+
+Then the text is on the clipboard, and the program tells you. Press Ctrl+V where you want the text.
+
 | Key | What it does |
 |---|---|
 | Enter | Pastes the corrected text. The old text stays |

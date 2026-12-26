@@ -77,6 +77,7 @@ class Case(unittest.TestCase):
                 mock.patch.object(cp, 'active_window_id', lambda: WINDOW),
                 mock.patch.object(cpn, 'history_length', lambda: self.limit),
                 mock.patch.object(input_simulation, 'window_exists', lambda window: True),
+                mock.patch.object(input_simulation, 'window_identity', lambda window: (1, 'editor')),
                 mock.patch.object(error_log, 'report',
                                   lambda error, stage=None: self.reported.append((error, stage)))):
             patch.start()
@@ -113,6 +114,9 @@ class Case(unittest.TestCase):
                 open(os.path.join(self.tmp, 'sessions.tsv'), 'a', encoding='utf-8') as sessions:
             for number, text in zip(numbers or range(1, len(texts) + 1), texts):
                 index.write(f'{wav(number, minute)}\t1.50\t{text}\n')
+                # (#289: recorded with WINDOW in front)
+                self.rig.sim.entry_windows.note(
+                    wav(number, minute), window=input_simulation.EntryWindow(WINDOW, (1, 'editor')))
                 if sid:
                     sessions.write(f'{wav(number, minute)}\t{sid}\t{number}\t\n')
 

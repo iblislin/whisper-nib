@@ -41,7 +41,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
 
       - name: Set up the job
         uses: ./.github/actions/test-env
@@ -71,6 +70,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The only job with the README's pictures (Git LFS), with the cache of tests.yml, which says why (#408).
   timing:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -79,12 +79,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          lfs: true
+
+      - name: Name the pictures
+        id: pictures
+        run: |
+          set -o pipefail
+          git lfs ls-files --long | cut -d' ' -f1 | sort > "$RUNNER_TEMP/lfs-ids"
+          test -s "$RUNNER_TEMP/lfs-ids"
+          echo "ids=$(sha256sum "$RUNNER_TEMP/lfs-ids" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pictures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs/objects
+          key: lfs-pictures-v1-${{ steps.pictures.outputs.ids }}
+
+      - name: Put the pictures in place of their pointers
+        run: |
+          echo "from the cache: $(find .git/lfs/objects -type f 2>/dev/null | wc -l) of $(wc -l < "$RUNNER_TEMP/lfs-ids")"
+          git lfs install --local
+          git lfs pull
 
       - name: Set up the job
         uses: ./.github/actions/test-env
 
-      - name: Run the modules that measure time and record
+      - name: Run the modules that read the pictures, then those that measure time, and record
         run: |
           set -o pipefail
           xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \

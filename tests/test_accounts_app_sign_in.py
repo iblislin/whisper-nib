@@ -623,6 +623,16 @@ class TokenTest(TokenCase):
         key = self.key_of(self.token(self.get_code()))
         self.assertEqual(self.store.lookup(key).role, 'user')
 
+    def test_the_program_ends_before_the_code_knows_its_key(self):
+        # #370: such a key counted against the owner's limit, and nobody had ever seen it
+        class Ended(Exception):
+            """Nothing cleans up after it, as after a process that has gone."""
+        code = self.get_code()
+        with mock.patch.object(app_codes.AppCodes, 'attach_key', side_effect=Ended), \
+                self.assertRaises(Ended):
+            self.token(code)
+        self.assertEqual(self.store.list(), [])
+
 
 class TokenRefusalTest(TokenCase):
     def assertInvalid(self, response, what=''):
@@ -683,6 +693,22 @@ class TokenRefusalTest(TokenCase):
         with mock.patch.object(store_class, 'issue', presented_again_first):
             first = self.token(code)
         self.assertEqual(len(second), 1)
+        self.assertInvalid(second[0])
+        self.assertInvalid(first)
+        self.assertEqual(self.store.list(), [])
+
+    def test_a_reuse_right_after_the_key_is_made_leaves_no_working_key(self):
+        code = self.get_code()
+        second_client, second = self.browser(), []
+        store_class = accounts_app.keys_mod.KeyStore
+        real = store_class.issue
+
+        def presented_again_after(store, *args, **kwargs):
+            key = real(store, *args, **kwargs)
+            second.append(self.token(code, client=second_client))
+            return key
+        with mock.patch.object(store_class, 'issue', presented_again_after):
+            first = self.token(code)
         self.assertInvalid(second[0])
         self.assertInvalid(first)
         self.assertEqual([k.status(self.clock()) for k in self.store.list()], ['revoked'])

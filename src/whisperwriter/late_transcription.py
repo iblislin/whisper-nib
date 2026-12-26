@@ -62,19 +62,23 @@ class LateTranscriber:
         deletion has begun and could not be finished: it is still in the list)."""
         self._engine = engine
         self._thread = None
+        self._reported = threading.Event()      # the thread has done its work, and at most still ends
         self._turns = _Turns(unavailable)
         self._relay = WorkerRelay()
         self._relay.ready.connect(lambda told: answer(*told))
 
     def running(self):
-        return self._thread is not None and self._thread.is_alive()
+        """Not true any more once the answer is on its way: the window offers the next one at the answer, and the
+        thread can still be ending then."""
+        return self._thread is not None and self._thread.is_alive() and not self._reported.is_set()
 
     def start(self, wav):
         """False when one is being worked on, or the program ends."""
         if self.running() or self._turns.ends.is_set():
             return False
+        self._reported = threading.Event()
         self._thread = threading.Thread(target=_work, name='late-transcription', daemon=True, args=(
-            wav, self._engine, self._turns, self._relay))
+            wav, self._engine, self._turns, self._relay, self._reported))
         self._thread.start()
         return True
 
@@ -85,9 +89,10 @@ class LateTranscriber:
     def end(self, wait_s):
         """The program ends: whether the thread has ended within `wait_s` seconds."""
         self._turns.end()
-        if self._thread is not None:
-            self._thread.join(wait_s)
-        return not self.running()
+        if self._thread is None:
+            return True
+        self._thread.join(wait_s)
+        return not self._thread.is_alive()
 
 
 def _text_of(wav, engine, turns):
@@ -101,7 +106,7 @@ def _text_of(wav, engine, turns):
             # it made way for a dictation, and waits for its turn again
 
 
-def _work(wav, engine, turns, relay):
+def _work(wav, engine, turns, relay, reported):
     folder = transcription.recordings_dir()
     try:
         text = _text_of(wav, engine, turns)
@@ -117,4 +122,5 @@ def _work(wav, engine, turns, relay):
         unfinished.mark_failed(folder, wav, reason=unfinished.reason_of(error))
         outcome = FAILED
     if not turns.ends.is_set():
+        reported.set()              # before the answer: whoever gets it may start the next one
         relay.deliver((wav, outcome))

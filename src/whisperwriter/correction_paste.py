@@ -10,7 +10,7 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            INTERRUPTED, PasteOvertaken, ReplaceRequest)
+                                            INTERRUPTED, NO_WINDOW, PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
@@ -27,7 +27,8 @@ class ReplaceRefused(Exception):
 def paste_correction(simulator, text, target, submission, add_trailing_space, announce,
                      report=None):
     """
-    Insert corrected `text` into window `target`.
+    Insert corrected `text` into window `target`, or into the one that its entry was dictated in (_window_for,
+    #289). When that one is closed, does not come to the front, or is not known, nothing is pasted.
 
     submission: the popup's Submission, or None. One of a whole continuous recording (#321, its
         `session_id` is set) has its spaces already, those of its segments, and may replace the last
@@ -49,13 +50,15 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     With the exact replacement on (#85) the text is looked for in its field first; the BackSpaces are
     what is left when nothing is known about it.
 
-    PasteNotSent goes on to the caller, which tells the user as it does for a dictation.
+    PasteNotSent and TargetWindowGone go on to the caller, which tells the user as it does for a dictation; the
+    text is on the clipboard then.
     """
     session = None if submission is None else submission.session_id
     space = ' ' if add_trailing_space and session is None else ''
     text += space
+    target, own = _window_for(simulator, text, submission, target)
     # (not through target_window_id: that is the window of a dictation that may be under way)
-    typewrite = functools.partial(simulator.typewrite, target=target)
+    typewrite = functools.partial(simulator.typewrite, target=target, **({} if own is None else {'only_there': own}))
 
     last = simulator.last_paste
 
@@ -146,6 +149,27 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     else:
         announce('plain', translate('correction_paste',
                                     'nothing was pasted (the paste keystroke failed)'))
+
+
+def _window_for(simulator, text, submission, target):
+    """(the window this correction goes into, its EntryWindow or None) (#289).
+
+    `target` is what the correction window was opened for: the window in front, which the user means for the
+    entry on top. An older entry stands in another window, and to an `unrelated` one `target` was not meant for:
+    their text goes into the window that the entry was dictated in."""
+    if submission is None or submission.wav is None or not text.strip():     # (blank: typewrite() skips it)
+        return target, None
+    windows = simulator.entry_windows
+    own = windows.get(submission.wav)
+    if own is None:                     # from before the start of the program
+        return NO_WINDOW, None
+    named = own.identity is not None
+    if windows.is_on_top(submission.wav) and not submission.unrelated and (not named or own.window != target):
+        return target, None
+    if named:
+        return own.window, own
+    # The desktop did not name it. The newest text went into whatever was in front, and so does its correction.
+    return (target if windows.is_newest(submission.wav) else NO_WINDOW), None
 
 
 def _deleted_only(count, error):

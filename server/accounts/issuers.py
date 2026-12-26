@@ -28,9 +28,11 @@ def _same(a, b):
     return a is not None and a.rstrip('/') == b.rstrip('/')
 
 
-def check(path, providers):
-    """Compare `providers` ({id: Provider}) with what the database at `path` remembers and record
-    what is new. KeyConfigError, recording nothing, for an id that now means another service."""
+def check(path, providers, record):
+    """Compare `providers` ({id: Provider}) with what the database at `path` remembers, and with
+    `record` write down what is new. KeyConfigError, recording nothing, for an id that now means
+    another service. The service asks before it does anything, and records only when its start is
+    through (#370): the wrong address of a start that failed must not make the right one refused."""
     with closing(keys.connect(path)) as db, db:
         db.executescript(_SCHEMA)
         db.execute('BEGIN IMMEDIATE')
@@ -46,5 +48,6 @@ def check(path, providers):
                     'same service at a new address, with the same ids, add `previous_issuer_url: '
                     '%s` to the provider.'
                     % (provider.id, provider.issuer_url, row[0], row[0]))
-            db.execute('INSERT OR REPLACE INTO provider_issuers (provider, issuer) VALUES (?, ?)',
-                       (provider.id, provider.issuer_url))
+            if record:
+                db.execute('INSERT OR REPLACE INTO provider_issuers (provider, issuer) VALUES (?, ?)',
+                           (provider.id, provider.issuer_url))
