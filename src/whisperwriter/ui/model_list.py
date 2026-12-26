@@ -126,6 +126,9 @@ FELL_BACK = QT_TRANSLATE_NOOP('model_list', 'Packed file unusable, downloading t
 RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
 RECHECK_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'Read every model file again and compare it with the release\'s checksums')
+# #432: its tooltip while it is disabled for this reason
+RECHECK_BUSY_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'The models are being checked. Wait until this is done.')
 # the download row's: the word in front of 「49.5 / 109.8 MB」
 DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
 MISMATCH_TIP = QT_TRANSLATE_NOOP(
@@ -541,21 +544,35 @@ class ModelList(QWidget):
         if old is not None:
             for signal, slot in ((old.listingChanged, self._changed),
                                  (old.rowChanged, self._row_changed),
-                                 (old.stateChanged, self._changed)):
+                                 (old.stateChanged, self._changed),
+                                 # #432: the CT2 controller has no checks, so no such signal
+                                 (getattr(old, 'checkingChanged', None), self._show_recheck)):
                 try:
                     signal.disconnect(slot)
-                except (RuntimeError, TypeError):
+                except (AttributeError, RuntimeError, TypeError):
                     pass
         if controller is not None:
             controller.listingChanged.connect(self._changed)
             controller.rowChanged.connect(self._row_changed)
             controller.stateChanged.connect(self._changed)
+            if hasattr(controller, 'checkingChanged'):
+                controller.checkingChanged.connect(self._show_recheck)
             if self.isVisible():
                 controller.ensure_listing()
         self.refresh()
 
     def _changed(self, *_):
         self.refresh()
+
+    def _show_recheck(self):
+        """「重新檢查」 waits for a download and, saying so, for a check that runs (#432: a second
+        press would throw it away and begin again)."""
+        controller = self.controller
+        checking = getattr(controller, 'checking', None)
+        busy = checking is not None and checking()
+        self.recheck_button.setEnabled(
+            controller is not None and not controller.downloading and not busy)
+        self.recheck_button.setToolTip(tr(RECHECK_BUSY_TIP if busy else RECHECK_TIP))
 
     def engine_changed(self):
         """What the program holds is another thing now, which a preview file's row says (#427)."""
@@ -941,7 +958,7 @@ class ModelList(QWidget):
         self.message.setText(notice or '')
         self.message.setVisible(bool(notice))
         self.recheck_button.setVisible(hasattr(controller, 'recheck'))
-        self.recheck_button.setEnabled(controller is not None and not controller.downloading)
+        self._show_recheck()
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
             self.set_cell_text(spec.key, 1, self.size_text(spec))
