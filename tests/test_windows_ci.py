@@ -905,7 +905,7 @@ class F16Transition(unittest.TestCase):
         # nothing else does (#44: the f16 MSI exists only for rc.4-and-earlier updaters, so it
         # keeps the old name)
         self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 5)
-        self.assertEqual(ci.release_assets('X', True)[3], 'out/WhisperWriter-zhTW-X-f16.msi')
+        self.assertEqual(ci.release_assets('X', True)[2], 'out/WhisperWriter-zhTW-X-f16.msi')
         for version in ('0.2.0-rc.5', '0.2.0'):    # rc.4's updater: the same name + SHA256SUMS.txt
             self.assertEqual(updater.msi_asset_name(version, 'f16'), f'WhisperWriter-zhTW-{version}-f16.msi')
 
@@ -1269,43 +1269,52 @@ class ExeVersion(unittest.TestCase):
 
 
 class RenameRelease(unittest.TestCase):
-    """#44 Q6: the release carries the app MSI under both names, same bytes, both in the sums."""
+    """#44 Q6 put the app MSI up under the old name too, up to 0.4.3. #470: no release has it now."""
 
     def test_the_asset_list(self):
-        self.assertEqual(ci.release_assets('0.2.2', False), [
-            'out/WhisperNib-0.2.2-q8_0.msi', 'out/WhisperNib-0.2.2-app.msi',
-            'out/WhisperWriter-zhTW-0.2.2-app.msi',
-            'out/WhisperNib-0.2.2-portable.zip', 'out/WhisperNib-0.2.2-q8_0-portable.zip',
-            'out/whisper-nib-0.2.2-src.zip'])
+        self.assertEqual(ci.release_assets('0.5.0', False), [
+            'out/WhisperNib-0.5.0-q8_0.msi', 'out/WhisperNib-0.5.0-app.msi',
+            'out/WhisperNib-0.5.0-portable.zip', 'out/WhisperNib-0.5.0-q8_0-portable.zip',
+            'out/whisper-nib-0.5.0-src.zip'])
         from whispernib import updater
-        # what an installed 0.2.0 / 0.2.1 updater looks for is in the list
-        self.assertIn('out/' + updater.msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
-        self.assertIn('out/' + updater.renamed_msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
-        self.assertEqual(ci.msi_name('0.2.2', 'app'), updater.renamed_msi_asset_name('0.2.2', 'app'))
+        self.assertEqual(ci.msi_name('0.5.0', 'app'), updater.renamed_msi_asset_name('0.5.0', 'app'))
 
-    def test_the_old_name_copy_has_the_same_bytes_and_both_verify_against_the_sums(self):
+    def test_no_release_file_has_the_old_name(self):
+        for version in ('0.5.0-rc.1', '0.5.0', '1.0.0'):
+            with self.subTest(version=version):
+                names = [os.path.basename(a) for a in ci.release_assets(version, ci.f16_wanted(version))]
+                self.assertIn(f'WhisperNib-{version}-app.msi', names, 'control: there is a list')
+                self.assertEqual([n for n in names if n.startswith('WhisperWriter')], [])
+
+    def test_the_checksum_list_has_no_old_name(self):
         with tempfile.TemporaryDirectory() as t:
-            write(os.path.join(t, 'WhisperNib-0.2.2-app.msi'), b'msi bytes')
-            write(os.path.join(t, 'WhisperNib-0.2.2-q8_0.msi'), b'full')
-            write(os.path.join(t, 'whisper-nib-0.2.2-src.zip'), b'zip')
-            write(os.path.join(t, 'WhisperNib-0.2.2-portable.zip'), b'portable')
-            write(os.path.join(t, 'WhisperNib-0.2.2-q8_0-portable.zip'), b'portable with model')
+            files = ci.release_assets('0.5.0', False, out=t)
+            for name in files:
+                write(name, os.path.basename(name).encode())
+            sums = os.path.join(t, 'SHA256SUMS.txt')
             with contextlib.redirect_stdout(io.StringIO()):
-                ci.main(['legacy-app-copy', '--version', '0.2.2', '--out', t])
-                files = ci.release_assets('0.2.2', False, out=t)
-                sums = os.path.join(t, 'SHA256SUMS.txt')
                 ci.main(['sums', sums, *files])
                 ci.main(['verify-sha256', sums, *files])
             with open(sums, encoding='utf-8') as f:
                 listed = ci.parse_sums(f.read())
-            self.assertEqual(listed['WhisperWriter-zhTW-0.2.2-app.msi'], listed['WhisperNib-0.2.2-app.msi'])
-            self.assertEqual(len(listed), 6)
+            self.assertEqual(set(listed), {os.path.basename(name) for name in files})
+            self.assertEqual([n for n in listed if n.startswith('WhisperWriter')], [])
+
+    def test_nothing_makes_the_copy_any_more(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            workflow = f.read()
+        self.assertIn('ci.py release-assets', workflow, 'control: the workflow was read')
+        self.assertNotIn('legacy-app-copy', workflow)
+        self.assertNotIn('WhisperWriter-zhTW-$env:VERSION-app.msi', workflow)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            ci.main(['legacy-app-copy', '--version', '0.5.0'])
+        self.assertIn('invalid choice', err.getvalue())
 
     def test_the_subcommand_prints_the_list(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            ci.main(['release-assets', '--version', '0.2.2', '--f16', 'false'])
-        self.assertEqual(out.getvalue().split(), ci.release_assets('0.2.2', False))
+            ci.main(['release-assets', '--version', '0.5.0', '--f16', 'false'])
+        self.assertEqual(out.getvalue().split(), ci.release_assets('0.5.0', False))
 
 
 class RenameChecks(unittest.TestCase):

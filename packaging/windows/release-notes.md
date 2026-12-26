@@ -29,7 +29,6 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 
 - 第一次安裝：請看[安裝步驟](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/README.md#安裝)。
 - 已經在用：在「設定 › 更新」按「檢查更新」。
-- `WhisperWriter-zhTW-@VERSION@-app.msi` 是給舊版程式更新用的，請不要下載。
 - 檢查碼、原始碼和伺服器的檔案，見[其他檔案](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-files.md)。
 
 <!-- rc:begin 0.4.2-rc.3 -->
@@ -69,7 +68,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 - **安裝檔沒有數位簽章，所以 Windows 會警告。** 按「其他資訊」，再按「仍要執行」。
 - **「登入時以最高權限自動啟動」有風險。** 電腦裡的惡意程式可能藉此取得系統管理員權限。需要時才打開。
 - **更新之後，0.4.x 和更舊的版本不能儲存新的設定檔。** 想裝回舊版，請先看[退回舊版的方法](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-limits.md#退回-04x)。
-- **0.3.0-rc.2 以前的版本，不能在程式裡直接更新到這一版。** 請下載上面的安裝檔。
+- **0.3.0-rc.2 以前的版本，要分兩步更新。** 先手動安裝 [0.4.3](https://github.com/iblislin/whisper-nib/releases/tag/v0.4.3)。再從程式裡更新。
 - **免安裝版不會自動更新。** 解壓縮之前，請先[解除封鎖](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-files.md#免安裝版)。
 - **程式內更新不附即時預覽檔。** 請到「設定 › 錄音」按「下載預覽檔」，大小是 47.2 MB。
 - **保留的錄音比較大。** 每小時約 145 到 190 MB，以前約 115 MB。想省空間，在「設定 › 修正」把「錄音的音質」選成「小檔案」。

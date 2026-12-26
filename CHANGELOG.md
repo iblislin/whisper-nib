@@ -17,6 +17,9 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
   - 0.4.x 不能儲存 0.5.0 的設定檔。要裝回舊版，請用備份的那一份，見[退回的方法](docs/release-limits.md#退回-04x)。
 - **原始碼安裝的套件少了超過 1 GB**（#272），因為不再需要 CUDA。
 - **用 PyTorch 做的即時預覽拿掉了**（#272）。它要自己安裝 PyTorch 和另一個模型，沒有寫在說明裡。內建的即時預覽不變。
+- **下載頁不再附舊檔名的安裝檔**（#470）。少的是 `WhisperWriter-zhTW-<版本>-app.msi`。
+  - 它和 `WhisperNib-<版本>-app.msi` 相同。一般使用者不用做任何事。
+  - 0.3.0-rc.2 和更舊的版本，要分兩步更新。先手動安裝 [0.4.3](https://github.com/iblislin/whisper-nib/releases/tag/v0.4.3)，再從程式裡更新。
 
 ### 改變
 

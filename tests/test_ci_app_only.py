@@ -907,11 +907,10 @@ class Workflow(unittest.TestCase):
 
     def test_sha256sums_covers_every_asset_and_is_uploaded_last(self):
         publish = self.run_of('Publish the MSIs')
-        # #44 Q6: ci.py names every asset (both app names among them); the sums cover them all
+        # ci.py names every asset; the sums cover them all
         self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', publish)
         self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', publish)
-        self.assertLess(publish.index('ci.py legacy-app-copy --version $env:VERSION --out out'),
-                        publish.index('ci.py release-assets'))
+        self.assertNotIn('legacy-app-copy', publish)                    # #470
         self.assertIn("$msis = @($assets | Where-Object { $_ -like '*.msi' })", publish)
         assets = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', publish)
         uploaded = ' '.join(assets)
