@@ -1,0 +1,105 @@
+From a6c27afa0d4d6dbf54d7b8889c8d60b3b6c64599 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 21:54:16 +0800
+Subject: [PATCH 35/40] whisper : whisper_clear_state drops what the calls
+ before left
+
+A state keeps the text, the spectrogram, the scores and the language of the
+last call until the next one replaces them. Some calls do not replace them:
+
+- a call with no samples decodes the spectrogram of the one before;
+- a recording without speech, or shorter than 0.1 s, kept the language of
+  the one before;
+- the language detection left the cells of the other beams in the text
+  cache.
+
+With whisper_clear_state() after each call, a state that several people use
+gives each of them what a new state would. The language of a recording
+without text is now the one that the caller asked for.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/whisper.h |  4 ++++
+ src/whisper.cpp   | 44 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/include/whisper.h b/include/whisper.h
+index e9d16e3..d7e346c 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -264,6 +264,10 @@ extern "C" {
+                     const char * device,
+                     const char * cache_dir);
+ 
++    // Drops all that the calls so far left in the state: text, sound, scores, language, speech segments. Its
++    // buffers and caches stay, also the voice detection model. The next call then gives what it gives on a new state
++    WHISPER_API void whisper_clear_state(struct whisper_state * state);
++
+     // Frees all allocated memory
+     WHISPER_API void whisper_free      (struct whisper_context * ctx);
+     WHISPER_API void whisper_free_state(struct whisper_state * state);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index b919460..0782c79 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8393,6 +8393,45 @@ static void whisper_state_clear_vad(struct whisper_state * state) {
+     state->has_vad_segments = false;
+ }
+ 
++void whisper_clear_state(struct whisper_state * state) {
++    state->result_all.clear();
++    state->prompt_past0.clear();
++    state->prompt_past1.clear();
++
++    for (auto & decoder : state->decoders) {
++        decoder.sequence.tokens.clear();
++        decoder.sequence.result_len = 0;
++    }
++
++    // without its length a call with no samples finds no sound, and not the recording before
++    state->mel.n_len     = 0;
++    state->mel.n_len_org = 0;
++    state->mel.data.clear();
++    state->inp_mel.clear();
++    state->energy.clear();
++
++    state->logits.clear();
++    state->no_speech_prob = 0.0f;
++    state->aheads_cross_QKs_data.clear();
++
++    whisper_state_clear_vad(state);
++    if (state->vad_context) {
++        state->vad_context->probs.clear();
++        whisper_vad_reset_state(state->vad_context);
++    }
++
++    // the language detection only takes the first beam's cells out of the text cache
++    if (state->kv_self.buffer) { // none when there was no memory to make it again
++        whisper_kv_cache_clear(state->kv_self);
++    }
++
++    state->lang_id         = 0;
++    state->exp_n_audio_ctx = 0;
++    state->t_beg           = 0;
++    state->t_last          = 0;
++    state->tid_last        = 0;
++}
++
+ static bool whisper_vad(
+         struct whisper_context * ctx,
+           struct whisper_state * state,
+@@ -9568,6 +9607,11 @@ int whisper_full_vad_with_state(
+                    const float * samples,
+                            int   n_samples) {
+ 
++    // a recording without speech, or of less than 0.1 s, does not get as far as setting it
++    if (params.language && g_lang.count(params.language)) {
++        state->lang_id = g_lang.at(params.language).first;
++    }
++
+     std::vector<float> vad_samples;
+     if (params.vad) {
+         WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+-- 
+2.56.1
+
