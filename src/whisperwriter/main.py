@@ -1482,8 +1482,8 @@ class WhisperWriterApp(QObject):
         return window
 
     def _settings_window_in_pieces(self):
-        """For the idle queue (#409): all of the window at once keeps the GUI thread for 1 to 4 s, and a
-        dictation, the label and the tray wait. Nobody sees it before it is complete: `settings_window`
+        """For the idle queue (#409): all of the window at once keeps the GUI thread for 1 to 4 s, and the
+        label of a dictation and the tray wait (the recording does not, see on_activation). Nobody sees it before it is complete: `settings_window`
         stays None, and `_ensure_settings_window()` ends what was begun."""
         if getattr(self, 'settings_window', None) is not None:
             return

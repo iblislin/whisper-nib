@@ -258,6 +258,26 @@ class NeededBeforeTheDeferredBuild(Base):
         self.assertEqual(self.window.build_piece.call_count, pieces)
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
+    def test_a_correction_in_the_first_seconds_gets_its_popup_at_once(self):
+        """#409: the hotkey does not wait for a quiet moment, neither with the window half made ..."""
+        self.pieces = [True] * 10 ** 6
+        host = self.start(settle=False)
+        self.assertTrue(pump(lambda: self.window.build_piece.call_count > 3))
+        host.toggle_correction_popup()
+        self.window.finish.assert_called_once_with()
+        self.popup.toggle.assert_called_once_with()
+        self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
+
+    def test_a_correction_before_the_queue_has_begun_gets_its_popup_at_once(self):
+        """... nor in the quiet time before the first piece."""
+        with mock.patch.object(main.idle_queue, 'QUIET_S', 1000.0):
+            host = self.start(settle=False)
+            self.assertTrue(pump(lambda: getattr(host, 'idle_queue', None) is not None))
+            self.assertEqual(self.events, ['tray'])
+            host.toggle_correction_popup()
+        self.popup.toggle.assert_called_once_with()
+        self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
+
     def test_a_piece_that_fails_leaves_no_half_window_behind(self):
         self.window.build_piece.side_effect = RuntimeError('a page')
         host = self.start(settle=False)

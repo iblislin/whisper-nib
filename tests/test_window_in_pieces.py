@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #409: the main window is made in short pieces (SettingsWindow.build_piece), because all of it in one call kept
-the GUI thread for 1.3 s on a fast computer and for more than 4 s on an old one, right after the start, and a
-dictation, the label and the tray waited for it.
+the GUI thread for 1.3 s on a fast computer and for more than 4 s on an old one, right after the start. The
+label of a dictation and the tray waited for it (the recording did not: it begins on the listener's thread).
 
 - no piece makes many widgets: a count, because a time says something else on each computer;
 - between the pieces the event loop runs, with the half-made window hidden;
