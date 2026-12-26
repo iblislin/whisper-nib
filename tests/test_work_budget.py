@@ -44,8 +44,9 @@ BUDGETS = {
     'first 診斷': {'file_calls': 24, 'layouts': 26, 'painted_px': 28279505, 'paints': 264, 'polishes': 40,
                  'refreshes': 2, 'resizes': 134, 'rows_made': 46, 'table_layouts': 21},
     'first 關於': {'layouts': 8, 'painted_px': 9109083, 'paints': 200, 'resizes': 15, 'table_layouts': 1},
-    # (one painting of the page more than with the late scroll bar, but a third fewer resizes)
-    'first 模型': {'blurred_px': 2590, 'field_heights': 114, 'file_calls': 25, 'layouts': 124,
+    # (one painting of the page more than with the late scroll bar, but a third fewer resizes; the 28 file
+    # calls are those of 'open 模型')
+    'first 模型': {'blurred_px': 2590, 'field_heights': 114, 'file_calls': 28, 'layouts': 124,
                  'painted_px': 18313816, 'paints': 287, 'polishes': 1, 'refreshes': 1, 'resizes': 184,
                  'table_layouts': 1},
     'first 錄音': {'field_heights': 273, 'layouts': 179, 'painted_px': 17652792, 'paints': 355, 'polishes': 1,
