@@ -33,13 +33,15 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QAccessible, QDesktopServices, QDragEnterEvent, QDropEvent, QImage, QRegion)
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from fomantic_qt.checkbox import Checkbox  # noqa: E402
 from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
@@ -1154,16 +1156,69 @@ class OpeningFromTheList(Case):
                 self.assertEqual(window.source.tid, target)
                 self.assertTrue(window.panel.isVisible())
 
-    def test_a_click_on_the_tick_box_cell_does_not_open_it_and_the_box_keeps_its_job(self):
+    def test_the_whole_cell_of_the_tick_box_takes_the_click_and_opens_nothing(self):
+        """#460: the box is Fomantic's 17 px, so the cell around it is part of the aim."""
         window, _rows = self.three()
-        self.click_cell(window, 0, 0, QPointF(2, 2))                         # its padding
-        self.assertIsNone(window.source)
-        box = window.past_table.cell_widget(0, 0)
-        self.assertIsInstance(box, QCheckBox)
+        table, box = window.past_table, window.past_table.cell_widget(0, 0)
+        cell = table.cell_rect(0, 0)
+        corners = [QPointF(2, 2), QPointF(cell.width() - 3, cell.height() - 3)]
+        for at in corners:
+            self.assertFalse(box.geometry().contains((cell.topLeft() + at).toPoint()), 'control: beside it')
+        for n, at in enumerate(corners):
+            self.click_cell(window, 0, 0, at)
+            self.assertEqual(box.isChecked(), n == 0)
+            self.assertEqual(window.delete_button.isEnabled(), n == 0)
         QTest.mouseClick(box, Qt.LeftButton)
         self.assertTrue(box.isChecked())
+        self.assertEqual(window._checked, {window._past_ids[0]})
         self.assertIsNone(window.source)
-        self.assertTrue(window.delete_button.isEnabled())
+        self.assertEqual(self.active_rows(window), [])
+
+    def test_a_press_that_ends_in_another_cell_ticks_nothing(self):
+        window, _rows = self.three()
+        table = window.past_table
+        first, second = ((table.cell_rect(row, 0).topLeft() + QPointF(2, 2)).toPoint() for row in (0, 1))
+        QTest.mousePress(table, Qt.LeftButton, Qt.NoModifier, first)
+        QTest.mouseRelease(table, Qt.LeftButton, Qt.NoModifier, second)
+        QTest.mouseClick(table, Qt.RightButton, Qt.NoModifier, first)
+        self.assertEqual(window._checked, set())
+        QTest.mouseClick(table, Qt.LeftButton, Qt.NoModifier, first)
+        self.assertEqual(window._checked, {window._past_ids[0]}, 'control')
+
+    def test_the_tick_box_by_keyboard_and_screen_reader(self):
+        window, _rows = self.three()
+        for row, tid in enumerate(window._past_ids):
+            box = window.past_table.cell_widget(row, 0)
+            self.assertTrue(box.focusPolicy() & Qt.TabFocus)
+            QTest.keyClick(box, Qt.Key_Space)
+            self.assertIn(tid, window._checked)
+            said = QAccessible.queryAccessibleInterface(box)
+            self.assertEqual(said.role(), QAccessible.Role.CheckBox)
+            self.assertEqual(said.text(QAccessible.Text.Name), window.past_table.cell(row, 1))
+            self.assertTrue(said.state().checked)
+        self.assertIsNone(window.source)
+
+    def test_the_tick_box_is_painted_as_fomantics_and_costs_no_widget_of_it(self):
+        """The library's `Checkbox` takes 13 times as long to build as a plain button (#460), and a list
+        has one in each row."""
+        window, _rows = self.three()
+        window.set_checked(window._past_ids[1])
+        self.assertEqual([w for w in window.past_table.findChildren(Checkbox)], [])
+        for row, ticked in ((0, False), (1, True)):
+            box, like = window.past_table.cell_widget(row, 0), Checkbox()
+            self.addCleanup(like.deleteLater)
+            like.setChecked(ticked)
+            for track in like.tracks():
+                track.jump(track.end)
+            self.assertEqual(box.size(), like.sizeHint())
+            pictures = []
+            for widget in (box, like):
+                widget.resize(like.sizeHint())
+                picture = QImage(widget.size(), QImage.Format.Format_ARGB32_Premultiplied)
+                picture.fill(Qt.white)
+                widget.render(picture, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+                pictures.append(picture)
+            self.assertEqual(pictures[0], pictures[1], f'ticked: {ticked}')
 
     def test_the_highlight_is_on_exactly_the_open_row_and_follows_it(self):
         window, rows = self.three()

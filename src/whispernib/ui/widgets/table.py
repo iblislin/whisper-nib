@@ -22,7 +22,8 @@ layout), with what the app's pages add on top:
   fomantic-qt lays the table out again on each change).
 - `enable_row_activation(inert_columns)`: a click on a row, or Up / Down / Enter / Space with the
   focus on the table, emits `rowActivated(row)`; `set_active_row(row)` shows it as
-  `tr.active` (the 逐字稿 list, #122).
+  `tr.active` (the 逐字稿 list, #122). A click in a cell of `inert_columns`, beside its widget, emits
+  `inertCellClicked(row, column)`: the owner lets the whole cell work as the widget does (#460).
 - `grow_with_page()`: a group that opens or closes gives the page around the table its new height
   once, in the same pass (`grow_at_once`), and pictures of the page slide over it (`fold_slide.py`,
   #328). In a table that is not shown, or not in a scroll area, the slide is fomantic-qt's own.
@@ -101,6 +102,8 @@ class _TitleWithNote(QLabel):
 
 class Table(fomantic_table.Table):
     rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
+    inertCellClicked = Signal(int, int)     # a click beside the widget of a cell in `inert_columns`
+    _pressed_cell = None            # (row, column) where the left button went down
     _slide_shown = None             # the FoldSlide while a group slides
     _prepared = None                # the size of the window that `_prepare` has run for
 
@@ -230,11 +233,20 @@ class Table(fomantic_table.Table):
         self._tips = tips
         self._keep_focus_policy()
 
+    def mousePressEvent(self, event):
+        self._pressed_cell = self.cell_at(event.position()) if event.button() == Qt.LeftButton else None
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event):
         if self._activatable and event.button() == Qt.LeftButton:
             row, column = self.cell_at(event.position())
-            if row >= 0 and column not in self._inert and not self.is_group(row):
+            if row < 0 or self.is_group(row):
+                pass
+            elif column not in self._inert:
                 self.rowActivated.emit(row)
+            elif self._pressed_cell == (row, column):
+                self.inertCellClicked.emit(row, column)
+            self._pressed_cell = None
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):

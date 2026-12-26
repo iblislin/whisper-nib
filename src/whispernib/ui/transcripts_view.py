@@ -45,11 +45,11 @@ import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QFileDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from whispernib.ui.widgets.buttons import Button, Buttons
+from whispernib.ui.widgets.checkbox import RowCheck
 from whispernib import config_models, error_log
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.ui.widgets.field_row import FieldRow
@@ -471,6 +471,7 @@ class TranscriptsView(QWidget):
         # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript
         self.past_table.enable_row_activation(inert_columns=(0,))
         self.past_table.rowActivated.connect(self._past_row_activated)
+        self.past_table.inertCellClicked.connect(self._box_cell_clicked)
         left_layout.addWidget(self.past_table)
         self.past_table.hide()
         yield
@@ -837,8 +838,9 @@ class TranscriptsView(QWidget):
                          hms(t.duration_s), str(t.line_count), action))
         if said != self._past_said:
             cells = {}
-            for tid, *_texts, action in said:
+            for tid, name, *_texts, action in said:
                 box, was, cell = self._past_cells.get(tid) or (self._check_box(tid), None, '')
+                box.setAccessibleName(name)
                 cells[tid] = box, action, cell if action == was else self._past_action(tid, action)
             self._past_said, self._past_cells = said, cells
             self._past_ids = [tid for tid, *_rest in said]
@@ -869,11 +871,17 @@ class TranscriptsView(QWidget):
         return f'{transcript.source_name} ({translate(CONTEXT, suffix)})'
 
     def _check_box(self, tid):
-        box = QCheckBox()
+        box = RowCheck()
         box.setProperty('tid', tid)
         box.setChecked(tid in self._checked)
         box.toggled.connect(lambda on, t=tid: self._set_checked(t, on))
         return box
+
+    def _box_cell_clicked(self, row, _column):
+        """The whole cell of a tick box is the box (#460), which has the focus after a click."""
+        box = self.past_table.cell_widget(row, 0)
+        box.click()
+        box.setFocus(Qt.MouseFocusReason)
 
     def _set_checked(self, tid, on):
         if on:
@@ -884,10 +892,8 @@ class TranscriptsView(QWidget):
 
     def set_checked(self, tid, on=True):
         """Tick or untick a past transcript in the list (what clicking its box does)."""
-        for row in range(self.past_table.row_count()):
-            widget = self.past_table.cell_widget(row, 0)
-            if isinstance(widget, QCheckBox) and widget.property('tid') == tid:
-                widget.setChecked(on)
+        if tid in self._past_cells:
+            self._past_cells[tid][0].setChecked(on)
 
     def _buttons(self, entries):
         """A cell of icon buttons (Phosphor icon, the word as tooltip and accessible name, as

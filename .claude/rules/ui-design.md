@@ -253,7 +253,9 @@ extend this section rather than styling a page by hand.
 (`ui/widgets/checkbox.py`), never a QCheckBox. A box that stands for several others has three states, ticked for
 all, the dash (`ui indeterminate checkbox`) for some, empty for none; a click on the dash ticks all. Enter and Esc
 belong to the window, Space ticks. The library's box tells a screen reader that the dash is not checked, so its
-accessible description says how many are ticked (「檢視變更」: `2 / 3`).
+accessible description says how many are ticked (「檢視變更」: `2 / 3`). A list with a box in each row uses
+`RowCheck` of the same module (pictures of the library's box: 2,000 of the library's own take 0.3 s to build),
+with the name of the row as its accessible name.
 
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
@@ -675,7 +677,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
+  selection for 「刪除選取」; the box is 17 px, so the whole cell ticks it, #460) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it

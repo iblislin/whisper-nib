@@ -87,7 +87,7 @@ listed below.
 | dropdown hover / open | `BORDER_HOVER` / `FOCUS_DROPDOWN` | `rgba(34,36,38,.35)` / `#96C8DA` | `.ui.selection.dropdown:hover`, `.active` |
 | dropdown items | `DROPDOWN_ITEM_PADDING_REM`, `DROPDOWN_ITEM_DIVIDER`, `ITEM_HOVER` | `.78571429rem 1.14285714rem`, `#FAFAFA` top border, `rgba(0,0,0,.05)` | `.ui.selection.dropdown .menu > .item`, `.ui.dropdown .menu > .item:hover` |
 | tray menu icon (#11) | `MENU_ICON_GAP_REM`, `QT_MENU_ICON_RESERVE_PX` | the icon starts at the item's left padding (`1.14285714rem`, `QMenu::icon { left }`) and the text follows `.78571429rem` after it (`QMenu::item` `padding-left` = padding + gap - 6 px, the 6 px being what Qt's Fusion menu already leaves, measured) | Fomantic-UI 2.9.4 `dropdown.css:112` `.ui.dropdown .menu > .item { padding: .78571429rem 1.14285714rem }` and `:263-272` `.ui.dropdown .menu > .item > i.icon { margin-right: .78571429rem }` |
-| checkbox box | `CHECKBOX_BOX_PX`, `CHECKBOX_RADIUS_PX` | 17 px at 14 px, `1px solid #D4D4D5`, 3 px, white | `.ui.checkbox label:before` (`0.21428571rem`) |
+| checkbox box of a plain QCheckBox (no window has one since #460: `ui/widgets/checkbox.py`, 17 px at every font size) | `CHECKBOX_BOX_PX`, `CHECKBOX_RADIUS_PX` | 17 px at 14 px, `1px solid #D4D4D5`, 3 px, white | `.ui.checkbox label:before` (`0.21428571rem`) |
 | checkbox hover / checked / focus | | `rgba(34,36,38,.35)` / `rgba(34,36,38,.35)` / `#96C8DA` | `label:hover::before`, `input:checked ~ label:before`, `input:focus ~ label:before` |
 | checkmark | `CHECKMARK_IMAGE` | tick, `rgba(0,0,0,.95)` | `input:checked ~ label:after { content: '\e800' }` |
 | checkbox label gap | `CHECKBOX_LABEL_GAP_EM` | `1.85714em` minus the box | `.ui.checkbox label { padding-left: 1.85714em }` |

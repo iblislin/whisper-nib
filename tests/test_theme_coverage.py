@@ -45,6 +45,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.widgets.checkbox import RowCheck  # noqa: E402
 from whispernib.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
 
 # Containers with no look of their own: they show the page / window background.
@@ -55,7 +56,7 @@ CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea
 NATIVE = {'QFileDialog': 'the OS file picker, native on purpose'}
 
 # Named only inside the ui/widgets component that themes it.
-REPLACED = {}
+REPLACED = {'QAbstractButton': {'ui/widgets/checkbox.py'}}      # RowCheck (#460)
 
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
 # longer used, so the list cannot go stale.
@@ -161,8 +162,9 @@ def qt_classes(widget):
 
 def is_fomantic(widget):
     """A fomantic_qt widget (or the app's adapter over one) paints itself and takes no QSS, even
-    when its Qt base is a button (#198: the toggle is a `QAbstractButton`)."""
-    return any(c.__module__.startswith('fomantic_qt.') for c in type(widget).__mro__)
+    when its Qt base is a button (#198: the toggle is a `QAbstractButton`). So does `RowCheck`, which
+    shows pictures of one (#460; tests/test_transcripts_view.py compares the pixels)."""
+    return isinstance(widget, RowCheck) or any(c.__module__.startswith('fomantic_qt.') for c in type(widget).__mro__)
 
 
 def unstyled(windows, app_rules):
