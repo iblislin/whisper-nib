@@ -191,9 +191,12 @@ class Precedence(unittest.TestCase):
         cfg = config()
         with mock.patch('whisperwriter.cpu_threads.automatic', return_value=6):
             self.assertEqual(dg.precedence(sections(cfg=cfg), label), ('6', '自動'))
-        cfg['model_options']['whispercpp']['threads'] = 4
-        self.assertEqual(dg.precedence(sections(cfg=cfg), label),
-                         ('4', '設定檔 model_options.whispercpp.threads'))
+        # (#435: over what the computer has, the page says what whisper-server gets)
+        for stored, used in ((4, '4'), (32, '20')):
+            cfg['model_options']['whispercpp']['threads'] = stored
+            with mock.patch('whisperwriter.cpu_threads.known_limit', return_value=20):
+                self.assertEqual(dg.precedence(sections(cfg=cfg), label),
+                                 (used, '設定檔 model_options.whispercpp.threads'))
         cfg['model_options']['whispercpp']['extra_args'] = '-t 2'
         self.assertEqual(dg.precedence(sections(cfg=cfg), label),
                          ('2', '設定檔 model_options.whispercpp.extra_args'))

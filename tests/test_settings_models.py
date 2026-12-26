@@ -182,6 +182,10 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
                                           w.settings[path].tip_options())
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
+            if w.settings[path].meta.get('auto_from') in sw.AUTO_HELP:
+                # (#435: what this computer says stands behind it)
+                self.assertTrue(w.settings[path].tooltip_text().startswith(expected + '\n\n'), path)
+                expected = w.settings[path].tooltip_text()
             self.assertEqual(field.control.toolTip(), expected, path)
             if field.has_label():
                 self.assertEqual(field.form.toolTip(), expected, path)     # over the label
@@ -332,6 +336,10 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
 
     def test_ui_and_model_agree_on_every_sample(self):
         from whisperwriter.config_models import field_error
+        # the model's own range: the field stops at what the computer has (#435), here 64
+        patch = mock.patch.object(sw.cpu_threads, 'known_limit', return_value=64)
+        patch.start()
+        self.addCleanup(patch.stop)
         w = window(self, **{'model_options.use_api': True})   # keep the api section shown
         checked = 0
         for path, entry in rc3_entries().items():

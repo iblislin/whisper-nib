@@ -417,7 +417,9 @@ class WhisperCppRequest(Configured):
             with self.subTest(path):
                 self.setUp()
                 self.change(f'model_options.whispercpp.{path}', value)
-                self.assertNotEqual(wcpp.build_server_command(self.opts(), 0), base)
+                # (#435: whatever this computer has, 32 threads are not cut to the automatic number)
+                with mock.patch.object(wcpp.cpu_threads, 'known_limit', return_value=64):
+                    self.assertNotEqual(wcpp.build_server_command(self.opts(), 0), base)
 
 
 SAMPLES = {

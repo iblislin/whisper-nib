@@ -141,7 +141,8 @@ class ParseOptions(unittest.TestCase):
         self.assertEqual(command[-2:], ['-t', '2'])     # whisper-server takes the last one
 
     def test_the_threads_in_use_and_their_origin(self):
-        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7), \
+                mock.patch.object(wcpp.cpu_threads, 'known_limit', return_value=20):
             for section, expected in (
                     ({}, (7, 'automatic')),
                     ({'threads': None, 'extra_args': '-nfa'}, (7, 'automatic')),
