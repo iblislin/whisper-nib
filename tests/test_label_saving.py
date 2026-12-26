@@ -310,21 +310,6 @@ class InTheOrderOfTheClicks(Saving):
         self.say(panel, 4, '改了')
         self.assertEqual(panel.state.shown_status(wav_name(4)), cpn.UNSAVED_STATUS)
 
-    def test_a_mark_that_has_to_wait_too_long_is_said(self):
-        self.write_index(10)
-        panel = self.panel(10)
-        self.hold_the_disk()
-        self.say(panel, 4, '改了')
-        panel._menu_key = wav_name(4)
-        with mock.patch.object(cpn.CorrectionState.settle, '__defaults__', (0.05,)), \
-                contextlib.redirect_stdout(io.StringIO()):
-            panel._menu_no_speech()
-            panel._menu_exclude()
-        self.assertEqual([stage for _error, stage in self.reported], [error_log.MARK] * 2)
-        self.assertEqual(training_exclusion.excluded_wavs(self.tmp), set())
-        self.assertEqual({error_log.classify(error, stage) for error, stage in self.reported},
-                         {('export', error_log.MARK_NOT_SAVED)})
-
     def test_a_dictation_that_comes_in_meanwhile_takes_no_label_back(self):
         panel = self.ten()
         self.hold_the_disk()
@@ -348,9 +333,10 @@ class InTheOrderOfTheClicks(Saving):
         with mock.patch.object(cpn, 'append_rows', slow):
             self.say(panel, 4, '改了')
             panel.state.set_no_speech(wav_name(4), '句子4', True)
-            self.assertEqual([action for _wav, action, _text in self.rows()], ['edit', 'silence'])
             self.say(panel, 5, '改了')
             panel.state.set_excluded(wav_name(5), True)
+            workers_done()
+        self.assertEqual([action for _wav, action, _text in self.rows()], ['edit', 'silence', 'edit'])
         self.assertEqual(self.rows()[-1], (wav_name(5), 'edit', '改了'))
         self.assertEqual(panel.state.statuses[wav_name(5)], 'exclude')
 
@@ -371,6 +357,152 @@ class InTheOrderOfTheClicks(Saving):
         panel.state.delete(wav_name(4))
         self.assertEqual(self.rows(), [], 'and it does not come back')
         self.assertNotIn(wav_name(4), dict(panel.state.entries))
+
+
+class AMark(Saving):
+    """「這段沒有說話」 and 「不要用於訓練」 of the right-click menu, given and taken back."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_index(10)
+        self.view = self.panel(10)
+        self.state = self.view.state
+
+    def hold_every_line(self):
+        """As hold_the_disk; the exclusions have a writer of their own."""
+        self.gate.clear()
+        real = cpn.line_files.append
+
+        def held(*args):
+            self.gate.wait(20)
+            return real(*args)
+        patch = mock.patch.object(cpn.line_files, 'append', held)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def click(self, i, *entries):
+        self.view._menu_key = wav_name(i)
+        for entry in entries:
+            getattr(self.view, f'_menu_{entry}')()
+
+    def look(self, i):
+        """What entry `i` counts as, and what its row shows."""
+        return self.state.statuses.get(wav_name(i)), self.state.shown_status(wav_name(i))
+
+    def fails(self, i, *entries):
+        with mock.patch.object(cpn.line_files, 'append', side_effect=FULL), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.click(i, *entries)
+            workers_done()
+
+    def test_the_window_opens_no_file(self):
+        self.say(self.view, 4, '改了')
+        workers_done()
+        with self.slow_disk() as opened:
+            for entry in ('no_speech', 'exclude'):
+                for _given_and_taken_back in range(2):
+                    self.click(4, entry)
+                    self.assertTrue(self.state.settle(20))
+        self.assertGreater(len(opened), 4, 'the control: files were opened')
+        self.assertNotIn(threading.main_thread(), opened)
+        self.assertEqual([action for _wav, action, _text in self.rows()], ['edit', 'silence', 'edit'])
+        self.assertEqual((self.look(4), self.state.committed[wav_name(4)]), (('edit', 'edit'), '改了'))
+
+    def test_it_counts_at_once_and_looks_so_when_it_is_written(self):
+        self.hold_every_line()
+        for i, entry, status in ((4, 'no_speech', 'silence'), (5, 'exclude', 'exclude')):
+            with self.subTest(entry):
+                self.click(i, entry)
+                self.assertEqual(self.look(i), (status, None))
+        assert_within(self, lambda: [self.look(4)[1], self.look(5)[1]] == ['saving'] * 2, 'the grey icons')
+        self.state.reload()
+        self.assertEqual([self.look(4), self.look(5)], [('silence', 'saving'), ('exclude', 'saving')])
+        self.assertEqual(self.state.saving(), 2)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')))
+        self.gate.set()
+        workers_done()
+        self.assertEqual([self.look(4), self.look(5)], [('silence', 'silence'), ('exclude', 'exclude')])
+        self.assertEqual(training_exclusion.excluded_wavs(self.tmp), {wav_name(5)})
+
+    def test_one_that_is_taken_back_says_so_when_that_is_written(self):
+        self.click(4, 'no_speech')
+        self.click(5, 'exclude')
+        workers_done()
+        self.hold_every_line()
+        self.click(4, 'no_speech')
+        self.click(5, 'exclude')
+        self.assertEqual([self.look(4), self.look(5)], [('silence', 'silence'), ('exclude', 'exclude')])
+        self.state.reload()
+        self.assertFalse(self.state.is_excluded(wav_name(5)))
+        self.gate.set()
+        workers_done()
+        self.assertEqual([self.look(4), self.look(5)], [(None, None)] * 2)
+
+    def test_one_that_fails_is_said_and_all_is_as_it_was(self):
+        self.say(self.view, 4, '改了')
+        workers_done()
+        for entry, given in (('no_speech', 'silence'), ('exclude', 'exclude')):
+            for before in ('edit', given):
+                with self.subTest(entry, before=before):
+                    self.reported.clear()
+                    self.fails(4, entry)
+                    self.assertEqual(self.reported, [(FULL, error_log.MARK)])
+                    self.assertEqual(error_log.classify(*self.reported[0]), ('export', error_log.MARK_NOT_SAVED))
+                    self.assertEqual(self.look(4), (before, before))
+                    self.assertEqual(self.state.is_excluded(wav_name(4)), before == 'exclude')
+                    self.assertEqual(self.state.committed.get(wav_name(4)),
+                                     None if before == 'silence' else '改了')
+                    self.state.reload()
+                    self.assertEqual(self.look(4), (before, before), 'and so say the files')
+                    self.click(4, entry)
+                    workers_done()
+
+    def test_a_label_that_fails_under_a_mark_keeps_its_text(self):
+        """The mark is given while the label still waits."""
+        for i, entry, status in ((4, 'no_speech', 'silence'), (5, 'exclude', 'exclude')):
+            for mark_too in (False, True):
+                with self.subTest(entry, mark_too=mark_too):
+                    self.doCleanups()
+                    self.setUp()
+                    self.gate.clear()
+                    real, calls = cpn.line_files.append, []
+
+                    def append(*args):
+                        self.gate.wait(20)
+                        calls.append(args)
+                        if mark_too or len(calls) == 1:
+                            raise FULL
+                        return real(*args)
+                    with mock.patch.object(cpn.line_files, 'append', append), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        self.say(self.view, i, '改了')
+                        self.click(i, entry)
+                        self.gate.set()
+                        workers_done()
+                    key = wav_name(i)
+                    self.assertEqual([stage for _error, stage in self.reported],
+                                     [error_log.LABEL] + [error_log.MARK] * mark_too)
+                    self.assertEqual(self.state.drafts, {key: '改了'})
+                    self.assertEqual(self.look(i), (cpn.UNSAVED_STATUS,) * 2 if mark_too else (status,) * 2)
+                    self.assertEqual(set(self.state.unsaved), {key} if mark_too else set())
+                    # older than the mark: it is not sent in its place
+                    self.assertEqual(self.state.drafts_before_mark,
+                                     {key: '改了'} if entry == 'no_speech' and not mark_too else {})
+                    self.assertEqual(self.view.edit.toPlainText(), '改了')
+                    self.choose(self.view, 7)
+                    self.choose(self.view, i)
+                    self.assertEqual(self.view.edit.toPlainText(), '改了', 'also after another row')
+
+    def test_a_label_after_an_exclusion_that_is_taken_back(self):
+        self.click(4, 'exclude')
+        workers_done()
+        self.hold_every_line()
+        self.click(4, 'exclude')
+        self.say(self.view, 4, '改了')
+        self.gate.set()
+        workers_done()
+        self.assertEqual(self.rows(), [(wav_name(4), 'edit', '改了')])
+        self.assertEqual(self.look(4), ('edit', 'edit'))
 
 
 class ALabelThatCannotBeWritten(Saving):

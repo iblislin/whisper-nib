@@ -17,6 +17,7 @@ zh_tw_module(globals())
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from test_send_session import APP, Case, cpn, wav  # noqa: E402
 
 RECOGNISED, CORRECTION = '第二段話', '改過的第二段'
@@ -45,7 +46,7 @@ class TypedAndUndone(Case):
         if text is not None:
             self.type_text(text)
         self.views[0].label_only()
-        APP.processEvents()
+        workers_done()
 
     def type_text(self, text, view=None):
         view = view or self.views[0]
@@ -55,7 +56,7 @@ class TypedAndUndone(Case):
 
     def mark(self, on=True):
         self.state.set_no_speech(ROW, RECOGNISED, on)
-        APP.processEvents()
+        workers_done()
 
     def type_and_undo(self, view, how):
         before = view.edit.toPlainText()

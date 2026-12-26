@@ -356,7 +356,7 @@ class AMarkEndsTheOldDraft(Case):
     def test_undo_brings_the_correction_again(self):
         self.corrected_then_marked()
         self.state.set_no_speech(wav(2), '第二段話', False)
-        APP.processEvents()
+        workers_done()
         self.assertEqual(self.popup.edit.toPlainText(), self.CORRECTION)
         self.select(3)
         self.send(verified=True)

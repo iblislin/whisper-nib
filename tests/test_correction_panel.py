@@ -196,6 +196,7 @@ class ReadWhenSeen(Case):
         self.state.set_excluded(wav, True)
         self.dictate('one')
         self.assertTrue(self.state.is_excluded(wav))
+        workers_done()
         self.assertEqual(self.popup.list.item(1).data(Qt.UserRole), 'exclude')
 
 
@@ -660,7 +661,7 @@ class DictationSourceFlags(unittest.TestCase):
             self.assertEqual(state.record('a.wav', 'x', 'x', True, True), 'accept')
             self.assertEqual(state.record('a.wav', 'x', 'x', False, True), 'accept')
             self.assertEqual(state.record('a.wav', 'x', 'x', False, False), 'weak')
-        labels = [label for call in given.call_args_list for label in call.args[0]]
+        labels = [label for call in given.call_args_list for label in call.args[2]]
         self.assertEqual([(file, row['action'], row['draft'], row['corrected']) for file, row in labels], [
             ('corrections.jsonl', 'edit', 'x', 'y'), *[('corrections.jsonl', 'accept', 'x', 'x')] * 3,
             ('corrections-weak.jsonl', 'weak', 'x', 'x')])
