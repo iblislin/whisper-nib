@@ -207,14 +207,43 @@ class TheServer(OnAnXServer):
             self.delete(after=(3, lambda: self.server.send_signal(signal.SIGSTOP)))
         self.assertGreaterEqual(time.monotonic() - begun, ANSWER_S)
         self.assertEqual(caught.exception.sent, 3)
+        self.goes_on(3)
+
+    def test_it_stands_still_after_the_last_key(self):
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        self.assertIsNone(self.delete(3, after=(3, lambda: self.server.send_signal(signal.SIGSTOP))))
+        self.goes_on(3)
+
+    def goes_on(self, wanted):
+        """The server has read what we sent before it stood still. #404: it found our connection closed, and
+        dropped the release of the last key: BackSpace was down, and repeated without an end."""
         self.server.send_signal(signal.SIGCONT)
-        self.assertEqual(self.typed(), [BACKSPACE] * 3, 'and nothing comes later')
+        found = []
+        assert_within(self, lambda: found.extend(self.typed()) or len(found) >= wanted, 'the keys that were sent')
+        assert_within(self, lambda: not self.is_down(), 'BackSpace is up again')
+        self.nobody_is_left()
+        time.sleep(1)                   # (test_a_key_that_stays_down_is_repeated is the control)
+        self.assertEqual(found + self.typed(), [BACKSPACE] * wanted, 'and nothing comes later')
+
+    def is_down(self):
+        code = self.user.keysym_to_keycode(BACKSPACE)
+        return bool(self.user.query_keymap()[code // 8] >> code % 8 & 1)
+
+    def test_a_key_that_stays_down_is_repeated(self):
+        self.key(BACKSPACE, release=False)
+        time.sleep(1)
+        self.assertGreater(len(self.typed()), 3)
+        self.assertTrue(self.is_down())
+        self.key(BACKSPACE, press=False)
+
+    def nobody_is_left(self):
+        import threading
+        assert_within(self, lambda: not any(t.name == 'x11-keys' for t in threading.enumerate()),
+                      'the end of the thread that has the connection')
 
     def test_nobody_is_left_behind(self):
-        import threading
         self.delete(2)
-        assert_within(self, lambda: not any(t.name == 'x11-keys' for t in threading.enumerate()),
-                      'the end of the thread that watches the server')
+        self.nobody_is_left()
 
     def test_no_server(self):
         with mock.patch.dict(os.environ, {'DISPLAY': ':65000'}):
