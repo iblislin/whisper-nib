@@ -14,6 +14,7 @@ nobody answers it (a shard stood still for 5 minutes, 2026-12-23).
         assert_within(...)
 """
 import contextlib
+import errno
 import io
 import threading
 
@@ -22,6 +23,21 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from whisperwriter.updater import Worker
 
 JOIN_S = 20
+
+
+class FullDisk(io.StringIO):
+    """The program's log on a disk that is full from the line on that contains `since`: the Windows
+    program has no console, print() and tracebacks go to one file (app_paths)."""
+
+    def __init__(self, since):
+        super().__init__()
+        self.since, self.full = since, False
+
+    def write(self, text):
+        self.full = self.full or self.since in text
+        if self.full:
+            raise OSError(errno.ENOSPC, 'No space left on device')
+        return super().write(text)
 
 
 def end_worker(ctl):

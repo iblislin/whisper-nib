@@ -13,8 +13,10 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -36,6 +38,7 @@ from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
+from updater_support import FullDisk  # noqa: E402
 from whisperwriter import appimage  # noqa: E402
 from whisperwriter import appimage_update as au  # noqa: E402
 from whisperwriter import appimage_update_ui as ui  # noqa: E402
@@ -388,6 +391,37 @@ class WaitingForTheReport(Files):
         self.assertEqual(watch.state(), au.STARTED)
 
 
+class CommandLine(Files):
+    """--update-from-file, which the test with two real AppImages uses, does what the tray does."""
+
+    def install(self, body):
+        new, sums, report = (os.path.join(self.root, n) for n in ('new.AppImage', 'sums.txt', 'report.json'))
+        self.write(new, program(NEW, body))
+        self.write(sums, f'{hashlib.sha256(program(NEW, body)).hexdigest()}  new.AppImage\n'.encode())
+        with mock.patch.object(appimage, 'running_file', lambda: self.running()), \
+                mock.patch.object(updater, 'updates_dir', lambda: self.data):
+            code = au.cli_install_main([updater.CLI_INSTALL_FLAG, new, '--sums', sums, '--version', NEW,
+                                        '--report', report], environ=self.environ)
+        with open(report, encoding='utf-8') as f:
+            return code, json.load(f)
+
+    def test_a_new_version_that_cannot_be_started_is_taken_back(self):
+        started, real = [], au.start
+
+        def refuses_the_new_one(image, *args, **kwargs):
+            started.append(self.read(image))
+            if started[-1] == program(NEW):
+                raise OSError(errno.ETXTBSY, 'Text file busy')
+            self.processes.append(real(image, *args, **kwargs))
+            return self.processes[-1]
+        with mock.patch.object(au, 'start', refuses_the_new_one):
+            code, report = self.install('exit 0')
+        self.assertEqual(code, 1)
+        self.assertEqual(started, [program(NEW), program(OLD)])
+        self.assertEqual((report['state'], report['put_back']), (au.FAILED, True))
+        self.assertEqual(self.read(self.image), program(OLD))
+
+
 class Controller(Files):
     """The tray's side, with real processes as the new version."""
 
@@ -435,9 +469,10 @@ class Controller(Files):
             APP.processEvents()
             time.sleep(0.01)
 
-    def run_update(self, body, **kw):
+    def run_update(self, body, before=lambda ctl: None, **kw):
         upd, update = self.offer(program(NEW, body))
         ctl = self.make(upd=upd, **kw)
+        before(ctl)
         ctl.pending = update
         ctl.start_update()
         self.assertEqual(ctl.state, 'asking')
@@ -593,6 +628,69 @@ class Controller(Files):
             self.run_update('exit 7')
         self.assertIn(self.image, message.call_args.args[2])
         self.assertEqual(self.events[-1], 'exit 0')
+
+    # Every step after the replacement, made to fail (#401): a program runs at the end, or a word was said.
+
+    def test_a_release_that_fails_starts_the_new_version_all_the_same(self):
+        """The new file is in its place and this program is half shut down, its tray icon perhaps gone. It
+        lets go of the lock, or the new version would find this one and end."""
+        def fails():
+            self.events.append('released')
+            raise RuntimeError('the sound of a recording')
+        with mock.patch.object(ui.single_instance, 'release') as release, \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            self.run_update(REPORTS, before=lambda ctl: setattr(ctl, 'prepare_exit', fails))
+        self.assertEqual(self.events, ['released', ['WhisperNib.AppImage', '--x'], 'exit 0'])
+        self.assertIsNone(self.processes[0].poll(), 'the new version runs')
+        release.assert_called_once_with()
+        self.assertIn('the sound of a recording', log.getvalue())
+
+    def test_a_log_that_cannot_be_written_stops_no_step_after_the_replacement(self):
+        for since in ('starting it', 'the new version', 'could not put', 'quitting'):
+            for body, starts in ((REPORTS, 1), ('exit 7', 2)):
+                with self.subTest(since=since, body=body):
+                    self.new_files()
+                    with contextlib.redirect_stdout(FullDisk(since)):
+                        self.run_update(body)
+                    self.assertEqual((len(self.processes), self.events[-1]), (starts, 'exit 0'))
+                    self.assertEqual(self.read(self.image), program(NEW, body) if starts == 1 else program(OLD))
+                    self.end_processes()
+
+    def test_an_old_version_that_ends_with_an_error_when_it_is_started_again_is_told(self):
+        """It ran a moment ago, but nobody else looks whether it comes up again."""
+        self.new_files(old='exit 5')
+        with mock.patch.object(ui.Modal, 'message') as message:
+            self.run_update('exit 7')
+        self.assertEqual(len(self.processes), 2, 'control: both were started')
+        self.assertIn(self.image, message.call_args.args[2])
+        self.assertEqual(self.events[-1], 'exit 0')
+
+    def test_an_old_version_that_comes_up_again_is_left_alone(self):
+        self.new_files(old=REPORTS)
+        with mock.patch.object(ui.Modal, 'message') as message:
+            self.run_update('exit 7')
+        message.assert_not_called()
+        self.assertIsNone(self.processes[1].poll())
+
+    def test_a_look_for_a_dictation_that_fails_lets_dictations_begin_again(self):
+        """Before anything is replaced: the program goes on, and must not refuse every dictation."""
+        upd, update = self.offer(program(NEW))
+        ctl = self.make(upd=upd)
+        ctl.pending, held, new = update, [], self.download()
+        ctl.hold_dictations = held.append
+        ctl.find_blockers = mock.Mock(side_effect=RuntimeError('no such window'))
+        ctl.install(new)
+        self.assertEqual((held, self.events, ctl.state), ([True, False], [], 'failed'))
+        self.assertEqual(len(self.notes), 1)
+        self.assertEqual(self.read(self.image), program(OLD))
+
+    def new_files(self, old='exit 0'):
+        for name in self.names():
+            os.remove(os.path.join(self.folder, name))
+        updater.drop_pending(self.data)
+        self.processes.clear()
+        self.write(self.image, program(OLD, old))
+        os.chmod(self.image, 0o750)
 
     def test_a_copy_kept_by_hand_is_not_told_of_somebody_elses_update(self):
         """The new version is slow, not broken, and the user starts the old file meanwhile."""

@@ -944,7 +944,13 @@ class UpdateController(QObject):
         if handover.answered():             # 「結束」 was first
             return
         self.hold_dictations(True)          # first, so that nothing begins after the look (#355)
-        if self._blockers():
+        try:
+            blockers = self._blockers()
+        except Exception as error:      # noqa: BLE001 -- nothing is released: the program goes on (#401)
+            self.hold_dictations(False)
+            handover.answer(error=updater.UpdateError(f'{type(error).__name__}: {error}'))
+            return
+        if blockers:
             self.hold_dictations(False)
             handover.answer(error=updater.Cancelled('begun meanwhile'))
             return
