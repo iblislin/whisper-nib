@@ -73,7 +73,8 @@ Git LFS, and only that job fetches them (each fetch counts against the account's
 module is in exactly one of the n + 1 selections. `--verify DIR` reads the `shard-*.json` of every
 job (one sub-directory per job) and fails unless the modules they ran are exactly the module
 list, each once, with nothing failed and every shard complete; `--write-durations FILE` writes
-the durations it read, the way to refresh the committed file.
+the durations it read, the way to refresh the committed file. A directory named `<job>-attempt-<n>`
+is one attempt of a job: the newest one counts, and what was red before is named (#422).
 
 `--coverage DIR` records which lines ran (#378): every shard, and every Python program that a test
 starts, writes a data file into DIR/shard-NN, and at the end tools/coverage_report.py joins them into
@@ -833,31 +834,66 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
 
 # ---------------------------------------------------------------- the last matrix job (#239)
 
+ATTEMPT = re.compile(r'(?P<job>.+)-attempt-(?P<number>\d+)')
+
+
+def newest_attempts(names):
+    """The artifacts to read, when "Re-run failed jobs" (#422) made some jobs run again: each job's artifact
+    is named `<job>-attempt-<n>`, and those of an earlier attempt stay in the run. Returns ({job: its newest
+    name}, [the earlier names]); a name without an attempt is a job of its own."""
+    names, found = set(names), {}
+    for name in names:
+        match = ATTEMPT.fullmatch(name)
+        job, number = (match['job'], int(match['number'])) if match else (name, 0)
+        found.setdefault(job, []).append((number, name))
+    newest = {job: max(attempts)[1] for job, attempts in found.items()}
+    return newest, sorted(names - set(newest.values()))
+
+
+def _red_tests(entry, module):
+    """[{module, id, kind}] of one module's entry in a result file."""
+    red = [{'module': module, 'id': item['id'], 'kind': kind} for kind in ('failures', 'errors') for item in entry[kind]]
+    return red + [{'module': module, 'id': test_id, 'kind': 'unexpected success'}
+                  for test_id in entry['unexpected_successes']]
+
+
 def verify_reports(root, expected, expect_artifacts=None):
     """Check the result files of every matrix job against the module list.
 
     `root` holds one sub-directory per job (the downloaded artifacts), each with the
-    `shard-NN.json` files that job's runner wrote. Returns a dict with `ok` and what is wrong:
+    `shard-NN.json` files that job's runner wrote. Of a job that ran more than once only the newest attempt
+    counts (`newest_attempts`); what was red in an earlier one and is not now is in `red_first`. Returns a dict with `ok` and what is wrong:
     `missing` (in the module list, run by no job), `extra` (run, not in the list), `duplicated`
     (run by more than one shard), `incomplete` (a result file that never reached the end of its
     shard), `unreadable`, `failing` (module and test id), plus the per-job totals, the merged
     `durations` and every skip with its reason. The check fails on an empty corpus: no result
     file, or no test run, is a failure, never a pass."""
     seen, durations, skips = {}, {}, {}
-    incomplete, unreadable, failing, jobs = [], [], [], {}
+    incomplete, unreadable, failing, jobs, red_before = [], [], [], {}, []
+    folders = [name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name))] if os.path.isdir(root) else []
+    newest, earlier = newest_attempts(folders)
+    job_of = {name: job for job, name in newest.items()}
     for directory, _, files in sorted(os.walk(root)):
         for name in sorted(files):
             if not (name.startswith('shard-') and name.endswith('.json')):
                 continue
             path = os.path.join(directory, name)
             relative = os.path.relpath(path, root)
-            job = relative.split(os.sep)[0] if os.sep in relative else '.'
+            folder = relative.split(os.sep)[0] if os.sep in relative else '.'
+            old, job = folder in earlier, job_of.get(folder, folder)
             try:
                 with open(path, encoding='utf-8') as handle:
                     report = json.load(handle)
                 modules = report['modules']
             except (OSError, ValueError, KeyError, TypeError):
-                unreadable.append(relative)
+                if not old:
+                    unreadable.append(relative)
+                continue
+            if old:
+                for module, entry in modules.items():
+                    red_before += _red_tests(entry, module)
+                if not report.get('complete'):
+                    red_before.append({'module': '', 'id': relative, 'kind': 'did not reach its end'})
                 continue
             if not report.get('complete'):
                 incomplete.append(relative)
@@ -870,11 +906,9 @@ def verify_reports(root, expected, expect_artifacts=None):
                 total['skipped'] += entry['skipped']
                 total['seconds'] += entry['seconds']
                 skips.setdefault(job, []).extend(entry.get('skip_details', []))
-                for kind in ('failures', 'errors'):
-                    failing.extend({'module': module, 'id': item['id'], 'kind': kind}
-                                   for item in entry[kind])
-                failing.extend({'module': module, 'id': test_id, 'kind': 'unexpected success'}
-                               for test_id in entry['unexpected_successes'])
+                failing += _red_tests(entry, module)
+    still = {item['id'] for item in failing}
+    red_first = list({item['id']: item for item in red_before if item['id'] not in still}.values())
     expected = set(expected)
     missing = sorted(expected - set(seen))
     extra = sorted(set(seen) - expected)
@@ -884,7 +918,7 @@ def verify_reports(root, expected, expect_artifacts=None):
     ok = not (missing or extra or duplicated or incomplete or unreadable or failing
               or wrong_count) and bool(seen) and tests > 0
     return {'ok': ok, 'missing': missing, 'extra': extra, 'duplicated': duplicated,
-            'incomplete': incomplete, 'unreadable': unreadable, 'failing': failing,
+            'incomplete': incomplete, 'unreadable': unreadable, 'failing': failing, 'red_first': red_first,
             'jobs': dict(sorted(jobs.items())), 'expected_modules': len(expected),
             'seen_modules': len(seen), 'tests': tests, 'wrong_artifact_count': wrong_count,
             'artifacts_found': len(jobs), 'expected_artifacts': expect_artifacts,
@@ -918,6 +952,8 @@ def format_verdict(verdict):
         lines.append(f"RUN MORE THAN ONCE: {module} ({', '.join(where)})")
     for item in verdict['failing']:
         lines.append(f"{item['kind'].upper()}: {item['id']} (module {item['module']})")
+    for item in verdict['red_first']:       # it passed when it ran again: a weak test, to be looked at
+        lines.append(f"RED IN AN EARLIER ATTEMPT: {item['id']} ({item['kind']})")
     if verdict['wrong_artifact_count']:
         lines.append(f"EXPECTED {verdict['expected_artifacts']} JOBS, FOUND "
                      f"{verdict['artifacts_found']}")

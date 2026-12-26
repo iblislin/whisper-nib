@@ -19,7 +19,8 @@ is unused. A file is unused when for UNUSED_DAYS days
 - every start was with a file of a newer round (`_newer_since`): somebody who runs another model, or
   an API, has not settled on the newer round.
 A file that is newer than that itself, a link, and what `model_delete.why_not` holds are never named.
-Neither is a model without a round: one the user put there.
+Neither is a model without a round: one the user put there. Nor is one of a round that is offered beside
+the recommended one (`models.BESIDE`, #293): it is a choice, not an older round.
 
 What the program downloaded for faster-whisper, the engine that went in 0.5.0 (#272), is one entry
 of its own (OLD_ENGINE), whatever the days: nothing can use it any more.
@@ -264,7 +265,7 @@ def look(model_options, preview_on, engine=None, environ=None, today=None, below
 def _unused_file(spec, record, ranks, held, environ, today):
     name, paths = name_of(spec), model_delete.files_of(spec, environ)
     if (not paths or name not in ranks or name not in record.files or name in record.kept
-            or any(os.path.islink(p) for p in paths)
+            or models.is_beside(spec) or any(os.path.islink(p) for p in paths)
             or model_delete.why_not(spec, held, environ) is not None):
         return None
     since, written = _newer_since(record.turns, ranks[name], ranks), _written(paths)

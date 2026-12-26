@@ -17,9 +17,15 @@ stays there: look at the files first, push once. Pillow writes the WebP. It is n
 folder of its own. `<lang>` is `zh-TW` or `en`; `--lang` draws one of them.
 
 No screen is recorded. Every frame is drawn by the program's own label and transcript box from a clock
-that this tool moves on by 1/60 s (tools/preview_replay.py), so none is missing and none is late. The
-times in the file are whole milliseconds, because WebP has no finer ones: 17, 16, 17 and again, which is
-60 frames a second to the last frame. The waveform moves on by one bar at every second frame.
+that this tool moves on by 1/60 s (tools/preview_replay.py), so none is late. The times in the file are
+whole milliseconds, because WebP has no finer ones: 17, 16, 17 and again, which is 60 frames a second to
+the last frame.
+
+It plays SPEED times as fast as the real program. A sign in its corner says so, and a line under it in both
+READMEs. The still picture has no sign.
+Faster means that only every SPEEDth moment is drawn: a frame never stands shorter than 1/60 s, because
+browsers slow such pictures down. The empty window before the take and the finished text after it keep their
+own pace, so that the text can be read.
 
 What is said, and when each word shows, is a recorded timeline of the real preview:
 tests/fixtures/readme_demo.json. Beside the events it has `levels`, the loudness of the same
@@ -50,7 +56,8 @@ LANGUAGES = {'zh_TW': 'zh-TW', 'en': 'en'}      # UI language -> the name in the
 TIMELINE = os.path.join(REPO, 'tests', 'fixtures', 'readme_demo.json')
 
 FPS = 60
-LEVELS_PER_SECOND = 30          # one bar at every second frame: an even pace (the recorder's is 33.3)
+SPEED = 2                       # how many times faster than the real program; the READMEs say so
+LEVELS_PER_SECOND = 30          # of the scene: one bar in 1/30 s, an even pace (the recorder's is 33.3)
 SCALE = 2                       # device pixels for a logical one: sharp on a hi-dpi screen
 SIZE = (800, 372)               # logical px; GitHub's column is about 830 wide
 LABEL_SCALE = 0.62              # the label's size (#253): a line of the box holds a long sentence
@@ -110,7 +117,7 @@ def make_label(typing_ms, clock):
 
 
 class Scene:
-    """One language's scene. `frames()` gives a QImage for each 1/60 s of it."""
+    """One language's scene. `frames()` gives the QImages of the moving picture, 1/60 s each."""
 
     def __init__(self, language, timeline):
         import preview_replay
@@ -124,34 +131,41 @@ class Scene:
         self.first_picture = None       # the frame that shows black and grey words, all typed
 
     def frames(self):
-        """Yield the frames in the order of the scene; `first_picture` is known afterwards."""
+        """Yield the frames in the order of the scene; `first_picture` is known afterwards. The scene goes
+        on by 1/60 s whatever SPEED is, so that the same moments look the same."""
         replay, clock = self.replay, self.replay.clock
-        index, started, closed_ms, levels = 0, False, None, 0
+        index, begun, closed_ms, levels = 0, None, None, 0
+        drawn, good = 0, False
         clock.ms = -LEAD_MS
         while True:
             now = index * 1000 / FPS - LEAD_MS
             while clock.ms < now:       # in small steps: a character typed late would type the next late
                 clock.ms = min(now, clock.ms + 4)
-                if started:
+                if begun is not None:
                     replay.catch_up()
-            if not started and now >= 0:
-                started = True
+            if begun is None and now >= 0:
+                begun = index
                 replay.start()
                 replay.badge._level_timer.stop()
-            if started:
+            if begun is not None:
                 due = int(now * LEVELS_PER_SECOND / 1000 + 1e-6) + 1
                 for level in self.timeline['levels'][levels:due]:
                     replay.badge.push_level(level)
                 levels = max(levels, due)
                 frame = replay.catch_up()
-                if self.first_picture is None and frame.text and not replay.box.pending_steps() \
-                        and any(frame.settled) and not all(frame.settled) and self.caret_on(now):
-                    self.first_picture = index
+                good = bool(frame.text) and not replay.box.pending_steps() \
+                    and any(frame.settled) and not all(frame.settled) and self.caret_on(now)
                 if closed_ms is None and now >= self.said['t'] * 1000 and not frame.visible:
                     closed_ms = now
             if closed_ms is not None and now >= closed_ms + REST_MS + FADE_MS:
                 break
-            yield self.draw(now, closed_ms)
+            # every SPEEDth moment from the label's coming to the box's end; the empty window and the
+            # finished text, which must be read, keep their own pace
+            if begun is None or closed_ms is not None or (index - begun) % SPEED == 0:
+                if self.first_picture is None and good:
+                    self.first_picture = drawn
+                yield self.draw(now, closed_ms)
+                drawn += 1
             index += 1
         if self.first_picture is None:
             raise RuntimeError('no moment of the scene shows black and grey words')
@@ -237,11 +251,38 @@ class Scene:
         self.replay.close()
 
 
+def paint_speed(image):
+    """The sign of a fast-forward and SPEED in the upper right corner of a frame, in the quiet colour of
+    the window's title."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
+    from PySide6.QtWidgets import QApplication
+    painter = QPainter(image)
+    painter.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+    right, middle, high = WINDOW_RECT[0] + WINDOW_RECT[2], 33, 12
+    font = QFont(QApplication.font())
+    font.setPixelSize(18)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.setPen(QColor(WINDOW_TITLE))
+    painter.drawText(QRectF(right - 30, middle - 15, 30, 30), Qt.AlignRight | Qt.AlignVCenter, f'{SPEED}×')
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(WINDOW_TITLE))
+    for left in (right - 50, right - 40):
+        painter.drawPolygon(QPolygonF([QPointF(left, middle - high / 2), QPointF(left + 10, middle),
+                                       QPointF(left, middle + high / 2)]))
+    painter.end()
+
+
+def picture_of(frame):
+    from PIL import Image
+    return Image.frombytes('RGB', (frame.width(), frame.height()), bytes(frame.constBits()), 'raw', 'RGB',
+                           frame.bytesPerLine())
+
+
 def encode(frames, path, quality):
     """Write the QImages `frames` as an endless animated WebP: each one as the part that changed."""
-    from PIL import Image
-    pictures = [Image.frombytes('RGB', (f.width(), f.height()), bytes(f.constBits()), 'raw', 'RGB',
-                                f.bytesPerLine()) for f in frames]
+    pictures = [picture_of(frame) for frame in frames]
     ends = frame_ends(len(pictures))
     durations = [end - start for start, end in zip([0] + ends, ends)]
     out = io.BytesIO()
@@ -249,7 +290,6 @@ def encode(frames, path, quality):
                      **quality)
     with open(path, 'wb') as f:
         f.write(out.getvalue())
-    return pictures[0]
 
 
 def read_webp(path):
@@ -300,8 +340,11 @@ def render(language, out, timeline=None):
         frames = frames[scene.first_picture:] + frames[:scene.first_picture]
         os.makedirs(out, exist_ok=True)
         moving, still = (os.path.join(out, name) for name in file_names(language))
-        first = encode(frames, moving, {'lossless': True, 'quality': 60, 'method': 4})
-        first.save(still, 'WEBP', lossless=True, quality=100, method=6)
+        picture_of(frames[0]).save(still, 'WEBP', lossless=True, quality=100, method=6)
+        if SPEED != 1:
+            for frame in frames:
+                paint_speed(frame)
+        encode(frames, moving, {'lossless': True, 'quality': 60, 'method': 4})
         return [moving, still]
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -230,13 +230,15 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). A round has q8_0 and
   f16; r7.1 also has q6_k (`r7.1-q6_k`, smaller, for computers without a graphics card, #272). A file
   that a round's release does not carry has no row unless a copy is on this computer. The list puts the
-  newest round under 「最新」 and the others under 「舊版」; the newest round's q8_0 is
-  recommended (the primary download button), except where there is no discrete graphics card (the device
+  recommended round under 「建議」 and the older ones under 「舊版」; the recommended round's q8_0 is
+  the recommended file (the primary download button), except where there is no discrete graphics card (the device
   setting is `cpu`, or the running server's log shows no GPU or an integrated one, `uma: 1`): then its
   q6_k (`models.recommended_asset`; nothing is probed, and nothing is switched by the program).
 - **A round beside the recommended one** (#293, the maintainer 2026-12-26): r8.1 writes listed words better,
   but missed two limits of its own rule, so it is a choice and never the default. It stands right after
-  r7.1 in `ROUNDS` and is named in `models.BESIDE`. The rows are under a title of their own, 「另一種選擇」.
+  r7.1 in `ROUNDS` and is named in `models.BESIDE`. The rows are under a title of their own, 「另一種選擇」,
+  with a grey sentence that says when to take it (`model_list.BESIDE_NOTES`). It is never proposed for
+  deletion as an older round (`model_use`, #309).
   It is never recommended, bundled or announced. With no path set it is used only where no file of
   r7.1 is on the computer. Whoever uses it does not get the one-time notice.
   Its rows are hidden until its release was read, or while a copy is on this computer.

@@ -47,13 +47,13 @@ and the checksums are kept between runs); 「重新檢查」 under the list chec
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
 
-The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows come first under the
-「最新」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
+The whisper.cpp list folds its 「舊版」 group (#188): the recommended round's rows come first under the
+「建議」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
 (fomantic-qt's: the accordion's chevron, the summary 「N 個模型，M 個已下載」, its slide). Its rows
 stay in the same table, so they line up with the columns above, and a closed row still counts for
 the column widths:
 
-     最新
+     建議
      r7.1 q8_0 ...
      > 舊版  6 個模型，1 個已下載
      r6 q8_0 ...          (while open)
@@ -139,8 +139,12 @@ OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
 DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
-GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
+GROUP_RECOMMENDED = QT_TRANSLATE_NOOP('model_list', 'Recommended')
 GROUP_BESIDE = QT_TRANSLATE_NOOP('model_list', 'Another choice')     # models.BESIDE (#293)
+# when to take such a round, in grey after that title
+BESIDE_NOTES = {'r8.1': QT_TRANSLATE_NOOP(
+    'model_list', 'Better with the words of your dictionary, more often wrong with words that sound alike; '
+                  'no live preview')}
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 # #235: the live preview's file of a round, a row after the round's models
 PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
@@ -346,7 +350,9 @@ class ModelList(QWidget):
                 self.group_rows.append(len(rows))
             if title:
                 self.group_members[len(rows)] = [s.key for s in members]
-                rows.append(group(title, collapsible=folded))
+                rounds = {s.round for s in members}
+                note = BESIDE_NOTES.get(rounds.pop()) if len(rounds) == 1 else None
+                rows.append(group(title, collapsible=folded, note=tr(note) if note else ''))
             for spec in members:
                 cell = StateCell(wrap=self.compact)
                 button = self._make_button(spec.key)
@@ -433,8 +439,8 @@ class ModelList(QWidget):
         return (0,)
 
     def groups(self):
-        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the newest
-        round under 「最新」, one offered beside it under 「另一種選擇」 (#293) and every older one under
+        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the recommended
+        round under 「建議」, one offered beside it under 「另一種選擇」 (#293) and every older one under
         「舊版」 (#78; the first group only when the catalogue has another round at all, so a one-round
         catalogue stays untitled)."""
         newest = [s for s in self.specs if models.is_newest(s)]
@@ -442,7 +448,7 @@ class ModelList(QWidget):
         older = [s for s in self.specs if s not in newest and s not in beside]
         if not older and not beside:
             return [(None, self.specs)]
-        groups = [(GROUP_NEWEST, newest), (GROUP_BESIDE, beside), (GROUP_OLDER, older)]
+        groups = [(GROUP_RECOMMENDED, newest), (GROUP_BESIDE, beside), (GROUP_OLDER, older)]
         return [(tr(title), specs) for title, specs in groups if specs]
 
     def name_cell(self, spec):

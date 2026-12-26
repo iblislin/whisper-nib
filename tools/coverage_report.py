@@ -12,7 +12,7 @@ files of all processes become DIR/coverage.data, and DIR/processes.json says how
 started with the recording on and how many of them ended without writing (killed by a signal: their lines
 are missing in the report). A shard that recorded nothing fails.
 
-`report ROOT` joins every ROOT/<job>/coverage.data and writes summary.md, coverage.json and html/ into
+`report ROOT` joins every ROOT/<job>/coverage.data (of `<job>-attempt-<n>` the newest) and writes summary.md, coverage.json and html/ into
 --out. It fails when a job is missing (--expect-jobs), when a job has no line of src/ or server/, and when
 the control is wrong: tests/fixtures/coverage_control/control.py has lines that are known to be run and one
 that is known not to be. --partial skips the control, for a run of a few modules.
@@ -29,6 +29,9 @@ import sqlite3
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+
+from run_tests_parallel import newest_attempts  # noqa: E402
 CONFIG = os.path.join(REPO, 'pyproject.toml')
 CONTROL = os.path.join(REPO, 'tests', 'fixtures', 'coverage_control', 'control.py')
 NEVER = 'never'         # the one function of the control that nobody calls
@@ -177,7 +180,8 @@ def in_program(name):
 def report(root, out, expect_jobs=None, partial=False):
     """Join the jobs under `root` and write the report. Returns (text, ok)."""
     root, out = os.path.abspath(root), os.path.abspath(out)
-    jobs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    newest, earlier = newest_attempts(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    jobs = sorted(newest.values())
     text, ok = [], True
 
     def wrong(line):
@@ -202,6 +206,13 @@ def report(root, out, expect_jobs=None, partial=False):
                 failed += json.load(handle)
         except OSError:
             wrong(f'{job} does not say which tests failed')
+    red_first = set()
+    for job in earlier:             # "Re-run failed jobs" (#422): only the newest attempt is in the report
+        try:
+            with open(os.path.join(root, job, FAILED), encoding='utf-8') as handle:
+                red_first |= set(json.load(handle)) - set(failed)
+        except (OSError, ValueError):
+            pass                    # the attempt was cut off
     if expect_jobs is not None and len(jobs) != expect_jobs:
         wrong(f'{len(jobs)} jobs, expected {expect_jobs}')
     if not paths:
@@ -223,6 +234,7 @@ def report(root, out, expect_jobs=None, partial=False):
     # A red test does not stop the report (the job that ran it is red), but it is named in it.
     text.append(f'{len(failed)} tests failed; what they did not reach is missing here' if failed else 'no test failed')
     text += [f'FAILED: {name}' for name in sorted(failed)]
+    text += [f'RED IN AN EARLIER ATTEMPT: {name}' for name in sorted(red_first)]
     absent = sorted(os.path.relpath(name, REPO) for name in cov.get_data().measured_files() if not os.path.isfile(name))
     if absent:                      # its lines cannot be told: said, and left out
         text.append(f'{len(absent)} recorded files are not in this checkout: {", ".join(absent[:5])}')

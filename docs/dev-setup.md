@@ -202,6 +202,7 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 每次 push 到任何分支，`.github/workflows/tests.yml` 把整套測試分給 8 個 Linux job（`--shard i/8 --jobs 4`），再加一個跑 `NEEDS_LFS_PICTURES = True` 與 `PARALLEL_SAFE = False` 模組的 job（`--shard timing`），最後的 `verify` job 用 `--verify` 檢查：所有 job 都成功，而且它們跑過的模組恰好等於 `--list` 的完整清單、每個一次（少一個模組就失敗，不會悄悄漏掉）。每個 job 的 log 與結果 JSON 都上傳成 artifact（`test-logs-*`，保留 14 天）；`test-summary` artifact 有各 job 的測試數、略過數與各略過原因。
 
 - `--shard i/n` 依 `tools/test-durations.json`（有 commit，所以每個 job 算出同一種分法；本機的 `.test-durations.json` 不影響它，分片的執行也不會改寫它）把「沒有這兩種標記的模組」分成 n 份，跑第 i 份。新增的模組不在檔案裡時依檔案大小估計。
+- 紅燈的 job 可以用 GitHub 的「Re-run failed jobs」重跑（#422）。artifact 的名稱帶著第幾次（`-attempt-2`），`verify` 只算最新的一次。先紅後綠的測試會寫成 `RED IN AN EARLIER ATTEMPT`，仍然要去看它。
 - 更新耗時：測試變多或某個模組明顯變慢後，下載幾次綠燈 run 的 `test-summary` artifact，取每個模組耗時的中位數寫進 `tools/test-durations.json`（單一次的數字很不穩：`test_ratio_bar` 有一次 1 秒、下一次 158 秒，讓某一份多出 5 分鐘）。
 - 快取（每個 job 的 `Report the caches` 步驟與 job summary 印出命中與否）：Python 虛擬環境（key 含 `poetry.lock` 與 `pyproject.toml` 的雜湊、Python 與 Poetry 版本）、下載好的系統套件 `.deb`（key 含 runner 映像版本與 `.github/actions/test-env/action.yml` 的雜湊，套件清單就在那個檔案裡）；Python 本身來自 runner 的 tool cache；分片依據的耗時檔是 commit 進 repo 的，不用快取。要重做冷快取，把 `action.yml` 裡兩個 key 的 `v2` 改成下一版。
 - CI 沒有裝的東西：選用的 `tools` 群組（faster-whisper 與 CUDA，沒有測試需要）、OpenCC 命令列工具（發行版的版本與釘住的 Python 套件轉換結果不同，`test_windows_default_config` 比對兩者；那幾個測試在 CI 略過）、`server/requirements-dev.txt`（閘道與帳號服務的測試在 CI 略過；它們由 `server.yml` 的 `gateway-unit` 在自己的 venv 跑）。

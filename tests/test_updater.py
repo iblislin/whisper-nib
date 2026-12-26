@@ -13,7 +13,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
-import errno
 import hashlib
 import http.server
 import io
@@ -36,7 +35,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
-from updater_support import end_controller, worker_ends  # noqa: E402
+from updater_support import FullDisk, end_controller, worker_ends  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 
@@ -1352,21 +1351,6 @@ class Installer(unittest.TestCase):
             self.assertFalse(os.path.exists(updater.pending_path(tmp)), 'a broken file is removed')
 
 
-class FullDisk(io.StringIO):
-    """The program's log on a disk that is full from the line on that contains `since`: the Windows
-    program has no console, print() and tracebacks go to one file (app_paths)."""
-
-    def __init__(self, since):
-        super().__init__()
-        self.since, self.full = since, False
-
-    def write(self, text):
-        self.full = self.full or self.since in text
-        if self.full:
-            raise OSError(errno.ENOSPC, 'No space left on device')
-        return super().write(text)
-
-
 class InstallAndExit(unittest.TestCase):
     """The order of install_and_exit: record, release, start msiexec, end."""
 
@@ -2356,9 +2340,10 @@ class Controller(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: self.quits, 'the program to quit')
-        # in a window: the tray icon, which shows the notifications, is gone after the release
+        # in a window: the tray icon, which shows the notifications, is gone after the release. Not that
+        # the current version stays in use: the program ends (#401)
         self.assertEqual([call.args[2] for call in message.call_args_list],
-                         ['更新失敗：refused。仍使用目前的版本。'])
+                         ['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n原因：refused'])
         self.assertNotIn('無法啟動安裝程式', self.notes[-1])
         self.assertEqual(self.quits, [1])
         self.assertFalse(os.path.exists(updater.pending_path(self.tmp.name)))
@@ -2426,8 +2411,30 @@ class Controller(unittest.TestCase):
             with self.subTest(since=since, release=release.__name__):
                 self.install(since, prepare_exit=release)
                 self.assertEqual((self.did, self.pending), (['quit'], False))
-                self.assertEqual(self.said, ['更新失敗：更新發生錯誤（RuntimeError）。仍使用目前的版本。'])
+                self.assertEqual(self.said, ['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n'
+                                             '原因：更新發生錯誤（RuntimeError）'])
                 self.assertEqual(self.notes, [], 'the tray icon is gone by now')
+
+    def test_a_look_for_a_dictation_that_fails_keeps_the_program_and_its_dictations(self):
+        """#401: the last look, with the worker waiting for the answer and every dictation refused."""
+        held, looks = [], []
+
+        def find():
+            looks.append(1)
+            if held:                # the look of on_release_asked, not the ones before
+                raise RuntimeError('no such window')
+            return ()
+        real = self.make
+
+        def make(**kw):
+            ctl = real(**kw)
+            ctl.find_blockers, ctl.hold_dictations = find, held.append
+            return ctl
+        with mock.patch.object(self, 'make', make):
+            ctl = self.install()
+        self.assertGreater(len(looks), 1, 'control: it looked')
+        self.assertEqual((held, self.did, self.said, self.pending), ([True, False], [], [], False))
+        self.assertEqual((ctl.state, len(self.notes)), ('failed', 1))
 
     def test_after_the_release_the_program_ends_even_when_quitting_fails(self):
         def fails():

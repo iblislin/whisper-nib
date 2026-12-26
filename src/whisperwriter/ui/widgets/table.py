@@ -28,12 +28,15 @@ layout), with what the app's pages add on top:
   #328). In a table that is not shown, or not in a scroll area, the slide is fomantic-qt's own.
 """
 import functools
-from dataclasses import replace
+import html
+from dataclasses import dataclass, replace
 
+from fomantic_qt import accordion
 from fomantic_qt import table as fomantic_table
+from fomantic_qt.config import root_px
 from fomantic_qt.table import Block, RowSpec, Span
-from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt, Signal
-from PySide6.QtWidgets import QLayout, QScrollArea, QToolTip, QWidget
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QSize, Qt, Signal
+from PySide6.QtWidgets import QLabel, QLayout, QScrollArea, QToolTip, QWidget
 
 from whisperwriter.ui import motion
 from whisperwriter.ui.widgets import tooltip_popup
@@ -43,20 +46,57 @@ from whisperwriter.ui.widgets.fold_slide import FoldSlide, prepare, settle
 # may break at a space); a plain widget cell keeps its size hint (a button)
 __all__ = ['Table', 'Block', 'group', 'grow_at_once']
 
+LINE_HEIGHT_EM = 1.4285         # site.css: body { line-height: 1.4285em }, the table's text
+
 
 class _Group:
     """A title row across every column (see `group`)."""
 
-    def __init__(self, title, bold, collapsible, summary, expanded):
+    def __init__(self, title, bold, collapsible, summary, expanded, note=''):
         self.title, self.bold = title, bold
         self.collapsible, self.summary, self.expanded = collapsible, summary, expanded
+        self.note = note
+
+    def cell(self, columns):
+        if self.note:
+            label = _TitleWithNote(self.title, self.note)
+            return _BlockSpan(widget=label, content=label, columns=columns, bold=self.bold)
+        return Span(self.title, columns, bold=self.bold)
 
 
-def group(title, bold=True, collapsible=False, summary='', expanded=False):
+def group(title, bold=True, collapsible=False, summary='', expanded=False, note=''):
     """A group's title row for `Table.set_rows`: one cell across every column, bold; with
     `collapsible` it opens and closes the rows under it (closed unless `expanded`), with `summary`
-    after the title."""
-    return _Group(str(title), bold, collapsible, str(summary), expanded)
+    after the title. `note`: a sentence after the title of a row that is not collapsible, in the look of
+    `summary`; it wraps where `summary` would be cut."""
+    return _Group(str(title), bold, collapsible, str(summary), expanded, str(note))
+
+
+@dataclass(frozen=True)
+class _BlockSpan(Span, Block):
+    """A cell across several columns whose widget wraps with them: fomantic-qt has each of the two, and asks
+    for them apart."""
+
+
+class _TitleWithNote(QLabel):
+    """`group`'s title with its note. It asks for no more width than its longest word, so that a long note
+    changes no column."""
+
+    def __init__(self, title, note):
+        super().__init__()
+        small = round(root_px() * float(accordion.TOKENS['summaryFontSize'].removesuffix('em')))
+        self.setObjectName('table_group_title')
+        self.setTextFormat(Qt.RichText)
+        self.setWordWrap(True)
+        markup = (f'<b>{html.escape(title)}</b> <span style="font-size: {small}px; '
+                  f'color: {accordion.TOKENS["summaryColor"]}">&nbsp;{html.escape(note)}</span>')
+        self.setText(markup)
+        self.setAccessibleName(f'{title} {note}')
+        self.setMinimumHeight(round(root_px() * LINE_HEIGHT_EM))      # on one line: as high as a text row
+
+    def sizeHint(self):  # noqa: N802
+        least = super().minimumSizeHint()
+        return QSize(least.width(), self.heightForWidth(least.width()))
 
 
 class Table(fomantic_table.Table):
@@ -83,7 +123,7 @@ class Table(fomantic_table.Table):
         for i, row in enumerate(rows):
             level = int(indents[i]) if indents is not None and i < len(indents) else 0
             if isinstance(row, _Group):
-                specs.append(RowSpec((Span(row.title, n, bold=row.bold),),
+                specs.append(RowSpec((row.cell(n),),
                                      collapsible=row.collapsible, expanded=row.expanded,
                                      summary=row.summary))
             elif isinstance(row, RowSpec):

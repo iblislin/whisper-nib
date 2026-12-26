@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 11 | 37 | 7 | 55 |
-| after rc.5 | 11 | 40 | 4 | 55 |
+| start of rc.5 | 11 | 38 | 7 | 56 |
+| after rc.5 | 11 | 41 | 4 | 56 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -46,6 +46,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
 | Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 11 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes |  |
+| Table group title with a note | modules/accordion: the summary of fomantic-qt's title (0.875em, muted) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
 | Error prompt (editors) | collections/form: .field .pointing.prompt.label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
@@ -98,6 +99,7 @@ Notes per element:
 - **Dropdown**: #16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` and `EditableDropdown` hold fomantic-qt's box and add the items with any value, the wheel that edits only while focused and the cut-off of a long label. Everything else is the box's: the scrolling menu of the languages, the menu opening upward inside the window, disabled and hidden items with their tooltip, the error state, type-ahead, `search` with `allow_additions` (the API model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); `active` is the open look
 - **Field (label above its control)**: #16 F4 (fomantic-qt row `form-field`, 0.13.0): `ui/widgets/form.py` `Field` holds a `FormField` (the label, its error colour, the pointing prompt that scales in, the label row's widgets, the field with no label, the control that wraps) and adds what Fomantic has no counterpart for, below
 - **Field wrapper (whole-row hover, bar, hint)**: the app's composition around the `FormField` (#16 F4). hover is the whole-row selectable-table highlight; the 「需要重新啟動」 badge is a `Label`; `QLabel[field-label]` is the bold title of the rows that are not a `Field` (the model list, the choice modal)
+- **Table group title with a note**: 「另一種選擇」 in the model list: fomantic-qt paints a summary only for a row that folds, and cuts it; this one wraps
 - **Field note line**: a live line under a control (the token counters): hint grey, bold orange from the warning level, bold red at the error level; the text always says why
 - **Error prompt (editors)**: the prompt under a list editor, the chip editor and the path field; a `Field` shows its own (fomantic-qt's `FormField`, #16 F4). harness after those editors move
 - **Keycap**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
@@ -153,7 +155,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Page logo, Plain text, Scroll bar, Table
-- **main window / 模型**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 模型**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain text, Scroll bar, Table, Table group title with a note, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Label style cards, Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
 - **main window / 其他**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Text input, Toggle
