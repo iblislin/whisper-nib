@@ -113,9 +113,9 @@ of (d) are not in it: they follow from the text of the syllable. The questions a
 - **Time** [M]. Opened in 0.7 ms. One question: is it a word 0.8 µs (0.2 in the dict), its readings 2.0 µs (0.4), the words of a sound 9.4
   µs (0.3). A whole list: see (b).
 - **Memory** [M]. 2.4 MB after opening and 3.3 MB after three lists, against 82 MB.
-- **Where the file is made:** open (question 1), and both ways are there. `lexicon.build` is a function of the CC-CEDICT file, and of the
-  counts when there are some. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Today (developer mode) the
-  program makes it at the first use from the downloaded CC-CEDICT, without frequencies.
+- **It ships** (2026-12-26, #373): `src/whisperwriter/lexicon-1.bin`, with the frequencies of the mixed `s2tw` counts, 2,353,904 bytes. `lexicon.SHIPPED` names the file
+  and the CC-CEDICT it was made from; the same input gave the same bytes again. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Only when
+  the shipped one is missing or damaged does the program make one from a downloaded CC-CEDICT, without frequencies.
 - **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour
   of each word, every key of both indexes and every pair of merged syllables. In the suite the same comparison runs over a made-up
   dictionary, because CC-CEDICT is not in the repository. A cut file, another version and a wrong length are refused. Two builds from one
@@ -162,26 +162,27 @@ second half was seen, so only the reserved clips can judge it.
 **Built, a small form of it** (2026-12-26, #406): one part of one syllable may be another one, for the exchanges in
 `close_sounds.PRICES`. No numpy, no file.
 
-**Judged by a click, the measure named before: passed** (2 of 156 right words of rows 4 to 9 fell out, 8 came in; the limit was 1 in 50). **Not shown that it keeps
-the limit for a word selected by hand:** there 5 of 157 fell out and 7 came in. After 0.5.0-rc.1 it is counted again on new corrections. The counted
-exchanges are still switched off (`close_sounds.OFFERED`): the loss in the first five rows, below, was found after they had been accepted. The narrow case is on.
+**Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** The nine rows are exactly those of the list without close sounds. At most ONE close word stands
+behind them, a little apart, and only when it is clearly better than the selected text. The first form put close words among the nine rows. It broke the fifth condition
+of #229 (below), and that was found only after `test` had been opened.
 
 - **The table is counted** from r7.1 and r8.1, each alone, with `tools/sound_exchanges.py`; its docstring has the rule, written before the
   count. 72,646 syllables of Common Voice zh-TW, FormosaSpeech and NTUML2021; 269 and 273 cases. Six exchanges came in, said > written:
   ㄑ > ㄒ, ㄘ/ㄔ > ㄙ/ㄕ, ㄙ/ㄕ > ㄘ/ㄔ, ㄌ > ㄖ, -ong > -ou, -an > -en.
 - **ㄓ > ㄔ, the example of the issue (卡住 written 卡出), did not come in:** 1 case in 6,723 for either model, no more than chance. With so few
   cases that is not proof of a rare exchange: it is "not shown".
-- **The order:** the first three rows are those of the list without close sounds; a word that the user corrected to before keeps its place too. Behind them
-  the score with the price decides, with two brakes: a close word goes only before what is 2 nats below it (`CLOSE_MARGIN`), and at most two of them
-  stand in the nine rows (`CLOSE_ROWS`). They have 200 places of their own in the call of the ranker, beside the 400: a click has 386 replacements of
-  the same sound in the middle.
-- **The limit behind the brakes:** of the right words that stand in rows 4 to 9 without close words, at most 1 in 50 may fall out of the nine rows. Without the
-  brakes the trigram lost 72 of 766 on `dev`, and keeping more rows did not help. The two numbers were chosen on `dev` among twelve pairs, by a rule written before.
+- **When the row is there:** the sentence with the word, the price of its exchange and the user's own use of the word together gain more than 2 nats over the text as it is
+  (`CLOSE_MARGIN`). The number was written down before the row was measured, and it is not tuned. The narrow case goes before a counted exchange. An order that knows neither
+  the sentence nor how common words are has no such row. Close words have 200 places of their own in the call of the ranker, beside the 400: a click has 386
+  replacements of the same sound in the middle.
+- **Its key** is 0, its rank in the correction record 10, whatever the number of rows before it. Without such a row the key 0 is taken and does nothing. With too little room on the
+  screen it is the first row to go.
 - **The narrow case, `close_sounds.NARROW`.** Its reason is the maintainer's report (卡住 written 卡出), not the count. When the text to replace has two to four
   characters and is no word, neither of the dictionary nor of the user, the pairs that differ in aspiration count too: ㄓㄔ, ㄗㄘ, ㄐㄑ, ㄅㄆ, ㄉㄊ, ㄍㄎ, both ways. The
   candidate has to be a word of the same length. The whole selection counts, not a part of it. A double click takes one character of 卡出, so the word is reached by
-  dragging over both. With the trigram 卡住 comes in row 4; **ordered by word frequency it comes far below the nine rows** (row 153 in a made-up sentence).
-- **Judged once on `test`** (#275 had looked at that part before, for its own lists). Right words among the nine rows, rows 4 to 9 of the list before:
+  dragging over both. With the trigram 卡住 is the tenth row in 8 of 10 sentences made up for it; **ordered by word frequency in none of them.**
+- **Why not among the nine rows.** That form was judged once on `test` (#275 had looked at that part before, for its own lists), and `test` is used up for #406. Right words among the
+  nine rows, rows 4 to 9 of the list before:
 
   | | asked | before | after | lost of rows 4 to 9 | won |
   |---|---|---|---|---|---|
@@ -193,8 +194,7 @@ exchanges are still switched off (`close_sounds.OFFERED`): the loss in the first
 
   The first three rows were the same in every place. The rule decided by clicks for the counted pairs, and there the limit is kept; for a selected word it is **not** kept
   (3.2 %). On `dev` (13,325 places) the counted pairs lost 6 of 766 and won 181 with the trigram, 0 and 42 with the frequencies. So on `test` the gain is small, and so is `test`.
-- **The narrow case alone, on `dev`** (what the program does today), against the list without it. Trigram: a click loses 1 of 766 right words of rows 4 to 9 and wins 16; the word
-  selected loses 1 of 845 and wins 53. By frequency nothing is lost, 0 and 8 are won. It speaks in 1,413 of 12,865 selected words. Alone it was not judged on `test`.
+  Without two brakes the trigram had lost 72 of 766 on `dev`, and keeping more rows did not help.
 - **The fifth condition of #229 is NOT met by the counted pairs with the trigram:** "of the errors that today's list puts right, no fewer are in the first five". Same sound, a click, first five:
   671 before and 666 after on `test`; −0.45 points [−0.96, −0.15] on `dev`. Rows 4 and 5 may hold a close word. Ordered by frequency nothing is lost. The rule of #406 did not have this
   condition: it was overlooked and found only after `test` had been opened. In places on `dev`, trigram, a click: both together lose 43 of 5,630, the narrow case alone 5.
