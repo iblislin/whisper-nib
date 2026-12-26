@@ -853,7 +853,7 @@ class Settings(Files):
 
     def test_turning_the_preview_off_lets_go_of_the_second_file(self):
         """#464: what the tooltip of that file tells the user to do."""
-        host = Host(self, self.start(precision='f16', stream={}))
+        host = Host(self, self.start(F16, precision='f16', stream={}))  # Q8 is not the chosen one
         second = model_delete._norm(self.path(Q8))
 
         def held(on):
