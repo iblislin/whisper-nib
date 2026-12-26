@@ -203,14 +203,8 @@ r7.1 訓練時附的詞表和前文，幾乎都和錄音無關。模型因此學
 
 ## 使用方式
 
-**WhisperNib 0.4 和更早的版本**：模型清單裡沒有 r8.1，要自己下載。
-
-1. 從下面的 release 下載 q8_0 檔。
-2. 到「設定 › 模型」，在「模型路徑」按「瀏覽」，選這個檔案。
-3. 按「套用」。
-
-我們計畫從 WhisperNib 0.5.0 起，把 r8.1 放進模型清單，標題是「另一種選擇」。
-
+**WhisperNib 0.5.0 起**：r8.1 在「設定 › 模型」的清單裡，標題是「另一種選擇」。按「下載」，再按「使用」。
+**更早的版本**：清單裡沒有 r8.1。請自己下載 q8_0 檔，再到「設定 › 模型」，在「模型路徑」選它。
 詞表在「詞庫」頁。安裝檔內附的仍是 r7.1。
 
 **whisper.cpp**：
@@ -519,6 +513,6 @@ We wrote eight conditions before measuring, and q6_k passed all of them. **It is
 
 ## Use, licence, take-down
 
-Files, sizes and SHA-256 are in the table 「檔案」 above. WhisperNib 0.4 and older do not list r8.1: download the q8_0 file, choose it in the settings with "Browse" at "Model path", and press "Apply". From 0.5.0 on we plan to have it in the model list, under "Another choice".
+Files, sizes and SHA-256 are in the table 「檔案」 above. In WhisperNib 0.5.0 and later r8.1 stands in the model list under "Another choice". Older versions do not list it: download the q8_0 file and choose it at Settings › Model, "Model path".
 **Weights: Apache-2.0**, the base model's MIT notice (Copyright (c) 2022 OpenAI) kept. Data licences: [`train-data-licences.md`](../train-data-licences.md) (in Chinese).
 To have your voice, text or work removed from later training, or an attribution corrected, open an issue at <https://github.com/iblislin/whisper-nib/issues>. Weights that are already trained cannot drop single rows.

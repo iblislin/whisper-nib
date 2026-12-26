@@ -63,8 +63,19 @@ R71_RELEASE = {
     R71_Q6: (680343215, '927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc'),
     R71_F16: (1624555275, 'bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c'),
 }
+# #293: r8.1, offered beside r7.1. The files of its release (size, sha256), read with
+# `gh release view` on 2026-12-26
+R81_TAG = 'models-whisper-turbo-zhtw-r8.1'
+R81_FILES = {
+    'ggml-whisper-turbo-zhtw-r8.1-q8_0.bin':
+        (874188075, 'cf1f8340a82cfce6a8c6fa5476ea89f7dc32cadde6e2c52ce22bd1aea2ac4049'),
+    'ggml-whisper-turbo-zhtw-r8.1-q6_k.bin':
+        (680343215, '9fc0b1899ef3493bc013baa1d8875cf27cca3dfc884ed50711e7ab9b98baf591'),
+    'ggml-whisper-turbo-zhtw-r8.1-f16.bin':
+        (1624555275, 'ccf69e2992db28869ab64796bcd98c02413e710c9afc38cdf7c6fe04a707ebf1'),
+}
 R32_TAG = 'models-whisper-turbo-zhtw-r3.2'
-ASSET = {a.key: a for a in models.MODEL_ASSETS}          # 'q8_0' / 'f16' are the r3.2 rows
+ASSET ={a.key: a for a in models.MODEL_ASSETS}          # 'q8_0' / 'f16' are the r3.2 rows
 # #42: the names the same model had up to 0.2.0 (release models-r32), recognised for ever
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
 OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
@@ -109,10 +120,10 @@ class SharedConstant(unittest.TestCase):
         self.assertEqual(models.BUNDLED_FILE, 'ggml-whisper-turbo-zhtw.bin')
         self.assertEqual(models.BUNDLED_RELATIVE, 'models/ggml-whisper-turbo-zhtw.bin')
         self.assertEqual([a.key for a in models.MODEL_ASSETS],
-                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r6-q8_0', 'r6-f16', 'r4-q8_0',
-                          'r4-f16', 'q8_0', 'f16'])
+                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r8.1-q8_0', 'r8.1-q6_k', 'r8.1-f16',
+                          'r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         self.assertEqual([a.file for a in models.MODEL_ASSETS],
-                         [R71_Q8, R71_Q6, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
+                         [R71_Q8, R71_Q6, R71_F16, *R81_FILES, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['r7.1-q8_0'])
         self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.0.0.bin')       # #306
         self.assertNotIn(models.VAD_FILE, models.EARLIER_VAD_FILES)
@@ -620,9 +631,9 @@ class Download(unittest.TestCase):
         self.assertEqual([m.file for m in listing.models], [Q8, F16])
         paths = [p for p, _ in self.gh.seen]
         prefix = f'/repos/{updater.SOURCES[0].repo}/releases/tags/'
-        self.assertEqual(paths[:4], [prefix + R71_TAG, prefix + R6_TAG, prefix + R4_TAG,
-                                     prefix + R32_TAG], 'every round, newest first')
-        self.assertTrue(all(auth is None for _, auth in self.gh.seen[:4]),
+        self.assertEqual(paths[:5], [prefix + R71_TAG, prefix + R81_TAG, prefix + R6_TAG, prefix + R4_TAG,
+                                     prefix + R32_TAG], 'every round, the recommended one first')
+        self.assertTrue(all(auth is None for _, auth in self.gh.seen[:5]),
                         'the shipped source is tokenless (#44), so no Authorization header')
 
     def test_success_verifies_the_sha256_then_renames_atomically(self):
@@ -1097,7 +1108,7 @@ class LegacyNames(unittest.TestCase):
     def test_what_a_new_install_sees_carries_only_the_new_name(self):
         shown = [models.MODELS_TAG, models.BUNDLED_FILE, models.BUNDLED_RELATIVE] + [
             a.file for a in models.MODEL_ASSETS]
-        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 12)     # positive: N = all
+        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 15)     # positive: N = all
         self.assertFalse([s for s in shown if 'breeze' in s])
         self.assertNotEqual(models.MODELS_TAG, models.LEGACY_MODELS_TAG)
 
@@ -1378,12 +1389,61 @@ class Rounds(unittest.TestCase):
 
     def client(self, **overrides):
         releases = {tag: self.release(tag) for tag in (R71_TAG, R6_TAG, R4_TAG, R32_TAG)}
+        releases[R81_TAG] = updater.UpdateError('404')          # as long as it is not published (#293)
         releases.update(overrides)
         return self.Client(releases)
 
+    def test_r8_1_stands_beside_the_recommended_round_and_never_takes_its_place(self):
+        # #293, the maintainer 2026-12-26: r8.1 is one more model to choose, the default stays r7.1
+        self.assertEqual(models.BESIDE, ('r8.1',))
+        self.assertEqual(models.NEWEST.key, 'r7.1')
+        self.assertEqual(models.MODELS_TAG, R71_TAG)
+        for options in (None, {'whispercpp': {'device': 'cpu'}}):
+            self.assertEqual(models.recommended_asset(options).round, 'r7.1')
+        for spec in models.assets_of('r8.1'):
+            self.assertTrue(models.is_beside(spec))
+            self.assertFalse(models.is_newest(spec) or spec.recommended)
+            about = models.RemoteModel(spec, None, 0).description
+            self.assertIn('r7.1', about)
+            self.assertIn('同音', about)            # its weakness is told where it is chosen
+            self.assertNotIn('舊', about)
+        self.assertFalse(models.is_beside(ASSET['r7.1-q8_0']) or models.is_beside(ASSET['r6-q8_0']))
+
+    def test_with_no_path_set_r8_1_is_used_only_where_r7_1_is_not(self):
+        lay = Layout(self)
+        r81 = touch(os.path.join(lay.dir, next(iter(R81_FILES))), mtime=300)
+        old = touch(os.path.join(lay.dir, R6_Q8), mtime=400)
+        self.assertEqual(lay.resolve().path, r81, 'control: it goes before an older round')
+        r71 = touch(os.path.join(lay.dir, R71_Q8), mtime=100)
+        self.assertEqual(lay.resolve().path, r71)
+        self.assertEqual(lay.resolve(r81).path, r81, 'chosen by the user')
+        self.assertTrue(os.path.exists(old))
+
+    def test_r8_1_is_listed_from_its_own_release_once_it_is_published(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            before = models.fetch_listing(self.client())
+        self.assertNotIn('r8.1', {m.spec.round for m in before.models})
+        sums = {'id': 81, 'name': 'SHA256SUMS.txt', 'size': 3, 'state': 'uploaded'}
+        release = {'tag_name': R81_TAG, 'assets': [sums, *(
+            {'id': 810 + n, 'name': name, 'size': size, 'state': 'uploaded'}
+            for n, (name, (size, _digest)) in enumerate(R81_FILES.items()))]}
+        after = [m for m in models.fetch_listing(self.client(**{R81_TAG: release})).models
+                 if m.spec.round == 'r8.1']
+        self.assertEqual([(m.file, m.size, m.sums['id']) for m in after],
+                         [(name, size, 81) for name, (size, _digest) in R81_FILES.items()])
+
+    def test_the_r8_1_card_quotes_the_files_that_were_made(self):
+        with open(os.path.join(REPO, 'docs', 'models', 'whisper-turbo-zhtw-r8.1.md'),
+                  encoding='utf-8') as f:
+            card = f.read()
+        for name, (size, digest) in R81_FILES.items():
+            row = next(line for line in card.splitlines() if f'`{name}`' in line)
+            self.assertIn(f'{size:,}', row, name)
+            self.assertIn(digest, row, name)
+
     def test_the_rounds_are_the_newest_first_and_each_names_its_release_and_card(self):
-        self.assertEqual([r.key for r in models.ROUNDS], ['r7.1', 'r6', 'r4', 'r3.2'])
-        self.assertEqual([r.tag for r in models.ROUNDS], [R71_TAG, R6_TAG, R4_TAG, R32_TAG])
+        self.assertEqual([r.key for r in models.ROUNDS], ['r7.1', 'r8.1', 'r6', 'r4', 'r3.2'])
+        self.assertEqual([r.tag for r in models.ROUNDS], [R71_TAG, R81_TAG, R6_TAG, R4_TAG, R32_TAG])
         for rnd in models.ROUNDS:
             self.assertEqual(rnd.card,
                              'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
@@ -1414,7 +1474,7 @@ class Rounds(unittest.TestCase):
     def test_the_listing_has_every_round_newest_first(self):
         client = self.client()
         listing = models.fetch_listing(client)
-        self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG,
+        self.assertEqual(client.asked, [R71_TAG, R81_TAG, R6_TAG, R4_TAG, R32_TAG,
                                         R71_TAG + '-blockcausal1-v2', R6_TAG + '-blockcausal1'])
         self.assertEqual(listing.adapters, (), 'these releases are not published here')
         self.assertEqual([m.file for m in listing.models],
@@ -1467,7 +1527,8 @@ class Rounds(unittest.TestCase):
                 for m in rows:
                     self.assertIn('舊', m.description)
                     self.assertIn('r7.1', m.description)
-        self.assertEqual([r.key for r in models.ROUNDS if r.key != models.NEWEST.key],
+        self.assertEqual([r.key for r in models.ROUNDS
+                          if r.key != models.NEWEST.key and r.key not in models.BESIDE],
                          ['r6', 'r4', 'r3.2'])
 
     def test_the_r6_entries_equal_the_published_release(self):

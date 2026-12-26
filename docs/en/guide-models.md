@@ -12,7 +12,7 @@ The settings are in Settings › Model options. "Recognition" switches between "
 
 The model is called whisper-turbo-zhtw. It is Whisper large-v3-turbo, trained further for Taiwanese Mandarin.
 
-The newest round is r7.1. It comes in three files:
+We recommend the round r7.1. It comes in three files:
 
 | File | Size | For whom |
 |---|---|---|
@@ -23,8 +23,14 @@ The newest round is r7.1. It comes in three files:
 We compared f16 and q8_0 with the older model r3.2, on 295 dictations of the author.
 The character error rates were 4.49% and 5.01%.
 
-The model cards have all numbers, the training data and the licences. They are in Chinese. The cards of r7.1 and r6 also have a summary in English:
-[r7.1](../models/whisper-turbo-zhtw-r7.1.md), [r6](../models/whisper-turbo-zhtw-r6.md), [r4](../models/whisper-turbo-zhtw-r4.md), [r3.2](../models/whisper-turbo-zhtw-r3.2.md).
+### Another choice: r8.1
+
+r8.1 is for people with a word list of their own: names, products, terms. It makes better use of the list.
+That is also its weakness. When a listed word sounds like the word you said, it may write the listed one.
+Without a word list, or for the live preview while you speak, use r7.1.
+
+The model cards have all numbers, the training data and the licences. They are in Chinese. The cards of r8.1, r7.1 and r6 also have a summary in English:
+[r7.1](../models/whisper-turbo-zhtw-r7.1.md), [r8.1](../models/whisper-turbo-zhtw-r8.1.md), [r6](../models/whisper-turbo-zhtw-r6.md), [r4](../models/whisper-turbo-zhtw-r4.md), [r3.2](../models/whisper-turbo-zhtw-r3.2.md).
 
 ## Download or change a model
 
@@ -33,6 +39,7 @@ The model cards have all numbers, the training data and the licences. They are i
 3. When the download is done, press "Use" in that row.
 4. Press "Apply".
 
+- r8.1 is below "Another choice". It appears after the program has read its release, which needs the network.
 - Older rounds are below "Older". You can still use them.
 - The program checks each file against the checksum of its release.
 - The red trash button deletes a model.

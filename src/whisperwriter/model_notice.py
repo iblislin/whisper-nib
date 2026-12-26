@@ -12,8 +12,9 @@ update_ui.ask_new_model and the wiring main._offer_new_model.
   engine with a model of an older round in use (the model in use is what
   `models.resolve_model` picks: the configured file, else the newest of the models folder);
   never for API mode, the CTranslate2 backend, a file the user named themselves, a user already
-  on the newest round, a user with no model at all, or one who already has the newest round's
-  recommended file on this computer (they know it exists);
+  on the newest round or on one that is offered beside it (`models.BESIDE`, #293), a user with no
+  model at all, or one who already has the newest round's recommended file on this computer (they
+  know it exists);
 - once per round: `dismiss(round_key)` is called when the notice is SHOWN, so 「稍後」, 「下載」,
   Esc and closing the window all end it, and it never comes back for that round. A later round
   is a new notice. The state is a list of round keys under STATE_KEY in the per-user
@@ -91,7 +92,7 @@ def newer_round(model_options, environ=None, frozen=None, executable=None):
         return None
     key = models.catalogue_key(choice.path, frozen, executable)
     in_use = next((a for a in models.MODEL_ASSETS if a.key == key), None)
-    if in_use is None or models.is_newest(in_use):
+    if in_use is None or models.is_newest(in_use) or models.is_beside(in_use):
         return None
     # the usual file or the one for this computer: somebody who has either knows of the round
     usual = next(a for a in models.assets_of(newest.key) if a.recommended)
