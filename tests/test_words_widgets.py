@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from fomantic_qt.contrib.centered_progress import contrast_ratio  # noqa: E402
+from fomantic_qt.contrib.centered_progress import WHITE  # noqa: E402
 from whisperwriter.ui.widgets import tooltip_popup, usage_bar  # noqa: E402
 from whisperwriter.ui.widgets.list_editor import Column, ListEditor  # noqa: E402
 from whisperwriter.ui.widgets.tab_menu import TabMenu  # noqa: E402
@@ -150,12 +150,16 @@ class Usage(Case):
         self.assertEqual(shown, ['0%', '1%', '99%', '100%', '100%'])
         self.assertEqual((bar.line(), bar.accessibleName()), ('300 used', '300 used'))
 
-    def test_the_number_can_be_read_on_every_colour_and_nothing_moves(self):
+    def test_the_number_is_white_on_blue_orange_and_red_and_dark_on_the_track(self):
+        # fomantic-qt chooses the colour: white where it has a contrast of 2 or more on the bar
         bar = self.shown(UsageBar())
-        for used in (100, 180, 220):
-            bar.set_usage(used, 223, '')
-            on_bar, _on_track = bar.text_colours()
-            self.assertGreaterEqual(contrast_ratio(on_bar, bar.style_now().bar.background), 3.0, used)
+        for share, colour in ((60, 'primary'), (82, 'orange'), (95, 'red')):
+            bar.set_usage(share, 100, '')
+            self.assertEqual(usage_bar.usage_colour(share), colour)
+            on_bar, on_track = bar.text_colours()
+            self.assertEqual(on_bar.getRgb(), WHITE.getRgb(), share)
+            self.assertEqual(on_track.getRgb(), bar.style_now().track.color.getRgb(), share)
+            self.assertLess(on_track.lightness(), 128, share)
             self.assertIsNone(bar.sheen_values())
 
 
