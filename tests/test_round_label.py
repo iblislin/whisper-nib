@@ -389,6 +389,28 @@ class Repaint(Case):
         self.assertFalse(region.isEmpty())
         self.assertFalse(region.contains(badge._disc_centre().toPoint()))
 
+    def test_the_bars_lines_are_made_when_the_bands_change_not_in_each_frame_of_a_ripple(self):
+        self.style = STYLES['ring']
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 40)
+        made = []
+        bar = round_label.RoundFace._bar
+        with mock.patch.object(round_label.RoundFace, '_bar',
+                               staticmethod(lambda *a: made.append(a) or bar(*a))):
+            painted(badge)
+            made.clear()
+            for _ in range(5):              # the screen's frames between two levels
+                self.now += 1 / 144
+                painted(badge)
+            self.assertTrue(badge.face().rippling(), 'control: a ripple is on its way')
+            self.assertEqual(made, [])
+            badge.push_bands((0.9,) * SPECTRUM_BANDS)
+            kept = painted(badge)
+            self.assertEqual(len(made), 2 * SPECTRUM_BANDS)
+        badge.face()._spectrum = None
+        self.assertEqual(kept, painted(badge), 'the kept lines give the same picture')
+
     def test_at_most_one_repaint_a_tick_and_no_other_animation(self):
         for name in ROUND:
             self.style = STYLES[name]

@@ -35,10 +35,8 @@ import math
 import random
 from collections import namedtuple
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
-from PySide6.QtGui import (
-    QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform,
-)
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap, QRegion, QTransform
 
 from whisperwriter import icons
 from whisperwriter.ui.label_place import spot, text_on_left
@@ -98,6 +96,7 @@ class RoundFace:
         self._tones = None                  # (key, colours) of what is carved
         self._rings, self._rings_size = {}, None    # the carved rings by colour, all of one size
         self._turn = {}                     # bars -> their directions
+        self._spectrum = None               # (what they were made from, the bars' lines)
 
     def configure(self, style, still, compositor, going=False):
         """What the label about to be shown is made of. `going`: the recording on screen fades into it, so
@@ -274,9 +273,11 @@ class RoundFace:
                 continue
             self._drawn_reach = max(self._drawn_reach, self._reach_of(ripple, now))
             path = QPainterPath()           # filled between the disc and the front (odd-even)
-            outline = ripple.front(now)
-            if outline:
-                path.addPolygon(QPolygonF([QPointF(x * radius, y * radius) for x, y in outline]))
+            xs, ys = ripple.outline(now, radius)
+            if xs:
+                path.moveTo(xs[0], ys[0])       # (as addPolygon does it, without 72 QPointF)
+                for x, y in zip(xs[1:], ys[1:]):
+                    path.lineTo(x, y)
                 path.closeSubpath()
             else:
                 r = ripple.radius(now) * radius
@@ -307,31 +308,39 @@ class RoundFace:
             pen.setColor(colour)
             painter.setPen(pen)
             dx, dy = directions[(head - age) % count]
-            self._bar(painter, centre, dx, dy, base, base + height)
+            painter.drawLine(self._bar(pen.widthF(), centre, dx, dy, base, base + height))
 
     def _paint_spectrum(self, painter, centre, radius, bands):
         """One bar per band on each side, low sounds at the top, high ones at the bottom, each
         lifted by the same fixed curve (label_style.evened_bands)."""
-        base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
-        pen = QPen(qcolor(WHITE), max(2.0, SPECTRUM_PEN * 2 * radius))
+        width = max(2.0, SPECTRUM_PEN * 2 * radius)
+        pen = QPen(qcolor(WHITE), width)
         pen.setCapStyle(Qt.RoundCap)
         painter.setPen(pen)
-        for i, height in enumerate(evened_bands(bands)):
-            angle = math.pi * (i + 0.5) / len(bands)
-            far = base + tall * max(SPECTRUM_LEAST, height)
-            for side in (1, -1):
-                dx, dy = side * math.sin(angle), -math.cos(angle)
-                self._bar(painter, centre, dx, dy, base, far)
+        # A ripple is drawn at the screen's pace, the bands change about 30 times a second: the lines are
+        # kept in between (#407).
+        key = (tuple(bands), centre.x(), centre.y(), radius)
+        if self._spectrum is None or self._spectrum[0] != key:
+            base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
+            lines = []
+            for i, height in enumerate(evened_bands(bands)):
+                angle = math.pi * (i + 0.5) / len(bands)
+                far = base + tall * max(SPECTRUM_LEAST, height)
+                for side in (1, -1):
+                    dx, dy = side * math.sin(angle), -math.cos(angle)
+                    lines.append(self._bar(width, centre, dx, dy, base, far))
+            self._spectrum = (key, lines)
+        painter.drawLines(self._spectrum[1])
 
     @staticmethod
-    def _bar(painter, centre, dx, dy, base, far):
-        """One bar from `base` to `far` along (dx, dy), its ends round as those of the rectangular
-        label's bars (rec_indicator._paint_bands). The pen's round caps lie inside that length; a bar
-        shorter than it is wide is a dot."""
-        half = painter.pen().widthF() / 2
+    def _bar(width, centre, dx, dy, base, far):
+        """One bar from `base` to `far` along (dx, dy), as the line of a pen `width` wide, its ends round as
+        those of the rectangular label's bars (rec_indicator._paint_bands). The pen's round caps lie inside
+        that length; a bar shorter than it is wide is a dot."""
+        half = width / 2
         near, far = base + half, max(base + half + 0.01, far - half)    # (a line of no length may draw nothing)
-        painter.drawLine(QPointF(centre.x() + dx * near, centre.y() + dy * near),
-                         QPointF(centre.x() + dx * far, centre.y() + dy * far))
+        return QLineF(centre.x() + dx * near, centre.y() + dy * near,
+                      centre.x() + dx * far, centre.y() + dy * far)
 
     def _directions(self, count):
         """The unit vectors of `count` places around the circle, from 12 o'clock, clockwise."""
