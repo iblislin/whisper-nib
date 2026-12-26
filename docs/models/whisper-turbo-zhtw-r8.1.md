@@ -243,15 +243,34 @@ GitHub release [`models-whisper-turbo-zhtw-r8.1`](https://github.com/iblislin/wh
 不確定選哪個時，選 q8_0。上面的測試用的就是它。
 設定檔、tokenizer 和語音偵測模型，與 r7.1 的 release 逐位元相同。完整的清單在 `SHA256SUMS.txt`。
 
-<!-- WAITS: the q6_k check. Until it has passed, this section and the q6_k row above must not be published. -->
-
 ### q6_k
 
 q6_k 比較小，用處理器時比較快。適合沒有獨立顯示卡的電腦。
 速度見 [r7.1 的說明](whisper-turbo-zhtw-r7.1.md)。兩輪的檔案大小和結構相同。
-r8.1 的 q6_k 和 q8_0 的準確度比較：（等量測結果）
 
-<!-- END WAITS -->
+量之前先寫好八個條件，q6_k 全部通過。
+**在量過的範圍裡，它和 q8_0 差不多，但不是完全相同。**
+
+| 量了什麼（q6_k 減 q8_0，百分點） | 差 |
+|---|---|
+| 四組清楚語音的平均錯誤率（2,249 段） | +0.07 [−0.07, +0.22] |
+| 只看 Common Voice 的錯誤率（300 段） | **+0.29 [+0.08, +0.57]** |
+| 加雜訊的錯誤率，0 dB 和 5 dB 平均（300 段） | +0.21 [−0.17, +0.61] |
+| 45 個 token 的詞表帶來的進步（越高越好） | +0.36 [−0.55, +1.34] |
+
+**只看 Common Voice，q6_k 稍差。** 它的區間在 0 以上。
+
+| 有幾段寫出沒人說的內容 | q8_0 | q6_k |
+|---|---|---|
+| 詞表裡有發音相近的詞（600 段） | 22 | 21 |
+| 200 個 token 的名稱詞表（1,110 段） | 4 | 4 |
+| 沒有人說話（102 段） | 7 | 9 |
+
+這些數字是在一張伺服器顯示卡上量的。下面幾項沒有量過：
+
+- 處理器和其他顯示卡上的準確度
+- 只有英文的語音
+- 實際的聽寫
 
 ## 訓練資料
 
@@ -475,6 +494,22 @@ The first of these is probably where the weakness comes from: the model never sa
 - One training run, one seed. Read speech and lectures only; no figure for real dictation, echo or several speakers.
 - The lists in the tests are mostly Chinese names. Lists of mostly English terms were not measured apart.
 - Labels of Common Voice 25 are model outputs.
+
+## q6_k, for computers without a discrete graphics card
+
+The q6_k file is smaller (680 MB against 874 MB) and faster on a processor; for the speed see [r7.1's card](whisper-turbo-zhtw-r7.1.md). If you are not sure, take q8_0.
+We wrote eight conditions before measuring, and q6_k passed all of them. **It is as good as q8_0 as far as measured, but not identical.**
+
+| q6_k less q8_0, in points | Difference |
+|---|---|
+| Error rate, mean of four sets of clean speech (2,249 clips) | +0.07 [−0.07, +0.22] |
+| Error rate, Common Voice alone (300 clips) | **+0.29 [+0.08, +0.57]** |
+| Error rate with noise, mean of 0 and 5 dB (300 clips) | +0.21 [−0.17, +0.61] |
+| What a list of 45 tokens brings (higher is better) | +0.36 [−0.55, +1.34] |
+
+- **On Common Voice alone q6_k is a little worse:** that interval lies above 0.
+- Clips with words that nobody said, q8_0 and q6_k: 22 and 21 of 600 with a similar-sounding word on the list; 4 and 4 of 1,110 with a list of names of 200 tokens; 7 and 9 of 102 in which nobody speaks.
+- Measured on one server graphics card. Not measured: accuracy on a processor or another graphics card, English alone, real dictation.
 
 ## Use, licence, take-down
 
