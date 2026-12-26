@@ -83,7 +83,12 @@ Know this about "Run as administrator":
 - To go back, turn the switch off and restart WhisperNib.
 - To try it once, right-click WhisperNib in the Start menu. Choose "More", then "Run as administrator".
 
+**The second switch has a risk**: malware on this computer could use it to get administrator rights. Turn it on only when you need it.
+
 The second switch makes a task in the Windows Task Scheduler. If WhisperNib is also in your Startup folder, remove it there.
+
+A task that you make yourself has the same risk: malware on this computer could use it to get administrator rights.
+Make it only when you need it.
 
 To make the task yourself:
 

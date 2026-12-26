@@ -5151,6 +5151,10 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
         <translation>只對系統管理員帳號有用。「工作排程器」裡的一個工作會在你每次登入時以系統管理員身分啟動 WhisperNib，不跳出 UAC 詢問。開啟或關閉這個選項時，會跳出一次 UAC 詢問。</translation>
     </message>
     <message>
+        <source>This switch has a risk: malware on this computer could use it to get administrator rights. Turn it on only when you need it.</source>
+        <translation>這個開關有風險：電腦裡如果有惡意程式，它可能藉此取得系統管理員權限。需要時才打開。</translation>
+    </message>
+    <message>
         <source>Only for an administrator account; this Windows account is a standard one.</source>
         <translation>只適用於系統管理員帳號；這個 Windows 帳號是一般使用者帳號。</translation>
     </message>

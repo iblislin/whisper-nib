@@ -12,13 +12,15 @@ front (run_as_admin.py has the mechanism and the measurements).
 - 「登入時以最高權限自動啟動（不再詢問）」: a toggle that registers or removes a logon task with
   highest privileges; one UAC prompt per change, run on a worker thread so the window does not
   freeze while the prompt waits. Offered only to an administrator account (greyed with the reason
-  otherwise: a standard account's highest privileges are the standard ones).
+  otherwise: a standard account's highest privileges are the standard ones). Its risk is written
+  on the page under it, always visible (#445).
 
 The state lives outside the form, so the block is not part of Apply: like the skill buttons (#128)
 it is read on a worker thread when the block is shown and after each change, never on the GUI
 thread and never at start-up. Until the answer is in, both toggles are disabled. From source (no
 installed exe) both are greyed with the reason. Built once; a state change only updates the
-toggles (their notes are their tooltips) and the message (ui-design.md, 'Pages are built once').
+toggles (their notes are their tooltips) and the result message (ui-design.md, 'Pages are built
+once').
 """
 import subprocess
 import threading
@@ -51,6 +53,11 @@ LOGON_NOTE = QT_TRANSLATE_NOOP(
     'Only works for an administrator account. A Task Scheduler task starts WhisperNib as '
     'administrator each time you log on, without the UAC prompt. Turning it on or off asks UAC '
     'once.')
+# #445: on the page itself, not a tooltip, so it is read before the switch is turned on
+LOGON_RISK = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    'This switch has a risk: malware on this computer could use it to get administrator rights. '
+    'Turn it on only when you need it.')
 NOT_ADMIN = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
     'Only for an administrator account; this Windows account is a standard one.')
@@ -114,6 +121,9 @@ class RunAsAdminBlock(InkRoom):
             layout.addWidget(DividingHeader(tr(HEADER)))
         self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
         self.task_toggle = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
+        self.risk_message = Message(None, tr(LOGON_RISK), variant='warning')
+        self.risk_message.setObjectName('run_as_admin_logon_risk')
+        layout.addWidget(self.risk_message)
         self.layer_toggle.toggled.connect(self._layer_toggled)
         self.task_toggle.toggled.connect(self._task_toggled)
         self.message = Message(None, '', variant='warning')
