@@ -1134,6 +1134,19 @@ class ShardEndToEndTest(unittest.TestCase):
         self.assertEqual([(s['id'], s['reason']) for v in skips.values() for s in v],
                          [('test_s.T.test_a', 'no tool')])
 
+    def test_a_module_that_needs_the_pictures_runs_in_the_timing_job_before_the_timing_modules(self):
+        write(os.path.join(self.tests, 'test_p.py'),
+              'import unittest\nNEEDS_LFS_PICTURES = True\nclass T(unittest.TestCase):\n'
+              '    def test_a(self): pass\n')
+        for spec in ('1/2', '2/2'):
+            self.assertNotIn('test_p', self.run_job(spec).stdout)
+        out = self.run_job('timing').stdout
+        self.assertIn('--shard timing: 2 modules', out)
+        self.assertIn('1 parallel shards, then 1 timing module(s) alone (test_t)', out)
+        proc = self.verify('--expect-artifacts', '3')
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn('module list: 7, run: 7', proc.stdout)
+
     def test_a_sharded_run_never_writes_the_durations_it_split_by(self):
         before = open(self.durations, encoding='utf-8').read()
         self.run_job('1/2')
@@ -1205,7 +1218,7 @@ class ShardEndToEndTest(unittest.TestCase):
         durations, cover the real module list once (the control is a non-empty list)."""
         modules = rtp.discover_modules()
         self.assertGreater(len(modules), 200)
-        timing = rtp.timing_modules(modules)
+        timing = rtp.timing_job_modules(modules)
         sizes = {m: os.path.getsize(rtp.module_path(m)) for m in modules}
         weight = rtp.weights(modules, rtp.load_durations(rtp.SHARD_DURATIONS_FILE), sizes)
         for count in (4, 6, 8):
