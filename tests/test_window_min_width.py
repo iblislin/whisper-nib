@@ -33,6 +33,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import tab_switch_probe as probe  # noqa: E402  (the window with every page full)
 from theme_support import apply_theme_fresh  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
@@ -257,6 +258,7 @@ class EveryPageEnglish(unittest.TestCase):
             with self.subTest(state=state):
                 view, _store = self.transcripts_view(past, queued, engine)
                 self.assert_transcripts_fit(view, state)
+        self.check_kept_copies()
         view, store = self.transcripts_view(6, 3, None)
         opened = next(t for t in store.list() if t.source_name == LONG_CJK)
         view.open_transcript(opened.id)
@@ -265,6 +267,26 @@ class EveryPageEnglish(unittest.TestCase):
         self.assert_transcripts_fit(view, 'open')
         view.toolbox.advanced_toggle.setChecked(True)
         self.assert_transcripts_fit(view, 'open with the advanced export')
+
+    def check_kept_copies(self):
+        """#369: the message about kept copies, its box in width and in height."""
+        from whisperwriter.transcripts import unsaved_copies
+        paths = [os.path.join(self.root, f'{n}.kept-{n}.json') for n in range(12)]
+        with self.subTest(state='kept copies'), \
+                mock.patch.object(unsaved_copies, 'kept', return_value=paths):
+            view, _store = self.transcripts_view(3, 0, None)
+            self.show_page(self.window.transcripts_index)
+            message = view.kept_message
+            assert_within(self, lambda: not message.busy(), 'the look at the folders')
+            self.settle()
+            self.assert_transcripts_fit(view, 'kept copies')
+            self.assertTrue(message.isVisible(), 'control')
+            self.assertLessEqual(message.minimumSizeHint().width(), message.width())
+            self.assertGreaterEqual(message.height(), message.heightForWidth(message.width()))
+            for button in (message.folder_button, message.delete_button):
+                box = QRect(button.mapTo(message, QPoint(0, 0)), button.size())
+                self.assertTrue(message.rect().contains(box), f'{button.text()}: {box} in {message.rect()}')
+                self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
 
     def test_the_block_of_a_window_s_sound_fits_in_every_state(self):
         """#376: also with a program's long name, and no text of it is cut."""
