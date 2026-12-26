@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-`python -m whispernib`: the program's entry point from source (bin/whisperwriter, #18).
+`python -m whispernib`: the program's entry point from source (bin/whispernib, #18).
 
 whispernib.main is run as `__main__`, so its `if __name__ == '__main__'` block -- the
 single-instance claim before the heavy imports, the headless modes, the app -- behaves exactly as
