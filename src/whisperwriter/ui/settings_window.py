@@ -60,6 +60,7 @@ from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
 from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
+from whisperwriter.ui import thread_help  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
@@ -114,6 +115,11 @@ def key_placeholder(base_url=None):
 BUTTON_GROUP_MAX_OPTIONS = 3
 # `ui(auto_from=...)`: what "automatic" resolves to on this computer.
 AUTO_VALUES = {'cpu_threads': lambda: cpu_threads.automatic()}
+# (#435) what this computer takes of such a number: the field stops there, below the schema's `le`
+AUTO_LIMITS = {'cpu_threads': lambda: cpu_threads.limit()}
+# (#435) lines about this computer behind the tooltip; `stored`: the number over the limit, or None
+AUTO_HELP = {'cpu_threads': lambda stored: thread_help.sentences(
+    cpu_threads.system_facts(), cpu_threads.known_limit(), stored)}
 PREFERRED_SIZE = (700, 820)    # the column of tabs comes on top of the width
 MINIMUM_SIZE = (560, 420)
 FRAME_ALLOWANCE = (40, 90)     # taken out of the screen for the native frame and the taskbar
@@ -529,6 +535,7 @@ class Setting:
             self.kind = widget_kind(meta, max(states, key=len), self.fits_every_state(states))
         self.greyed = greyed
         self.widget = self.build_widget(stored, offered, greyed)
+        self.keep_over_limit(stored)
         # `ui(beside=...)`: no field of its own, its control stands in the named setting's row
         self.anchor = window.settings[meta['beside']] if meta.get('beside') else None
         if self.anchor is not None:
@@ -545,7 +552,7 @@ class Setting:
                 raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
             self.widget.set_prefix_icon(meta['prefix_icon'])
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
-                           setting_tooltip(self.path, meta, self.tip_options()),
+                           self.tooltip_text(),
                            min_control_height=theme.row_min_height(),
                            stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
                                             or bool(meta.get('mode_switch'))))
@@ -813,7 +820,33 @@ class Setting:
         """The tooltip names the options in view now."""
         field = getattr(self, 'field', None)
         if field is not None and self.meta.get('option_help'):
-            field.set_description(setting_tooltip(self.path, self.meta, self.tip_options()))
+            field.set_description(self.tooltip_text())
+
+    def tooltip_text(self):
+        """The setting's tooltip, with what this computer says about its automatic number."""
+        text = setting_tooltip(self.path, self.meta, self.tip_options())
+        help_of = AUTO_HELP.get(self.meta.get('auto_from'))
+        if help_of is None:
+            return text
+        kept = self.over_limit
+        return '\n\n'.join((text, help_of(None if kept is None else kept[0])))
+
+    # a stored number over this computer's limit (#435) --------------------------------------
+    over_limit = None       # (the stored number, what the field showed for it)
+
+    def keep_over_limit(self, stored):
+        """The field has just been given `stored`. Over its maximum it shows the maximum, and the
+        stored number stays the value for as long as the field shows that."""
+        self.over_limit = None
+        if self.meta.get('auto_from') in AUTO_LIMITS and isinstance(stored, int) \
+                and stored > self.spin.maximum():
+            self.over_limit = stored, self.spin.lineEdit().text()
+
+    def forget_changed_over_limit(self):
+        """At an Apply: the number over the limit is gone when the field shows another value."""
+        if self.over_limit is not None and self.raw() != self.over_limit[1]:
+            self.over_limit = None
+            self.field.set_description(self.tooltip_text())
 
     def refresh_options(self):
         """Offer the options of the controlling setting's current value; the option selected
@@ -876,7 +909,10 @@ class Setting:
                 low = meta['unlimited'] + 1     # the sentinel is the toggle's, not a number
             if meta.get('auto_text'):
                 low = meta['min'] - 1           # one under the range: automatic (null)
-            args = (low, meta.get('max', 2 ** 31 - 1), meta.get('step', 1), stored)
+            high = meta.get('max', 2 ** 31 - 1)
+            if meta.get('auto_from') in AUTO_LIMITS:
+                high = min(high, AUTO_LIMITS[meta['auto_from']]())
+            args = (low, high, meta.get('step', 1), stored)
             unit = (meta.get('suffix') or '').strip()
             widget = number_with_unit(*args, unit) if unit else NumberInput(*args)
             if meta.get('auto_text'):
@@ -1036,6 +1072,8 @@ class Setting:
         if kind == 'number':
             if self.is_automatic:
                 return None
+            if self.over_limit is not None and self.raw() == self.over_limit[1]:
+                return self.over_limit[0]       # not changed by the user (#435)
             return self.unlimited if self.is_unlimited else int(self.spin.value())
         if kind == 'decimal':
             return float(self.spin.value())
@@ -1073,6 +1111,9 @@ class Setting:
                 if self.is_unlimited:
                     return
             self.spin.setValue(int(value) if value else 0)
+            self.keep_over_limit(value)
+            if self.meta.get('auto_from') in AUTO_HELP:
+                self.field.set_description(self.tooltip_text())
         elif kind == 'decimal':
             self.spin.setValue(float(value) if value else 0.0)
         elif kind == 'slider':
@@ -1740,6 +1781,8 @@ class SettingsWindow(Window):
         for setting in self.settings.values():
             if setting.anchor is not None and hasattr(setting.widget, 'settle'):
                 setting.widget.settle()     # (a control beside a setting: place_button.py)
+        for setting in self.settings.values():
+            setting.forget_changed_over_limit()
         self.saved_values = self.widget_values()
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}
@@ -1756,6 +1799,7 @@ class SettingsWindow(Window):
         if self.saved_values is None:
             return
         setting.flush()
+        setting.forget_changed_over_limit()
         self.saved_values[(setting.category, setting.sub_category, setting.key)] = setting.raw()
         if setting.scope_toggle is not None:
             self.scoped_baseline[setting.keys] = setting.value()

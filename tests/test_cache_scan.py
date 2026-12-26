@@ -40,6 +40,8 @@ NO_LIMIT_NEEDED = {
             'close_sounds.py:parts': 'the toneless syllables of the dictionary, about 400',
             'correction_ipc.py:_cache': 'two keys',
             'cpu_threads.py:automatic': 'no argument: one value',
+            'cpu_threads.py:known_limit': 'no argument: one value',
+            'cpu_threads.py:system_facts': 'no argument: one value',
             'credentials.py:_cache': 'one for each server address that the user sets',
             'debug_trace.py:_originals': 'the functions wrapped for the trace, put back at its end',
             'gui_thread.py:violations': 'filled only with the check switched on, for tests',

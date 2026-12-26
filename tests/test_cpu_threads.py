@@ -18,6 +18,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 from whisperwriter import cpu_threads
 from whisperwriter.cpu_threads import Facts
+from whisperwriter.ui import thread_help
 
 
 class TheRule(unittest.TestCase):
@@ -61,6 +62,86 @@ class TheRule(unittest.TestCase):
                 mock.patch.object(cpu_threads, 'usable_processors', return_value=24), \
                 mock.patch.object(cpu_threads, 'cgroup_quota', return_value=5.0):
             self.assertEqual(cpu_threads.read_facts(), Facts(16, 8, 24, 5.0))
+
+
+class TheMost(unittest.TestCase):
+    """#435: never more than the processors this program may use."""
+
+    def setUp(self):
+        for cache in (cpu_threads.known_limit, cpu_threads.system_facts):
+            cache.cache_clear()
+            self.addCleanup(cache.cache_clear)
+
+    def test_the_processors_this_program_may_use(self):
+        with mock.patch.object(cpu_threads, 'usable_processors', return_value=20):
+            self.assertEqual((cpu_threads.known_limit(), cpu_threads.limit()), (20, 20))
+            self.assertEqual([cpu_threads.limited(n) for n in (4, 20, 32)], [4, 20, 20])
+
+    def test_never_above_what_the_setting_takes(self):
+        self.assertEqual(cpu_threads.limit_of(128), 64)
+
+    def test_unread_is_64_and_cuts_nothing(self):
+        for failure in (mock.patch.object(cpu_threads, 'usable_processors',
+                                          side_effect=OSError('no')),
+                        mock.patch.object(cpu_threads, 'usable_processors', return_value=None)):
+            cpu_threads.known_limit.cache_clear()
+            with failure, mock.patch('sys.stdout'):
+                self.assertEqual((cpu_threads.known_limit(), cpu_threads.limit()), (None, 64))
+                self.assertEqual(cpu_threads.limited(100), 100)
+
+    def test_facts_that_cannot_be_read_are_none(self):
+        with mock.patch.object(cpu_threads, 'read_facts', side_effect=OSError('no')), \
+                mock.patch('sys.stdout'):
+            self.assertIsNone(cpu_threads.system_facts())
+
+
+class WhatTheTooltipSays(unittest.TestCase):
+    """ui.thread_help, in the English of the sources."""
+
+    MORE_FAST = 'More threads than fast cores are usually not faster.'
+    MORE = 'More threads than cores are usually not faster.'
+
+    def lines(self, facts, limit, stored=None):
+        return thread_help.sentences(facts, limit, stored).split('\n')
+
+    def test_each_kind_of_computer(self):
+        most = 'The most on this computer is {}.'
+        for name, facts, expected in (
+                ('8 fast + 4 slow', Facts(12, 8, 20), [
+                    'This computer: 8 fast cores, 4 power-saving cores.',
+                    'Automatic uses 6 and leaves 2 for other programs.',
+                    self.MORE_FAST, most.format(20)]),
+                ('16 alike', Facts(16, None, 16), [
+                    'This computer: 16 cores.',
+                    'Automatic uses at most 8.',
+                    self.MORE, most.format(16)]),
+                ('2 cores', Facts(2, None, 4), [
+                    'This computer: 2 cores.', 'Automatic uses 4.', self.MORE, most.format(4)]),
+                ('4 fast + 8 slow: the least decides', Facts(12, 4, 16), [
+                    'This computer: 4 fast cores, 8 power-saving cores.', 'Automatic uses 4.',
+                    self.MORE_FAST, most.format(16)]),
+                ('16 fast + 8 slow', Facts(24, 16, 32), [
+                    'This computer: 16 fast cores, 8 power-saving cores.',
+                    'Automatic counts at most 8 and leaves 2 for other programs: it uses 6.',
+                    self.MORE_FAST, most.format(32)]),
+                ('a quota of 2', Facts(8, None, 16, 2.0), [
+                    'This computer: 8 cores.',
+                    'The system limits this program. Automatic uses 2.',
+                    self.MORE, most.format(16)])):
+            with self.subTest(name):
+                self.assertEqual(self.lines(facts, facts.usable), expected)
+
+    def test_nothing_readable(self):
+        unread = ['The cores of this computer cannot be read. Automatic uses 4.', self.MORE_FAST]
+        self.assertEqual(self.lines(None, None), unread)
+        self.assertEqual(self.lines(None, None, 32), unread)
+        self.assertEqual(self.lines(Facts(None, None, 8), 8),
+                         unread + ['The most on this computer is 8.'])
+
+    def test_a_stored_number_over_the_limit(self):
+        self.assertEqual(self.lines(Facts(12, 8, 20), 20, 32)[-1],
+                         'The settings file says 32. This computer takes at most 20, so 20 is used.')
+        self.assertNotIn('settings file', ' '.join(self.lines(Facts(12, 8, 20), 20, 20)))
 
 
 class Linux(unittest.TestCase):

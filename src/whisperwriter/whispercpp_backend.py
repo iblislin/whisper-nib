@@ -69,6 +69,7 @@ fault, another error that the request was, and then the GPU gets its server back
 """
 import atexit
 import collections
+import functools
 import http.client
 import io
 import json
@@ -376,6 +377,26 @@ def gpu_device_index(opts, environ=None):
         return 0
 
 
+def server_threads(stored):
+    """The -t for `model_options.whispercpp.threads` as stored: automatic where it is empty,
+    else the number, cut to what this computer has (#435). The setting is not rewritten."""
+    if stored is None:
+        return cpu_threads.automatic()
+    if isinstance(stored, bool) or not isinstance(stored, int) or stored < 1:
+        return stored       # parse_options refuses it
+    threads = cpu_threads.limited(stored)
+    if threads != stored:
+        _say_limited(stored, threads)
+    return threads
+
+
+@functools.lru_cache(maxsize=8)
+def _say_limited(stored, used):
+    """One log line for each pair, not one for each time the options are read."""
+    print(f'whisper.cpp: threads is {stored}, this program may use {used} processors; '
+          f'using {used}.')
+
+
 def threads_in_use(section):
     """(number, origin) of the -t the server runs with, from the settings section as stored:
     origin is 'extra_args' (its -t / --threads comes later on the command line and wins),
@@ -383,9 +404,8 @@ def threads_in_use(section):
     value = extra_flag_value(section.get('extra_args'), ('-t', '--threads'))
     if value is not None:
         return value, 'extra_args'
-    if section.get('threads') is not None:
-        return section['threads'], 'setting'
-    return cpu_threads.automatic(), 'automatic'
+    stored = section.get('threads')
+    return server_threads(stored), 'automatic' if stored is None else 'setting'
 
 
 def resolve_flash_attn(setting, vendor):
@@ -543,8 +563,7 @@ def parse_options(model_options):
         raise WhisperCppError('model_options.whispercpp.model_path is not set '
                               '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
-    threads = section.get('threads')
-    threads = cpu_threads.automatic() if threads is None else threads
+    threads = server_threads(section.get('threads'))
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
         raise WhisperCppError(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
 
