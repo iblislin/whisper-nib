@@ -284,6 +284,16 @@ does that later.
    (`六三七` → `637`, `二〇二六年` → `2026年`), except counting up by one (`一二三`, `四五六`).
 8. `百分之` X becomes X% (`百分之五` → `5%`, `百分之百` → `100%`, `百分之三點五` → `3.5%`), unless X is
    an approximation or a range.
+9. (#319) A number of 10 or more that stands alone (no rule above changes or holds it, no measure
+   word after it) becomes digits when it has two or more digits that are not zero (`二十九` → `29`,
+   `三百零五` → `305`, `兩千三百萬` → `2300萬`). It stays when it is round (`三十`, `一百`, `十萬`), is
+   `十` alone, is a spoken shortening (`一百二`, `兩千五`), has `億` with a rest, is followed by `點 月 之`,
+   by `世` (not `世紀`) or by `姨 郎 哥 叔 爺 娘 嬸 姑 妹 莊 庄 路 街`, stands after `初 《 〈 之 正月 臘月`,
+   or is part of a word of `numerals.STANDING_WORDS` (each with where it comes from).
+
+A version with dots (`版本三點二` → `版本3.2`, `零點四點十二` → `0.4.12`) becomes digits when `版`, `版本`,
+`rc`, `r` or `v` stands directly before it (`r`, `v`, `rc` not after a Latin letter) or `版` or `rc`
+after it, and not when `起 次 下 些 定 直 樣 般 分 鐘 點` or a numeral follows it.
 
 Each call that changes something logs one line, `numerals to digits: '五' -> '5' (rule 2), ...`.
 The step is linear in the text (the gateway runs it on a stranger's text).
