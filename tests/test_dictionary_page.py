@@ -37,7 +37,7 @@ from shiboken6 import isValid  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, picture_at_rest  # noqa: E402
 from whisperwriter import config_models, i18n  # noqa: E402
 from whisperwriter import personal_dictionary as pd  # noqa: E402
 from whisperwriter import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
@@ -141,6 +141,78 @@ class Case(ConfigCase):
 
     def said(self, page):
         return page.strip.text()
+
+
+class BeforeTheFirstVisit(Case):
+    """#409: the page is prepared with its rows in quiet moments; the first visit is then like a later one."""
+    HOTWORDS = tuple(f'Word{n:02d}' for n in range(12))
+
+    def early(self, shown=True):
+        self.start()
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        page.resize(900, 700)
+        page.ask_early()
+        assert_within(self, lambda: page._early_answer is not None, 'the early answer')
+        self.assertIsNone(page.answer)
+        if shown:
+            with mock.patch.object(page, '_switch', side_effect=page._switch) as made:
+                self.pieces = len(list(page.show_early()))
+            self.assertEqual(made.call_count, len(self.HOTWORDS), 'each switch is made once')
+        return page
+
+    def test_the_words_are_there_and_the_visit_builds_no_row(self):
+        page = self.early()
+        self.assertGreater(self.pieces, 4)
+        self.assertWords(page, *self.HOTWORDS)
+        self.assertSwitches(page, *self.HOTWORDS)
+        page.show()
+        with mock.patch.object(page, '_switch') as made, mock.patch.object(page, '_lay_rows') as laid:
+            self.answered(page)
+        self.assertEqual((made.call_count, laid.call_count), (0, 0))
+
+    def test_a_word_added_in_between_is_there_after_the_answer_and_the_choice_stays(self):
+        page = self.early()
+        self.dictionary.add('Zebra')
+        page.show()
+        self.assertNotIn('Zebra', self.words(page), 'the control: the old rows until the worker has answered')
+        self.choose(page, 'Word05')
+        self.answered(page)
+        self.assertWords(page, 'Zebra', *self.HOTWORDS)
+        self.assertEqual(page.chosen().text, 'Word05')
+        self.assertEqual(self.words(page)[page.table.active_row()], 'Word05')
+
+    def test_a_visit_before_the_rows_are_shown_is_an_ordinary_one(self):
+        for pieces in range(4):
+            page = self.early(shown=False)
+            work = page.show_early()
+            for _ in range(pieces):
+                next(work)
+            page.show()
+            self.answered(page)
+            for _ in work:                  # the queue goes on
+                pass
+            self.assertWords(page, *self.HOTWORDS)
+            self.assertSwitches(page, *self.HOTWORDS)
+            self.assertEqual(len(page.switches), len(self.HOTWORDS), pieces)
+
+    def test_an_answer_that_has_not_come_yet_is_not_waited_for(self):
+        self.start()
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        page.ask_early()
+        self.assertEqual(list(page.show_early()), [])
+        page.show()
+        self.answered(page)
+        self.assertWords(page, *self.HOTWORDS)
+
+    def test_it_looks_like_a_page_that_was_not_prepared(self):
+        page = self.early()
+        page.show()
+        self.answered(page)
+        prepared = picture_at_rest(self, page)
+        page.hide()
+        self.assertEqual(picture_at_rest(self, self.page()), prepared)
 
 
 class TheTable(Case):
