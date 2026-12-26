@@ -37,15 +37,12 @@ NO_LIMIT_NEEDED = {
             'api_watch.py:_unanswered': 'one for each server address that a dictation was sent to',
             'app_paths.py:_configured': 'two keys',
             'audio_stats.py:_counts': 'one for each flag name',
+            'close_sounds.py:parts': 'the toneless syllables of the dictionary, about 400',
             'correction_ipc.py:_cache': 'two keys',
             'cpu_threads.py:automatic': 'no argument: one value',
             'credentials.py:_cache': 'one for each server address that the user sets',
             'debug_trace.py:_originals': 'the functions wrapped for the trace, put back at its end',
             'gui_thread.py:violations': 'filled only with the check switched on, for tests',
-            'homophone_candidates.py:split_tone': 'the syllables of the dictionary, about 2,400',
-            'homophone_candidates.py:accent_key': 'the syllables, with and without the merge',
-            'homophone_candidates.py:fuse': 'the pairs of syllables in the dictionary: 4 MB for all four',
-            'homophone_candidates.py:fusable': 'the pairs of syllables in the dictionary',
             'i18n.py:_installed': 'the translators of one language',
             'i18n.py:_catalogues': 'the languages in the package',
             'icons.py:_logo_glyph_aspect_cache': 'one value',
@@ -56,6 +53,10 @@ NO_LIMIT_NEEDED = {
             'input_simulation.py:_tools': 'the input tools of the system, looked up once',
             'key_health.py:_inflight': 'the addresses being asked now',
             'key_health.py:_last_check': 'one for each server address',
+            'lexicon.py:split_tone': 'the syllables of the dictionary, about 2,400',
+            'lexicon.py:accent_key': 'the syllables, with and without the merge',
+            'lexicon.py:fuse': 'the pairs of syllables in the dictionary: 4 MB for all four',
+            'lexicon.py:fusable': 'the pairs of syllables in the dictionary',
             'personal_dictionary.py:_DEFAULT': 'one object',
             'postprocess.py:_OPENCC_CONVERTERS': 'the OpenCC configurations',
             'record_delete.py:_deleted_segments': 'numbers: one for each recording that the user deletes in a run',
@@ -91,6 +92,7 @@ NO_LIMIT_NEEDED = {
             'ui/correction_panel.py:_CANDIDATE_ENGINE': 'one object',
             'ui/correction_panel.py:_CANDIDATE_POOL': 'one pool',
             'ui/correction_panel.py:_CLIP_POOL': 'one pool',
+            'ui/correction_panel.py:_LISTS_WAITED_FOR': 'the lists asked for and not made; the worker takes one out for each',
             'ui/widgets/buttons.py:_registered_from': 'the icons of assets/phosphor',
             'ui/widgets/modal.py:Modal._running': 'the dialogs open now; each takes itself out',
             'ui/widgets/scrollbar.py:_fades': 'one for each scroll bar alive; destroyed takes it out',
@@ -264,7 +266,7 @@ class CacheScanTest(unittest.TestCase):
     def test_each_store_has_a_limit_or_a_reason(self):
         found = program()
         # (controls: stores that are known to be there)
-        self.assertIn('src/whisperwriter/homophone_candidates.py:fuse', found)
+        self.assertIn('src/whisperwriter/lexicon.py:fuse', found)
         self.assertIn('src/whisperwriter/credentials.py:_cache', found)
         without = {name for name, limited in found.items() if not limited}
         self.assertEqual(sorted(without - set(NO_LIMIT_NEEDED)), [],
