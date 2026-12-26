@@ -26,8 +26,8 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 
 | 名稱 | 內容 |
 |---|---|
-| `config.yaml` | 你的設定 |
-| `recordings` | 最近的錄音、文字清單和標註 |
+| `config.yaml` | 你的設定。裡面有詞庫的提示詞和固定替換 |
+| `recordings` | 最近的錄音、你說的話的文字和標註 |
 | `whisperwriter.log` | 程式的記錄，見下面 |
 | `logs` | 辨識引擎和更新的記錄 |
 
