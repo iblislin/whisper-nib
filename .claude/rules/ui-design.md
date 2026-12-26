@@ -249,6 +249,12 @@ extend this section rather than styling a page by hand.
 | `str` with **exactly 4** fixed options | **button group only if the labels fit ONE row** at the settings window's minimum width, in EVERY interface language (zh-TW and English; measured with the real buttons against the width a control gets at that minimum, never guessed); otherwise a dropdown. The kind must not depend on the current language, so both languages are measured. Where the stored values are too long, the setting gives short `option_labels` (the stored value is unchanged) and, if the choice needs explaining, an `option_help` line. **The decision measures the group alone** (maintainer, 2026-12-10): an `action` button beside it (「Preview」) does not count. When the control and its action buttons do not fit one row, the buttons wrap to a line of their own, left-aligned under the control (`ui/widgets/action_row.py`, `Field.add_action_button`; the decision is made from the width the row is given, by no field name and no language), so a group never turns into a dropdown because of a button and a page is never wider than its viewport (#56: Top / Bottom / Left / Right fit alone; in English 「Preview」 wraps under them). `tests/test_settings_layout.py` measures every page of the form in both languages at the minimum width: a page may never ask for more than its viewport (the pages have no horizontal scroll bar). |
 | `str` with **5 or more** fixed options | dropdown (`ui/widgets/inputs.py` `Dropdown`, fomantic-qt's `Dropdown` since #16 F3; not editable; a list of more than 8 items scrolls) |
 
+**To tick entries (not a setting) is a `ui checkbox`** (maintainer, 2026-12-27, #460): fomantic-qt's 17 px box
+(`ui/widgets/checkbox.py`), never a QCheckBox. A box that stands for several others has three states, ticked for
+all, the dash (`ui indeterminate checkbox`) for some, empty for none; a click on the dash ticks all. Enter and Esc
+belong to the window, Space ticks. The library's box tells a screen reader that the dash is not checked, so its
+accessible description says how many are ticked (「檢視變更」: `2 / 3`).
+
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
 missing (`option_requires`) is greyed with the reason and still counts (prefer disabling over
