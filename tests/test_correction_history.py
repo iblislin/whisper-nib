@@ -32,6 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 
 PATH = ('correction_popup', 'history_length')
 
@@ -47,6 +48,7 @@ class Env(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(workers_done)
         self.tmp = self._tmp.name
         patcher = mock.patch.dict(os.environ, {cpn.RECORDINGS_DIR_ENV: self.tmp})
         patcher.start()
@@ -246,6 +248,7 @@ class ALongList(Shown):
         self.assertEqual(panel.edit.toPlainText(), '句子0')
         panel.label_only()
         self.assertEqual(last.data(cpn.Qt.UserRole), 'accept')
+        workers_done()
         self.assertEqual(cpn.label_statuses([wav_name(0)]), {wav_name(0): 'accept'})
 
     def test_a_dictation_builds_one_row_and_keeps_the_selection_and_what_is_typed(self):

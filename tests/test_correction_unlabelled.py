@@ -20,6 +20,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from label_writes import workers_done  # noqa: E402
 from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
@@ -109,6 +110,7 @@ class ALabelGiven(Filtered):
         panel = self.ten()
         self.choose(panel, 6)
         panel.submit()
+        workers_done()
         self.assertEqual(cpn.label_statuses([wav_name(6)]), {wav_name(6): 'weak'})
         self.assertEqual(self.chosen(panel), 6)
 

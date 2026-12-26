@@ -143,6 +143,9 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# How long the end of the program waits for the labels that are being written (#373). Windows ends a program
+# that does not answer for 5 s at the end of the session.
+LABELS_END_WAIT_S = 3.0
 # #247: how long it waits for recordings that are still being written (normally a few ms)
 RECORDINGS_EXIT_WAIT_S = 5.0
 # #285: how long it waits for a dictation that it has cancelled. A recording ends within a second; a
@@ -236,6 +239,15 @@ UNSAVED_RESTART = QT_TRANSLATE_NOOP('main', 'Restart')
 UNSAVED_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel')
 UNSAVED_RETRY = QT_TRANSLATE_NOOP('main', 'Try again')
 UNSAVED_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the changes')
+# #373: Exit or a restart while labels of the Corrections page are still being written, or could not be
+LABELS_EXIT_TITLE = QT_TRANSLATE_NOOP('main', 'Corrections are not saved')
+LABELS_EXIT_SLOW = QT_TRANSLATE_NOOP(
+    'main', '{count} of your corrections are still being written. The disk is slow, or another program '
+            'has the file open.\n\nWait a moment, then try again.')
+LABELS_EXIT_FAILED = QT_TRANSLATE_NOOP(
+    'main', '{count} of your corrections could not be saved. Their rows on the Corrections page are marked. '
+            'They are lost when the program ends.\n\nTo keep them, cancel and label those rows again.')
+LABELS_EXIT_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the corrections')
 # #159: a click on the elevated-window notice (offer_run_as_admin).
 RUN_AS_ADMIN_TITLE = QT_TRANSLATE_NOOP('main', 'Run WhisperNib as administrator?')
 RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
@@ -896,12 +908,54 @@ def _save_open_text(host):
     first (#376), which says in the store how long it is."""
     _end_recording(host)
     _write_open_text(host)
+    _run_logged('the labels', lambda: _finish_labels(host))
     transcripts = getattr(host, 'transcripts_store', None)
     if transcripts is not None and transcripts.unsaved():
         _run_logged('the unsaved transcripts', lambda: print(
             'transcripts: not saved in their place; copies: '
             + ', '.join(f'{tid}: {copy or "NONE, the last changes are lost"}'
                         for tid, copy in transcripts.save_copies().items())))
+
+
+def _finish_labels(host):
+    """The program ends: wait for the labels that are being written (#373), once."""
+    state = _correction_state(host)
+    if not isinstance(state, CorrectionState) or getattr(host, '_labels_given_up', False):
+        return
+    if not state.settle(LABELS_END_WAIT_S):
+        host._labels_given_up = True
+        print(f'Exit: {state.saving()} labels were still being written after {LABELS_END_WAIT_S:.0f} s')
+    if state.unsaved:
+        print(f'Exit: {len(state.unsaved)} labels could not be saved and are lost')
+
+
+def _confirm_labels_exit(host):
+    """True to go on with an exit or restart: every label is on the disk, or the user gives up those that
+    are not (#373)."""
+    state = _correction_state(host)
+    if not isinstance(state, CorrectionState):
+        return True
+    while not state.settle(LABELS_END_WAIT_S) or state.unsaved:
+        slow = state.saving()
+        text = tr(LABELS_EXIT_SLOW if slow else LABELS_EXIT_FAILED)
+        window = host.settings_window
+        modal = Modal(tr(LABELS_EXIT_TITLE), text.format(count=slow or len(state.unsaved)),
+                      window if window.isVisible() else None)
+        modal.add_action(tr(LABELS_EXIT_DISCARD), 'discard', variant='red')
+        modal.add_action(tr(UNSAVED_CANCEL), REJECT, primary=not slow)
+        if slow:
+            modal.add_action(tr(UNSAVED_RETRY), 'retry', primary=True)
+        try:
+            modal.exec()
+            answer = modal.clicked_role()
+        finally:
+            modal.dispose()
+        if answer == 'discard':
+            host._labels_given_up = True        # so the clean-up does not wait for them again
+            return True
+        if answer != 'retry':
+            return False
+    return True
 
 
 def _end_recording(host):
@@ -2795,6 +2849,7 @@ class WhisperWriterApp(QObject):
         self._unsaved_given_up = False
         if (not self._confirm_transcripts_exit()
                 or not self._confirm_unsaved_exit(go_on)
+                or not _confirm_labels_exit(self)
                 or not self._confirm_settings_exit()):
             return False
         queue = getattr(self, 'transcripts_queue', None)

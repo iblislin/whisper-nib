@@ -52,16 +52,23 @@ def _is_bare_wav(name):
         and name not in ('.', '..')
 
 
-def excluded_wavs(rec_dir):
+def excluded_wavs(rec_dir, among=None):
     """The set of wav names currently excluded from training in the recordings folder
-    `rec_dir`. Read fresh on every call (a few dozen bytes per exclusion)."""
+    `rec_dir`. Read fresh on every call (a few dozen bytes per exclusion). `among`: only these names
+    are asked about. When the file names none of them, which is nearly always, no line of it is parsed:
+    a label is written on a worker, and Python code there stops the window too (#373)."""
     state = {}
     try:
         f = open(exclusions_path(rec_dir), encoding='utf-8', errors='replace')
     except OSError:
         return set()
     with f:
-        for line in f:
+        lines = f
+        if among is not None:
+            text = f.read()
+            # (a name written with JSON's escapes is not found as it is)
+            lines = text.split('\n') if '\\' in text or any(wav in text for wav in among) else ()
+        for line in lines:
             line = line.strip()
             if not line:
                 continue
@@ -74,12 +81,12 @@ def excluded_wavs(rec_dir):
             wav, flag = row.get('wav'), row.get('excluded')
             if _is_bare_wav(wav) and isinstance(flag, bool):
                 state[wav] = flag
-    return {wav for wav, flag in state.items() if flag}
+    return {wav for wav, flag in state.items() if flag and (among is None or wav in among)}
 
 
 def is_excluded(rec_dir, wav):
     """Whether the record `wav` of `rec_dir` is excluded from training."""
-    return wav in excluded_wavs(rec_dir)
+    return wav in excluded_wavs(rec_dir, (wav,))
 
 
 def set_excluded(rec_dir, wav, excluded=True):

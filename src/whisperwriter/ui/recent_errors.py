@@ -80,6 +80,7 @@ _KIND_TITLES = {
         'recent_errors', 'transcript-save: a transcript cannot be saved'),
     'copy-delete': QT_TRANSLATE_NOOP(
         'recent_errors', 'copy-delete: a kept copy of a transcript cannot be deleted'),
+    'label-save': QT_TRANSLATE_NOOP('recent_errors', 'label-save: a correction cannot be saved'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -135,6 +136,9 @@ _KIND_NOTES = {
     'copy-delete': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next deletion of the kept copies fails as a file that is in use does, and removes nothing.'),
+    'label-save': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next correction you save fails as a full disk does. Its text stays in the list.'),
 }
 
 

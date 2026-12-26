@@ -175,6 +175,7 @@ class LabelStats(QWidget):
 
         state.labelChanged.connect(self._changed)
         state.historyChanged.connect(self._changed)
+        state.labelsWritten.connect(self._changed)      # the files are what is counted (#373)
         self._changed()
 
     def _item(self, key, title, unit):

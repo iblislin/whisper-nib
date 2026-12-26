@@ -66,7 +66,7 @@ SKILL_REMOVE = 'skill-remove'
 # Another stage (#232): a downloaded model could not be deleted (on Windows a program holds the
 # file open). Also reported in the 'export' category, with its own code.
 MODEL_DELETE = 'model-delete'
-# Another stage (#321): the labels of a whole continuous recording could not be written. Likewise.
+# Another stage (#321, #373): a label of a dictation could not be written. Likewise.
 LABEL = 'label'
 # Another stage (#354): the folder of a transcript could not be deleted. Likewise.
 TRANSCRIPT_DELETE = 'transcript-delete'
@@ -107,7 +107,7 @@ SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request tha
 SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
-LABELS_NOT_SAVED = 'labels-not-saved'       # of a whole continuous recording (#321)
+LABELS_NOT_SAVED = 'labels-not-saved'       # of dictations; their rows are marked (#321, #373)
 TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
 RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
 COPY_NOT_DELETED = 'copy-not-deleted'               # nor a kept copy of a transcript (#369)
@@ -280,7 +280,7 @@ _SUMMARIES = {
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'The transcript "{name}" could not be saved'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
-        'error_log', 'Not all labels of this continuous recording could be saved'),
+        'error_log', 'A correction could not be saved. Its row in the list is marked'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The OpenAI API needs an API key, and none is set'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
@@ -386,8 +386,9 @@ _ADVICE = {
         'itself. Check that the disk has room and that you may write to the folder; the details say '
         'which one'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
-        'error_log', 'The text is pasted all the same. Check the space on the disk, then label '
-        'the segments again; the details say which file'),
+        'error_log', 'Your text is still there while WhisperNib runs. Check the space on the disk, or '
+        'close the program that has the file open. Then label the marked rows again; the details say '
+        'which file'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
         'your own'),

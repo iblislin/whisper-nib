@@ -46,6 +46,7 @@ def build_label_stats():
     class State(QObject):
         labelChanged = Signal(str)
         historyChanged = Signal()
+        labelsWritten = Signal()
 
     def source():
         read.set()

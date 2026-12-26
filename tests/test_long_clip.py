@@ -1,9 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#247: the correction view decodes a long FLAC on a worker thread. The GUI thread never decodes one,
-the newest row wins, nothing of the row before can be played meanwhile, and a deletion waits for the
-file. A short clip is loaded at once, as before.
+#247, #373: the correction view reads its clips on a worker thread. The GUI thread never opens one, the
+newest row wins, nothing of the row before can be played meanwhile, and a deletion waits for the file.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_long_clip
 """
@@ -56,9 +55,6 @@ class Case(unittest.TestCase):
                 self.clips[name] = np.random.default_rng(i).integers(-9000, 9000, frames).astype(np.int16)
                 sf.write(self.path(name), self.clips[name], RATE)
                 f.write(f'{name}\t1.00\t第 {i} 句\n')
-        limit = mock.patch.object(cpn, 'LONG_CLIP_BYTES', 50_000)
-        limit.start()
-        self.addCleanup(limit.stop)
         # every decode: which file, and on which thread
         self.reads, self.gate, self.begun = [], threading.Event(), threading.Event()
         self.gate.set()
@@ -81,7 +77,7 @@ class Case(unittest.TestCase):
         self.addCleanup(self.gate.set)
         self.panel.show()
         self.state.reload()         # shows the newest row, the short clip
-        APP.processEvents()
+        self.finish_reads()
 
     def path(self, name):
         return os.path.join(self.dir, name)
@@ -99,15 +95,11 @@ class Case(unittest.TestCase):
 
 
 class LongClips(Case):
-    def test_a_short_clip_is_there_at_once(self):
-        self.assertTrue(self.shows(SHORT))
-        self.assertEqual(self.reads, [(NAMES[SHORT], threading.main_thread())])
-
-    def test_a_long_one_is_decoded_by_the_worker_and_arrives_whole(self):
+    def test_it_is_decoded_by_the_worker_and_arrives_whole(self):
         self.select(2)
         assert_within(self, lambda: self.shows(2), 'the long clip')
-        self.assertEqual([name for name, thread in self.reads if thread is threading.main_thread()],
-                         [NAMES[SHORT]])
+        self.assertEqual([name for name, _thread in self.reads], [NAMES[SHORT], NAMES[2]])
+        self.assertNotIn(threading.main_thread(), [thread for _name, thread in self.reads])     # #373
         samples = self.clips[NAMES[2]]
         player = self.panel.player
         self.assertEqual((player.duration(), player._rate, player._channels), (3000, RATE, 1))
@@ -122,7 +114,9 @@ class LongClips(Case):
         self.select(2)
         self.assertEqual(self.panel.player.playbackState(), AudioPlayer.StoppedState)
         self.assertIsNone(self.panel.player.source())
-        self.assertEqual(self.panel.timeline.waveform._peaks, [])
+        # its waveform stays a moment, so that going through short clips does not flicker
+        self.assertNotEqual(self.panel.timeline.waveform._peaks, [])
+        assert_within(self, lambda: self.panel.timeline.waveform._peaks == [], 'the waveform to go')
         self.panel.play_button.click()
         self.assertEqual(self.panel.player.playbackState(), AudioPlayer.StoppedState)
         self.gate.set()
@@ -273,17 +267,6 @@ class LongClips(Case):
         self.assertEqual([type(q) for q in qobjects], [WorkerRelay])
         self.assertIsNone(qobjects[0].parent())
         self.panel._clip_reading = None     # it is a mock
-
-
-class WhatIsLong(unittest.TestCase):
-    def test_only_a_big_flac(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for name, size, long in (('a.flac', cpn.LONG_CLIP_BYTES + 1, True), ('B.FLAC', 2 ** 21, True),
-                                     ('c.flac', cpn.LONG_CLIP_BYTES, False), ('d.wav', 2 ** 24, False)):
-                with open(os.path.join(folder, name), 'wb') as f:
-                    f.truncate(size)
-                self.assertEqual(cpn.is_long_clip(os.path.join(folder, name)), long, name)
-            self.assertFalse(cpn.is_long_clip(os.path.join(folder, 'gone.flac')))
 
 
 if __name__ == '__main__':

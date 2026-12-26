@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from label_writes import workers_done  # noqa: E402
 from test_correction_panel import APP, REPO, Case, cpn, write_wav, zh_tw_module  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -55,7 +56,7 @@ class Waiting(Case):
     def select(self, wav, *views):
         for view in views or (self.panel, self.popup.panel):
             view.list.setCurrentRow(self.row_of(view, wav))
-        APP.processEvents()
+        workers_done()
 
 
 class TheRow(Waiting):
@@ -167,6 +168,7 @@ class TheMessage(Waiting):
         self.assertTrue(self.popup.isVisible())
         self.assertFalse(self.panel.verify_button.isEnabled())
         self.panel.label_only()
+        workers_done()
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')))
         # the control: the same key on a dictation
         self.select(self.times[0])
@@ -483,6 +485,7 @@ class IntoTheEmptyWindow(Waiting):
         self.dictated()
         self.enter()
         self.assertEqual((self.sent, self.popup.isVisible()), ([], True))
+        workers_done()
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
 
     def test_the_user_selects_a_row_or_clicks_in_the_box(self):
@@ -522,6 +525,7 @@ class IntoTheEmptyWindow(Waiting):
         self.assertFalse(self.panel.is_empty, 'control')
         self.panel._last_submit = 0
         QTest.keyClick(self.panel.list, Qt.Key_Return)
+        workers_done()
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
 
     def test_the_empty_window_still_closes(self):

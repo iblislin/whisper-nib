@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.audio_player import AudioPlayer
+from label_writes import workers_done
 from wait_support import assert_within, wait_out_timers
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -80,6 +81,8 @@ def make_recordings(tmp, n_lines=12, wavs_for=(10, 11)):
 
 
 def read_jsonl(path):
+    """The rows of a label file, with every label given so far (#373)."""
+    workers_done()
     if not os.path.exists(path):
         return []
     with open(path, encoding='utf-8') as f:
@@ -109,8 +112,13 @@ class PopupCase(unittest.TestCase):
         self.pasted = []
         self.popup.paste_requested.connect(lambda text, target: self.pasted.append((text, target)))
 
+    def open_with_its_clip(self):
+        self.popup.open_popup()
+        workers_done()
+
     def tearDown(self):
         close_and_delete(self.popup)
+        workers_done()
         cp.active_window_id = self._orig_active
         os.environ.pop(cp.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:
@@ -661,7 +669,8 @@ class PopupCase(unittest.TestCase):
         # kept the second out. A label write that takes longer (a loaded disk) let it through:
         # two weak labels and two pastes. Here the write blocks the GUI thread past the debounce.
         from whisperwriter.ui import correction_panel as panel_module
-        real = panel_module.record_weak
+        # (Since #373 the write is on a worker, so the hand-over stands in for what holds the thread.)
+        real = panel_module.CorrectionState._hand_over
 
         def slow_write(*args, **kwargs):
             time.sleep(panel_module.SUBMIT_DEBOUNCE_S + 0.15)
@@ -669,20 +678,21 @@ class PopupCase(unittest.TestCase):
 
         self.popup.open_popup()
         self.popup.list.setFocus()
-        with mock.patch.object(panel_module, 'record_weak', slow_write):
+        with mock.patch.object(panel_module.CorrectionState, '_hand_over', slow_write):
             QTest.keyClick(self.popup.list, Qt.Key_Return)
         self.wait_exactly_one_paste()
         self.assertEqual(len(self.weak()), 1)
         self.assertEqual(len(self.pasted), 1)
 
     def test_play_button_plays_selected_wav(self):
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.assertTrue(self.popup.play_button.isEnabled())
         self.popup.play_button.click()
         self.assertEqual(self.player.source(), os.path.join(self.tmp, WAV_NAMES[11]))
         self.assertEqual(self.player.playbackState(), AudioPlayer.PlayingState)
         self.assertEqual(len(self.streams), 1)
         self.popup.list.setCurrentRow(5)  # no wav on disk for this one
+        workers_done()
         self.assertFalse(self.popup.play_button.isEnabled())
 
     # -- playback and the timeline (rc.4) ---------------------------------------
@@ -691,7 +701,7 @@ class PopupCase(unittest.TestCase):
         return self.player.playbackState() == AudioPlayer.PlayingState
 
     def test_the_button_toggles_play_and_pause_and_shows_which(self):
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.popup.play_button.click()
         self.assertTrue(self.playing())
         self.assertTrue(self.popup.timeline.isPlaying())
@@ -702,30 +712,32 @@ class PopupCase(unittest.TestCase):
     def test_no_keyboard_shortcut_plays(self):
         # Ctrl+Space toggles the input method under fcitx and the Windows Chinese IMEs
         # (user, 2026-12-05): play/pause is the button only.
-        self.popup.open_popup()
+        self.open_with_its_clip()
         for target in (self.popup.edit, self.popup.list, self.popup):
             QTest.keyClick(target, Qt.Key_Space, Qt.ControlModifier)
         self.assertFalse(self.playing())
         self.assertEqual(self.streams, [])
 
     def test_bare_space_types_into_the_text_box_and_does_not_play(self):
-        self.popup.open_popup()
+        self.open_with_its_clip()
         QTest.keyClick(self.popup.edit, Qt.Key_Space)
         self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11 ')
         self.assertFalse(self.playing())
         self.assertEqual(self.streams, [])
 
     def test_changing_the_row_stops_playback_and_loads_that_row(self):
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.popup.play_button.click()
         self.popup.list.setCurrentRow(1)    # WAV_NAMES[10], also on disk
         self.assertFalse(self.playing())
         self.assertTrue(self.streams[0].closed)
+        self.assertIsNone(self.player.source(), 'nothing of the row before is left to be played')
+        workers_done()
         self.assertEqual(self.player.source(), os.path.join(self.tmp, WAV_NAMES[10]))
         self.assertTrue(self.popup.play_button.isEnabled())
 
     def test_hiding_the_popup_stops_playback(self):
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.popup.play_button.click()
         QTest.keyClick(self.popup.edit, Qt.Key_Escape)
         self.assertFalse(self.popup.isVisible())
@@ -735,17 +747,19 @@ class PopupCase(unittest.TestCase):
     def test_a_missing_wav_says_so_in_the_popup(self):
         self.popup.open_popup()
         self.popup.list.setCurrentRow(5)
+        workers_done()
         self.assertEqual(self.popup.timeline.message(), cp.tr(cp.MISSING_AUDIO))
         self.assertTrue(self.popup.timeline.message_label.isVisible())
         self.popup.play_button.click()      # disabled: nothing happens
         self.assertEqual(self.streams, [])
         self.popup.list.setCurrentRow(0)
+        workers_done()
         self.assertEqual(self.popup.timeline.message(), '')
 
     def test_an_unreadable_wav_says_so_in_the_popup(self):
         with open(os.path.join(self.tmp, WAV_NAMES[11]), 'wb') as f:
             f.write(b'garbage, not RIFF')
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.assertEqual(self.popup.timeline.message(), cp.tr(cp.UNREADABLE_AUDIO))
         self.assertFalse(self.popup.play_button.isEnabled())
 
@@ -753,13 +767,13 @@ class PopupCase(unittest.TestCase):
         def broken(samplerate, channels, callback):
             raise OSError('PortAudio library not found')
         self.player.stream_factory = broken
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.popup.play_button.click()
         self.assertEqual(self.popup.timeline.message(), cp.tr(cp.NO_AUDIO_OUTPUT))
 
     def test_timeline_shows_the_length_and_seeking_moves_the_player(self):
         write_wav(os.path.join(self.tmp, WAV_NAMES[11]), frames=16000 * 12 + 8000)  # 12.5 s
-        self.popup.open_popup()
+        self.open_with_its_clip()
         self.assertEqual(self.popup.timeline.time_label.text(), '0:00 / 0:12')
         self.popup.timeline.waveform.seekRequested.emit(3400)
         self.assertEqual(self.player.position(), 3400)
@@ -767,8 +781,8 @@ class PopupCase(unittest.TestCase):
 
     def test_arrow_keys_seek_only_when_the_waveform_has_focus(self):
         write_wav(os.path.join(self.tmp, WAV_NAMES[11]), frames=16000 * 5)
-        self.popup.open_popup()
-        QTest.keyClick(self.popup.edit, Qt.Key_Right)       # the text box: moves the caret
+        self.open_with_its_clip()
+        QTest.keyClick(self.popup.edit, Qt.Key_Right)      # the text box: moves the caret
         self.assertEqual(self.player.position(), 0)
         wave_widget = self.popup.timeline.waveform
         QTest.keyClick(wave_widget, Qt.Key_Right)
@@ -796,7 +810,7 @@ class PopupCase(unittest.TestCase):
             w.setsampwidth(2)
             w.setframerate(16000)
             w.writeframes(struct.pack(f'<{len(loud)}h', *loud))
-        self.popup.open_popup()
+        self.open_with_its_clip()
         peaks = self.popup.timeline.waveform._peaks
         self.assertEqual(len(peaks), cp.PEAK_COUNT)
         self.assertEqual((peaks[0], peaks[-1]), (0.0, 1.0))
