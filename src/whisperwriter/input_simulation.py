@@ -109,8 +109,8 @@ X11_LOOK_S = 0.5
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
-# The same for one that sends keys (#300): long, because one that is ended half-way on a busy computer may
-# leave Ctrl down. But an X server that hangs must not hold up every later dictation.
+# So long the paste waits for one that sends keys (#300). Then it is ended, its keys are lifted, and the user
+# is told (_XdotoolKey): an X server that hangs must not hold up every later dictation.
 _KEY_TIMEOUT_S = 10
 # Pause (s) after raising the target window, before reading focus back or pasting.
 _ACTIVATE_SETTLE_S = 0.05
@@ -125,6 +125,7 @@ _TYPING_CHECK_S = 0.25
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
 NO_PASTE_KEY = 'no-paste-key'       # Linux: no way to press the paste key worked (#49, #300)
+PASTE_KEY_LATE = 'paste-key-late'   # X11: xdotool is still at it after _KEY_TIMEOUT_S; the key may come yet (#405)
 NOT_TYPED = 'not-typed'             # ydotool did not type the text, or not all of it (#300)
 # GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
 PASTE_NOT_SET_UP = 'paste-not-set-up'
@@ -702,7 +703,10 @@ class X11Route:
         self._loan = None           # one that broke off leaves its text on the clipboard
 
     def leave(self):
-        """The program ends, and with it what it holds on the clipboard: a tool that stays gets it."""
+        """The program ends, and with it what it holds on the clipboard: a tool that stays gets it. No key of a
+        deletion stays down either (#405). An xdotool that is still at a paste key goes on without us, and the
+        tool that stays has its text."""
+        x11_keys.leave(X11_LOOK_S)
         text = _x11_clipboard.text_to_leave()
         if text is not None and _start_a_tool(text) is None:
             ConfigManager.console_print('Clipboard: there is no tool to take it over; it ends with the program.')
@@ -920,10 +924,13 @@ class X11Route:
                 typist.last_paste.disarm('the paste did not go out cleanly')
         if not pasted:
             # #300: the text stays where the user can paste it, as after _stop_if_blocked()
-            there = self._loan is None or self._loan.still_there()
-            ConfigManager.console_print('Clipboard: the key could not be sent; ' + (
+            there, reason = self._loan is None or self._loan.still_there(), _why_no_key(target)
+            # (a late key pastes what is on the clipboard then, so the old content does not come back before it)
+            ConfigManager.console_print('Clipboard: ' + (
+                'the X server does not answer, so the key may come later; ' if reason == PASTE_KEY_LATE else
+                'the key could not be sent; ') + (
                 'the text stays on the clipboard.' if there else 'something newer is on the clipboard.'))
-            raise PasteNotSent(NO_PASTE_KEY) if there else PasteOvertaken()
+            raise PasteNotSent(reason) if there else PasteOvertaken()
         if self._loan is not None:
             self._loan.sent = True
         return True, replaced, note
@@ -1650,7 +1657,7 @@ class WaylandRoute(X11Route):
             if self._press is None or not self._press(paste_key, before):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
-                raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
+                raise PasteNotSent(self._not_sent if self._press is None else _why_no_key())
             typist.last_paste.arm(text, target)
         return True, 0, note
 
@@ -1720,14 +1727,86 @@ def _for_x11(content):
     return {name: (name, 8, data) for name, data in content.items()}
 
 
+class _XdotoolKey:
+    """One xdotool that presses `chord`, waited for on a thread of its own (#405). After _KEY_TIMEOUT_S it is
+    ended, or its key would come whenever the X server goes on, into whatever window is in front then (9 of 30
+    times into another one). But the server may have read the press of Ctrl and not its release, and Ctrl or V
+    would stay down for good (117 of 150 times). So a second xdotool lifts them; that one is never ended, and
+    does its work when the server goes on."""
+
+    # --clearmodifiers may press the right one again, when the user held that
+    SIDES = {'ctrl': ('Control_L', 'Control_R'), 'shift': ('Shift_L', 'Shift_R')}
+
+    def __init__(self, chord):
+        self.code = self.ended_at = None
+        self.lifted = False                         # it was ended; `code` is that of the xdotool that lifts
+        self.late, self.target = False, None        # was the user told so, and the window it was meant for
+        self._thread = threading.Thread(target=self._press, args=(chord,), name='xdotool-key', daemon=True)
+        self._thread.start()
+
+    def _press(self, chord):
+        try:
+            self.code = subprocess.run(['xdotool', 'key', '--clearmodifiers', chord],
+                                       timeout=_KEY_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            self.lifted = True
+            # (V first: without Ctrl it would be typed)
+            up = [side for name in reversed(chord.split('+')) for side in self.SIDES.get(name, (name,))]
+            try:
+                self.code = subprocess.run(['xdotool', *(word for key in up for word in ('keyup', key))]).returncode
+            except OSError:
+                pass
+        except OSError:
+            pass
+        self.ended_at = time.monotonic()
+
+    def is_through(self, seconds):
+        self._thread.join(seconds)
+        if self._thread.is_alive():
+            return False
+        return True
+
+    def takes(self, loan):
+        """What is on the clipboard now is what the late key will paste."""
+        try:
+            loan.key_is_next(self.target)
+        except x11_loan.Busy:
+            pass
+
+
+_pressing = None        # the last _XdotoolKey, until it has ended
+
+
+def _xdotool_is_through(seconds):
+    global _pressing
+    key = _pressing
+    if key is None:
+        return True
+    if not key.is_through(seconds):
+        return False
+    _pressing, loan = None, _x11_clipboard.last()
+    if key.late and key.code == 0 and loan is not None:
+        loan.key_came_late(key.ended_at)        # the next paste waits until its text is read
+    return True
+
+
 def _press_with_xdotool(chord):
     """Whether xdotool sent `chord`. It does not when it is missing, ends with an error (the X server has no
-    room for another program, for example), or does not end."""
-    try:
-        return subprocess.run(['xdotool', 'key', '--clearmodifiers', chord],
-                              timeout=_KEY_TIMEOUT_S).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
+    room for another program, for example), or does not end within _KEY_TIMEOUT_S (_why_no_key says which). In
+    the last case the key may have been sent and come later, and until its keys are lifted there is no other."""
+    global _pressing
+    if not _xdotool_is_through(_KEY_TIMEOUT_S):
         return False
+    key = _pressing = _XdotoolKey(chord)
+    return _xdotool_is_through(_KEY_TIMEOUT_S) and key.code == 0 and not key.lifted
+
+
+def _why_no_key(target=None):
+    """After _press_with_xdotool failed; `target`: the window that the key was for."""
+    if _xdotool_is_through(0):
+        return NO_PASTE_KEY
+    _pressing.late, _pressing.target = True, target
+    return PASTE_KEY_LATE
 
 
 def route_for_session():
@@ -1755,6 +1834,9 @@ class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
     _route = None
+    # (class level: tests build with __new__)
+    _key_lock = threading.Lock()    # held while a key of _type_with_pynput is down
+    _ended = False                  # cleanup() was called
 
     @property
     def route(self):
@@ -1890,8 +1972,11 @@ class InputSimulator:
             if time.monotonic() - checked >= _TYPING_CHECK_S:
                 _stop_if_blocked(text, self.route)      # a long text takes seconds
                 checked = time.monotonic()
-            self.keyboard.press(char)
-            self.keyboard.release(char)
+            with self._key_lock:
+                if self._ended:
+                    return
+                self.keyboard.press(char)
+                self.keyboard.release(char)
             time.sleep(delay)
 
     def _type_with_dotool(self, text, delay):
@@ -1908,9 +1993,15 @@ class InputSimulator:
             ConfigManager.console_print(
                 'A modifier key is still held after 1.5 s; pasting anyway.')
         route = self.route
-        not_now = route.prepare()
+        # #405: the key of the paste before may still come. It would paste this text, and ours would do so again.
+        on_the_gui = threading.current_thread() is threading.main_thread()
+        not_now = (route.prepare() if _xdotool_is_through(X11_GUI_WAITS_S if on_the_gui else _KEY_TIMEOUT_S)
+                   else PASTE_KEY_LATE)
         if not_now:
             route.set_selections(text)
+            late, loan = _pressing, _x11_clipboard.last()
+            if not_now == PASTE_KEY_LATE and late is not None and loan is not None:
+                late.takes(loan)
             raise PasteNotSent(not_now)
         saved = route.read_selections()
 
@@ -2089,6 +2180,10 @@ class InputSimulator:
 
         The child is signalled but not waited for (spec quirk, kept).
         """
+        # #405: a character that is being typed: its key goes up again, and no other one goes down
+        self._ended = True
+        if self._key_lock.acquire(timeout=X11_LOOK_S):
+            self._key_lock.release()
         self.route.leave()
         if self._replacer is not None:
             self._replacer.close()

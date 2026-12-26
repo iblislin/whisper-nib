@@ -2564,24 +2564,38 @@ class WhisperWriterApp(QObject):
 
     def _confirm_transcripts_exit(self):
         """True to go on with an exit or restart. With a transcript running or waiting it asks
-        first; cancelling stops the queue (the finished cues stay, the transcript becomes
-        interrupted) before the engine is closed."""
+        first. It only asks: _may_end stops the queue."""
         queue = getattr(self, 'transcripts_queue', None)
         if queue is None or not queue.active():
             return True
         window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
-        if not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
-                             yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
+        return Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
+                             yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP))
+
+    def _may_end(self, go_on):
+        """Ask everything there is to ask before an exit or restart (`go_on`: its word on a button); True
+        when the program may end. Nothing ends before the last answer (#400): whoever then chose "keep
+        editing" had lost the running transcript, or the changes given up a question earlier. The
+        settings come last, because "discard" there is done at once."""
+        self._unsaved_given_up = False
+        if (not self._confirm_transcripts_exit()
+                or not self._confirm_unsaved_exit(go_on)
+                or not self._confirm_settings_exit()):
             return False
-        self._stop_transcripts(queue)
+        queue = getattr(self, 'transcripts_queue', None)
+        if queue is not None and queue.active():
+            # the finished cues stay, the transcript becomes interrupted, before the engine is closed
+            self._stop_transcripts(queue)
+        if self._unsaved_given_up:
+            self.transcripts_store.discard_unsaved()    # or the clean-up would keep a copy of them
         return True
 
     def _confirm_unsaved_exit(self, go_on):
         """True to go on with an exit or restart (`go_on`: the word on that button). With a transcript
         that cannot be saved (#351) it is written to another place, and the user is told where. Only
-        without such a place does it ask whether the changes may be lost: never the temporary folder
-        here, for the user can still do something about it."""
+        without such a place does it ask whether the changes may be lost (_may_end then drops them):
+        never the temporary folder here, for the user can still do something about it."""
         store = getattr(self, 'transcripts_store', None)
         if store is None:
             return True
@@ -2609,8 +2623,9 @@ class WhisperWriterApp(QObject):
             finally:
                 modal.dispose()
             if answer == 'discard':
-                store.discard_unsaved()
-            elif answer != 'retry':         # also when the session ends under the question
+                self._unsaved_given_up = True
+                return True
+            if answer != 'retry':           # also when the session ends under the question
                 return False
             _write_open_text(self)
         return True
@@ -2718,18 +2733,14 @@ class WhisperWriterApp(QObject):
         return finish
 
     def exit_app(self, why='Exit was chosen in the tray menu'):
-        if (not self._confirm_transcripts_exit()
-                or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT))
-                or not self._confirm_settings_exit()):
+        if not self._may_end(tr(UNSAVED_EXIT)):
             return
         _say_ending(self, why)
         self.cleanup()
         QApplication.quit()
 
     def restart_app(self):
-        if (not self._confirm_transcripts_exit()
-                or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))
-                or not self._confirm_settings_exit()):
+        if not self._may_end(tr(UNSAVED_RESTART)):
             return
         _say_ending(self, 'a restart was chosen')
         self.cleanup()

@@ -74,6 +74,7 @@ NO_LIMIT_NEEDED = {
             'taiwan_script.py:_taiwan_step': 'the OpenCC configurations',
             'taiwan_script.py:_simplified_words': 'no argument: one value',
             'tls.py:_state': 'one key',
+            'x11_keys.py:_open': 'the connections that are open: one for each deletion; its thread takes it out',
             'transcription.py:_CAPPED_MODELS': 'one class for each model class of the engine',
             'transcription.py:_not_removed': 'the old recordings that cannot be removed now; a removed one leaves',
             'transcription.py:_swept': 'the recordings folders of one run',
