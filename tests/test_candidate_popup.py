@@ -167,6 +167,34 @@ class Case(unittest.TestCase):
         return read_jsonl(os.path.join(self.tmp, name))
 
 
+class BeforeTheIdleQueue(Case):
+    """#373: a list that is opened before the idle queue came to read the dictionary."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.read = []
+
+        def lexicon():
+            self.read.append(1)
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        return hc.CandidateEngine(lexicon, lambda: FakeRanker(('問題',)), None)
+
+    def test_it_opens_and_the_queue_changes_nothing_on_it(self):
+        self.select(3, 5)
+        self.panel.ask_candidates()
+        rows = self.list_open().rows()
+        self.assertEqual(rows[0], ('問題', cpn.tr('same sound')))
+        with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
+                mock.patch.object(cpn, 'default_candidate_engine', lambda: self.panel.candidates):
+            cpn.prepare_candidates()
+        self.settle()
+        self.assertTrue(self.is_open())
+        self.assertEqual(self.panel.candidate_popup.rows(), rows)
+        self.assertEqual(self.read, [1], 'the dictionary is read once')
+        self.key(Qt.Key_1)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
+
+
 class Opening(Case):
     def test_a_double_click_selects_the_word_and_opens_its_list(self):
         for position in (3, 4):

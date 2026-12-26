@@ -116,6 +116,7 @@ from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETT
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
+from whisperwriter.ui import correction_panel  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
@@ -492,12 +493,14 @@ def _watch_pauses(host):
 def _start_idle_queue(host):
     """#409: the settings window, the correction popup and the first layout of the window's pages, each piece
     only while the user is not in the middle of anything. The window does not wait for a quiet time: before it
-    there is no window of ours that somebody could touch. The host keeps the queue."""
+    there is no window of ours that somebody could touch. Last, a worker begins to read what the first list of
+    candidates needs (#373). The host keeps the queue."""
     def the_popup():
         host._ensure_correction_popup()
         pages = getattr(host.settings_window, 'quiet_jobs', None)
         if pages is not None:           # the window exists only now
             host.idle_queue.add(pages())
+        host.idle_queue.add([('dictionary of the candidates', correction_panel.prepare_candidates)])
     jobs = [('settings window', host._settings_window_in_pieces), ('correction popup', the_popup)]
 
     def busy():

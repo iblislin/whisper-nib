@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QV
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import idle_queue, main  # noqa: E402
-from whisperwriter.ui import prepared_page  # noqa: E402
+from whisperwriter.ui import correction_panel, prepared_page  # noqa: E402
 from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
 from test_theme import themed  # noqa: E402
 
@@ -239,7 +239,19 @@ class InTheProgram(unittest.TestCase):
         self.assertEqual(queue._timer.interval(), idle_queue.GAP_MS)        # the window does not wait
         self.assertIsNone(queue._jobs[1][1]())
         host._ensure_correction_popup.assert_called_once_with()
-        self.assertEqual([name for name, _job in queue._jobs][2:], ['page'])
+        self.assertEqual([name for name, _job in queue._jobs][2:], ['page', 'dictionary of the candidates'])
+
+    def test_the_candidates_are_read_last_and_on_their_own_worker(self):
+        """#373: the job itself only hands the reading over, so it is one short piece."""
+        queue = main._start_idle_queue(self.host())
+        self.addCleanup(queue.stop)
+        queue._jobs[1][1]()
+        with mock.patch.object(correction_panel, 'candidates_enabled', lambda: True), \
+                mock.patch.object(correction_panel, 'default_candidate_engine') as engine, \
+                mock.patch.object(correction_panel, '_candidate_pool') as pool:
+            self.assertIsNone(queue._jobs[-1][1]())
+        pool().submit.assert_called_once_with(correction_panel.CorrectionPanel._warm_work, engine())
+        engine().warm.assert_not_called()
 
     def test_it_waits_while_the_user_is_in_the_middle_of_something_and_ends_with_the_program(self):
         host = self.host()
