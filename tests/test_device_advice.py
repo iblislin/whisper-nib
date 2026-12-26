@@ -332,7 +332,7 @@ class Advice(StateCase):
         self.now = self.engine(preview=True)
         advice = self.advice()
         self.measure(advice)
-        self.assertTrue(advice.question()[0].endswith('改用 CPU 之後，錄音時不會有即時預覽。'))
+        self.assertTrue(advice.question()[0].endswith('1.8 倍。\n改用 CPU 之後，錄音時不會有即時預覽。'))
 
     def test_not_faster_says_it_in_the_row_only(self):
         self.speed = 1.29

@@ -263,7 +263,7 @@ class DeviceAdvice(QObject):
                 return None
             text = tr(OFFER).format(speed=self._speed())
             if getattr(getattr(engine, 'preview', None), 'ready', False):
-                text += ' ' + tr(OFFER_PREVIEW)
+                text += '\n' + tr(OFFER_PREVIEW)
             return text, [(tr(TO_CPU), CHANGED), (tr(KEEP_GPU), KEPT)]
         if self._after_the_change(engine) and self._slower() and not self._record.get('stay'):
             return tr(SLOWER), [(tr(BACK_TO_GPU), 'back'), (tr(KEEP_CPU), 'stay')]
