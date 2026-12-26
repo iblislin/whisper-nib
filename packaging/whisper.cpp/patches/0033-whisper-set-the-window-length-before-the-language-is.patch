@@ -1,0 +1,56 @@
+From 02726ca72fcff7e3976d09c10309441845875037 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 21:53:18 +0800
+Subject: [PATCH 33/40] whisper : set the window length before the language is
+ detected
+
+whisper_full_with_state() detected the language before it set
+exp_n_audio_ctx. So the detection ran the encoder with the window length of
+the call before: with audio_ctx = 500 there, it heard 10 s of the next
+recording and not 30. With several users on one state, or a pool of them,
+that call was another person's.
+
+A call with audio_ctx = 0 after another one with audio_ctx = 0 gives the
+same result in all bits.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 32b911b..d8b9725 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8568,6 +8568,14 @@ int whisper_full_with_state(
+ 
+     result_all.clear();
+ 
++    // overwrite audio_ctx, max allowed is hparams.n_audio_ctx
++    // before the language is detected: that runs the encoder too, and must not take the length of the call before
++    if (params.audio_ctx > whisper_n_audio_ctx(ctx)) {
++        WHISPER_LOG_ERROR("%s: audio_ctx is larger than the maximum allowed (%d > %d)\n", __func__, params.audio_ctx, whisper_n_audio_ctx(ctx));
++        return -5;
++    }
++    state->exp_n_audio_ctx = params.audio_ctx;
++
+     if (n_samples > 0) {
+         // compute log mel spectrogram
+         if (whisper_pcm_to_mel_with_state(ctx, state, samples, n_samples, params.n_threads) != 0) {
+@@ -8733,13 +8741,6 @@ int whisper_full_with_state(
+         start_tokens = tokenize(ctx->vocab, params.start_prompt);
+     }
+ 
+-    // overwrite audio_ctx, max allowed is hparams.n_audio_ctx
+-    if (params.audio_ctx > whisper_n_audio_ctx(ctx)) {
+-        WHISPER_LOG_ERROR("%s: audio_ctx is larger than the maximum allowed (%d > %d)\n", __func__, params.audio_ctx, whisper_n_audio_ctx(ctx));
+-        return -5;
+-    }
+-    state->exp_n_audio_ctx = params.audio_ctx;
+-
+     // these tokens determine the task that will be performed
+     std::vector<whisper_token> prompt_init = { whisper_token_sot(ctx), };
+ 
+-- 
+2.56.1
+
