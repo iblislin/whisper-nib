@@ -539,7 +539,7 @@ class SmokeReport(unittest.TestCase):
                 'training_skill_files': check_report.skill_files(check_report.TRAINING_SKILL),
                 'training_skill_export_ok': True, 'training_skill_export_cr': 0,
                 'packed_model_problems': [], 'opencc_probe': expected['opencc_probe'],
-                'token_probe_count': expected['token_probe_count'],
+                'token_probe_count': expected['token_probe_count'], 'token_probe_table': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 40, 'noto_flags': 10},
                 'raw_text': 'what your country can do for you'}

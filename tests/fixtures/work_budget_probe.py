@@ -48,7 +48,8 @@ app = QApplication(sys.argv)
 app.setCursorFlashTime(0)       # a blinking caret paints by the clock
 import semantic_gap  # noqa: E402
 from whisperwriter import app_paths, config_models, daily_stats, error_log, i18n, models  # noqa: E402
-from whisperwriter import prompt_budget, transcription_timing, update_ui, whispercpp_tokens  # noqa: E402
+from whisperwriter import prompt_budget, token_table, transcription_timing, update_ui  # noqa: E402
+from whisperwriter import whispercpp_tokens  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel, dictionary_page  # noqa: E402
 from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
@@ -147,6 +148,7 @@ def fault_tokenizer_package():
     def refused(path):
         raise ValueError('not read by us')
     whispercpp_tokens.read_merges = refused
+    token_table.shipped = lambda: None
 
 
 FAULTS = {name[len('fault_'):]: value for name, value in list(globals().items())

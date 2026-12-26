@@ -72,7 +72,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 **看過但沒刪的。**
 
-- `tokenizers`（`tokenizers.pyd` 7.2 MB）：計數器平常不用它，由 `whispercpp_tokens.read_merges` 讀 `whisper-tokenizer.json`（#381）。只有格式不同的 `tokenizer.json` 才交給這個套件。用 5 份 Whisper 的 `tokenizer.json` 比對過。每份比對 `docs/` 的 23,034 行和 20,000 筆隨機文字。只有寫著 `<|zh|>` 這類特殊記號的文字，計數不同。
+- `tokenizers`（`tokenizers.pyd` 7.2 MB）：計數器平常不用它，也不讀 `whisper-tokenizer.json`。它查 `assets/whisper-tokens.bin` 這張表（#381）。表由 `tools/make_token_table.py` 產生，換了 tokenizer 要重做。別的 Whisper `tokenizer.json` 由 `whispercpp_tokens.read_merges` 讀。只有格式不同的 `tokenizer.json` 才交給這個套件。用 5 份 Whisper 的 `tokenizer.json` 比對過。每份比對 `docs/` 的 23,034 行和 20,000 筆隨機文字。只有寫著 `<|zh|>` 這類特殊記號的文字，計數不同。
 - `numpy.libs\libscipy_openblas64_-*.dll`（19.5 MB，0.2.3 最大的 Python 端檔案；#15 原本推測的「19 MB whisper.cpp CPU 變體」其實是它）：numpy 的 `_multiarray_umath` 連結它，拿掉 numpy 就無法 import。
 
 ## 修正視窗的快捷鍵（Windows）

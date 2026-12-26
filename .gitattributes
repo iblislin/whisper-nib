@@ -27,3 +27,8 @@ tools/gpu-train/skill/** text eol=lf
 # Windows and AppImage builds and a source user's build. A CRLF checkout (the Windows runner's
 # core.autocrlf) would make every hunk fail, so the checkout stays LF everywhere.
 packaging/whisper.cpp/patches/*.patch text eol=lf
+
+# The table of Whisper's tokens stands for this very file, by its digest (#381, src/whisperwriter/token_table.py).
+# A CRLF checkout would have another one, and the program would read the file the slow way.
+assets/whisper-tokenizer.json text eol=lf
+assets/whisper-tokens.bin binary

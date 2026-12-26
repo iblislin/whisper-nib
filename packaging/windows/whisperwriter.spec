@@ -59,6 +59,9 @@ datas = [
     # the multilingual Whisper tokenizer (MIT, openai/whisper-large-v3-turbo) the token counters
     # use when there is no model cache (rc.6 item 5): prompt_budget.bundled_tokenizer_file
     (os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'),
+    # the same vocabulary as a table that is searched and not read (#381; tools/make_token_table.py makes it):
+    # token_table.shipped
+    (os.path.join(ASSETS, 'whisper-tokens.bin'), 'assets'),
     (os.path.join(ASSETS, 'whispernib-logo.ico'), 'assets'),
     # Phosphor Icons (MIT): the SVGs src/whisperwriter/icons.py and the correction popup render at run time,
     # plus the licence notice.

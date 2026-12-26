@@ -2124,6 +2124,7 @@ class CiSteps(unittest.TestCase):
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5',   # required since rc.4 (J1)
                 'chime_found': True,                               # required since rc.6 (item 14)
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,   # (item 5)
+                'token_probe_table': True,                         # (#381)
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,   # (#48)
                 'accessibility': {'starts': True, 'generated': []},                # (#85)
                 'packed_model_problems': [],                                       # #274

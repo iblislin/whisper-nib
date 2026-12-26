@@ -354,14 +354,18 @@ def add_library_held(report):
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
-    number, or the reason there is none; CI compares it with packaging/windows/smoke-expect.json."""
+    number, or the reason there is none; CI compares it with packaging/windows/smoke-expect.json.
+    `token_probe_table`: whether it counted with the table (#381), which says nothing by itself when it
+    cannot be used."""
     from whisperwriter import prompt_budget
     report['token_probe'] = TOKEN_PROBE
     report['token_probe_count'] = None
     report['token_probe_reason'] = None
+    report['token_probe_table'] = False
     try:
         tokenizer = prompt_budget.tokenizer_for(None, None)
         report['token_probe_count'] = prompt_budget.count_tokens(TOKEN_PROBE, tokenizer)
+        report['token_probe_table'] = getattr(tokenizer, 'with_table', False)
     except prompt_budget.TokenizerUnavailable as e:
         report['token_probe_reason'] = e.reason
     print(f'selftest: token counting: {report["token_probe_count"]} tokens for the probe'

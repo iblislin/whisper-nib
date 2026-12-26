@@ -24,7 +24,7 @@
 | OpenCC | Apache-2.0 | 簡繁轉換 |
 | CC-CEDICT（MDBG） | CC BY-SA 4.0 | 修正視窗的同音字候選（#242，原型，只在開發者模式）：第一次使用時下載原檔到使用者的資料夾，不隨程式散布，也不修改 |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
-| Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
+| Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo；`assets/whisper-tokens.bin` 是由它做成的查詢表） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
 | Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
 | Semantic UI 2.5.0（semantic-ui-css，© Semantic Org） | MIT（全文：[`src/whisperwriter/ui/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/whisperwriter/ui/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)） | 介面主題的顏色、圓角、間距等數值（`src/whisperwriter/ui/theme.py`、`src/whisperwriter/ui/tokens.py`，見 `docs/ui-theme.md`） |
 | Fomantic-UI 2.9.4（fomantic-ui-css，© Contributors，見其 CSS 檔頭） | MIT（全文：[`src/whisperwriter/ui/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/whisperwriter/ui/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)） | `src/whisperwriter/ui/widgets` 部分元件的設計數值取自它的 CSS（例如 `message`、按鈕的陰影，見 `src/whisperwriter/ui/tokens.py` 與 `docs/ui-theme.md`） |
@@ -67,7 +67,7 @@ Linux 的 AppImage（#33）在 `usr/lib/whispernib/licenses/` 附上同樣的四
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
 | CC-CEDICT (MDBG) | CC BY-SA 4.0 | the homophone candidates of the correction window (#242, a prototype, dev mode only): downloaded unmodified into the user's data folder on first use, not shipped with the program |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
-| Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
+| Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo; `assets/whisper-tokens.bin` is a lookup table made of it) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
 | Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |
 | Semantic UI 2.5.0 (semantic-ui-css, © Semantic Org) | MIT (text: [`src/whisperwriter/ui/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE`](src/whisperwriter/ui/LICENSES/Semantic-UI-CSS-2.5.0-LICENSE)) | colours, radii, paddings and other values of the UI theme (`src/whisperwriter/ui/theme.py`, `src/whisperwriter/ui/tokens.py`, see `docs/ui-theme.md`) |
 | Fomantic-UI 2.9.4 (fomantic-ui-css, © Contributors per its CSS header) | MIT (text: [`src/whisperwriter/ui/LICENSES/Fomantic-UI-2.9.4-LICENSE.md`](src/whisperwriter/ui/LICENSES/Fomantic-UI-2.9.4-LICENSE.md)) | design values of some `src/whisperwriter/ui/widgets` components are taken from its CSS (e.g. `message`, the button shadow; see `src/whisperwriter/ui/tokens.py` and `docs/ui-theme.md`) |
