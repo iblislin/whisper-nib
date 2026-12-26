@@ -23,7 +23,7 @@ from wait_support import assert_within, wait_out_timers  # noqa: E402
 zh_tw_module(globals())
 
 import numpy as np  # noqa: E402
-from PySide6.QtCore import QAbstractAnimation  # noqa: E402
+from PySide6.QtCore import QEvent, QObject  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -56,9 +56,10 @@ class Case(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def badge(self, style='bar'):
+    def badge(self, style='bar', position='top', typing_ms=0):
         badge = RecIndicator(style_source=lambda: STYLES[style], playful_source=lambda: False,
-                             clock=lambda: self.now, transcript_typing_source=lambda: 0)
+                             clock=lambda: self.now, transcript_typing_source=lambda: typing_ms,
+                             position_source=lambda: position)
         self.addCleanup(badge.deleteLater)
         self.addCleanup(badge.hide)
         return badge
@@ -171,6 +172,177 @@ class AMessageDuringATake(Case):
         badge.updateStatus('recording')
         self.assertTrue(badge.waveform_visible())
         self.assertFalse(badge._hide_timer.isActive())
+
+
+class Watch(QObject):
+    """What happens to a window from now on, in `log`: (its name, 'show', 'hide', 'move' or 'resize'), and
+    ('box', 'paint', the text it shows)."""
+
+    KINDS = {QEvent.Show: 'show', QEvent.Hide: 'hide', QEvent.Move: 'move', QEvent.Resize: 'resize'}
+
+    def __init__(self, badge):
+        super().__init__(badge)
+        app.processEvents()
+        self.box, self.names, self.log = badge.transcript_box(), {}, []
+        for name, window in (('label', badge), ('box', self.box)):
+            self.names[window] = name
+            window.installEventFilter(self)
+
+    def eventFilter(self, window, event):       # noqa: N802
+        name = self.names.get(window)
+        if name and event.type() in self.KINDS:
+            self.log.append((name, self.KINDS[event.type()]))
+        elif name == 'box' and event.type() == QEvent.Paint:
+            self.log.append((name, 'paint', self.box.shown_text()))
+        return False
+
+    def changes(self):
+        return [entry for entry in self.log if entry[1] != 'paint']
+
+
+class TheBoxWithTheLiveText(Case):
+    """The transcript box stays too: the finished sentences, the held preview and the running one."""
+
+    def one_take(badge):
+        badge.updateStatus('recording')
+        badge.set_preview(streaming_partials.current_take(), '今天', '天氣')
+
+    def session(badge):
+        badge.updateStatus('recording')
+        badge.set_session_text('第一句。')
+
+    def session_with_previews(badge):
+        TheBoxWithTheLiveText.session(badge)
+        badge.set_preview(streaming_partials.current_take(), '第二句', '')
+        badge.set_recognising(True)
+        badge.set_preview(streaming_partials.current_take(), '', '')        # cut: held until its text is in
+        badge.set_preview(streaming_partials.current_take(), '第三', '句')
+
+    def recognition(badge):
+        TheBoxWithTheLiveText.one_take(badge)
+        badge.updateStatus('transcribing')
+        badge.morph.stop()
+
+    def recognition_of_a_session(badge):
+        TheBoxWithTheLiveText.session_with_previews(badge)
+        badge.updateStatus('transcribing')
+        badge.morph.stop()
+
+    MOMENTS = {'the preview of one take': (one_take, '今天天氣'),
+               'the pause between two sentences': (session, '第一句。'),
+               'a held preview and a running one': (session_with_previews, '第一句。第二句第三句'),
+               'the recognition of one take': (recognition, '今天天氣'),
+               'the recognition of a session': (recognition_of_a_session, '第一句。第二句第三句')}
+
+    def each(self, check):
+        """check(a label with its box, the text in it, whether the message waits) for each moment, both
+        kinds of label, and the box below and above it."""
+        for moment, (begin, text) in self.MOMENTS.items():
+            for style in ('bar', 'ring'):
+                for position in ('top', 'bottom'):
+                    for waits in (True, False):
+                        with self.subTest(moment=moment, style=style, position=position, waits=waits):
+                            badge = self.badge(style, position)
+                            begin(badge)
+                            box = badge.transcript_box()
+                            self.assertEqual((box.isVisible(), box.shown_text()), (True, text), 'control')
+                            self.assertEqual(box.geometry().center().y() < badge.geometry().center().y(),
+                                             position == 'bottom', 'control: above or below')
+                            check(badge, text, waits)
+                            badge.hide()
+                            box.hide()
+
+    def message(self, badge, waits):
+        badge.show_notice('MESSAGE', theme.ORANGE, hide_ms=50, waits=waits)
+
+    def test_the_label_beside_it_stays(self):
+        def check(badge, text, waits):
+            before = state(badge)
+            self.message(badge, waits)
+            after = state(badge)
+            self.assertEqual([key for key in before if before[key] != after[key]], [])
+        self.each(check)
+
+    def test_it_is_not_hidden_or_moved_for_a_moment(self):
+        def check(badge, text, waits):
+            box = badge.transcript_box()
+            watch, place = Watch(badge), box.geometry()
+            self.message(badge, waits)
+            self.after_the_timers(badge)        # and at the end of the message
+            self.assertEqual(watch.changes(), [])
+            self.assertEqual((box.isVisible(), box.geometry()), (True, place))
+        self.each(check)
+
+    def test_its_text_stays(self):
+        def content(badge):
+            box = badge.transcript_box()
+            return (box.shown_text(), box.lines(), box.settled_mask(), badge.session_text(),
+                    badge.held_previews(), badge.preview(), badge.recognising(), box.spinner_timer_active())
+
+        def check(badge, text, waits):
+            before, watch = content(badge), Watch(badge)
+            self.message(badge, waits)
+            self.assertEqual(content(badge), before)
+            self.after_the_timers(badge)
+            self.assertEqual(content(badge), before)
+            self.assertEqual({entry[2] for entry in watch.log if entry[1] == 'paint'} - {text}, set())
+        self.each(check)
+
+    def test_new_text_goes_on_appearing(self):
+        for when in ('at once', 'after the message'):
+            for style in ('bar', 'ring'):
+                for position in ('top', 'bottom'):
+                    with self.subTest(when=when, style=style, position=position):
+                        badge = self.badge(style, position)
+                        TheBoxWithTheLiveText.session_with_previews(badge)
+                        box, watch = badge.transcript_box(), Watch(badge)
+                        self.message(badge, True)
+                        if when != 'at once':
+                            self.after_the_timers(badge)
+                        badge.set_preview(streaming_partials.current_take(), '第三句', '說完')
+                        self.assertEqual(box.shown_text(), '第一句。第二句第三句說完')
+                        badge.set_session_text('第一句。第二句！')
+                        self.assertEqual(box.shown_text(), '第一句。第二句！第三句說完')
+                        self.assertEqual((box.isVisible(), badge.isVisible(), badge.text()), (True, True, 'REC'))
+                        self.assertNotIn(('box', 'hide'), watch.log)
+                        badge.hide()
+                        badge.end_session_text()
+
+    def test_it_ends_as_always_and_the_message_comes_after_it(self):
+        final = '第一句。第二句。第三句說完了。'
+        for kind in ('one take', 'session'):
+            for style in ('bar', 'ring'):
+                for position in ('top', 'bottom'):
+                    ends = {}
+                    for message in (False, True):
+                        badge = self.badge(style, position, typing_ms=5)
+                        box = badge.transcript_box()
+                        (TheBoxWithTheLiveText.one_take if kind == 'one take'
+                         else TheBoxWithTheLiveText.session_with_previews)(badge)
+                        assert_within(self, lambda: not box.typing_pending(), 'the text before')
+                        watch = Watch(badge)
+                        if message:
+                            self.message(badge, True)
+                        badge.updateStatus('transcribing')
+                        badge.morph.stop()
+                        if kind == 'session':
+                            badge.set_session_text(final)
+                            badge.set_recognising(False)
+                        badge.updateStatus('idle')
+                        if kind == 'session':
+                            badge.end_session_text()
+                        else:
+                            badge.take_result(final)
+                        assert_within(self, lambda: not box.isVisible(), 'the end of the box')
+                        texts = [entry[2] for entry in watch.log if entry[1] == 'paint' and entry[2]]
+                        ends[message] = (texts[-1] if texts else None,watch.log.count(('box', 'hide')))
+                        if message:
+                            self.shown_later(badge)
+                            shown = len(watch.log) - 1 - watch.log[::-1].index(('label', 'show'))
+                            self.assertLess(watch.log.index(('box', 'hide')), shown, (kind, style, position))
+                            self.assertFalse(box.isVisible())
+                        badge.hide()
+                    self.assertEqual(ends, {False: (final, 1), True: (final, 1)}, (kind, style, position))
 
 
 class AfterTheTake(Case):

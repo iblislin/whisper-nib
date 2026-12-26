@@ -667,10 +667,12 @@ class RecIndicator(QWidget):
         NOTICE_WAITS_S; without, it is dropped.
         """
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
-        if waits:       # (it also takes the place of an older one that still waits)
-            self._waiting = (self._clock(), (text, color, hide_ms, icon)) if self._of_take else None
         if self._of_take:
+            if waits:
+                self._waiting = (self._clock(), (text, color, hide_ms, icon))
             return
+        if waits:       # (it takes the place of an older one that still waits)
+            self._waiting = None
         self._hide_timer.stop()
         self._end_closing()
         self._status = None
