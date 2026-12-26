@@ -644,7 +644,8 @@ Status page's hint, [] when nothing is missing; #252: a path that does not exist
 no live preview, only for a reason a click can help with or a preview that was tried and failed (#235), or that it runs as q8_0 instead of f16, in
 words; '' when there is nothing to say; since #235 found by a worker through `_run_off_gui`, asked again when the options, the preview's
 switch, the status window's or the engine changed and otherwise every `PREVIEW_PROBLEM_KEEP_S`, the last answer meanwhile:
-the page asks every second and the answer needs the disk). Derivation of the rest, with
+the page asks every second and the answer needs the disk), `device_question` (#307: `device_advice.question()`,
+none where there is no advice or in API mode; with one, `device` is `device_advice.row()` of the engine's name). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 

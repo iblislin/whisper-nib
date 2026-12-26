@@ -97,6 +97,7 @@ from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import model_details
 from whisperwriter import models
+from whisperwriter import device_check
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
 from whisperwriter import shipped_files
@@ -305,8 +306,10 @@ class DeviceLog:
     def without_discrete_card(self):
         """Whether the server computes without a discrete graphics card (#272): on the processor,
         or on an integrated GPU (Vulkan `uma: 1`). A CUDA, Metal or unknown log counts as a card."""
-        if self.used == 'none':
-            return True
+        return self.used == 'none' or self.integrated()
+
+    def integrated(self):
+        """Whether the server computes on an integrated GPU (Vulkan `uma: 1`)."""
         return (isinstance(self.used, tuple) and self.used[0].lower() == 'vulkan'
                 and self.uma.get(self.used[1]) == 1)
 
@@ -1327,6 +1330,10 @@ class WhisperCppBackend:
         self._settled = None       # (_stream_key(), model, adapter, State) of the last good start
         self._lost_with_preview = None  # the State after a server died in use with the adapter
         self._request_at_fault = False  # the CPU failed the last take too; until one succeeds
+        # #307: how long the last dictations of one window took, in seconds. Not the first one after a
+        # start of the server, which waits for the shaders.
+        self.takes = collections.deque(maxlen=device_check.TAKES)
+        self._first_take = True
         # An Event the preview's worker sets once the server answered its cancel; the next request
         # waits for it, at most STREAM_CANCEL_WAIT_S (whisper_stream_wcpp).
         self.stream_ending = None
@@ -1371,9 +1378,21 @@ class WhisperCppBackend:
         """Whether the server that was started last computes on a GPU."""
         return self._use_gpu() and self.vendor != 'cpu'
 
+    @property
+    def integrated(self):
+        """Whether it computes on an integrated GPU (#307)."""
+        return self._on_gpu() and self.server is not None and self.server.device_log.integrated()
+
+    def _note_take(self, seconds, took):
+        """#307: a dictation of `seconds` has its text after `took` seconds."""
+        first, self._first_take = self._first_take, False
+        if not first and seconds <= device_check.WINDOW_S:
+            self.takes.append(took)
+
     def _launch(self, model, adapter, use_gpu, flash_attn, abort_if=None):
         """Start one server. The one before it has ended by then: two loaded models at once would
         not fit on a small card."""
+        self._first_take = True
         if self.server is not None:
             self.server.stop()
         server = self._factory(dict(self.opts, model_path=model, stream_adapter=adapter,
@@ -1679,6 +1698,7 @@ class WhisperCppBackend:
                     else:
                         result = text_from_response(body)
                         size = f'{len(result.strip())} chars'
+                        self._note_take(seconds, time.monotonic() - t0)
                     self.server_log.event(f'request {n}: {seconds:.1f} s audio -> {size} '
                                           f'in {time.monotonic() - t0:.2f} s on {self.vendor}')
                     return result

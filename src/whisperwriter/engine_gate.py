@@ -38,8 +38,17 @@ class EngineGate:
         self._queue = collections.deque()
         self._recordings = 0            # recording() callers still waiting
         self._paused = set()
+        # Called when any work begins or asks for its turn, on that thread: it ends what may only run
+        # while the engine has nothing to do (#307), at once and without waiting. None: nothing runs.
+        self.on_work = None
+
+    def _work_begins(self):
+        on_work = self.on_work
+        if on_work is not None:
+            on_work()
 
     def _enter_priority(self, kind):
+        self._work_begins()
         ticket = object()
         with self._cond:
             # Register before waiting: from this moment no transcript request may enter.
@@ -77,6 +86,7 @@ class EngineGate:
 
     def _enter_polling(self, kind, cancelled, poll_s):
         """Wait for a turn below dictation; False when ``cancelled()`` turned true first."""
+        self._work_begins()
         while not cancelled():
             with self._cond:
                 if (self._holder is None and not self._queue and not self._paused
@@ -122,6 +132,8 @@ class EngineGate:
             self._release()
 
     def set_paused(self, reason, paused):
+        if paused:
+            self._work_begins()
         with self._cond:
             if paused:
                 self._paused.add(reason)

@@ -56,6 +56,8 @@ To use a ggml model of your own, choose the file in "Model path".
 - **Auto-detect**: the model finds the language of each recording. Without a graphics card, short recordings then take almost twice as long.
 - **Device**: "GPU" is the graphics card. Choose "CPU" if the card makes problems.
 
+On a computer with integrated graphics, the CPU is sometimes faster. If you often wait 3 seconds or more, the program measures this once while you do not use it. If the CPU is faster, it tells you and asks on the "Status" page whether to change.
+
 You seldom need these:
 
 | Setting | What it does |

@@ -59,6 +59,7 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   every such request is recorded
     info_dies     bool: GET /stream/info kills the process
     infer_while   path: a non-probe /inference runs while that file exists, and its end is recorded
+    take_s        dict: how long a non-probe /inference takes: {"gpu": S, "cpu": S} (#307)
     exit_plain_gpu bool: exit with status 6 when started on a GPU without --stream-adapter
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
                   request, in the format of whisper-server -pp (v1.9.6 measured): the app must
@@ -404,6 +405,7 @@ def main():
                     os._exit(3)
             while one_of_the_first('still_takes'):
                 time.sleep(3600)
+            time.sleep(control.get('take_s', {}).get('gpu' if use_gpu else 'cpu', 0))
             if control.get('infer_while'):
                 while os.path.exists(control['infer_while']):
                     time.sleep(0.01)
