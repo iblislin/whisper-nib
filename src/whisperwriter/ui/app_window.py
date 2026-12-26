@@ -514,22 +514,29 @@ class TranscriptsPage(QWidget):
     """The 「逐字稿」 page (#14; #80 moved the whole feature into it): the queue, the list and the
     detail of a transcript, which are `ui.transcripts_view.TranscriptsView`.
 
-    The page knows nothing of the transcriber: main.py builds the view on the first visit and
-    hands it in with `set_view`, so this page costs nothing at start-up and the transcript
-    modules stay unloaded until the user opens the page. Built once, it is never rebuilt."""
+    The page knows nothing of the transcriber: main.py makes the view in quiet moments after the start
+    (#409), or on the first visit when that comes first, and hands it in with `set_view`, so this page
+    costs nothing at start-up. Built once, it is never rebuilt."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.view = None
+        self.view = None            # the view, once somebody has opened the page
+        self._placed = None
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, _base(self)))
+
+    def place(self, view):
+        """Put `view` in its place, to be laid out before anybody opens the page."""
+        if view is not self._placed:
+            self._placed = view
+            self.layout().addWidget(view)
 
     def set_view(self, view):
         """Put the page's content in; calling it again with the same view does nothing."""
         if view is self.view:
             return
         self.view = view
-        self.layout().addWidget(view)
+        self.place(view)
 
 
 # -- the engine-reload overlay (rc.5 item 23) --------------------------------------------------
@@ -977,25 +984,44 @@ class AppWindow(SettingsWindow):
 
     def quiet_jobs(self):
         """[(name, function)] for the IdleQueue (#409): the window itself with the page it opens on, while it
-        waits in the tray, then the pages that are slow to open for the first time. Not here: 「逐字稿」,
-        whose content is built on the first visit, and 「詞庫」 and 「修正」, whose rows are read on it."""
+        waits in the tray, then the pages that are slow to open for the first time. 「詞庫」 asks its worker for
+        the words at the beginning and shows them at the end. Not here: 「修正」, whose rows are read on a
+        visit, and 「逐字稿」, whose content main.py makes (`prepare_transcripts`)."""
         settings = [self.tab_pages.get(category) for category in ('model_options', 'recording_options')]
         rest = [self.tab_pages.get(category) for category in ('post_processing', 'misc')]
-        pages = [*settings, self.tabs.widget(self.diagnostics_index), *rest, self.tabs.widget(self.about_index)]
-        return [('window', self._prepare_window)] + [
+        words = self.tabs.widget(self.dictionary_index)
+        pages = [*settings, self.tabs.widget(self.diagnostics_index), *rest, self.tabs.widget(self.about_index),
+                 words]
+        return [('window', self._prepare_window), ('words', functools.partial(self._ask_for_words, words))] + [
                 (self.tabs.tabText(self.tabs.indexOf(page)), functools.partial(self._prepare, page))
                 for page in pages if page is not None and self.tabs.isTabVisible(self.tabs.indexOf(page))]
+
+    def _was_opened(self, page):
+        return page.isVisible() or page is self.tabs.currentWidget() or self.page_timer.was_visited(page)
+
+    def _ask_for_words(self, page):
+        if not self._was_opened(page):
+            self.dictionary_page.ask_early()
+
+    def prepare_transcripts(self, view):
+        """`view`, which nobody has opened yet, laid out in its page in pieces (#409)."""
+        self.transcripts_page.place(view)
+        yield
+        yield from self._prepare(self.tabs.widget(self.transcripts_index))
 
     def _prepare_window(self):
         return None if self.isVisible() else prepared_page.pieces(self, self.size())
 
     def _prepare(self, page):
-        if page.isVisible() or page is self.tabs.currentWidget() or self.page_timer.was_visited(page):
+        if self._was_opened(page):
             return
         if page is self.tabs.widget(self.diagnostics_index):
             self.diagnostics_page.refresh()     # makes its tables; a visit looks again and changes the cells
             yield
         yield from prepared_page.pieces(page, self.tabs.page_room())
+        if page is self.tabs.widget(self.dictionary_index) and not self._was_opened(page):
+            yield from self.dictionary_page.show_early()    # the table asks how wide the page is
+            yield from prepared_page.pieces(page, self.tabs.page_room())
         self.page_timer.prepared.add(page)
 
     def show_section(self, title):

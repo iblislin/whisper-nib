@@ -629,8 +629,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
 - **The 逐字稿 page holds the whole transcripts feature; it never opens a window of its own**
-  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
-  first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
+  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is made by main.py in quiet
+  moments after the start, without the rows of the list (#409, maintainer 2026-12-26), or on the first
+  visit when that comes first; start-up itself loads none of it. The list is read, and what the last run
+  left is repaired, only when somebody opens the page (`begin()`): a preparation changes no file. A queue item is two rows (the file name alone, its
   full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
   detail under the queue. The queue and the detail are the two fields of a `ui/widgets/field_row.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.

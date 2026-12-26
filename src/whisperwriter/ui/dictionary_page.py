@@ -64,6 +64,7 @@ log = logging.getLogger('dictionary_page')
 
 TABS = ('words', 'rules')   # `ui(edited_in=...)` of the two settings
 ROWS = 20                   # table rows at first, and added by each 「顯示更多」
+SWITCHES_AT_ONCE = 5        # made in one piece of `show_early`
 SUGGESTED = 8               # suggestions shown at a time; the next move up as words are accepted
 NARROW_EM = 40.0            # a page less wide than this shows one row of them, until 「更多」 there
 SWAPS = 2                  # words offered to switch off when one does not fit
@@ -343,6 +344,8 @@ class DictionaryPage(QWidget):
         self._server_relay.ready.connect(self._server_answered)
         server_details.tell(self._server_relay)
         self._asked = 0             # the number of the newest request
+        self._early = None          # the number of the one that was made before the first visit (#409)
+        self._early_answer = None
         self.answer = None          # the last Answer
         self._order = []            # the words' keys in the order shown, kept while one changes
         self._rows = []             # the Entries in the table
@@ -583,6 +586,35 @@ class DictionaryPage(QWidget):
         self._show_rules()
         self.refresh()
 
+    # Before the first visit, in quiet moments (#409): the page then shows these words until the worker has
+    # answered the visit, as it does at every later one.
+    def ask_early(self):
+        """Ask the worker what a visit asks it. The answer waits for `show_early`."""
+        self.visit()
+        self._early = self._asked
+
+    def show_early(self):
+        """Show the answer to `ask_early` on the hidden page, a yield after each piece; nothing when it has
+        not come yet. The page has its size already, for the table is laid for it."""
+        answer, self._early_answer = self._early_answer, None
+        if answer is None or self.answer is not None:
+            return
+        self.answer = answer
+        self._show_usage()
+        self._show_scope()
+        yield
+        for number, entry in enumerate(self._entries_in_view()[:self._limit], 1):
+            if self.isVisible():        # the visit shows all of it
+                return
+            self.switches.append(self._switch(entry))       # `_fill_table` takes them
+            if number % SWITCHES_AT_ONCE == 0:
+                yield
+        self._show_table()
+        yield
+        if not self.isVisible():
+            self._show_suggestions()
+            yield
+
     def show_tab(self, name):
         self.tabs.set_active_index(TABS.index(name))
 
@@ -646,6 +678,9 @@ class DictionaryPage(QWidget):
             relay.deliver(Answer(number, (), 'io', None, '', done, failed))
 
     def _apply(self, answer):
+        if answer.number == self._early:
+            self._early_answer = answer     # `show_early` shows it in pieces; a visit has asked again
+            return
         keep = self._keeps.pop(answer.number, None)
         pending = self._pending.pop(answer.number, None)
         order = list(self._order)
@@ -794,14 +829,20 @@ class DictionaryPage(QWidget):
             self._order = list(entries)
         return [entries[k] for k in self._order]
 
+    def _views(self, told):
+        entries = self._entries()
+        return {'all': [e for e in entries if not e.blocked],
+                'told': [e for e in entries if pd.key_of(e.text) in told],
+                'excluded': [e for e in entries if e.blocked]}
+
+    def _entries_in_view(self):
+        return self._views({pd.key_of(w) for w in hotwords()})[self.view.value()]
+
     def _show_table(self):
         if self.answer is None:
             return
         told = {pd.key_of(w) for w in hotwords()}
-        entries = self._entries()
-        views = {'all': [e for e in entries if not e.blocked],
-                 'told': [e for e in entries if pd.key_of(e.text) in told],
-                 'excluded': [e for e in entries if e.blocked]}
+        views = self._views(told)
         for button, name, text in zip(self.view.buttons, views, (ALL, TOLD, EXCLUDED)):
             button.setText(tr(text).format(count=f'{len(views[name]):,}'))
         in_view = views[self.view.value()]

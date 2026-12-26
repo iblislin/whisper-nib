@@ -32,18 +32,22 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QTimer, Signal  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from test_app_window import dispose  # noqa: E402
+from test_settings_widgets import patched_config  # noqa: E402
+from whisperwriter.ui.app_window import AppWindow  # noqa: E402
+from whisperwriter.ui.export_toolbox import ExportToolbox  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, picture_at_rest  # noqa: E402
 
 
 class FakeEngine:
@@ -120,6 +124,7 @@ PROBE = textwrap.dedent('''
     class Probe(t.Base):
         def test_probe(self):
             host = self.start(settle=False)
+            host._transcripts_page_in_pieces = lambda: None     # the quiet moments after it (#409)
             at_init = transcript_modules()
             t.pump(lambda: not host._engine_loading)
             t.pump(lambda: host.correction_popup is not None)
@@ -132,7 +137,7 @@ PROBE = textwrap.dedent('''
 
 
 class Lazy(unittest.TestCase):
-    """Nothing of the transcriber is imported until the user opens it (startup-fast-paths.md)."""
+    """Nothing of the transcriber is imported while the program starts (startup-fast-paths.md)."""
 
     @classmethod
     def setUpClass(cls):
@@ -408,6 +413,168 @@ class RecordingsFromBefore(HostCase):
     def test_a_fault_there_does_not_cost_the_page(self):
         with mock.patch.object(recording_files, 'recover', side_effect=RuntimeError('boom')):
             self.assertIsNotNone(self.host._ensure_transcripts_view())
+
+
+class PreparedInQuietMoments(RecordingsFromBefore):
+    """#409: the idle queue makes the page and lays it out before anybody opens it. The tests of the class
+    above run here once more, with the page prepared."""
+    prepared = True
+
+    def setUp(self):
+        super().setUp()
+        patched_config(self)
+        window = self.window = self.host.settings_window = AppWindow()
+        self.addCleanup(dispose, window)
+        self.addCleanup(setattr, self.host, 'transcripts_view', None)      # (it dies with the window)
+        self.addCleanup(self.close_window)
+        window.transcriptsRequested.connect(self.host._ensure_transcripts_view)
+        ensure = self.host._ensure_transcripts_view
+
+        def prepared_first():
+            if self.prepared and getattr(self.host, 'transcripts_view', None) is None:
+                self.prepare()
+            return ensure()
+        self.host._ensure_transcripts_view = prepared_first
+
+    def prepare(self, pieces=None):
+        work = self.host._transcripts_page_in_pieces()
+        for number, _ in enumerate(work, 1):
+            if number == pieces:
+                break
+        return work
+
+    def open(self):
+        self.window.show()
+        self.window.tabs.setCurrentIndex(self.window.transcripts_index)
+        APP.processEvents()
+        return self.host.transcripts_view
+
+    def files(self):
+        """{path: (bytes, time of the last change)} of the folders, whose own times show what came or went."""
+        found = {}
+        for folder, _folders, names in os.walk(self.dir.name):
+            found[folder] = os.stat(folder).st_mtime_ns
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, 'rb') as f:
+                    found[path] = f.read(), os.stat(path).st_mtime_ns
+        return found
+
+    def test_the_preparation_touches_no_file_and_the_first_opening_repairs(self):
+        killed, done = self.recorded(tstore.RECORDING), self.recorded(tstore.DONE)
+        before = self.files()
+        self.assertGreater(len(before), 5)
+        read = []
+        with mock.patch.object(tstore.TranscriptStore, '_take_copies', side_effect=lambda: read.append(1)), \
+                mock.patch.object(recording_files, 'recover') as recover, \
+                mock.patch.object(recording_files.FlacKeeper, 'keep') as keep:
+            self.prepare()
+            APP.processEvents()
+        self.assertEqual(self.files(), before)
+        self.assertEqual((read, recover.call_count, keep.call_count), ([], 0, 0))
+        self.open()                                     # the control: this is what changes them
+        store = self.host.transcripts_store
+        self.addCleanup(self.host.transcripts_keeper.stop)
+        self.assertNotEqual(self.files(), before)
+        self.assertEqual(store.head(killed).status, 'interrupted')
+        assert_within(self, lambda: store.head(done).audio == 'audio.flac', 'the FLAC')
+
+    def test_the_repair_comes_before_the_list_is_read(self):
+        self.recorded(tstore.RECORDING)
+        self.prepare()
+        order, recover = [], recording_files.recover
+        real = tstore.TranscriptStore.list
+        with mock.patch.object(recording_files, 'recover',
+                               side_effect=lambda store: (order.append('repair'), recover(store))[1]), \
+                mock.patch.object(tstore.TranscriptStore, 'list',
+                                  lambda store: (order.append('list'), real(store))[1]):
+            view = self.open()
+        self.assertEqual(order[0], 'repair')
+        self.assertIn('list', order)
+        self.assertEqual(view.past_table.row_count(), 1)
+
+    def test_nobody_sees_the_prepared_page_before_it_is_opened(self):
+        """The end of the program, an update and the sweep ask for these."""
+        self.prepare()
+        for name in ('transcripts_view', 'transcripts_store', 'transcripts_queue', 'transcripts_keeper',
+                     'program_recording', 'capture_label'):
+            self.assertIsNone(getattr(self.host, name, None), name)
+        self.assertIsNone(self.window.transcripts_page.view)
+        view = self.host._transcripts_parts['view']
+        self.assertTrue(self.window.transcripts_page.isAncestorOf(view), 'the control: it is there')
+        self.assertIs(self.open(), view)
+        self.assertIs(self.host.transcripts_store, view.store)
+
+    def test_what_came_after_the_preparation_is_in_the_list(self):
+        self.prepare()
+        self.recorded(tstore.DONE)
+        with mock.patch.object(recording_files.FlacKeeper, 'keep'):
+            view = self.open()
+        self.assertEqual(view.past_table.row_count(), 1)
+        self.assertFalse(view.past_table.isHidden())
+
+    def test_an_engine_that_is_another_one_by_then(self):
+        self.prepare()
+        self.options['use_api'] = True
+        view = self.open()
+        self.assertFalse(view.requirement.isHidden())
+        self.assertFalse(view.add_button.isEnabled())
+
+    def test_a_click_in_the_middle_gets_the_whole_page(self):
+        self.prepared = False
+        self.recorded(tstore.RECORDING)
+        for pieces in (1, 7, 12, 25):
+            work = self.prepare(pieces)
+            half = getattr(self.host, '_transcripts_parts', {}).get('view')
+            if half is not None:        # what can come to it from outside at any time
+                APP.sendEvent(half, QEvent(QEvent.Type.DevicePixelRatioChange))
+                self.assertIsNone(self.window.transcripts_page.view)
+            view = self.open()
+            self.assertTrue(half is None or half is view, pieces)
+            self.assertEqual(view.past_table.row_count(), 1, pieces)
+            self.assertEqual(len(self.window.transcripts_page.findChildren(type(view))), 1, pieces)
+            for _ in work:                  # the queue goes on, and finds nothing to do
+                pass
+            self.assertIs(self.host.transcripts_view, view)
+            self.away()
+
+    def away(self):
+        """As after a new start."""
+        self.close_window()
+        for name in ('transcripts_view', '_transcripts_work', '_transcripts_parts'):
+            self.host.__dict__.pop(name)
+        page = self.window.transcripts_page
+        page.layout().removeWidget(page.view)
+        page.view = page._placed = None
+        self.window.tabs.setCurrentIndex(0)
+        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_a_piece_that_fails_costs_nothing(self):
+        self.prepared = False
+        with mock.patch.object(ExportToolbox, '__init__', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self.prepare()
+        self.assertFalse(hasattr(self.host, '_transcripts_parts'))
+        self.assertIsNotNone(self.open())
+        self.assertEqual(self.window.transcripts_page.layout().count(), 1)
+
+    def test_it_looks_like_a_page_that_was_not_prepared(self):
+        self.prepared = False
+        self.recorded(tstore.RECORDING)
+        page = self.window.transcripts_page
+        self.open()
+        ordinary = picture_at_rest(self, page)
+        self.assertFalse(ordinary.isNull())
+        self.away()
+        self.prepare()
+        self.open()
+        self.assertEqual(picture_at_rest(self, page), ordinary)
+
+    def test_the_first_opening_makes_no_widget_but_the_rows(self):
+        self.prepare()
+        made = len(self.host._transcripts_parts['view'].findChildren(QWidget))
+        self.assertGreater(made, 100)
+        self.assertEqual(len(self.open().findChildren(QWidget)), made)
 
 
 class WhileItRecords(HostCase):

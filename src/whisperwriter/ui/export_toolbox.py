@@ -375,13 +375,15 @@ class ExportToolbox(QFrame):
     some, an icon-only button (`open_folder_button`) is attached to the export buttons (one `ui
     buttons` group) and opens the folder of the last one through `opener(path)`; its tooltip lists
     the folder and the first `TIP_FILES` file names, then how many more. Without any it is hidden
-    (#122)."""
+    (#122).
+
+    `at_once` False: whoever makes the toolbox runs `building` to its end before anything else (#409)."""
 
     exportRequested = Signal()
     exportAudioRequested = Signal()
     audioCancelRequested = Signal()
 
-    def __init__(self, parent=None, opener=None):
+    def __init__(self, parent=None, opener=None, at_once=True):
         super().__init__(parent)
         self._opener = opener if opener is not None else open_in_file_manager
         self._exported = []
@@ -406,8 +408,14 @@ class ExportToolbox(QFrame):
         self._timer.setSingleShot(True)
         self._timer.setInterval(SAVE_DELAY_MS)
         self._timer.timeout.connect(self.flush)
+        self.building = self._build(base)
+        if at_once:
+            for _ in self.building:
+                pass
 
-        pad = tokens.px(tokens.SEGMENT_PADDING_EM, base)
+    def _build(self, base):
+        """The widgets, a yield after each piece."""
+        pad =tokens.px(tokens.SEGMENT_PADDING_EM, base)
         gap = tokens.px(tokens.FIELD_MARGIN_EM, base)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(pad, pad, pad, pad)
@@ -444,6 +452,7 @@ class ExportToolbox(QFrame):
         self.export_buttons.add_button(self.export_audio_button)
         self.export_buttons.add_button(self.open_folder_button)
         self.export_buttons.set_visible(self.open_folder_button, False)
+        yield
         # the format, the range and the button flow like words: in a column of the narrowest width
         # (COLUMN_EM) they wrap, so the toolbox never makes its column wider than the page's rule.
         # The button group's cell has an empty label, and the line is aligned at its BOTTOM (#122):
@@ -463,6 +472,7 @@ class ExportToolbox(QFrame):
         for cell in (self.format_cell, self.range_cell, self.export_cell, self.advanced_cell):
             first.addWidget(cell)
         layout.addLayout(first)
+        yield
 
         # the audio export's progress and cancel (#123): built here, shown while it runs. Export
         # is not a dialog, so there is no window for it.
@@ -478,6 +488,7 @@ class ExportToolbox(QFrame):
         progress_row.addWidget(self.audio_cancel_button)
         layout.addWidget(self.audio_progress_box)
         self.audio_progress_box.hide()
+        yield
 
         # row two and the preview: how it looks. One box that is shown or hidden, never rebuilt.
         self.advanced_box = QWidget()
@@ -491,7 +502,8 @@ class ExportToolbox(QFrame):
         self.opacity = LabeledSlider(0, 100, OPACITY_STEP, self._style.opacity, '%')
         self.size_group = ButtonGroup([(key, tr(label)) for key, label in SIZE_LABELS],
                                       self._style.size)
-        second = FlowLayout(spacing=gap, line_spacing=gap)
+        yield
+        second =FlowLayout(spacing=gap, line_spacing=gap)
         self.cells = {
             'colour': _Cell(tr(TEXT_COLOUR_TITLE), self.text_swatches, tr(TEXT_COLOUR_TIP)),
             'background': _Cell(tr(BACKGROUND_TITLE), self.background_swatches,
@@ -507,6 +519,7 @@ class ExportToolbox(QFrame):
         self.style_hint.setProperty(ROLE, 'field-hint')
         self.style_hint.setWordWrap(True)
         advanced.addWidget(self.style_hint)
+        yield
 
         # the preview -----------------------------------------------------------------------------
         preview_title = QLabel(tr(PREVIEW_TITLE))
@@ -523,6 +536,7 @@ class ExportToolbox(QFrame):
         self.audio_hint.setProperty(ROLE, 'field-hint')
         self.audio_hint.setWordWrap(True)
         advanced.addWidget(self.audio_hint)
+        yield
         layout.addWidget(self.advanced_box)
         self.advanced_box.setVisible(self.advanced_toggle.isChecked())
         self.advanced_toggle.toggled.connect(self.set_advanced)

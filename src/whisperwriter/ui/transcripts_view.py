@@ -321,14 +321,19 @@ class TranscriptsView(QWidget):
     `open_folder` (keyword) what the export's folder button calls with the last file written, and the
     message about a damaged transcript with its file (the file manager by default), `keeper` (keyword)
     the recording_files.FlacKeeper, which may be reading the sound of a transcript that is deleted,
-    `recording` (keyword) the program_recording.ProgramRecording behind 「錄製視窗的聲音」 (#376)."""
+    `recording` (keyword) the program_recording.ProgramRecording behind 「錄製視窗的聲音」 (#376).
+    `at_once` (keyword) False: whoever makes the view runs `building` to its end, and calls `begin()` when
+    somebody opens the page (#409). Until then it holds widgets only: it asks the store and the engine
+    nothing, because the store's first look repairs files, and it hears no signal of theirs."""
 
     recordingShown = Signal(bool)       # a window's sound is recorded, or no longer
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
                  parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None,
-                 recording=None):
+                 recording=None, at_once=True):
         super().__init__(parent)
+        self._begun = False
+        self.drop_zone = None       # (`event` asks for it, also of a view that is half made)
         self.queue = queue
         self.store = store
         self.keeper = keeper
@@ -361,6 +366,15 @@ class TranscriptsView(QWidget):
         self._last_dir = ''
         self._scroll = None         # (following the newest row, scroll offset) of the open list
         self.setAcceptDrops(True)
+        self.building = self._build(open_folder)
+        if at_once:
+            for _ in self.building:
+                pass
+            self.begin()
+
+    def _build(self, open_folder):
+        """The widgets, a yield after each piece."""
+        store = self.store
         base = max(1, self.fontInfo().pixelSize())
         gap = theme.px(theme.FIELD_MARGIN_EM, base)
         self.main_layout = QVBoxLayout(self)
@@ -378,14 +392,17 @@ class TranscriptsView(QWidget):
         self.unsaved_message.add_action(self.unsaved_folder_button)
         self.unsaved_message.hide()
         self.main_layout.addWidget(self.unsaved_message)
+        yield
         # what an earlier end of the program saved elsewhere and nobody could put back (#369)
         self.kept_message = KeptCopies(store.copy_places(), store.delete_copies, self._open_folder)
         self.main_layout.addWidget(self.kept_message)
+        yield
 
         # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
         # so a wide page has it over the queue only and a narrow one over everything
         self.drop_zone = DropZone(MEDIA_EXTENSIONS)
         self.drop_zone.chooseRequested.connect(self.choose_files)
+        yield
 
         self.requirement = Message(variant='warning')
         self.requirement.setObjectName('transcripts_requirement')
@@ -396,6 +413,7 @@ class TranscriptsView(QWidget):
         self.requirement.add_action(self.switch_button)
         self.requirement.add_action(self.download_button)
         self.requirement.hide()
+        yield
 
         self.status_line = QLabel()
         self.status_line.setObjectName('transcripts_status')
@@ -413,6 +431,7 @@ class TranscriptsView(QWidget):
             self.capture_block.startRequested.connect(self._start_recording)
             self.capture_block.stopRequested.connect(self._stop_recording)
             left_layout.addWidget(self.capture_block)
+            yield
         left_layout.addWidget(self.requirement)
         left_layout.addWidget(self.status_line)
         # #103: one `ui buttons` group of two icon-only buttons, 「加入檔案」 and the red 「刪除選取」
@@ -438,6 +457,9 @@ class TranscriptsView(QWidget):
         self.queue_layout.setSpacing(0)
         left_layout.addWidget(self.queue_header)
         left_layout.addWidget(self.queue_box)
+        self.queue_header.hide()        # nothing is in the queue or the list before `begin`
+        self.queue_box.hide()
+        yield
         # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
@@ -450,6 +472,8 @@ class TranscriptsView(QWidget):
         self.past_table.enable_row_activation(inert_columns=(0,))
         self.past_table.rowActivated.connect(self._past_row_activated)
         left_layout.addWidget(self.past_table)
+        self.past_table.hide()
+        yield
         self.empty_hint = QLabel(translate(CONTEXT, EMPTY_HINT))
         self.empty_hint.setProperty(ROLE, 'field-hint')
         self.empty_hint.setWordWrap(True)
@@ -463,6 +487,7 @@ class TranscriptsView(QWidget):
         self.review_status = Message(variant='info')
         self.review_status.setObjectName('transcripts_review_status')
         right_layout.addWidget(self.review_status)
+        yield
         self.missing_message = Message(translate(CONTEXT, MISSING_HEADER),
                                        translate(CONTEXT, MISSING_TEXT), variant='warning')
         self.missing_message.setObjectName('transcripts_missing')
@@ -470,6 +495,7 @@ class TranscriptsView(QWidget):
         self.relocate_button.clicked.connect(self.relocate)
         self.missing_message.add_action(self.relocate_button)
         right_layout.addWidget(self.missing_message)
+        yield
         # in place of the review: a transcript that is in the list, but its lines cannot be read (#324)
         self.unreadable_message = Message(translate(CONTEXT, UNREADABLE_HEADER), variant='warning')
         self.unreadable_message.setObjectName('transcripts_unreadable')
@@ -487,13 +513,16 @@ class TranscriptsView(QWidget):
         self.review_hint.setProperty(ROLE, 'field-hint')
         self.review_hint.setWordWrap(True)
         right_layout.addWidget(self.review_hint)
-        self.toolbox = ExportToolbox(opener=open_folder)
+        yield
+        self.toolbox = ExportToolbox(opener=open_folder, at_once=False)
+        yield from self.toolbox.building
         self.export_button = self.toolbox.export_button
         self.export_audio_button = self.toolbox.export_audio_button
         self.toolbox.exportRequested.connect(self.export)
         self.toolbox.exportAudioRequested.connect(self.export_audio)
         self.toolbox.audioCancelRequested.connect(self.cancel_audio_export)
         right_layout.addWidget(self.toolbox)
+        yield
         right_layout.addStretch(0)
         self._detail_layout = right_layout
         self._detail_spacer = right_layout.count() - 1
@@ -501,9 +530,20 @@ class TranscriptsView(QWidget):
         # the settings rows' rule: side by side while each column can have COLUMN_EM
         self.columns = FieldRow(gap * 2, fill_height=True)
         self.columns.add_field(self.queue_column)
+        yield
         self.columns.add_field(self.detail_column)
+        yield
         self.main_layout.addWidget(self.columns, 1)
+        yield
+        self._show_review(None)
+        yield
 
+    def begin(self):
+        """Somebody opens the page: from now on it follows the queue and the store. Once."""
+        if self._begun:
+            return
+        self._begun = True
+        queue, store = self.queue, self.store
         queue.queueChanged.connect(self._queue_changed)
         queue.jobProgress.connect(self._on_progress)
         queue.jobFinished.connect(lambda _tid, _status: self.refresh_lists())
@@ -514,13 +554,14 @@ class TranscriptsView(QWidget):
         store.saveWorked.connect(self._show_unsaved)
         self.refresh_engine()
         self.refresh_lists()
-        self._show_review(None)
         if self.recording is not None:
             self.recording.changed.connect(self._recording_changed)
             self.recording.sourcesChanged.connect(self._sources_changed)
             self.recording.ended.connect(self._recording_ended)
             self._sources_changed()
             self._recording_changed()
+        if self.isVisible():            # its page was opened, and that is what asks for `begin`
+            self._shown()
 
     def two_columns(self):
         """Whether the queue and the detail are side by side at the width the page has now."""
@@ -533,7 +574,7 @@ class TranscriptsView(QWidget):
         self.drop_zone.render_icons(ratio)
 
     def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange:
+        if event.type() == QEvent.DevicePixelRatioChange and self.drop_zone is not None:
             self.render_icons()
         return super().event(event)
 
@@ -543,6 +584,10 @@ class TranscriptsView(QWidget):
         changed, so showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
         super().showEvent(event)
         self.render_icons()
+        if self._begun:
+            self._shown()
+
+    def _shown(self):
         if self._stale:
             self.refresh_lists()
         self.kept_message.refresh()         # after the store has looked, which keeps or puts back
