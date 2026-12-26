@@ -115,10 +115,14 @@ class EveryPackageHasIt(unittest.TestCase):
         self.assertIn('_internal/whisperwriter/lexicon-1.bin', read('packaging', 'linux', 'check_bundle.py'))
         self.assertEqual(ci.repo_dictionary(), lx.SHIPPED['sha256'])
         with redirect_stdout(io.StringIO()):
-            ci.check_dictionary({'dictionary': lx.SHIPPED['sha256']})
-            for wrong in ({'dictionary': None}, {}, {'dictionary': '0' * 64}):
-                with self.assertRaises(SystemExit):
-                    ci.check_dictionary(wrong)
+            good = {'dictionary': lx.SHIPPED['sha256'], 'candidate_model': ci.candidate_model_pin()}
+            ci.check_dictionary(good)
+            for key in good:
+                for wrong in (None, '0' * 64):
+                    with self.subTest(key), self.assertRaises(SystemExit):
+                        ci.check_dictionary({**good, key: wrong})
+            with self.assertRaises(SystemExit):
+                ci.check_dictionary({})
 
     def test_the_self_test_says_which_one_it_has(self):
         from whisperwriter import selftest
@@ -126,7 +130,7 @@ class EveryPackageHasIt(unittest.TestCase):
             report = {}
             with mock.patch.object(hc, 'shipped_lexicon_path', lambda: path), redirect_stdout(io.StringIO()):
                 selftest.add_dictionary(report)
-            self.assertEqual(report, {'dictionary': wanted})
+            self.assertEqual(report['dictionary'], wanted)
 
     def test_its_licence_goes_with_it(self):
         entries = notices.hand_entries(None, '', None, REPO)

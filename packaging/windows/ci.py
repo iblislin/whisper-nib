@@ -1324,12 +1324,23 @@ def repo_dictionary():
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def candidate_model_pin():
+    """The SHA-256 of the language model of the list of candidates (#275)."""
+    with open(os.path.join(REPO, 'packaging', 'linux', 'pins.env'), encoding='utf-8') as f:
+        return re.search(r'(?m)^CANDIDATE_MODEL_SHA256=(\S+)$', f.read()).group(1)
+
+
 def check_dictionary(rep):
-    """#373: the frozen app carries the pronunciation dictionary, byte for byte (selftest.add_dictionary)."""
+    """#373, #275: the frozen app carries the pronunciation dictionary and the language model of the list of
+    candidates, byte for byte (selftest.add_dictionary)."""
     if rep.get('dictionary') != repo_dictionary():
         fail(f'the frozen app has the pronunciation dictionary {rep.get("dictionary")!r}, the repository '
              f'{repo_dictionary()}: lexicon-1.bin (whisperwriter.spec datas)')
     ok('pronunciation dictionary: as in the repository')
+    if rep.get('candidate_model') != candidate_model_pin():
+        fail(f'the frozen app has the language model {rep.get("candidate_model")!r} for the list of candidates, '
+             f'pinned {candidate_model_pin()} (packaging/linux/pins.env, whisperwriter.spec datas)')
+    ok('language model of the list of candidates: the pinned one')
 
 
 def check_skill(rep):

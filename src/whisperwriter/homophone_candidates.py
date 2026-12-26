@@ -620,7 +620,7 @@ def timed_suggest(engine, text, start, end, limit=9, now=None, earlier=''):
 
 CEDICT_URL = 'https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz'
 CEDICT_FILE = 'cedict_1_0_ts_utf-8_mdbg.txt.gz'
-LM_ENV = 'WHISPERNIB_CANDIDATE_LM'      # an n-gram file (ours or KenLM's); unset means none
+LM_ENV = 'WHISPERNIB_CANDIDATE_LM'      # an n-gram file (ours or KenLM's) in the place of the program's own
 
 
 def dictionary_dir():
@@ -735,15 +735,27 @@ def load_ranker(path):
     return NgramRanker(path) if char_ngram.is_char_ngram(path) else KenLMRanker(path)
 
 
+MODEL_FILE = 'zhwiki-20261201-s2tw-3gram.ngram'
+
+
+def model_path():
+    """The language model that comes with the program (#275; the maintainer, 2026-12-24): a character trigram of
+    Chinese Wikipedia, CC BY-SA 4.0. Both packages have it; it is too large for git, so a source checkout gets
+    it with tools/fetch_candidate_model.py. The pin of its bytes is in packaging/linux/pins.env."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), MODEL_FILE)
+
+
 def default_ranker(lexicon):
-    path = os.environ.get(LM_ENV)
-    if path and os.path.exists(path):
-        return load_ranker(path)
+    """The model that LM_ENV names, else the one of the program, else none. A file that cannot be read raises;
+    the engine then goes on without one (`CandidateEngine.ready`)."""
+    for path in (os.environ.get(LM_ENV), model_path()):
+        if path and os.path.exists(path):
+            return load_ranker(path)
     return without_model(lexicon)
 
 
 def default_engine():
-    """The app's engine: the compact dictionary, the model of WHISPERNIB_CANDIDATE_LM, the
+    """The app's engine: the compact dictionary and the trigram of the program, the
     corrections in the recordings folder, and the personal dictionary."""
     from whisperwriter import app_paths, learned_corrections, personal_dictionary
     engine = CandidateEngine(

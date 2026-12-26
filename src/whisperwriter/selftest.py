@@ -337,16 +337,19 @@ def add_packed_model(report):
 
 
 def add_dictionary(report):
-    """#373: the SHA-256 of the pronunciation dictionary that this build carries, None without one; CI compares
-    it with the repository's file. A build without it would download CC-CEDICT on the user's computer."""
+    """#373, #275: the SHA-256 of the pronunciation dictionary and of the language model of the list of
+    candidates that this build carries, None without one; CI compares them with the repository's file and
+    with the pin. A build without the first would download CC-CEDICT on the user's computer, one without the
+    second would order the list worse, and nobody would see why."""
     import hashlib
-    from whisperwriter import homophone_candidates
-    try:
-        with open(homophone_candidates.shipped_lexicon_path(), 'rb') as f:
-            report['dictionary'] = hashlib.sha256(f.read()).hexdigest()
-    except OSError:
-        report['dictionary'] = None
-    print(f'selftest: pronunciation dictionary: {report["dictionary"]}', flush=True)
+    from whisperwriter import homophone_candidates as hc
+    for key, path in (('dictionary', hc.shipped_lexicon_path()), ('candidate_model', hc.model_path())):
+        try:
+            with open(path, 'rb') as f:
+                report[key] = hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            report[key] = None
+        print(f'selftest: {key}: {report[key]}', flush=True)
 
 
 def add_library_held(report):

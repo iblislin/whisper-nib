@@ -33,7 +33,7 @@ REQUIRED = (
     'models/ggml-silero-v6.0.0.bin', 'models/variant.txt',
     'licenses/WhisperNib-LICENSE.txt', 'licenses/WhisperNib-NOTICE.txt', 'licenses/GPL-3.0.txt',
     'licenses/THIRD_PARTY_NOTICES.txt',
-    '_internal/whisperwriter/lexicon-1.bin',
+    '_internal/whisperwriter/lexicon-1.bin', '_internal/whisperwriter/zhwiki-20261201-s2tw-3gram.ngram',
     '_internal/libportaudio.so.2', '_internal/default-config.yaml', '_internal/build-info.json',
     PLUGINS + 'platforms/libqxcb.so', PLUGINS + 'platforms/libqwayland.so',
     PLUGINS + 'platforms/libqoffscreen.so',

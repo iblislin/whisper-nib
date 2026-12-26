@@ -54,6 +54,14 @@ its own under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), no
 License. Changed: only words of 1 to 4 Han characters, their readings and their number of lines are
 kept, without the English; the frequencies are added.
 
+Language model of the list of candidates. The packages contain zhwiki-20261201-s2tw-3gram.ngram, a
+character trigram of Chinese Wikipedia (dump of 2026-12-01, (c) its contributors,
+https://dumps.wikimedia.org/zhwiki/20261201/). It is not in this repository;
+packaging/linux/pins.env has its address and its SHA-256. It is a data file of its own under
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), not under the Apache License.
+Changed: the text was extracted, parts in parentheses were dropped, it was converted with OpenCC
+s2tw and counted as character n-grams; rare units and groups were left out, values were rounded.
+
 Project-drawn icons. assets/icons/ holds the Santa-hat icon (santa-hat.svg, santa-hat-thin.svg),
 drawn by this project (Apache-2.0, Copyright 2026 Iblis Lin; licence text in assets/icons/LICENSE).
 It is not a Phosphor icon: it follows Phosphor's grid and stroke widths only, and sits beside
