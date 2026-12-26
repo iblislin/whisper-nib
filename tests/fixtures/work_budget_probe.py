@@ -35,6 +35,8 @@ import tab_switch_probe as probe  # noqa: E402
 
 root = tempfile.mkdtemp(prefix='work-budget-')
 probe.shared.isolate_environment(root)
+for name in [name for name in os.environ if name.startswith('LC_') and name != 'LC_ALL']:
+    del os.environ[name]        # the 診斷 page has a row for each: 6 more on a computer that sets them
 os.environ['QT_SCALE_FACTOR'] = '1.0'
 os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, root)
 
