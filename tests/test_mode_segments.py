@@ -40,13 +40,13 @@ from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QVBoxLayout, QW
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 LINUX = ENVIRONMENTS['linux (all tools)']
 WIN = ENVIRONMENTS['win32']
@@ -171,7 +171,7 @@ class Declarations(unittest.TestCase):
         self.assertNotIn('hidden', config_models.field_meta(VAD_FILTER.split('.')))
 
     def test_the_window_names_no_setting(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('use_api', 'backend', 'vad_filter', 'server_path', 'whispercpp'):
             self.assertNotIn(f"'{name}'", source, name)

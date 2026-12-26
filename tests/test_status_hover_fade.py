@@ -29,10 +29,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import motion, tokens  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.widgets.live_animation import animations_of  # noqa: E402
+from whispernib.ui import motion, tokens  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.widgets.live_animation import animations_of  # noqa: E402
 
 FADE_S = tokens.DURATION_FAST_MS / 1000
 CURVE = motion.cubic_bezier_curve(*tokens.EASE_IN_OUT)

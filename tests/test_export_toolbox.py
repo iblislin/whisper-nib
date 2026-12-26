@@ -37,10 +37,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_theme import dispose, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.transcripts import subtitles  # noqa: E402
-from whisperwriter.transcripts.subtitles import Style  # noqa: E402
-from whisperwriter.ui import export_toolbox  # noqa: E402
-from whisperwriter.ui.export_toolbox import ExportToolbox  # noqa: E402
+from whispernib.transcripts import subtitles  # noqa: E402
+from whispernib.transcripts.subtitles import Style  # noqa: E402
+from whispernib.ui import export_toolbox  # noqa: E402
+from whispernib.ui.export_toolbox import ExportToolbox  # noqa: E402
 
 CUES = [subtitles.Cue(3725.0, 3727.5, '第一句'),
         subtitles.Cue(3728.0, 3731.25, 'Second sentence.'),
@@ -683,8 +683,8 @@ class BottomAlignment(Case):
             box.hide()
 
     def test_the_bottoms_are_equal_within_a_pixel_on_every_line_in_both_languages(self):
-        from whisperwriter.ui import transcripts_view
-        from whisperwriter.ui.window_base import em
+        from whispernib.ui import transcripts_view
+        from whispernib.ui.window_base import em
         widths = {'narrow': em(transcripts_view.COLUMN_EM), 'medium': em(45), 'wide': em(90)}
         for language in ('zh_TW', 'en'):
             use_language(language)
@@ -711,7 +711,7 @@ class AdvancedToggle(Case):
                 self.assertFalse(widget.isVisible())
 
     def test_it_is_the_house_toggle_labelled_in_both_languages_after_the_export_group(self):
-        from whisperwriter.ui.widgets.toggle import Toggle
+        from whispernib.ui.widgets.toggle import Toggle
         box = self.toolbox(show=True)
         self.assertIsInstance(box.advanced_toggle, Toggle)
         self.assertIn('hidden', box.advanced_toggle.toolTip())
@@ -783,7 +783,7 @@ class AdvancedToggle(Case):
                 self.assertFalse(export_toolbox.load_advanced())
 
     def test_toggling_builds_no_widget_and_a_revisit_builds_none(self):
-        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        from whispernib.ui.widgets.widget_lists import all_widgets
         box = self.toolbox(show=True)
         before = set(all_widgets())
         for _ in range(2):
@@ -872,8 +872,8 @@ class AudioExport(Case):
         self.assertIn('lossless', box.audio_hint.text())
 
     def test_the_audio_format_sits_in_the_toolbox_that_never_widens_the_column(self):
-        from whisperwriter.ui.window_base import em
-        from whisperwriter.ui import transcripts_view
+        from whispernib.ui.window_base import em
+        from whispernib.ui import transcripts_view
         for language in ('zh_TW', 'en'):
             use_language(language)
             try:
@@ -937,7 +937,7 @@ class AudioExport(Case):
         self.assertFalse(box.export_audio_button.isEnabled())
 
     def test_the_busy_row_is_built_once_and_shown_hidden_never_rebuilt(self):
-        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        from whispernib.ui.widgets.widget_lists import all_widgets
         box = self.toolbox(show=True)
         before = set(all_widgets())
         for _ in range(3):
@@ -1099,8 +1099,8 @@ class FourOptionRule(unittest.TestCase):
         themed(self)
 
     def test_the_four_format_buttons_fit_one_row_in_both_languages_at_the_narrowest_column(self):
-        from whisperwriter.ui.window_base import em
-        from whisperwriter.ui import transcripts_view
+        from whispernib.ui.window_base import em
+        from whispernib.ui import transcripts_view
         for language in ('zh_TW', 'en'):
             use_language(language)
             self.addCleanup(back_to_source)
@@ -1125,8 +1125,8 @@ class FourOptionRule(unittest.TestCase):
     def test_the_toolbox_never_asks_for_more_than_a_column_in_either_language(self):
         """The page's rule is that a column needs COLUMN_EM whatever it holds (the break between
         one and two columns): the toolbox in the detail column must wrap, not widen it."""
-        from whisperwriter.ui.window_base import em
-        from whisperwriter.ui import transcripts_view
+        from whispernib.ui.window_base import em
+        from whispernib.ui import transcripts_view
         for language in ('zh_TW', 'en'):
             use_language(language)
             self.addCleanup(back_to_source)

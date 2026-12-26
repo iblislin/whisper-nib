@@ -35,7 +35,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt import slider as fomantic_slider  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider, Slider  # noqa: E402
+from whispernib.ui.widgets.slider import LabeledSlider, Slider  # noqa: E402
 
 LEFT, NONE = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
 
@@ -298,7 +298,7 @@ class ReviewFocus(unittest.TestCase):
                 font = app.font()
                 font.setPixelSize({em})
                 app.setFont(font)
-                from whisperwriter.ui.widgets.slider import LabeledSlider
+                from whispernib.ui.widgets.slider import LabeledSlider
                 s = LabeledSlider(1, 100, 1, 80, '%')
                 print(s.sizeHint().width(), s.sizeHint().height(), s.minimumSizeHint().width())
             ''')

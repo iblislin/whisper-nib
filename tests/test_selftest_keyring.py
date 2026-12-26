@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import fake_keyring  # noqa: E402
-from whisperwriter import selftest  # noqa: E402
+from whispernib import selftest  # noqa: E402
 
 
 class AddKeyring(unittest.TestCase):

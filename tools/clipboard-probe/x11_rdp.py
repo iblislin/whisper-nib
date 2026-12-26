@@ -83,7 +83,7 @@ def ask(reading, names, seconds=8):
 
 
 def ask_round(probe, client, kind, number, gap, together):
-    from whisperwriter.clipboard_types import worth_keeping
+    from whispernib.clipboard_types import worth_keeping
     owner = probe.owner(kind, f'{kind}{number}-{gap}-{int(together)}', probe.far)
     seen = len(probe.changes.seen)
     copied = time.monotonic()
@@ -124,7 +124,7 @@ class Keys:
 
     def __init__(self, probe):
         from Xlib import X, display
-        from whisperwriter import input_simulation as sim
+        from whispernib import input_simulation as sim
         self.probe, self.X, self.here, self.far = probe, X, display.Display(), []
         self._far = display.Display(probe.far)
         self._far.screen().root.change_attributes(event_mask=X.KeyPressMask)

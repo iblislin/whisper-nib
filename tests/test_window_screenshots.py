@@ -58,10 +58,10 @@ def expected_stems():
     of the tool (a scene with pages is one picture per page, every other scene one picture)."""
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
-    from whisperwriter import i18n
+    from whispernib import i18n
     from theme_support import apply_theme_fresh
-    from whisperwriter.ui import theme
-    from whisperwriter.ui.widgets.widget_lists import set_style_sheet   # GC-safe (#119)
+    from whispernib.ui import theme
+    from whispernib.ui.widgets.widget_lists import set_style_sheet   # GC-safe (#119)
     import semantic_gap as gap
     import window_screenshots as shots
     # apply_theme sets the application's font, palette and stylesheet for good: put them back,
@@ -250,7 +250,7 @@ class SettleWaitsForALoadingWindow(unittest.TestCase):
         queue read after `delay_s`."""
         import time
         import window_screenshots as shots
-        from whisperwriter.evalset import store, ui
+        from whispernib.evalset import store, ui
         real = store.listen_queue
 
         def slow(*args, **kwargs):

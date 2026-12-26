@@ -5,7 +5,7 @@
 
 `soundfile.read(path, dtype="int16")` does not scale a float or double file: a sample of 0.5
 becomes 0, so the whole clip comes out silent. Here such a file is read as float and scaled as the
-app does it (src/whisperwriter/audio_clip.py): times 32768, rounded to the nearest integer (ties to
+app does it (src/whispernib/audio_clip.py): times 32768, rounded to the nearest integer (ties to
 even), clipped to -32768 ... 32767. Every other file is read exactly as soundfile gives it.
 
 A copy of these lines is in tools/decontam_check.py, which runs alone on the training computer;

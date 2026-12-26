@@ -31,9 +31,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication([])
 os.unlink(screens.name)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 PLACE = 'misc.status_place'
 

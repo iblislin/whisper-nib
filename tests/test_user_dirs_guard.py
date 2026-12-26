@@ -24,7 +24,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import app_paths  # noqa: E402
+from whispernib import app_paths  # noqa: E402
 
 HOW = ('no test sandbox: every test module must start with `import sandboxed` (tests/sandboxed.py), '
        'or run the suite with tools/run_tests_parallel.py')
@@ -65,7 +65,7 @@ class UserDirsAreASandbox(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
     def test_no_test_gets_an_answer_from_the_real_logind(self):
         # #142: a paste in a test would be refused while the developer's screen is locked
-        from whisperwriter import session_lock
+        from whispernib import session_lock
         with self.assertRaises(OSError):
             session_lock._ask_logind()
 
@@ -77,7 +77,7 @@ class UserDirsAreASandbox(unittest.TestCase):
         import threading
         import urllib.error
         import urllib.request
-        from whisperwriter import updater
+        from whispernib import updater
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):

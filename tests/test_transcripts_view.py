@@ -40,25 +40,25 @@ from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import gui_thread, simulate  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.transcripts import queue as tqueue  # noqa: E402
-from whisperwriter.transcripts import recording_files, session_audio  # noqa: E402
-from whisperwriter.transcripts import store as tstore  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import transcript_source as tsource  # noqa: E402
-from whisperwriter.ui import drop_zone as dz  # noqa: E402
-from whisperwriter.ui import export_toolbox  # noqa: E402
-from whisperwriter.ui import transcripts_view as tw  # noqa: E402
-from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
-from whisperwriter.ui.window_base import em  # noqa: E402
+from whispernib import gui_thread, simulate  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.transcripts import queue as tqueue  # noqa: E402
+from whispernib.transcripts import recording_files, session_audio  # noqa: E402
+from whispernib.transcripts import store as tstore  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import transcript_source as tsource  # noqa: E402
+from whispernib.ui import drop_zone as dz  # noqa: E402
+from whispernib.ui import export_toolbox  # noqa: E402
+from whispernib.ui import transcripts_view as tw  # noqa: E402
+from whispernib.ui.transcript_source import TranscriptSource  # noqa: E402
+from whispernib.ui.window_base import em  # noqa: E402
 
 gui_thread.strict = True
 SOURCE_NAME = '會議 錄影 第 3 次.mp4'       # Chinese and spaces (plan Review Focus 2)
@@ -587,7 +587,7 @@ class AddAndDeleteGroup(Case):
         self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
         self.transcript(name='old.mp4')
         window = self.window(None)
-        from whisperwriter.ui.widgets.header import DividingHeader
+        from whispernib.ui.widgets.header import DividingHeader
         texts = [w.text() for w in window.findChildren(QLabel)]
         texts += [w.text() for w in window.findChildren(DividingHeader)]     # drawn, not a QLabel
         self.assertIn('佇列', texts, 'control: the labels of the page were read')
@@ -1176,7 +1176,7 @@ class OpeningFromTheList(Case):
                 self.assertEqual(window.past_table.active_row(), row)
 
     def test_the_open_row_is_painted_in_the_active_colour_not_the_hover_one(self):
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         window, rows = self.three()
         tid = next(iter(rows))
         window.open_transcript(tid)
@@ -1188,7 +1188,7 @@ class OpeningFromTheList(Case):
         self.assertNotEqual(tokens.ROW_ACTIVE, tokens.ROW_HOVER)
 
     def test_the_active_colour_is_fomantics_active_row(self):
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         css_path = os.path.join(REPO, 'server', 'accounts', 'static', 'fomantic', 'fomantic.css')
         with open(css_path, encoding='utf-8') as f:
             css = f.read()
@@ -1787,7 +1787,7 @@ class Exporting(Case):
         self.assertFalse(window.export_button.isEnabled())
 
     def test_the_style_chosen_in_the_toolbox_is_in_the_file_the_page_writes(self):
-        from whisperwriter.transcripts.subtitles import Style
+        from whispernib.transcripts.subtitles import Style
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
@@ -2600,7 +2600,7 @@ class Responsive(Case):
                 self.assertEqual(window.two_columns(), two)
 
     def test_the_break_is_the_one_of_the_settings_rows(self):
-        from whisperwriter.ui.widgets.field_row import RowLayout
+        from whispernib.ui.widgets.field_row import RowLayout
         window = self.wide_view()
         self.assertIsInstance(window.columns.row_layout, RowLayout)
         column = window.columns.row_layout.column_width()

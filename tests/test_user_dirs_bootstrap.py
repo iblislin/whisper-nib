@@ -86,12 +86,12 @@ class EveryTestModuleBootstraps(unittest.TestCase):
 
     def test_the_checker_tells_good_from_bad(self):
         good = ('"""doc"""\nimport os\nimport sys\nsys.path.insert(0, os.getcwd())\n'
-                'import sandboxed\nfrom whisperwriter import app_paths\n')
+                'import sandboxed\nfrom whispernib import app_paths\n')
         self.assertIsNone(bootstrap_problem(good))
         self.assertIsNone(bootstrap_problem('from __future__ import annotations\n' + good))
         self.assertIn('no `import sandboxed`', bootstrap_problem('import os\n'))
-        self.assertIn('whisperwriter', bootstrap_problem(
-            'import os\nfrom whisperwriter import app_paths\nimport sandboxed\n'))
+        self.assertIn('whispernib', bootstrap_problem(
+            'import os\nfrom whispernib import app_paths\nimport sandboxed\n'))
         self.assertIn('PySide6', bootstrap_problem(
             'import PySide6.QtCore\nimport sandboxed\n'))
         self.assertIn('FunctionDef', bootstrap_problem(

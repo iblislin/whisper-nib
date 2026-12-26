@@ -24,9 +24,9 @@ def main(argv=None):
     os.chdir(repo)
     import dotenv
     dotenv.load_dotenv(os.path.join(repo, '.env'))
-    from whisperwriter import audio_clip
-    from whisperwriter.transcription import post_process_transcription, recordings_dir, transcribe_api
-    from whisperwriter.utils import ConfigManager
+    from whispernib import audio_clip
+    from whispernib.transcription import post_process_transcription, recordings_dir, transcribe_api
+    from whispernib.utils import ConfigManager
 
     ConfigManager.initialize()
     folder = recordings_dir()

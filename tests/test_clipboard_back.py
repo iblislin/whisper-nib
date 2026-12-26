@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from fake_windows_clipboard import MANAGER, RDPCLIP, WORD  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, Case  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import error_log, input_simulation, win_clipboard  # noqa: E402
+from whispernib import error_log, input_simulation, win_clipboard  # noqa: E402
 
 THE_FIXED_WAIT = 0.4321         # stands for CLIPBOARD_RESTORE_DELAY: no other wait is so long
 

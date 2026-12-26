@@ -385,7 +385,7 @@ class LogoSources(unittest.TestCase):
         self.assertTrue({'background', 'glyph'} <= ids)
 
     def test_the_badge_still_gets_the_bare_glyph(self):
-        from whisperwriter import icons
+        from whispernib import icons
         svg = icons._logo_glyph_svg()
         self.assertNotIn(b'id="background"', svg)
         pm = icons.engraved_logo_pixmap(48, 1.0, '#a9a9a9', '#ffffff')

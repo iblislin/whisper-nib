@@ -28,9 +28,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import engine_gate  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
+from whispernib import engine_gate  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
 
 AUDIO = np.zeros(1600, dtype=np.int16)
 WAIT_S = 5.0        # every wait is bounded, so a deadlock fails the test instead of hanging it

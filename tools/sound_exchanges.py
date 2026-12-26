@@ -37,10 +37,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 sys.path.insert(0, HERE)
 
-from whisperwriter import close_sounds as cs  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter.evalset import mixed_errors as me  # noqa: E402
-from whisperwriter.word_cutting import segment  # noqa: E402
+from whispernib import close_sounds as cs  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib.evalset import mixed_errors as me  # noqa: E402
+from whispernib.word_cutting import segment  # noqa: E402
 import candidate_measure as cm  # noqa: E402
 import kept_out  # noqa: E402
 

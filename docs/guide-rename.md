@@ -24,7 +24,7 @@ WhisperNib 原名 WhisperWriter zh-TW。從 0.2.2 起用現在的名稱。
 
 設定檔和腳本不受影響，因為這些名稱沒有改：
 
-- 程式套件 `whisperwriter`。
+- 指令 `bin/whisperwriter`。
 - 設定檔的鍵。
 - 環境變數 `WHISPERWRITER_*`。
 - 記錄檔 `whisperwriter.log`。

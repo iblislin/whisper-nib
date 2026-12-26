@@ -42,8 +42,8 @@ from wait_support import assert_within  # noqa: E402
 
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QWidget  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
@@ -64,7 +64,7 @@ class EveryPageEnglish(unittest.TestCase):
         os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, cls.root)
 
         import semantic_gap as gap
-        from whisperwriter import error_log, i18n
+        from whispernib import error_log, i18n
         cls.app = QApplication.instance() or QApplication(sys.argv)
         cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
                          cls.app.style().objectName())
@@ -82,8 +82,8 @@ class EveryPageEnglish(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        from whisperwriter import i18n
-        from whisperwriter.ui import theme
+        from whispernib import i18n
+        from whispernib.ui import theme
         cls.window.hide()
         for patch in cls.patches:
             patch.stop()
@@ -125,7 +125,7 @@ class EveryPageEnglish(unittest.TestCase):
 
     def use_screen(self, width, height):
         """Size the window as on a screen of this many logical pixels, until the test ends."""
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.ui import settings_window as sw
         screen = mock.MagicMock()
         screen.availableGeometry.return_value = QRect(0, 0, width, height)
         with mock.patch.object(sw.QGuiApplication, 'primaryScreen', return_value=screen):
@@ -134,11 +134,11 @@ class EveryPageEnglish(unittest.TestCase):
 
     def base_width(self):
         """The smallest width without the room: the form's and the column's."""
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.ui import settings_window as sw
         return sw.MINIMUM_SIZE[0] + self.window.tabs.column_reserve()
 
     def room(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         return theme.px(theme.MAIN_WINDOW_ROOM_EM, self.window.fontInfo().pixelSize())
 
     def test_the_smallest_width_has_room_for_the_names(self):
@@ -150,7 +150,7 @@ class EveryPageEnglish(unittest.TestCase):
         self.assertEqual(self.window.width(), self.base_width() + self.room())
 
     def test_a_small_screen_is_never_exceeded_and_the_pages_fit_there(self):
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.ui import settings_window as sw
         width, height = SMALL_SCREEN
         self.use_screen(width, height)
         allowed = width - sw.FRAME_ALLOWANCE[0]
@@ -161,7 +161,7 @@ class EveryPageEnglish(unittest.TestCase):
 
     def test_every_page_fits_without_the_room(self):
         """A screen with no room for it at all: the form's width and the column's."""
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.ui import settings_window as sw
         self.use_screen(self.base_width() + sw.FRAME_ALLOWANCE[0], 1080)
         self.assertEqual(self.window.minimumWidth(), self.base_width())     # control
         self.check_every_page()
@@ -221,7 +221,7 @@ class EveryPageEnglish(unittest.TestCase):
 
     def show_figures(self, each):
         """Every figure that grows with use: a year in which each day has `each` of all."""
-        from whisperwriter.ui import label_stats
+        from whispernib.ui import label_stats
         today = datetime.date.today()
         counters = {'utterances': each, 'han_chars': each, 'latin_words': each, 'total_chars': each,
                     'whisper_tokens': each}
@@ -232,7 +232,7 @@ class EveryPageEnglish(unittest.TestCase):
             stats._apply(label_stats.Tally(each * 365, each * 365, each * 365, each * 365 * 60.0))
 
     def test_nothing_is_cut_off_with_small_and_with_very_large_figures(self):
-        from whisperwriter.ui import label_stats
+        from whispernib.ui import label_stats
         count, heatmap = self.window.tabs.count(), self.window.status_page.heatmap
         days = heatmap._days
         self.addCleanup(self.window.set_activity_source, lambda: days)
@@ -307,8 +307,8 @@ class EveryPageEnglish(unittest.TestCase):
     def transcripts_view(self, past, queued, engine, recording=None):
         """A fresh view in the window's 逐字稿 page: `past` rows, `queued` files, `engine` as
         `engine_status` says it, `recording` (#376); two of the past files have a long name."""
-        from whisperwriter.transcripts import store as tstore
-        from whisperwriter.ui.transcripts_view import TranscriptsView
+        from whispernib.transcripts import store as tstore
+        from whispernib.ui.transcripts_view import TranscriptsView
         folder = tempfile.mkdtemp(dir=self.root)
         store = tstore.TranscriptStore(root=os.path.join(folder, 'store'))
         queue = probe.FakeQueue(None, [])
@@ -368,7 +368,7 @@ class EveryPageEnglish(unittest.TestCase):
 
     def check_kept_copies(self):
         """#369: the message about kept copies, its box in width and height."""
-        from whisperwriter.transcripts import unsaved_copies
+        from whispernib.transcripts import unsaved_copies
         # two folders: the button has its longer words
         paths = [os.path.join(self.root, f'folder-{n % 2}', f'{n}.kept-{n}.json') for n in range(12)]
         with self.subTest(state='kept copies'), \
@@ -391,7 +391,7 @@ class EveryPageEnglish(unittest.TestCase):
 
     def test_the_block_of_a_window_s_sound_fits_in_every_state(self):
         """#376: also with a program's long name, and no text of it is cut."""
-        from whisperwriter.ui import capture_block
+        from whispernib.ui import capture_block
         usual, long = probe.PROGRAM_NAMES, (LONG_NAME, LONG_CJK, 'x')
         for state, names, live, silent_s in (
                 ('choose', usual, False, None), ('first notice', usual, False, None),
@@ -414,8 +414,8 @@ class EveryPageEnglish(unittest.TestCase):
                 self.assertLessEqual(block.minimumSizeHint().width(), block.width(), state)
                 self.assertGreaterEqual(block.height(), block.layout().totalHeightForWidth(block.width()), state)
         # step 7: the disk, and each reason of an end that nobody asked for
-        from whisperwriter.transcripts.program_recording import Room
-        from whisperwriter.ui import failure_words
+        from whispernib.transcripts.program_recording import Room
+        from whispernib.ui import failure_words
         for room in (Room(100.0, 14400.0, 280_000), Room(6700.0, 14400.0, 280_000)):
             for reason in failure_words.ENDED:
                 for status in ('queued', 'interrupted', 'failed'):

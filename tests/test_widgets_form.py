@@ -33,12 +33,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.label import Label  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
-from whisperwriter.ui.widgets.inputs import TextInput  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.form_state import has_error_state  # noqa: E402
+from whispernib.ui.widgets.inputs import TextInput  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 
 
 def _delete_now(widget):
@@ -295,8 +295,8 @@ class ReviewFocus(unittest.TestCase):
                 font = app.font()
                 font.setPixelSize({em})
                 app.setFont(font)
-                from whisperwriter.ui.widgets.form import Field
-                from whisperwriter.ui.widgets.inputs import TextInput
+                from whispernib.ui.widgets.form import Field
+                from whispernib.ui.widgets.inputs import TextInput
                 f = Field('Base URL', TextInput('x'))
                 print(f.sizeHint().width(), f.sizeHint().height(), f.minimumSizeHint().width())
             ''')

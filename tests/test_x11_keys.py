@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import input_simulation, x11_keys  # noqa: E402
+from whispernib import input_simulation, x11_keys  # noqa: E402
 
 BACKSPACE, ANSWER_S = x11_keys.BACKSPACE, 0.5
 
@@ -222,7 +222,7 @@ class TheServer(OnAnXServer):
         self.addCleanup(self.server.send_signal, signal.SIGCONT)
         program = textwrap.dedent('''
             import os, signal, sys, threading, time
-            from whisperwriter import x11_keys
+            from whispernib import x11_keys
             window, server, how = sys.argv[1], int(sys.argv[2]), sys.argv[3]
             stopped = threading.Event()
             def sent(number):

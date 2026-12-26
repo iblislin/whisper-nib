@@ -3,7 +3,7 @@
 """
 The PyTorch live preview (#71 stage 1, docs/research/streaming-integration.md): the reference that the
 one in whisper.cpp was written after, kept for research. Until 0.4 it was a part of the program, which
-has the preview of whisper-server alone since #272 (src/whisperwriter/whisper_stream_wcpp.py;
+has the preview of whisper-server alone since #272 (src/whispernib/whisper_stream_wcpp.py;
 tests/test_whisper_stream.py holds the two schedules together).
 
 A Whisper model with a block-wise encoder (whisper_stream_engine.py, PyTorch on an NVIDIA GPU)
@@ -93,7 +93,7 @@ def quiet_cut(x, k, cut_after=CUT_AFTER):
 # -- the model folder ----------------------------------------------------------------------------
 
 def model_dir(environ=None):
-    from whisperwriter import models        # src/ is on the caller's path
+    from whispernib import models        # src/ is on the caller's path
     return os.path.join(models.models_dir(environ), MODEL_FOLDER)
 
 

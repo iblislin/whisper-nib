@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/whisperwriter/input_simulation.py (clean-room rewrite, issue #2).
+Characterization tests for src/whispernib/input_simulation.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/input_simulation.md through the module's
 public names only. Every operating-system effect is faked: subprocess (xdotool, xclip, ydotool,
@@ -43,12 +43,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
 import fake_x11_keys  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
-from whisperwriter import input_simulation as sim_mod, win_clipboard  # noqa: E402
-from whisperwriter.input_simulation import (  # noqa: E402
+from whispernib import input_simulation as sim_mod, win_clipboard  # noqa: E402
+from whispernib.input_simulation import (  # noqa: E402
     InputSimulator, PasteResult, ReplaceRequest,
 )
-from whisperwriter.last_paste import LastPaste  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 # --------------------------------------------------------------------------------------------

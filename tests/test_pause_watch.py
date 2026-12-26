@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The quiet watch for pauses of the window (#332, src/whisperwriter/pause_watch.py).
+The quiet watch for pauses of the window (#332, src/whispernib/pause_watch.py).
 
 - the timer runs only while one of our windows has the keyboard and something happens in it;
 - a pause over 200 ms is one line with page, length and time; a shorter one, a suspend of the
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main, pause_watch  # noqa: E402
+from whispernib import main, pause_watch  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 ACTIVE = Qt.ApplicationState.ApplicationActive
@@ -310,7 +310,7 @@ class TheRealThing(Base):
         self.assertAlmostEqual(awake, 123.4)
 
     def test_the_logger_reaches_the_log(self):
-        from whisperwriter import app_logging
+        from whispernib import app_logging
         self.assertIn(pause_watch.log.name, app_logging.APP_LOGGERS)
 
 

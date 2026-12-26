@@ -24,12 +24,12 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
 from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
-from whisperwriter import input_simulation, x11_keys  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
-from whisperwriter.key_listener import (  # noqa: E402
+from whispernib import input_simulation, x11_keys  # noqa: E402
+from whispernib.continuous_session import SessionBuffer  # noqa: E402
+from whispernib.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
+from whispernib.key_listener import (  # noqa: E402
     AnyKeyChord, InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names)
-from whisperwriter.last_paste import LastPaste  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
 
 Key = input_simulation.Key
 A, B = '111', '222'

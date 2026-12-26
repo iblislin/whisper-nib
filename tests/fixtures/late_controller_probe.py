@@ -32,7 +32,7 @@ import sandboxed  # noqa: E402,F401
 import test_updater  # noqa: E402
 import updater_support  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from whisperwriter import update_ui, updater  # noqa: E402
+from whispernib import update_ui, updater  # noqa: E402
 
 LIMIT_S = 60
 FIRST = 'test_a_failed_launch_after_the_release_says_why_and_quits'

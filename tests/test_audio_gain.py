@@ -28,10 +28,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import audio_gain  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import audio_gain  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 TARGET_PEAK = 32767 * 10 ** (-1 / 20)        # -1 dBFS in int16 steps, 29204.5
 RATE = 16000

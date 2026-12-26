@@ -36,13 +36,13 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from frame_time import FrameTime, on_screen  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter.ui import motion, rec_indicator, tokens, update_steps  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.ratio_bar import RatioBar  # noqa: E402
-from whisperwriter.ui.widgets.screen_beat import ScreenBeat  # noqa: E402
-from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
+from whispernib.ui import motion, rec_indicator, tokens, update_steps  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.ratio_bar import RatioBar  # noqa: E402
+from whispernib.ui.widgets.screen_beat import ScreenBeat  # noqa: E402
+from whispernib.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
 
-SRC = pathlib.Path(REPO, 'src', 'whisperwriter')
+SRC = pathlib.Path(REPO, 'src', 'whispernib')
 
 # Every timer that fires again and again: where it is, and why it is not a movement with a pace of its own.
 NOTHING_MOVES = 'looks at something or writes; no picture moves with it'

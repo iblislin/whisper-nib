@@ -23,8 +23,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import win_clipboard  # noqa: E402
-from whisperwriter.win_clipboard import (CF_UNICODETEXT, READ, UNREAD, UNSURE, Busy,  # noqa: E402
+from whispernib import win_clipboard  # noqa: E402
+from whispernib.win_clipboard import (CF_UNICODETEXT, READ, UNREAD, UNSURE, Busy,  # noqa: E402
                                          Clipboard, encode)
 
 OLD, NEW = 'what the user had', 'the dictated text'

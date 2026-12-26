@@ -32,7 +32,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 TRANSLATIONS = os.path.join(REPO, 'translations')
 
 ELLIPSIS = re.compile(r'…|\.\.\.')
@@ -246,8 +246,8 @@ class CatalogueButtonTexts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sources = {text for _f, _l, text in button_texts(package_trees())}
-        cls.zh = catalogue_translations(os.path.join(TRANSLATIONS, 'whisperwriter_zh_TW.ts'))
-        cls.en = catalogue_translations(os.path.join(TRANSLATIONS, 'whisperwriter_en.ts'))
+        cls.zh = catalogue_translations(os.path.join(TRANSLATIONS, 'whispernib_zh_TW.ts'))
+        cls.en = catalogue_translations(os.path.join(TRANSLATIONS, 'whispernib_en.ts'))
 
     def test_the_catalogue_is_read_and_holds_the_buttons(self):
         """Control: the catalogue has entries, and the buttons' texts are in it translated."""

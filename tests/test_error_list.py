@@ -27,9 +27,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter.ui import error_list, recent_errors  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib.ui import error_list, recent_errors  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_recent_errors import OOM, ORDINAL, Base  # noqa: E402
 
 
@@ -126,7 +126,7 @@ class Rows(ModelBase):
 
 def blended(css, over='#FFFFFF'):
     """The colour of the token `css` painted over `over` (what a pixel of a row shows)."""
-    from whisperwriter.ui.widgets.colour import qcolor
+    from whispernib.ui.widgets.colour import qcolor
     top, below = qcolor(css), qcolor(over)
     alpha = top.alphaF()
     return tuple(round(t * alpha + b * (1 - alpha))
@@ -167,7 +167,7 @@ class ViewBase(Base):
 
 class Painting(ViewBase):
     def test_every_second_row_is_striped_and_the_others_are_plain(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.shown(3)
         self.close(self.pixel(block, 0, 3, 4), (255, 255, 255))
         self.close(self.pixel(block, 1, 3, 4), blended(theme.TABLE_STRIPE))
@@ -175,7 +175,7 @@ class Painting(ViewBase):
 
     def test_the_pointer_over_a_row_highlights_all_of_it_and_only_it(self):
         from PySide6.QtTest import QTest
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.shown(3)
         view = block.view
         rect = view.row_rect(0)
@@ -192,7 +192,7 @@ class Painting(ViewBase):
         self.close(self.pixel(block, 1, 3, 4), hover)
 
     def test_the_rows_are_divided_and_the_header_has_its_own_grey(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.shown(2)
         self.close(self.pixel(block, 1, 3, 0), blended(theme.TABLE_ROW_BORDER, blended_stripe()), 3)
         header = block.table.header.grab().toImage().pixelColor(5, 3)
@@ -299,7 +299,7 @@ class OpeningARow(ViewBase):
         self.assertEqual(view.height(), sum(view.row_rect(row).height() for row in range(4)))
 
     def test_the_detail_is_painted_in_the_row_and_the_open_row_keeps_its_stripe(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.shown(3)
         block.toggle_details(1)
         self.settle()
@@ -322,7 +322,7 @@ class OpeningARow(ViewBase):
 
 
 def blended_stripe():
-    from whisperwriter.ui import theme
+    from whispernib.ui import theme
     return '#%02x%02x%02x' % blended(theme.TABLE_STRIPE)
 
 
@@ -367,7 +367,7 @@ class Buttons(ViewBase):
 
     def test_the_buttons_are_painted_as_grey_buttons_and_darker_under_the_pointer(self):
         from PySide6.QtTest import QTest
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.shown(2)
         view = block.view
         box = view.button_rect(0, 'details')
@@ -434,7 +434,7 @@ class Keyboard(ViewBase):
         self.assertIn('failure 0', QApplication.clipboard().text())
 
     def test_the_current_row_has_a_focus_outline_only_while_the_list_has_focus(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         block = self.focused()
         got = self.pixel(block, 0, 0, 20)
         self.close(got, blended(theme.FOCUS_INPUT), 3)

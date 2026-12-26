@@ -84,7 +84,7 @@ def make_store(root, language, state):
     """(store, queue): two files and an earlier recording in the list; in `QUEUED` the new
     recording is being transcribed."""
     import tab_switch_probe as probe
-    from whisperwriter.transcripts import store as tstore
+    from whispernib.transcripts import store as tstore
     words, clock = Words(language), [0.0]
     store = tstore.TranscriptStore(root=os.path.join(root, 'transcripts'), clock=lambda: clock[0])
 
@@ -150,13 +150,13 @@ def draw(app, state, size, language, out):
     import tab_switch_probe as probe
     import window_screenshots as shots
 
-    from whisperwriter import app_paths
-    from whisperwriter.transcripts import session_audio
-    from whisperwriter.transcripts.program_recording import Room
-    from whisperwriter.ui import capture_block
-    from whisperwriter.ui.failure_words import ended_words
-    from whisperwriter.ui.transcripts_view import TranscriptsView
-    from whisperwriter.ui.widgets.waveform import Waveform
+    from whispernib import app_paths
+    from whispernib.transcripts import session_audio
+    from whispernib.transcripts.program_recording import Room
+    from whispernib.ui import capture_block
+    from whispernib.ui.failure_words import ended_words
+    from whispernib.ui.transcripts_view import TranscriptsView
+    from whispernib.ui.widgets.waveform import Waveform
 
     root = tempfile.mkdtemp(prefix='appaudio-')
     scenes = gap.Scenes()
@@ -271,12 +271,12 @@ def render(out, language, jobs):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         from PySide6.QtWidgets import QApplication
 
-        from whisperwriter import app_capture, i18n
-        from whisperwriter.ui import theme
+        from whispernib import app_capture, i18n
+        from whispernib.ui import theme
         app_capture.available = lambda: True        # the setting is hidden where nothing can record
         app = QApplication.instance() or QApplication(sys.argv)
-        if 'whisperwriter' not in i18n.install(language, app, [os.path.join(REPO, 'translations')]):
-            raise RuntimeError(f'translations/whisperwriter_{language}.qm did not load')
+        if 'whispernib' not in i18n.install(language, app, [os.path.join(REPO, 'translations')]):
+            raise RuntimeError(f'translations/whispernib_{language}.qm did not load')
         theme.apply_theme(app)
         found = {}
         for state, size in jobs:

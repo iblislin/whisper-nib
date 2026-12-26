@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/whisperwriter/models.py (rc.5 item 22): the models directory, the order a model is resolved in, the listing
+src/whispernib/models.py (rc.5 item 22): the models directory, the order a model is resolved in, the listing
 of the models release, the verified download and the copy of the bundled model before an
 upgrade to the app-only MSI.
 
@@ -34,8 +34,8 @@ sys.dont_write_bytecode = True
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from whisperwriter import models  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import updater  # noqa: E402
 
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
@@ -171,7 +171,7 @@ class ModelsDirectory(unittest.TestCase):
         self.assertEqual(d, os.path.join('C:\\Users\\u\\AppData\\Local', 'WhisperNib', 'models'))
 
     def test_elsewhere_it_is_under_the_apps_data_dir(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         env = {'APPDATA': '/home/u/.cfg'}
         self.assertEqual(models.models_dir(env), os.path.join(app_paths.user_data_dir(env), 'models'))
         self.assertEqual(os.path.dirname(models.models_dir({'APPDATA': '/x'})),
@@ -309,7 +309,7 @@ class DefaultPathProblem(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.app_paths = app_paths
         self.lay = Layout(self)
         for patcher in (mock.patch.object(sys, 'frozen', True, create=True),
@@ -595,7 +595,7 @@ class Download(unittest.TestCase):
         self.client = updater.Updater(SENTINEL, '0.2.0', 'app', log=self.logged.append,
                                       api_base=self.gh.base)
         # #274: a broken connection is taken up again (tests/test_resume_download.py), without a wait
-        patcher = mock.patch('whisperwriter.resumable._wait')
+        patcher = mock.patch('whispernib.resumable._wait')
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1255,7 +1255,7 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
         self.old = self.lay.legacy_dir                           # Local\WhisperWriter\models
         self.new = os.path.join(self.lay.local, 'WhisperNib', 'models')
         self.q8 = models.RemoteModel(ASSET['q8_0'], {'name': Q8}, 5)
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         patch = mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', 'WhisperNib')
         patch.start()
         self.addCleanup(patch.stop)
@@ -1265,7 +1265,7 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
 
     def test_with_equal_names_there_is_one_folder(self):
         from unittest import mock
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
             self.assertEqual(models.model_dirs(self.lay.environ), [self.old])
             self.assertEqual(models.models_dir(self.lay.environ), self.old)

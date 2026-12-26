@@ -50,17 +50,17 @@ from PySide6.QtWidgets import QApplication, QListWidget, QScrollArea  # noqa: E4
 app = QApplication(sys.argv)
 app.setCursorFlashTime(0)       # a blinking caret paints by the clock
 import semantic_gap  # noqa: E402
-from whisperwriter import app_paths, config_models, daily_stats, error_log, i18n, models  # noqa: E402
-from whisperwriter import prompt_budget, token_table, transcription_timing, update_ui  # noqa: E402
-from whisperwriter import whispercpp_tokens  # noqa: E402
-from whisperwriter.ui import app_window, correction_panel, dictionary_page  # noqa: E402
-from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
-from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
-from whisperwriter.ui import typing_preview  # noqa: E402
-from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import fold_slide, leaving_rows, modal, vertical_tabs  # noqa: E402
-from whisperwriter.ui.widgets import table as our_table  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, config_models, daily_stats, error_log, i18n, models  # noqa: E402
+from whispernib import prompt_budget, token_table, transcription_timing, update_ui  # noqa: E402
+from whispernib import whispercpp_tokens  # noqa: E402
+from whispernib.ui import app_window, correction_panel, dictionary_page  # noqa: E402
+from whispernib.ui import model_list, motion, rec_indicator  # noqa: E402
+from whispernib.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
+from whispernib.ui import typing_preview  # noqa: E402
+from whispernib.ui.theme import apply_theme  # noqa: E402
+from whispernib.ui.widgets import fold_slide, leaving_rows, modal, vertical_tabs  # noqa: E402
+from whispernib.ui.widgets import table as our_table  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 

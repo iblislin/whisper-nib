@@ -28,7 +28,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, 'src'), os.path.join(REPO, 'tests')]
 
 from fake_bare_backend import KEY, BareBackend, refusal  # noqa: E402
-from whisperwriter import model_details, whispercpp_backend  # noqa: E402
+from whispernib import model_details, whispercpp_backend  # noqa: E402
 
 VERSION = '0.5.0'
 CAPABILITIES = ['hotwords', 'vad_filter', 'condition_on_previous_text']

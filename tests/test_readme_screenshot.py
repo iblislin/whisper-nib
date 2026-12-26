@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import readme_screenshot as shot  # noqa: E402
-from whisperwriter import app_paths  # noqa: E402
+from whispernib import app_paths  # noqa: E402
 
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 CANARY_STATE = '{"heatmap_metric": "tokens"}'
@@ -49,7 +49,7 @@ def listing(root):
 class SyntheticHotkeyIsValid(unittest.TestCase):
     def test_the_pictured_activation_key_passes_the_settings_check(self):
         # 'right ctrl' was pictured in the README with 「無法辨識的按鍵」 under it (0.3.0)
-        from whisperwriter.config_models import activation_keys_error
+        from whispernib.config_models import activation_keys_error
         self.assertIsNone(activation_keys_error(shot.ACTIVATION_KEY))
 
 

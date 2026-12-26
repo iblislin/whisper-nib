@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#242: what the user's own corrections add to the candidates (whisperwriter.learned_corrections):
+#242: what the user's own corrections add to the candidates (whispernib.learned_corrections):
 a replacement made before comes first, and one made once does not stay there for ever.
 
 Every sentence is synthetic.
@@ -20,9 +20,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections as lc  # noqa: E402
-from whisperwriter import training_exclusion  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections as lc  # noqa: E402
+from whispernib import training_exclusion  # noqa: E402
 from test_homophone_candidates import FakeRanker, lexicon  # noqa: E402
 
 TS = '2026-12-01T00:00:00+00:00'

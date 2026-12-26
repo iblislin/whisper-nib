@@ -37,11 +37,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import load_times  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
-from whisperwriter.ui.widgets.loader import Loader  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib import load_times  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.ui.widgets.dimmer import Dimmer  # noqa: E402
+from whispernib.ui.widgets.loader import Loader  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 from test_app_window import build, dispose  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
@@ -401,7 +401,7 @@ class Wiring(WiringBase):
         self.host.local_model = None            # the app-only install had no engine
         # #65: a download rebuilds only when the file is now the model in use; on an app-only
         # install with no path set that is the newest download, i.e. this very file.
-        from whisperwriter import models
+        from whispernib import models
         with mock.patch.object(models, 'resolve_model',
                                return_value=models.ModelChoice('/models/ggml-a.bin', 'models_dir')):
             self.host.on_model_installed('/models/ggml-a.bin')

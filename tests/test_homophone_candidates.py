@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#242: the replacement candidates for a span (whisperwriter.homophone_candidates) and
+#242: the replacement candidates for a span (whispernib.homophone_candidates) and
 the hit-rate measurement over the labels (tools/candidate_hit_rate.py).
 
 The dictionary here is a handful of lines in CC-CEDICT's format written for these tests, and every
@@ -24,8 +24,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections  # noqa: E402
 import candidate_hit_rate as chr_tool  # noqa: E402
 
 CEDICT_LINES = """\

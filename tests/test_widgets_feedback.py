@@ -35,13 +35,13 @@ from fomantic_qt import progress as fomantic_progress  # noqa: E402
 
 from test_theme import themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
-from whisperwriter.ui.widgets.loader import Loader  # noqa: E402
-from whisperwriter.ui.widgets.message import Message  # noqa: E402
-from whisperwriter.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.dimmer import Dimmer  # noqa: E402
+from whispernib.ui.widgets.loader import Loader  # noqa: E402
+from whispernib.ui.widgets.message import Message  # noqa: E402
+from whispernib.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
 
-WIDGETS = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets')
+WIDGETS = os.path.join(REPO, 'src', 'whispernib', 'ui', 'widgets')
 
 
 def dispose(widget):

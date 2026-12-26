@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/whisperwriter/transcription.py (clean-room rewrite, issue #2).
+Characterization tests for src/whispernib/transcription.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/transcription.md through the module's
 public names. Faked: the OpenAI client class, the whisper.cpp backend (`whispercpp_backend` in sys.modules), the OpenCC command line tool
@@ -40,9 +40,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from recording_support import write_before_returning  # noqa: E402
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7   # 0.2 s of int16 samples
 
@@ -137,14 +137,14 @@ def fake_whispercpp_module(record):
 
 
 def install_whispercpp(module):
-    """Make `module` the whisper.cpp backend for the code under test. #18: `from whisperwriter
+    """Make `module` the whisper.cpp backend for the code under test. #18: `from whispernib
     import whispercpp_backend` takes the package's attribute before sys.modules, so a fake has
     to replace both, and both are put back afterwards."""
     import contextlib
-    import whisperwriter
+    import whispernib
     stack = contextlib.ExitStack()
-    stack.enter_context(mock.patch.dict(sys.modules, {'whisperwriter.whispercpp_backend': module}))
-    stack.enter_context(mock.patch.object(whisperwriter, 'whispercpp_backend', module, create=True))
+    stack.enter_context(mock.patch.dict(sys.modules, {'whispernib.whispercpp_backend': module}))
+    stack.enter_context(mock.patch.object(whispernib, 'whispercpp_backend', module, create=True))
     return stack
 
 

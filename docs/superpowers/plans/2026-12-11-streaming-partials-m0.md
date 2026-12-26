@@ -48,7 +48,7 @@
 
 ### Task 4: app prototype (worktree branch `stream-m0`)
 
-**Files:** `src/whisperwriter/streaming_partials.py` (new), `src/whisperwriter/config_models.py`, `src/whisperwriter/result_thread.py`, `src/whisperwriter/ui/rec_indicator.py`, `src/whisperwriter/main.py`, `tests/test_streaming_partials.py` (new).
+**Files:** `src/whispernib/streaming_partials.py` (new), `src/whispernib/config_models.py`, `src/whispernib/result_thread.py`, `src/whispernib/ui/rec_indicator.py`, `src/whispernib/main.py`, `tests/test_streaming_partials.py` (new).
 
 - [ ] `misc.streaming_partials: bool = False`, `apply='live'`, portable; shown only when the `streaming_partials` capability is present (sherpa_onnx importable AND a complete model folder `<models dir>/streaming-partials/` holding `tokens.txt` and one `encoder-*.onnx`, `decoder-*.onnx`, `joiner-*.onnx`); hidden otherwise.
 - [ ] `PartialsWorker`: a daemon thread fed int16 frames through a queue; converts to float, `accept_waveform`, decodes what is ready, emits the text only when it changed; drops the stream when the take ends. Exceptions are logged once and switch the worker off for the rest of the take.

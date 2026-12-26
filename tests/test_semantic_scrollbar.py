@@ -26,11 +26,11 @@ from PySide6.QtWidgets import QApplication, QScrollBar, QStyle, QStyleOptionSlid
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
-from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.stylesheet import build_stylesheet  # noqa: E402
+from whispernib.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 
@@ -156,7 +156,7 @@ class QtOwnedScrollBar(unittest.TestCase):
     def setUp(self):
         import gc
         from PySide6.QtWidgets import QLabel, QScrollArea
-        from whisperwriter.ui.widgets.theme_helpers import install_theme_helpers, remove_theme_helpers
+        from whispernib.ui.widgets.theme_helpers import install_theme_helpers, remove_theme_helpers
         self.gc = gc
         install_theme_helpers(APP)
         self.addCleanup(remove_theme_helpers, APP)
@@ -199,7 +199,7 @@ class QtOwnedScrollBar(unittest.TestCase):
         self.assertEqual(len(bar.findChildren(ScrollbarFade)), 1)
 
     def test_a_destroyed_bar_leaves_no_entry_behind(self):
-        from whisperwriter.ui.widgets import scrollbar
+        from whispernib.ui.widgets import scrollbar
         bar = QScrollBar(Qt.Vertical)
         fade = ScrollbarFade.install(bar)
         key = id(fade)

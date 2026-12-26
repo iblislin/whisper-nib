@@ -46,7 +46,7 @@ from gateway import limits
 from gateway import publicurl as publicurl_mod
 from gateway import telemetry as telemetry_mod
 from gateway.version import VERSION
-from whisperwriter import postprocess
+from whispernib import postprocess
 
 KeyConfigError = keyauth.KeyConfigError
 

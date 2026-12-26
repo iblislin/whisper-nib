@@ -31,11 +31,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import audio_clip, main, record_delete, transcription as tr, unfinished
-from whisperwriter.capture import Original
-from whisperwriter.evalset import store
-from whisperwriter.ui import correction_panel, label_stats
-from whisperwriter.utils import ConfigManager
+from whispernib import audio_clip, main, record_delete, transcription as tr, unfinished
+from whispernib.capture import Original
+from whispernib.evalset import store
+from whispernib.ui import correction_panel, label_stats
+from whispernib.utils import ConfigManager
 
 WAIT = 20
 AUDIO = np.arange(1600, dtype=np.int16)
@@ -214,9 +214,9 @@ class Exit(unittest.TestCase):
         import os, sys, threading
         sys.path.insert(0, {src!r})
         import numpy as np
-        from whisperwriter import transcription as tr
-        from whisperwriter.capture import Original
-        from whisperwriter.utils import ConfigManager
+        from whispernib import transcription as tr
+        from whispernib.capture import Original
+        from whispernib.utils import ConfigManager
         ConfigManager.get_config_value = classmethod(
             lambda cls, *keys: 5 if keys == ('misc', 'save_recordings') else None)
         ConfigManager.console_print = staticmethod(print)
@@ -305,7 +305,7 @@ class Exit(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         from PySide6.QtWidgets import QApplication
-        from whisperwriter import main, update_blockers, update_ui, updater
+        from whispernib import main, update_blockers, update_ui, updater
         app = QApplication([])
         host = SimpleNamespace(key_listener=None, input_simulator=None)
         host.begin_cleanup = lambda: main.WhisperWriterApp.begin_cleanup(host)

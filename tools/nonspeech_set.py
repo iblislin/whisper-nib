@@ -26,7 +26,7 @@ PUBLIC part (`build`), reproducible from the seed:
 
 PRIVATE part (`private`): short segments of the maintainer's own recordings whose label says nothing was
 said: the 「這段沒有說話」 action (`silence`, #186), or a strong label (`accept` / `edit`) whose text is
-empty. A clip excluded from training (whisperwriter.training_exclusion) is left out, as is every weak
+empty. A clip excluded from training (whispernib.training_exclusion) is left out, as is every weak
 label (an unread Enter is not a statement that nothing was said). The audio and the manifest go into the
 mode-700 folder you name, which must not be inside the repository; the console gets counts only.
 """
@@ -517,7 +517,7 @@ def build_private(rec_dir, out, max_seconds=MAX_S, min_seconds=0.3):
     """Cut the nothing-said clips of `rec_dir` into `out`; returns the counts."""
     if inside(out, REPO):
         raise SystemExit('refusing: --out %s is inside the repository' % out)
-    from whisperwriter import audio_clip, training_exclusion
+    from whispernib import audio_clip, training_exclusion
     excluded = training_exclusion.excluded_wavs(rec_dir)
     wanted = nothing_said_rows(rec_dir, excluded)
     counts = {'nothing_said': len(wanted), 'silence': sum(1 for v in wanted.values() if v == 'silence'),

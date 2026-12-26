@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#85: src/whisperwriter/accessibility/ with a fake UI Automation tree. What it must never do:
+#85: src/whispernib/accessibility/ with a fake UI Automation tree. What it must never do:
 replace text that is not exactly what we pasted, read a password field or a program that is not on
 the list, let anything it read out of the package, or load COM where it is not wanted.
 
@@ -27,11 +27,11 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'accessibility')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib', 'accessibility')
 
-from whisperwriter.accessibility import programs, rules, uia, uia_com  # noqa: E402
-from whisperwriter.accessibility.replacer import Replacer  # noqa: E402
-from whisperwriter.accessibility.rules import ACTIONS, Refused  # noqa: E402
+from whispernib.accessibility import programs, rules, uia, uia_com  # noqa: E402
+from whispernib.accessibility.replacer import Replacer  # noqa: E402
+from whispernib.accessibility.rules import ACTIONS, Refused  # noqa: E402
 
 PASTED, FIXED = 'pasted words', 'the corrected words'
 SECRET = 'SECRET-typed-by-the-user'
@@ -773,15 +773,15 @@ class NothingGetsOut(Quick):
                     [node.module or ''] if isinstance(node, ast.ImportFrom) else []
                 found += [(name, n) for n in names
                           if n.split('.')[0] in ('logging', 'traceback', 'pickle', 'tempfile')
-                          or n.startswith(('whisperwriter.', 'comtypes.'))
-                          and not n.startswith('whisperwriter.accessibility')]
+                          or n.startswith(('whispernib.', 'comtypes.'))
+                          and not n.startswith('whispernib.accessibility')]
         self.assertEqual(found, [])
 
 
 class NoComWhereItIsNotWanted(unittest.TestCase):
     def test_nothing_of_windows_is_imported_until_a_paste_is_reported(self):
         code = ('import sys; sys.path.insert(0, sys.argv[1])\n'
-                'import whisperwriter.accessibility.replacer as r, whisperwriter.accessibility.uia\n'
+                'import whispernib.accessibility.replacer as r, whispernib.accessibility.uia\n'
                 'replacer = r.Replacer()\n'
                 'print(sorted(m for m in sys.modules if m.split(".")[0] in '
                 '("comtypes", "PySide6", "pynput")), replacer._thread)\n')
@@ -817,12 +817,12 @@ class NoComWhereItIsNotWanted(unittest.TestCase):
     def test_one_place_of_the_program_uses_it(self):
         # That it is not imported while the setting is off: tests/test_exact_replace.py
         users = []
-        for folder, _dirs, names in os.walk(os.path.join(REPO, 'src', 'whisperwriter')):
+        for folder, _dirs, names in os.walk(os.path.join(REPO, 'src', 'whispernib')):
             for name in names:
                 path = os.path.join(folder, name)
                 if name.endswith('.py') and folder != PACKAGE and name != 'selftest.py':
                     with open(path, encoding='utf-8') as f:
-                        if 'whisperwriter.accessibility' in f.read():
+                        if 'whispernib.accessibility' in f.read():
                             users.append(name)
         self.assertEqual(users, ['input_simulation.py'])
 
@@ -847,9 +847,9 @@ class FrozenApp(unittest.TestCase):
                     and getattr(node.targets[0], 'id', '') in ('hiddenimports', 'excludes')}
 
     def test_the_spec(self):
-        self.assertLessEqual({'comtypes', 'whisperwriter.accessibility.replacer',
-                              'whisperwriter.accessibility.uia',
-                              'whisperwriter.accessibility.uia_com'}, self.spec['hiddenimports'])
+        self.assertLessEqual({'comtypes', 'whispernib.accessibility.replacer',
+                              'whispernib.accessibility.uia',
+                              'whispernib.accessibility.uia_com'}, self.spec['hiddenimports'])
         self.assertLessEqual({'comtypes.client', 'comtypes.gen'}, self.spec['excludes'])
 
     def check(self, **found):
@@ -865,7 +865,7 @@ class FrozenApp(unittest.TestCase):
                 self.check(**bad)
 
     def test_the_selftest_reports_it(self):
-        from whisperwriter import selftest
+        from whispernib import selftest
         report = {}
         with contextlib.redirect_stdout(io.StringIO()):
             with mock.patch.object(Replacer.__init__, '__defaults__', (object, 5.0)):   # any backend

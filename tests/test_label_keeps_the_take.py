@@ -28,10 +28,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from whisperwriter import main, result_thread, streaming_partials  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import main, result_thread, streaming_partials  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 App = main.WhisperWriterApp
 # every caller of show_notice

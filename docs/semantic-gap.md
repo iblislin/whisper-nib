@@ -179,7 +179,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **recording badge**: Recording badge
 - **tray menu**: Tray menu
 
-## Source scan: raw Qt widgets created outside `src/whisperwriter/ui/widgets/`
+## Source scan: raw Qt widgets created outside `src/whispernib/ui/widgets/`
 
 Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes. Each place is the file and the class or function the call is in, not a line number, so an edit elsewhere in a file leaves this section as it is; each place is listed once, sorted, and the Calls column counts every call.
 

@@ -6,7 +6,7 @@ Every SVG here comes unmodified from
 
 Weight rule (`.claude/rules/ui-design.md`): **Thin at 24 physical px and above, Regular
 below, never Fill.** Thin strokes are 8/256 of the icon, so at 16 px they fall to 0.5 px and
-render as faint grey. `src/whisperwriter/icons.py` (`icon(name, logical_px, color=None)`) picks the weight
+render as faint grey. `src/whispernib/icons.py` (`icon(name, logical_px, color=None)`) picks the weight
 from logical size x devicePixelRatio and renders the SVG at that ratio; new code should use it.
 
 | icon | used by |
@@ -26,7 +26,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `check-circle` | correction popup list: accepted (green) |
 | `x-circle` | correction popup list: excluded (red) |
 | `question` | correction popup list: weak label (grey) |
-| `x` | close button of a frameless window (status window; `src/whisperwriter/ui/window_base.py`) |
+| `x` | close button of a frameless window (status window; `src/whispernib/ui/window_base.py`) |
 | `gear-six` | tray menu: 設定 (opens the window) |
 | `folder-open` | tray menu: 開啟記錄資料夾; 逐字稿 page: the icon-only button joined to 「匯出字幕」 that opens the export folder (#122) |
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
@@ -72,7 +72,7 @@ engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)
 ## Rendered PNGs
 
 `../microphone.png` and `../pencil.png` were the tray icon's pictures; since #77 the tray draws its
-own (`src/whisperwriter/tray_icon.py`) and nothing loads these two files any more (they are still
+own (`src/whispernib/tray_icon.py`) and nothing loads these two files any more (they are still
 bundled and pinned by `tests/test_assets.py`; removing them is a separate clean-up). They were
 loaded by file name at 16-32 logical px, so they are rendered from the **Regular** SVG at 32 px, with `@2x` files
 at 64 px that Qt picks automatically on a 2x screen:

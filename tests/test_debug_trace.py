@@ -3,7 +3,7 @@
 """
 rc.8 item 7: debug-only instrumentation for the continuous-mode hitch and the input overflows.
 
-Pins, for src/whisperwriter/debug_trace.py and src/whisperwriter/replay_input.py:
+Pins, for src/whispernib/debug_trace.py and src/whispernib/replay_input.py:
 
 - OFF unless `--debug-trace`, `--replay <wav>` or WHISPERWRITER_DEBUG_TRACE=1: no wrapped
   function, no time stamps (the log is byte for byte what it was), no stall file, no timer;
@@ -46,15 +46,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import audio_stats  # noqa: E402
-from whisperwriter import debug_trace  # noqa: E402
-from whisperwriter import replay_input  # noqa: E402
-from whisperwriter import result_thread  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import audio_stats  # noqa: E402
+from whispernib import debug_trace  # noqa: E402
+from whispernib import replay_input  # noqa: E402
+from whispernib import result_thread  # noqa: E402
 import stall_probe  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
+from whispernib import transcription  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 STAMP = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ')
 SIMPLIFIED = '我们用软件通过网络发送这个文件'      # what the fake engine "hears"
@@ -303,7 +303,7 @@ class TimingLines(Isolated):
     def test_a_segment_held_for_the_sessions_paste_still_gets_its_line_marked_held(self):
         # #75: a continuous session types nothing per segment, so there is no typing job to hang
         # the line on; it is written when the segment joins the session, with no paste or chime
-        from whisperwriter.continuous_session import SessionBuffer
+        from whispernib.continuous_session import SessionBuffer
         self.host._session = SessionBuffer('WINDOW')
         self.host.rec_indicator = None
         text, output = self.dictate()
@@ -319,7 +319,7 @@ class TimingLines(Isolated):
 
     def test_also_when_the_recorder_names_the_session(self):
         # #287: that one may be over for `_session`, or not the newest
-        from whisperwriter.continuous_session import OfSession, SessionBuffer
+        from whispernib.continuous_session import OfSession, SessionBuffer
         self.host.rec_indicator, session = None, SessionBuffer('WINDOW')
         text, output = self.dictate(mark=lambda text: OfSession(session, text))
         self.assertIn('typing=held', self.timing_lines(output)[0])
@@ -335,7 +335,7 @@ class TimingLines(Isolated):
         self.chime_play.assert_not_called()
 
     def test_whispercpp_request_and_server_are_split(self):
-        from whisperwriter import whispercpp_backend as backend
+        from whispernib import whispercpp_backend as backend
 
         class Reply:
             def __enter__(self):
@@ -624,7 +624,7 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
-from whisperwriter import debug_trace
+from whispernib import debug_trace
 
 stop = threading.Event()
 
@@ -1051,7 +1051,7 @@ class ReplayThroughTheApplication(Isolated):
 class MainWiring(unittest.TestCase):
     def test_main_installs_the_stamps_and_attaches_only_through_the_two_entry_points(self):
         import ast
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as handle:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as handle:
             source = handle.read()
         calls = set(re.findall(r'debug_trace\.(\w+)\(', source))
         self.assertEqual(calls, {'install_log_stamps', 'attach'})

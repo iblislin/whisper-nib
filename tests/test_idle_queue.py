@@ -30,9 +30,9 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QV
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import idle_queue, main  # noqa: E402
-from whisperwriter.ui import correction_panel, prepared_page  # noqa: E402
-from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
+from whispernib import idle_queue, main  # noqa: E402
+from whispernib.ui import correction_panel, prepared_page  # noqa: E402
+from whispernib.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
 from test_theme import themed  # noqa: E402
 
 

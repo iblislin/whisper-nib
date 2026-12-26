@@ -30,19 +30,19 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QObject, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from whisperwriter import app_logging  # noqa: E402
-from whisperwriter.ui.app_window import PageSwitchTimer  # noqa: E402
+from whispernib import app_logging  # noqa: E402
+from whispernib.ui.app_window import PageSwitchTimer  # noqa: E402
 
-AUDIO = 'whisperwriter.audio'
+AUDIO = 'whispernib.audio'
 # Calls of the form getLogger('name'), getLogger("name") or getLogger(__name__).
 GETLOGGER = re.compile(r"""getLogger\(\s*(?:(['"])(?P<name>[^'"]+)\1|(?P<module>__name__))\s*\)""")
 
 
 def logger_names_in_source():
     """Every logger name the sources of the package ask for. __name__ stands for the dotted
-    name of the module it is in (whisperwriter/ui/x.py -> whisperwriter.ui.x)."""
+    name of the module it is in (whispernib/ui/x.py -> whispernib.ui.x)."""
     found = set()
-    package = os.path.join(SRC, 'whisperwriter')
+    package = os.path.join(SRC, 'whispernib')
     for dirpath, _dirs, files in os.walk(package):
         for file_name in files:
             if not file_name.endswith('.py'):
@@ -204,10 +204,10 @@ class MainWiring(unittest.TestCase):
     import stays below the single-instance claim (the fast path of #57)."""
 
     def test_main_py_configures_logging_after_the_log_is_open_and_before_the_window(self):
-        with open(os.path.join(SRC, 'whisperwriter', 'main.py'), encoding='utf-8') as source:
+        with open(os.path.join(SRC, 'whispernib', 'main.py'), encoding='utf-8') as source:
             text = source.read()
         claim = text.index('_CLAIM = single_instance.claim_at_entry')
-        imported = text.index('from whisperwriter import app_logging')
+        imported = text.index('from whispernib import app_logging')
         opened = text.index('frozen_paths = app_paths.prepare_frozen_environment()')
         stamps = text.index('debug_trace.install_log_stamps()')
         configured = text.index('app_logging.configure()')

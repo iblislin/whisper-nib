@@ -368,9 +368,9 @@ class Licences(unittest.TestCase):
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        for name in ("'whisperwriter.ui.app_window'", "'whisperwriter.ui.window_base'", "'whisperwriter.app_info'", "'whisperwriter.diagnostics'"):
+        for name in ("'whispernib.ui.app_window'", "'whispernib.ui.window_base'", "'whispernib.app_info'", "'whispernib.diagnostics'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
-        for gone in ("'whisperwriter.ui.main_window'", "'whisperwriter.ui.base_window'"):
+        for gone in ("'whispernib.ui.main_window'", "'whispernib.ui.base_window'"):
             self.assertFalse(gone in spec, f'{gone} is still in the spec')
 
     def test_spec_imports_the_rc5_status_modules(self):
@@ -378,8 +378,8 @@ class Licences(unittest.TestCase):
         # measurements and psutil (imported inside functions, so import discovery may miss it)
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        for name in ("'whisperwriter.ui.status_page'", "'whisperwriter.resources'", "'psutil'", "'whisperwriter.ui.widgets.vertical_tabs'",
-                     "'whisperwriter.ui.widgets.table'"):
+        for name in ("'whispernib.ui.status_page'", "'whispernib.resources'", "'psutil'", "'whispernib.ui.widgets.vertical_tabs'",
+                     "'whispernib.ui.widgets.table'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
 
     def test_psutil_is_locked_with_hashes_for_the_msi(self):
@@ -395,12 +395,12 @@ class Licences(unittest.TestCase):
 
     def test_spec_bundles_the_translations(self):
         # rc.4 wave F: our .qm files and Qt's own qtbase_zh_TW.qm (standard texts of Qt's
-        # widgets) go to <bundle>/translations, where src/whisperwriter/i18n.py looks
+        # widgets) go to <bundle>/translations, where src/whispernib/i18n.py looks
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        self.assertIn("'whisperwriter_*.qm'", spec)
+        self.assertIn("'whispernib_*.qm'", spec)
         self.assertIn("'qtbase_zh_TW.qm'", spec)
-        self.assertIn("'whisperwriter.i18n'", spec)
+        self.assertIn("'whispernib.i18n'", spec)
         self.assertEqual(spec.count(".qm'), 'translations')"), 2)   # both go to translations/
 
     def test_workflow_compiles_the_translations_before_freezing(self):
@@ -475,7 +475,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         import pydantic
         import pydantic_core
-        from whisperwriter import selftest
+        from whispernib import selftest
         self.assertEqual(selftest.dependency_versions(),
                          {'pydantic': pydantic.VERSION, 'pydantic_core': pydantic_core.__version__})
 
@@ -483,7 +483,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
                   encoding='utf-8') as f:
             spec = f.read()
-        self.assertIn("'whisperwriter.config_models'", spec)
+        self.assertIn("'whispernib.config_models'", spec)
         self.assertIn("collect_all('pydantic_core')", spec)
 
 
@@ -493,7 +493,7 @@ class PackedModelsInTheFrozenApp(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         self.addCleanup(sys.path.remove, os.path.join(REPO, 'src'))
-        from whisperwriter import selftest
+        from whispernib import selftest
         self.selftest = selftest
 
     def report(self):
@@ -522,7 +522,7 @@ class PackedModelsInTheFrozenApp(unittest.TestCase):
             self.assertIn(problems[0], error)
 
     def test_data_that_comes_back_changed_is_a_problem(self):
-        from whisperwriter import packed_model
+        from whispernib import packed_model
         with mock.patch.object(packed_model.Reader, 'feed', lambda reader, data: [b'other']), \
                 mock.patch.object(packed_model.Reader, 'finish', lambda reader: None):
             self.assertIn('came back as 5', self.report()[0][0])
@@ -554,7 +554,7 @@ class FomanticQtInTheFrozenApp(unittest.TestCase):
 
     def test_the_selftest_counts_what_the_installed_package_has(self):
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter import selftest
+        from whispernib import selftest
         report = {}
         with contextlib.redirect_stdout(io.StringIO()):
             selftest.add_fomantic(report)
@@ -618,7 +618,7 @@ class ServerSkillInTheFrozenApp(unittest.TestCase):
 
     def test_the_count_is_the_one_the_app_makes_of_the_same_folder(self):
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter import skill_export
+        from whispernib import skill_export
         self.assertEqual(ci.repo_skill_files(), len(skill_export.skill_files()))
 
     def test_a_count_that_differs_from_the_repositorys_fails(self):
@@ -696,7 +696,7 @@ class ServerSkillInTheFrozenApp(unittest.TestCase):
         scope = {'os': os, 'ROOT': REPO, 'datas': []}
         exec(compile(fragment, 'whisperwriter.spec (skill datas)', 'exec'), scope)   # noqa: S102
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter import skill_export
+        from whispernib import skill_export
         # where the bundle puts each file is where skill_export.skill_dir() reads it, file for file:
         # the server setup skill and (#68) the personal model training skill
         placed = sorted(os.path.join(dest, os.path.basename(src)).replace(os.sep, '/')
@@ -899,7 +899,7 @@ class F16Transition(unittest.TestCase):
         self.assertIn('uninstall-test --msi $msi --keeps-model $variant', step['run'])
 
     def test_the_f16_asset_name_is_the_one_old_updaters_look_for(self):
-        from whisperwriter import updater
+        from whispernib import updater
         self.assertEqual(updater.msi_asset_name('$env:VERSION', 'f16'), 'WhisperWriter-zhTW-$env:VERSION-f16.msi')
         # the build, the digests, the install test, the uninstall and the publish step spell it;
         # nothing else does (#44: the f16 MSI exists only for rc.4-and-earlier updaters, so it
@@ -1041,7 +1041,7 @@ class RenameWix(unittest.TestCase):
         self.assertEqual(row.get('OnlyDetect'), 'yes', 'MajorUpgrade alone removes products')
         self.assertEqual(row.get('Maximum'), '$(var.FirstNibVersion)')
         self.assertEqual(row.get('IncludeMaximum'), 'no')
-        from whisperwriter import updater
+        from whispernib import updater
         key = lambda v: updater.version_key(updater.parse_version(v))   # noqa: E731
         self.assertLess(key('0.2.0'), key(ci.FIRST_NIB_VERSION))
         self.assertLess(key('0.2.1'), key(ci.FIRST_NIB_VERSION), 'the last old-name release is below it')
@@ -1071,7 +1071,7 @@ class RenameWix(unittest.TestCase):
     # -- the models folder (Q5) -------------------------------------------------------------
 
     def test_the_models_folder_follows_the_apps_folder_rule(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         searched = []
         for prop in ('LEGACYMODELSDIR', 'LEGACYUPDATESDIR'):
             (s,) = self.prop_search(prop)
@@ -1277,7 +1277,7 @@ class RenameRelease(unittest.TestCase):
             'out/WhisperWriter-zhTW-0.2.2-app.msi',
             'out/WhisperNib-0.2.2-portable.zip', 'out/WhisperNib-0.2.2-q8_0-portable.zip',
             'out/whisper-nib-0.2.2-src.zip'])
-        from whisperwriter import updater
+        from whispernib import updater
         # what an installed 0.2.0 / 0.2.1 updater looks for is in the list
         self.assertIn('out/' + updater.msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
         self.assertIn('out/' + updater.renamed_msi_asset_name('0.2.2', 'app'), ci.release_assets('0.2.2', False))
@@ -1447,7 +1447,7 @@ class ClosedWhileStarting(unittest.TestCase):
         self.assertIn('nothing here is about #248', wrong)
 
     def test_the_phases_are_those_the_program_prints_before_its_loop(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             source = f.read()
         for phase in ci.BEFORE_THE_LOOP:
             self.assertEqual(source.count(f"log_startup_phase('{phase}')"), 1, phase)
@@ -1764,7 +1764,7 @@ class AnUpdateThatFails(unittest.TestCase):
 
     def test_the_report_of_the_program_itself_is_understood(self):
         # the line that report_last_result prints, for each kind of outcome
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         import inspect
         self.assertIn('previous update result {result.get("exit_code")!r} for {result.get("version")!r}',
                       inspect.getsource(update_ui.UpdateController.report_last_result))
@@ -1809,7 +1809,7 @@ class MsiexecRefuses(unittest.TestCase):
         self.starts = [ev(EXE, EXE, self.AGAIN, self.APP)]
         self.said = "updater: previous update result 1618 for '1.0.1'\n"
         self.error, self.ran = 'cannot open the file (error 1620)', []
-        from whisperwriter import msi_ready, updater
+        from whispernib import msi_ready, updater
         real_wait = ci.wait_for
         for owner, name, stand_in in (
                 (ci.subprocess, 'Popen', self.popen), (ci.subprocess, 'run', self.run_tool),
@@ -1914,7 +1914,7 @@ class MsiexecRefuses(unittest.TestCase):
         self.assertIn('did not refuse the file with 1620', self.check(while_busy=False))
 
     def test_windows_may_call_a_file_that_is_no_package_1619(self):
-        from whisperwriter import msi_ready
+        from whispernib import msi_ready
         self.error = 'cannot open the file (error 1619)'
         for code, refused in ((1619, True), (1603, False), (0, False)):
             with mock.patch.object(msi_ready, 'package_error', lambda path: code if 'broken' in path else 0):
@@ -1923,7 +1923,7 @@ class MsiexecRefuses(unittest.TestCase):
     def test_the_figures_of_a_refusal(self):
         def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
             return ci.refusal_problems(code, 1618, took, seen, asked, text)
-        from whisperwriter import updater
+        from whispernib import updater
         limit = updater.SEQUENCE_WAIT_S
         self.assertEqual(wrong(), [])
         self.assertEqual(wrong(took=3.07, asked=3.07), [], 'a real 1618: it waited for it')
@@ -2048,7 +2048,7 @@ class FFmpegInTheBuild(unittest.TestCase):
                                   clips=clips or (lambda exe: ([], [])))
 
     def test_the_folder_is_where_media_looks(self):
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         self.assertEqual((ci.FFMPEG_DIR, ci.FFMPEG_EXE), media.BUNDLED_FFMPEG)
 
     def test_stage_copies_ffmpeg_folder(self):
@@ -2155,7 +2155,7 @@ class FFmpegClips(unittest.TestCase):
 
     @staticmethod
     def system_ffmpeg():
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         exe = media.ffmpeg_path()
         if exe is None:
             raise AssertionError('no ffmpeg found: install ffmpeg (docs/dev-setup.md), or set '
@@ -2168,7 +2168,7 @@ class FFmpegClips(unittest.TestCase):
 
         def cut(path, exe, fmt, out):
             if fail and fail in os.path.basename(path):
-                from whisperwriter.transcripts import media
+                from whispernib.transcripts import media
                 raise media.MediaError('decode_failed', 'Unsupported codec')
             with open(out, 'wb') as f:
                 f.write(b'x')
@@ -2264,7 +2264,7 @@ class DecodeFixtures(unittest.TestCase):
     and spaces (Review Focus 2), and reports a file without audio as no_audio."""
 
     def fake_decode(self, answers):
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         seen = []
 
         def decode(path, exe):
@@ -2341,7 +2341,7 @@ class FFmpegBuildScript(unittest.TestCase):
         self.assertEqual(sorted(self.flags('encoder')), ['flac', 'pcm_s16le'])
 
     def test_every_format_the_exporter_offers_has_its_encoder_and_muxer_in_the_build(self):
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         for fmt, (encoder, muxer) in media.CLIP_FORMATS.items():
             with self.subTest(fmt=fmt):
                 self.assertIn(encoder, self.flags('encoder'))

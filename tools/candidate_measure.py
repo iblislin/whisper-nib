@@ -73,9 +73,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 sys.path.insert(0, HERE)
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter.evalset import mixed_errors as me  # noqa: E402
-from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib.evalset import mixed_errors as me  # noqa: E402
+from whispernib.word_frequency import FrequencyRanker  # noqa: E402
 import candidate_hit_rate as chr_tool  # noqa: E402
 import kept_out  # noqa: E402
 
@@ -167,7 +167,7 @@ def _kind(run, written):
 
 def as_the_program_writes(text):
     """The conversion of the recommended configuration (`opencc_config: s2tw`), line by line."""
-    from whisperwriter.postprocess import convert_keeping
+    from whispernib.postprocess import convert_keeping
     return convert_keeping(text, 's2tw', None)
 
 

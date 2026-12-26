@@ -6,7 +6,7 @@ import re
 
 from PySide6.QtWidgets import QAbstractButton
 
-from whisperwriter.ui.widgets.buttons import Button
+from whispernib.ui.widgets.buttons import Button
 
 # arrows, technical and geometric signs, dingbats, the full-width plus, pictographs
 SIGN = re.compile('[\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf\u2b00-\u2bff\uff0b'

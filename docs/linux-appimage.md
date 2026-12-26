@@ -106,7 +106,7 @@ X11 的貼上靠 `xdotool` 與剪貼簿工具，標準桌面兩個都沒有，�
 
 - 四個發行版的容器只裝 `fuse3`、不裝 libfuse2，掛載都成功。
 - 完全沒有 FUSE（容器、某些公司電腦）：`./WhisperNib-….AppImage --appimage-extract-and-run`，或設環境變數 `APPIMAGE_EXTRACT_AND_RUN=1`。解開到 `/tmp/appimage_extracted_<hash>`（313 MiB），**runtime 不會刪掉它**，第二次啟動會重用，重開機才清掉。
-- 掛載點每次啟動都不同（`/tmp/.mount_…`），所以程式有三處要注意（`src/whisperwriter/appimage.py`）：
+- 掛載點每次啟動都不同（`/tmp/.mount_…`），所以程式有三處要注意（`src/whispernib/appimage.py`）：
   1. **重新啟動**（設定視窗的「立即重新啟動」）要啟動 `$APPIMAGE` 這個檔案，不是掛載點裡的執行檔。
   2. **子程序不能繼承 runtime 的檔案描述子**。runtime 靠一條 pipe 判斷還有沒有人在用掛載點；修正前實測每重新啟動一次就多留一個掛載點，修正後只有一個。
   3. **子程序不能繼承 bundle 的 `LD_LIBRARY_PATH`、`QT_PLUGIN_PATH`**，否則 `xdg-open` 開的瀏覽器會載入我們的函式庫。

@@ -370,7 +370,7 @@ class GplEntries(unittest.TestCase):
 
 def ci_adapter_name():
     """The adapter the full packages carry: the newest round's (ci.py bundled_adapter_name)."""
-    from whisperwriter import models
+    from whispernib import models
     return models.adapter_asset(models.NEWEST.key).file
 
 
@@ -471,7 +471,7 @@ class ModelCard(unittest.TestCase):
 
     def test_the_entry_names_the_round_the_msi_bundles(self):
         # #78: the MSI bundles the newest round, so the notices name it (not r3.2)
-        from whisperwriter import models
+        from whispernib import models
         model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw' in e.name)
         self.assertIn(models.bundle_asset().file[len('ggml-'):-len('-q8_0.bin')], model.name)
         self.assertEqual(model.version, models.NEWEST.key)
@@ -536,7 +536,7 @@ class ModelCard(unittest.TestCase):
                                                     'whisper-turbo-zhtw-r6.md')))
 
     def test_silero_vad_states_its_verified_licence(self):
-        from whisperwriter import models
+        from whispernib import models
         silero = next(e for e in self.entries() if 'Silero' in e.name)
         self.assertTrue(silero.licence.startswith('MIT'), silero.licence)
         self.assertIn(models.VAD_FILE, silero.name)         # the file that the packages carry (#306)
@@ -562,7 +562,7 @@ class ModelCard(unittest.TestCase):
 
 class ThemeLicences(unittest.TestCase):
     """#41: the theme's values come from Semantic UI 2.5.0 and Fomantic-UI 2.9.4 CSS; the notices
-    quote their MIT texts from src/whisperwriter/ui/LICENSES/, not a one-line paraphrase."""
+    quote their MIT texts from src/whispernib/ui/LICENSES/, not a one-line paraphrase."""
 
     SEMANTIC = 'Semantic UI (semantic-ui-css)'
     FOMANTIC = 'Fomantic-UI (fomantic-ui-css)'
@@ -585,7 +585,7 @@ class ThemeLicences(unittest.TestCase):
         self.assertIn(self.FOMANTIC + ' 2.9.4 -- LICENSE.md', text)
 
     def test_a_missing_theme_licence_file_is_a_problem(self):
-        empty_repo = tempfile.mkdtemp()     # no src/whisperwriter/ui/LICENSES/ in it
+        empty_repo = tempfile.mkdtemp()     # no src/whispernib/ui/LICENSES/ in it
         problems = notices.hand_problems(list(self.entries(empty_repo).values()))
         self.assertTrue(any(self.SEMANTIC in p for p in problems), problems)
         self.assertTrue(any(self.FOMANTIC in p for p in problems), problems)    # copyright note alone is not enough

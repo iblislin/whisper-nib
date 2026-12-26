@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Dependencies of WhisperNib (#17), locked with hashes in poetry.lock. Not an installed
-# package (package-mode = false): the app is the package src/whisperwriter (#18), run in place as
-# `python -m whisperwriter` with src/ on the path (bin/whispernib), or the frozen Windows MSI.
+# package (package-mode = false): the app is the package src/whispernib (#18), run in place as
+# `python -m whispernib` with src/ on the path (bin/whispernib), or the frozen Windows MSI.
 #
 # Groups:
 #   main     shared by the Linux source install and the Windows MSI
@@ -52,20 +52,20 @@ dependencies = [
     # Hotkeys and clipboard-based text insertion
     "pynput==1.8.2",
     "pyperclip==1.11.0",
-    # The 「狀態」 page's live memory of this program (src/whisperwriter/resources.py)
+    # The 「狀態」 page's live memory of this program (src/whispernib/resources.py)
     "psutil==7.2.2",
-    # Configuration (src/whisperwriter/config_models.py) and the API backend. pydantic: the Linux venv runs
+    # Configuration (src/whispernib/config_models.py) and the API backend. pydantic: the Linux venv runs
     # 2.13.4 and the MSI was locked at 2.14.4; both are kept as they were (#17 upgrades nothing),
     # so the version depends on the platform.
     "PyYAML==6.0.3",
     "pydantic==2.13.4 ; sys_platform != 'win32'",
     "pydantic==2.14.4 ; sys_platform == 'win32'",
     "python-dotenv==1.2.2",
-    # Where the API key is kept (#48, src/whisperwriter/credentials.py): Windows Credential Manager
+    # Where the API key is kept (#48, src/whispernib/credentials.py): Windows Credential Manager
     # or the Linux Secret Service. Only get/set/delete_password are used; `keyrings.alt` (plain-text
     # backends keyring would pick up silently) is deliberately not a dependency.
     "keyring==25.7.0",
-    # D-Bus, in pure Python: whether the screen is locked (src/whisperwriter/session_lock.py, #142).
+    # D-Bus, in pure Python: whether the screen is locked (src/whispernib/session_lock.py, #142).
     # keyring brings it as well.
     "jeepney==0.9.0 ; sys_platform == 'linux'",
     "openai==2.52.0",
@@ -74,7 +74,7 @@ dependencies = [
     # preferred and tools/refresh_drafts.py imports the package.
     "opencc==1.4.2",
     # Counts the tokens of the initial prompt and the hotwords against Whisper's 223-token cap
-    # (src/whisperwriter/prompt_budget.py) with the bundled tokenizer.json.
+    # (src/whispernib/prompt_budget.py) with the bundled tokenizer.json.
     "tokenizers==0.23.1",
 ]
 
@@ -117,12 +117,12 @@ evdev = "1.9.3"
 truststore = "0.10.5"
 
 [tool.poetry.group.windows.dependencies]
-# HTTPS verified by Windows itself (src/whisperwriter/tls.py, 0.2.0): OpenSSL never fetches a missing root.
+# HTTPS verified by Windows itself (src/whispernib/tls.py, 0.2.0): OpenSSL never fetches a missing root.
 truststore = "0.10.5"
 # A transitive dependency (httpx, anyio) pinned only so that #17 reproduced the MSI's previous
 # uv lock exactly: resolved fresh it was 3.21. Groups are locked together, so Linux gets it too.
 idna = "3.20"
-# COM for UI Automation (#85, src/whisperwriter/accessibility/uia_com.py): imported only on Windows
+# COM for UI Automation (#85, src/whispernib/accessibility/uia_com.py): imported only on Windows
 # and only when the exact replacement of a correction is on. MIT. Only `comtypes` itself is used,
 # never `comtypes.client`, which writes generated modules into its own folder.
 comtypes = {version = "1.5.0", markers = "sys_platform == 'win32'"}

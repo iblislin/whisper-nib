@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The WhisperNib gateway image (#21, server plan Task 17): server/gateway/ plus the app's
-# src/whisperwriter/postprocess.py, on python:3.14-slim. It does no decoding; it talks to a
+# src/whispernib/postprocess.py, on python:3.14-slim. It does no decoding; it talks to a
 # backend container (the CUDA or Vulkan image) over HTTP. Image name: whisper-server-gateway:<ver>.
 #
 # Build from the repository root (the build context is the whole checkout; the allow-list in
@@ -73,7 +73,7 @@ COPY server/gateway/ /app/gateway/
 # The gateway imports only the pure content steps of the app, never the app's other modules;
 # postprocess.py reads the built-in OpenCC keep list (a JSON file) when it is imported, and
 # imports numerals.py (the numerals_to_digits rules, #5) and taiwan_script.py with its tables (#303).
-COPY src/whisperwriter/__init__.py src/whisperwriter/postprocess.py src/whisperwriter/numerals.py src/whisperwriter/taiwan_script.py src/whisperwriter/opencc_tables.json src/whisperwriter/opencc_builtin_keep.json /app/whisperwriter/
+COPY src/whispernib/__init__.py src/whispernib/postprocess.py src/whispernib/numerals.py src/whispernib/taiwan_script.py src/whispernib/opencc_tables.json src/whispernib/opencc_builtin_keep.json /app/whispernib/
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app \

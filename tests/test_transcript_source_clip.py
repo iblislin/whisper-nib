@@ -36,11 +36,11 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import wait_for  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
-from whisperwriter.ui import transcript_source as tsource  # noqa: E402
-from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
-from whisperwriter.ui.widgets import worker_relay  # noqa: E402
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whispernib.ui import transcript_source as tsource  # noqa: E402
+from whispernib.ui.transcript_source import TranscriptSource  # noqa: E402
+from whispernib.ui.widgets import worker_relay  # noqa: E402
+from whispernib.ui.widgets.worker_relay import WorkerRelay  # noqa: E402
 
 # Rounds of build / start a clip job / delete in the probe, per mode. The FFmpeg mode starts a
 # process per round, so it runs fewer.

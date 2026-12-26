@@ -32,7 +32,7 @@
 # values and for the local patches they depend on.
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
-# file one step at a time; raise this only together with a new step in src/whisperwriter/config_upgrade.py.
+# file one step at a time; raise this only together with a new step in src/whispernib/config_upgrade.py.
 schema_version: 9
 
 model_options:
@@ -192,7 +192,7 @@ post_processing:
   #
   # Not listed here, on purpose: a built-in list of words OpenCC is known to damage even
   # when they were right (是只有 -> 是隻有, 說明了 -> 說明瞭, 別名表 -> 別名錶, ...) ships
-  # with the program (src/whisperwriter/opencc_builtin_keep.json) and is shielded in
+  # with the program (src/whispernib/opencc_builtin_keep.json) and is shielded in
   # addition to this list for every conversion into Traditional (s2tw, s2twp). It is not
   # stored in this file, so an update brings new words to everybody with no migration.
   opencc_keep:
@@ -217,7 +217,7 @@ misc:
   status_place: {x: 0.5, y: 0.0}
   # How wide the box beside the label may get, 20 to 100 percent of the screen's width.
   transcript_box_width: 100
-  # A short chime once the text is typed (rc.6: played by src/whisperwriter/audio_player.py; the third-party
+  # A short chime once the text is typed (rc.6: played by src/whispernib/audio_player.py; the third-party
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false
   # Keep the last N recordings as 16 kHz PCM_16 wav under recordings/ (relative to

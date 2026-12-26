@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.live_animation import (  # noqa: E402
+from whispernib.ui.widgets.live_animation import (  # noqa: E402
     animations_of, live_animation, while_alive,
 )
 
@@ -130,7 +130,7 @@ class TheHelper(unittest.TestCase):
 
 
 # -- the scan ----------------------------------------------------------------------------------
-HELPER = 'src/whisperwriter/ui/widgets/live_animation.py'
+HELPER = 'src/whispernib/ui/widgets/live_animation.py'
 CLASSES = frozenset({'QVariantAnimation', 'QPropertyAnimation', 'QPauseAnimation',
                      'QParallelAnimationGroup', 'QSequentialAnimationGroup',
                      'FrameAnimation', 'FrameSequence'})
@@ -175,7 +175,7 @@ class EveryAnimationGoesThroughTheHelper(unittest.TestCase):
         found = {name: unsafe(text) for name, text in self.files.items() if name != HELPER}
         self.assertEqual({name: hits for name, hits in found.items() if hits}, {},
                          'use live_animation(owner) and while_alive(owner, slot) of '
-                         'whisperwriter.ui.widgets.live_animation')
+                         'whispernib.ui.widgets.live_animation')
 
     def test_control_the_scan_reads_the_program(self):
         self.assertGreater(len(self.files), 100)

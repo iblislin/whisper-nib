@@ -38,10 +38,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
-from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
+from whispernib.ui import activity_heatmap as ah  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
 
 TODAY = datetime.date(2026, 12, 7)          # a Monday
 DAY = datetime.date(2026, 11, 3)            # a Tuesday
@@ -702,7 +702,7 @@ class OnTheStatusPage(unittest.TestCase):
     def setUp(self):
         patched_config(self)
         self.state_path = isolate_state(self)
-        from whisperwriter.ui import status_page as sp
+        from whispernib.ui import status_page as sp
         self.page = sp.StatusPage()
         self.addCleanup(dispose, self.page)
 
@@ -723,7 +723,7 @@ class OnTheStatusPage(unittest.TestCase):
                                                          page.memory_header, page.memory_table)))
 
     def test_nothing_sits_between_the_logo_and_the_heatmap_when_there_is_no_problem(self):
-        from whisperwriter.ui import app_window as aw
+        from whispernib.ui import app_window as aw
         aw.add_logo(self.page)
         order = self.order()
         self.assertIsInstance(order[0], aw.LogoBanner)
@@ -734,7 +734,7 @@ class OnTheStatusPage(unittest.TestCase):
         self.assertEqual([type(w).__name__ for w in shown], ['LogoBanner'])
 
     def test_the_page_has_no_dictation_activity_heading_any_more(self):
-        from whisperwriter.ui.widgets.header import DividingHeader
+        from whispernib.ui.widgets.header import DividingHeader
         self.assertEqual([h.text() for h in self.page.findChildren(DividingHeader)
                           if '口述' in h.text()], [])
 

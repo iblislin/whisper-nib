@@ -23,8 +23,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import token_rate  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import token_rate  # noqa: E402
 
 
 class StoreCase(unittest.TestCase):

@@ -110,7 +110,7 @@ class Naming(unittest.TestCase):
 
 class ReadmesAndTool(unittest.TestCase):
     def test_the_pictures_name_the_newest_model_round(self):
-        from whisperwriter import models
+        from whispernib import models
         self.assertEqual(shots.shared.MODEL_NAME, models.NEWEST.name)
 
     def test_every_picture_the_tool_writes_is_shown_by_the_readme_of_its_language(self):
@@ -136,7 +136,7 @@ class ReadmesAndTool(unittest.TestCase):
 
 class Recordings(unittest.TestCase):
     def test_the_labels_of_the_correction_picture_are_counted_by_the_statistics(self):
-        from whisperwriter.ui import label_stats
+        from whispernib.ui import label_stats
         for language in ('zh_TW', 'en'):
             with tempfile.TemporaryDirectory() as folder:
                 names = shots.write_recordings(folder, language)
@@ -169,9 +169,9 @@ repo, out = sys.argv[1:]
 sys.path[:0] = [os.path.join(repo, 'tools'), os.path.join(repo, 'src')]
 import readme_screenshots as shots
 shots.shared.isolate_environment(out)
-from whisperwriter import seasonal
-from whisperwriter.transcripts import store
-from whisperwriter.ui import rec_indicator
+from whispernib import seasonal
+from whispernib.transcripts import store
+from whispernib.ui import rec_indicator
 seasonal.today = lambda: datetime.date(2026, 12, 25)
 seen = {'icons': [], 'days': [], 'created': []}
 update, create = rec_indicator.RecIndicator.updateStatus, store.TranscriptStore.create
@@ -196,7 +196,7 @@ print('SEEN ' + json.dumps(seen))
 
 class SameOnAnyDay(unittest.TestCase):
     def test_a_retake_on_a_holiday_shows_the_normal_icon_and_the_fixed_day(self):
-        from whisperwriter import seasonal
+        from whispernib import seasonal
         self.assertTrue(seasonal.in_window(shots.datetime.date(2026, 12, 25)))     # control
         self.assertFalse(seasonal.in_window(shots.DAY))
         with tempfile.TemporaryDirectory() as out:

@@ -18,9 +18,9 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import model_ids  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter.model_ids import ModelId  # noqa: E402
+from whispernib import model_ids  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib.model_ids import ModelId  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 
@@ -59,7 +59,7 @@ class FromAGgmlFile(unittest.TestCase):
                                  ModelId(family + '-' + models.FULL_VARIANT, family))
 
     def test_the_r4_r6_and_r7_1_rounds_are_their_own_families_and_have_no_alias(self):
-        from whisperwriter import model_ids
+        from whispernib import model_ids
         for rnd in ('r4', 'r6', 'r7.1'):
             with self.subTest(round=rnd):
                 self.assertEqual(self.ids(f'/m/ggml-whisper-turbo-zhtw-{rnd}-q8_0.bin'),

@@ -35,8 +35,8 @@ _SPEC = importlib.util.spec_from_file_location(
 d = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(d)
 
-from whisperwriter import transcription
-from whisperwriter.evalset import store
+from whispernib import transcription
+from whispernib.evalset import store
 
 SR = 16000
 MARKER = 'ZQXINDEXTEXTzqx'      # sits in index.tsv's text column; a plan must never carry it
@@ -277,7 +277,7 @@ class StockConfigTest(unittest.TestCase):
     """configure_stock really takes the maintainer's vocabulary out of the effective config."""
 
     def test_hotwords_prompt_replacements_and_model_path_are_gone(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         with tempfile.TemporaryDirectory() as root:
             repo = os.path.join(root, 'repo')
             os.makedirs(os.path.join(repo, 'src'))

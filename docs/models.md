@@ -21,7 +21,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 
 ## Where models live
 
-`src/whisperwriter/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
+`src/whispernib/models.py` (standard library only; `packaging/windows/ci.py` imports it too).
 
 - **Models directory**: `%LOCALAPPDATA%\WhisperNib\models`, per user, outside the install dir
   (`%LOCALAPPDATA%\WhisperWriter\models` on a machine that already had one, #44; `models.model_dirs()`
@@ -61,7 +61,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
 - an activation shows 「請先下載模型，或在設定改用 API 模式」 instead of recording;
 - **API mode never needs a model** (`models.model_missing` is false for `use_api` and for other
   backends);
-- `WhisperNib.exe --selftest` has a no-model case that must pass (`src/whisperwriter/selftest.py`): no engine, no
+- `WhisperNib.exe --selftest` has a no-model case that must pass (`src/whispernib/selftest.py`): no engine, no
   `whisper-server` child, API mode not counted as missing a model, the notice present; the report
   says `no_model: true`. With a model the report names the rule that found it (`model_source`:
   `configured`, `models_dir`, `bundled`).
@@ -215,7 +215,7 @@ does not do this copy.
 `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
 releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
 (which read them, so the MSI bundles the newest round) and never spells them out; to add a round
-change `src/whisperwriter/models.py`, and keep every older release untouched (below).
+change `src/whispernib/models.py`, and keep every older release untouched (below).
 
 The VAD file belongs to no round. Its release and SHA-256 are pinned in `packaging/linux/pins.env`, for the
 AppImage and the Windows packages alike, and no `SHA256SUMS.txt` has to list it. To change it: a new pin,

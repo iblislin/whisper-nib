@@ -29,11 +29,11 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
-from whisperwriter import selftest  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import selftest  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 # What selftest.OPENCC_PROBE must become under the shipped post-processing settings
 # (s2tw, opencc_keep shielding 文件/參數). One home, shared with the Windows workflow,

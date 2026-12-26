@@ -28,10 +28,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QScrollArea, QWid
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_theme import themed  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
-from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
-from whisperwriter.ui.widgets.modal import ACCEPT, Modal  # noqa: E402
-from whisperwriter.ui.widgets.page_picture import PageBackdrop  # noqa: E402
+from whispernib.ui import motion  # noqa: E402
+from whispernib.ui.widgets.dimmer import Dimmer  # noqa: E402
+from whispernib.ui.widgets.modal import ACCEPT, Modal  # noqa: E402
+from whispernib.ui.widgets.page_picture import PageBackdrop  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 

@@ -2,7 +2,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Write src/whisperwriter/opencc_tables.json: what postprocess.py needs from OpenCC's own tables to
+Write src/whispernib/opencc_tables.json: what postprocess.py needs from OpenCC's own tables to
 leave Traditional text alone (#303).
 
     tools/opencc_tables.py            write the file from the installed opencc package
@@ -40,7 +40,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILE = os.path.join(REPO, 'src', 'whisperwriter', 'opencc_tables.json')
+FILE = os.path.join(REPO, 'src', 'whispernib', 'opencc_tables.json')
 
 
 # Common characters by Big5 that Taiwan writes otherwise all the same: 願, 薦, 蟲, 掛.

@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import run_as_admin as ra  # noqa: E402
+from whispernib import run_as_admin as ra  # noqa: E402
 
 EXE = r'C:\Users\someone\AppData\Local\Programs\WhisperNib\WhisperNib.exe'
 ENV = {'USERNAME': 'someone', 'USERDOMAIN': 'PC'}
@@ -270,7 +270,7 @@ class Relaunch(unittest.TestCase):
 
     def test_unelevated_start_failing_falls_back_to_the_shell(self):
         system = FakeSystem(elevated=True, unelevated_error=OSError(5, 'denied'))
-        with self.assertLogs('whisperwriter.run_as_admin', 'WARNING'):
+        with self.assertLogs('whispernib.run_as_admin', 'WARNING'):
             self.assertEqual(self.relaunch(system)[0], 'shell')
 
     def test_refused_uac_starts_without_elevation(self):

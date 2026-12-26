@@ -48,7 +48,7 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-from whisperwriter.evalset import store  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
 
 STOCK_MODEL = 'large-v3-turbo'
 STOCK_REPO = 'ggerganov/whisper.cpp'
@@ -118,7 +118,7 @@ def configure_stock(repo, model_file):
     """
     os.chdir(repo)      # ConfigManager reads <cwd>/src/config.yaml
     os.environ['WHISPERWRITER_PROFILE'] = ''
-    from whisperwriter.utils import ConfigManager
+    from whispernib.utils import ConfigManager
 
     ConfigManager.initialize()
     ConfigManager.set_config_values([
@@ -165,7 +165,7 @@ def configure_stock(repo, model_file):
 
 def check_stock_model(path):
     """Raise ValueError unless ``path`` is byte for byte the stock model's published file."""
-    from whisperwriter import models
+    from whispernib import models
     if not os.path.isfile(path):
         raise ValueError(f'{path} is not a file; download {STOCK_FILE} from https://huggingface.co/{STOCK_REPO}')
     if models.sha256_file(path) != STOCK_SHA256:
@@ -185,7 +185,7 @@ def draft_clips(wav_dir, wavs, model, meta, out_path):
     ``meta`` is the fixed part of every row (model, revision, post-processing ...). A clip whose
     draft comes out empty gets no row. Returns ``(written, empty)``.
     """
-    from whisperwriter import audio_clip, transcription
+    from whispernib import audio_clip, transcription
 
     lines, empty = [], 0
     for n, wav in enumerate(wavs, 1):
@@ -229,7 +229,7 @@ def cmd_draft(args):
         print(e, file=sys.stderr)
         return 2
     provenance = configure_stock(os.path.abspath(args.repo), model_file)
-    from whisperwriter import transcription
+    from whispernib import transcription
     model = transcription.create_local_model()
     meta = {
         'draft_model': f'{STOCK_REPO}/{STOCK_FILE}@{STOCK_REVISION}',

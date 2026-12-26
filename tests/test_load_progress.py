@@ -31,12 +31,12 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import load_progress as lp  # noqa: E402
-from whisperwriter import main  # noqa: E402
+from whispernib import load_progress as lp  # noqa: E402
+from whispernib import main  # noqa: E402
 import test_status_page as tsp  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
-from whisperwriter import tray  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import tray  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
 from test_app_window import build  # noqa: E402
 
 MB = 2 ** 20
@@ -294,7 +294,7 @@ class EngineBuildersSpec(unittest.TestCase):
     """transcription.py: the pre-read happens before the engine opens the file, first load only."""
 
     def setUp(self):
-        from whisperwriter import transcription
+        from whispernib import transcription
         self.transcription = transcription
         self.path = model_file(self, 3 * MB)
         self.events = []
@@ -502,7 +502,7 @@ class FirstLoadWordingSpec(unittest.TestCase):
         self.assertEqual(w.status_page.reloading_message.text(), '正在重新載入引擎…')
 
     def test_english_wording(self):
-        from whisperwriter import i18n
+        from whispernib import i18n
         i18n.uninstall()
         self.addCleanup(use_zh_tw)
         w = self.window()

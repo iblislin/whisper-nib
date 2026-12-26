@@ -45,13 +45,13 @@ def configure_fomantic_fresh(app):
     """`theme.configure_fomantic(app)` after `reset_for_theme()`, for a test that needs what the
     program gives fomantic-qt and not the look of the application. Undo it with
     `reset_for_theme()`."""
-    from whisperwriter.ui import theme
+    from whispernib.ui import theme
     reset_for_theme()
     theme.configure_fomantic(app)
 
 
 def apply_theme_fresh(app):
     """`theme.apply_theme(app)` after `reset_for_theme()`; returns its base font size."""
-    from whisperwriter.ui import theme
+    from whispernib.ui import theme
     reset_for_theme()
     return theme.apply_theme(app)

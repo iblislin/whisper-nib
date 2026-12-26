@@ -101,10 +101,10 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 ## 在 Linux／從原始碼跑
 
 ```sh
-PYTHONPATH=src ~/venv/whisper-nib-314/bin/python -m whisperwriter --replay path/to/speech.wav --replay-exit
+PYTHONPATH=src ~/venv/whisper-nib-314/bin/python -m whispernib --replay path/to/speech.wav --replay-exit
 ```
 
-預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。
+預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whispernib/replay_input.py` 的送音訊模型。
 
 ## 視窗停頓的記錄（一直開著）
 
@@ -152,10 +152,10 @@ ui: a label took 132 ms to write, and held the window for 6 ms
 
 ## 實作位置
 
-- `src/whisperwriter/pause_watch.py`：一直開著的停頓記錄；測試在 `tests/test_pause_watch.py`。
-- `src/whisperwriter/event_counter.py`：重繪計數；頁面上的部分在 `src/whisperwriter/ui/event_counter_block.py`，測試在 `tests/test_event_counter.py`。
+- `src/whispernib/pause_watch.py`：一直開著的停頓記錄；測試在 `tests/test_pause_watch.py`。
+- `src/whispernib/event_counter.py`：重繪計數；頁面上的部分在 `src/whispernib/ui/event_counter_block.py`，測試在 `tests/test_event_counter.py`。
 
-- `src/whisperwriter/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
-- `src/whisperwriter/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。
+- `src/whispernib/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
+- `src/whispernib/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。
 - 計時是在旗標開啟時才把應用程式自己的函式包起來量（`install_timing`），沒開旗標時執行的程式碼與以前完全相同。
 - 測試：`tests/test_debug_trace.py`。

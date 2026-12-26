@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The app starts whisper-server with the live preview's adapter (#208, src/whisperwriter/
+The app starts whisper-server with the live preview's adapter (#208, src/whispernib/
 whispercpp_preview.py, whispercpp_backend._start, transcription.whispercpp_options).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_preview
@@ -26,12 +26,12 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import app_paths, main, model_delete, model_use, models  # noqa: E402
-from whisperwriter import shipped_files  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter import whispercpp_preview as wp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, main, model_delete, model_use, models  # noqa: E402
+from whispernib import shipped_files  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_preview as wp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
@@ -914,7 +914,7 @@ class TheState(Files):
 class StatusPage(unittest.TestCase):
     def test_the_line_comes_and_goes_with_the_fact(self):
         from PySide6.QtWidgets import QApplication
-        from whisperwriter.ui.status_page import StatusPage as Page
+        from whispernib.ui.status_page import StatusPage as Page
         app = QApplication.instance() or QApplication([])
         self.assertIsNotNone(app)
         page = Page()

@@ -35,11 +35,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import simulate, training_exclusion  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.ui import label_stats  # noqa: E402
+from whispernib import simulate, training_exclusion  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.ui import label_stats  # noqa: E402
 from test_correction_popup import WAV_NAMES, FakeStream, make_recordings, read_jsonl  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402

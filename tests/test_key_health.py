@@ -40,10 +40,10 @@ zh_tw_module(globals())
 
 import fake_keyring  # noqa: E402
 from app_timer_support import stop_timers  # noqa: E402
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import key_health  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import key_health  # noqa: E402
+from whispernib import server_version  # noqa: E402
 
 BASE = 'https://whisper.example.com/v1'
 ACCOUNTS = {'url': 'https://whisper.example.com', 'app_sign_in': True}
@@ -125,7 +125,7 @@ class SignInByTest(Case):
             self.assertFalse(self.told(iso(NOW + datetime.timedelta(days=1))))
 
     def test_a_transcription_passes_the_header_on(self):
-        from whisperwriter import transcription
+        from whispernib import transcription
         raw = mock.Mock(headers={'x-whispernib-sign-in-by': '2027-01-18T12:00:00Z'})
         client = mock.Mock()
         client.audio.transcriptions.with_raw_response.create.return_value = raw
@@ -303,7 +303,7 @@ class UnauthorizedTest(Case):
         with contextlib.redirect_stderr(captured), contextlib.redirect_stdout(captured), \
                 self.assertLogs(level='DEBUG') as logs:
             import logging
-            logging.getLogger('whisperwriter').debug('probe')
+            logging.getLogger('whispernib').debug('probe')
             self.check()
             key_health.remind_expiry(BASE, now=NOW)
         text = captured.getvalue() + '\n'.join(logs.output) + repr(self.notices)
@@ -417,8 +417,8 @@ class TranscriptionHookTest(Case):
     def call(self, base_url, error_class='auth', raises=None):
         import numpy as np
         import openai
-        from whisperwriter import transcription as tr
-        from whisperwriter.utils import ConfigManager
+        from whispernib import transcription as tr
+        from whispernib.utils import ConfigManager
 
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
@@ -471,8 +471,8 @@ class MainWiringTest(Case):
         super().setUp()
         from PySide6.QtWidgets import QApplication
         self.app = QApplication.instance() or QApplication(sys.argv)
-        from whisperwriter import main
-        from whisperwriter.utils import ConfigManager
+        from whispernib import main
+        from whispernib.utils import ConfigManager
         self.main = main
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()

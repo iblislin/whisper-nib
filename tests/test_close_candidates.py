@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #406: behind its rows the candidate list offers ONE word whose sound is only close
-(whisperwriter.close_sounds and CandidateEngine), when that is clearly better than the text as it is.
+(whispernib.close_sounds and CandidateEngine), when that is clearly better than the text as it is.
 
 The dictionary is a handful of lines written for these tests, and every sentence is synthetic. Most tests
 bring their own table of exchanges, so that they do not depend on what the count found.
@@ -19,10 +19,10 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import close_sounds as cs  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections as lc  # noqa: E402
-from whisperwriter.terms import Term, TermSource  # noqa: E402
+from whispernib import close_sounds as cs  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections as lc  # noqa: E402
+from whispernib.terms import Term, TermSource  # noqa: E402
 
 CEDICT = """\
 卡 卡 [ka3] /card/
@@ -217,7 +217,7 @@ class List(unittest.TestCase):
 
     def test_the_app_offers_no_counted_exchange(self):
         """They were judged on 2026-12-26 and did not pass; the narrow case did."""
-        with mock.patch('whisperwriter.personal_dictionary.default_dictionary'):
+        with mock.patch('whispernib.personal_dictionary.default_dictionary'):
             app = hc.default_engine()
         self.assertEqual((app.close, app.narrow), ({}, cs.NARROW))
         # ㄕ written, ㄔ said (c / s): 書 for 出, one of the counted exchanges
@@ -283,7 +283,7 @@ class NoWordSelected(unittest.TestCase):
 
 class Panel(unittest.TestCase):
     def test_the_window_has_a_word_for_it(self):
-        from whisperwriter.ui.correction_panel import CANDIDATE_SOUNDS
+        from whispernib.ui.correction_panel import CANDIDATE_SOUNDS
         self.assertIn('close', CANDIDATE_SOUNDS)
 
 

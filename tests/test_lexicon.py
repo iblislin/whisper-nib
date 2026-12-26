@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275: the compact dictionary (whisperwriter.lexicon) and its tool (tools/build_lexicon.py).
+#275: the compact dictionary (whispernib.lexicon) and its tool (tools/build_lexicon.py).
 
 What counts is that `CompactLexicon` answers every question as `Lexicon` does. CC-CEDICT itself is not in
 the repository, so the comparison here runs over a made-up dictionary with everything that occurs in it:
@@ -28,8 +28,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import lexicon as lx  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
 import build_lexicon  # noqa: E402
 
 SYLLABLES = ('zhe yang jiang zhi zi dao zao shi si xing xin sheng sen wen ti yan jiu nu: lu:e er '

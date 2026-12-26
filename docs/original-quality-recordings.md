@@ -7,7 +7,7 @@
 
 標記：〔量測〕實際跑過；〔原始碼〕讀程式碼得到，沒有跑過；〔假設〕還沒有證據。
 
-## 1. 讀檔：`whisperwriter/audio_clip.py`
+## 1. 讀檔：`whispernib/audio_clip.py`
 
 讀錄音檔只有這一個地方。WAV 或 FLAC、任何取樣率、單聲道或立體聲，整段或一段時間：
 

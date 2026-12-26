@@ -3,7 +3,7 @@
 """
 ui.failure_words: every error that the store can keep for a transcript has a sentence for the user (#271).
 
-The codes are found by a scan of src/whisperwriter/transcripts, not by a list here: a new code without a
+The codes are found by a scan of src/whispernib/transcripts, not by a list here: a new code without a
 sentence fails. A code that never reaches the store is named in NOT_STORED with its reason, and an entry
 that the scan no longer finds fails, too.
 
@@ -23,13 +23,13 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from i18n_support import zh_tw_module
-from whisperwriter import error_log
-from whisperwriter.transcripts import failure, live_session, session_audio
-from whisperwriter.ui import failure_words as words
+from whispernib import error_log
+from whispernib.transcripts import failure, live_session, session_audio
+from whispernib.ui import failure_words as words
 
 zh_tw_module(globals())
 
-FOLDER = os.path.join(REPO, 'src', 'whisperwriter', 'transcripts')
+FOLDER = os.path.join(REPO, 'src', 'whispernib', 'transcripts')
 CODED_EXCEPTIONS = ('MediaError', 'SessionAudioError')
 CODE_NAMES = re.compile(r'(?:STOP_[A-Z_]+|NO_AUDIO|BAD_FILE|ENGINE_LOST|SOURCE_CHANGED)$')
 NOT_STORED = {

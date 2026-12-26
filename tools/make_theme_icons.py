@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Draw the images the Qt stylesheet in src/whisperwriter/ui/theme.py needs (the checkbox tick), as
+Draw the images the Qt stylesheet in src/whispernib/ui/theme.py needs (the checkbox tick), as
 PNG files in assets/.
 
     QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/make_theme_icons.py

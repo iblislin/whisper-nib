@@ -28,15 +28,15 @@ on:
       - tools/streaming-d/wcpp_adapter.py
       - tools/streaming-d/tiny_model.py
       # the server test's "tokens" case: the program's count, the texts and the tokenizer
-      - src/whisperwriter/whispercpp_tokens.py
-      - src/whisperwriter/token_table.py
+      - src/whispernib/whispercpp_tokens.py
+      - src/whispernib/token_table.py
       - tests/fixtures/whispercpp_token_ids.json
       - assets/whisper-tokenizer.json
       - assets/whisper-tokens.bin
       # the contract suite over the program's engine on this server (#383)
       - tests/local_engine_bridge.py
       - tests/contract/server_suite.py
-      - src/whisperwriter/model_details.py
+      - src/whispernib/model_details.py
       - .github/workflows/native-sanitizers.yml
   workflow_dispatch:
     inputs:

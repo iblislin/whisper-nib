@@ -20,7 +20,7 @@ import soundfile as sf
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import audio_clip as ac
+from whispernib import audio_clip as ac
 
 RATES = (48000, 44100, 96000, 32000, 24000, 22050, 8000)
 AMPLITUDE = 30000

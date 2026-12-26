@@ -24,8 +24,8 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import label_rules  # noqa: E402
-from whisperwriter.evalset import metrics, mixed_errors, score, store  # noqa: E402
+from whispernib import label_rules  # noqa: E402
+from whispernib.evalset import metrics, mixed_errors, score, store  # noqa: E402
 
 
 def subset_ids(records, subset):

@@ -32,11 +32,11 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import engine_gate, gui_thread, transcription, whispercpp_backend  # noqa: E402
-from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import failure, job, recording_files, session_audio, store  # noqa: E402
-from whisperwriter.transcripts import queue as tqueue  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
+from whispernib import engine_gate, gui_thread, transcription, whispercpp_backend  # noqa: E402
+from whispernib.transcription import TimedText  # noqa: E402
+from whispernib.transcripts import failure, job, recording_files, session_audio, store  # noqa: E402
+from whispernib.transcripts import queue as tqueue  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 
@@ -793,7 +793,7 @@ class FailedOnTheWay(QueueCase):
                 raise ConnectionError(f'機密 {self.tmp}')
             except ConnectionError as e:
                 raise whispercpp_backend.ServerLost(f'failed again: {e}') from e
-        with mock.patch('whisperwriter.utils.ConfigManager.console_print', lines.append), \
+        with mock.patch('whispernib.utils.ConfigManager.console_print', lines.append), \
                 contextlib.redirect_stderr(err):
             queue = self.make_queue(transcribe=lost)
             queue.add([self.source('a.mp4')])
@@ -809,7 +809,7 @@ class FailedOnTheWay(QueueCase):
 class SoundThatCannotBeRead(QueueCase):
     def test_the_log_names_the_code_and_no_path(self):          # #271: the detail stays in the store
         lines = []
-        with mock.patch('whisperwriter.utils.ConfigManager.console_print', lines.append):
+        with mock.patch('whispernib.utils.ConfigManager.console_print', lines.append):
             queue = self.make_queue()
             (tid,) = queue.add([self.source('CORRUPT.mp4')])
             self.run_to_idle(queue)

@@ -23,8 +23,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main, record_command  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import main, record_command  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 class Recorder:
@@ -133,7 +133,7 @@ import os, socket, sys, time
 sys.path.insert(0, sys.argv[1])
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QApplication
-from whisperwriter import main
+from whispernib import main
 app, W, asked = QApplication([]), main.WhisperWriterApp, []
 main.IPC_CLIENT_DEADLINE_MS = 50
 class Host(QObject):
@@ -213,7 +213,7 @@ class TheSourceInstall(unittest.TestCase):
 
     def test_it_loads_no_qt(self):
         code = (f'import sys; sys.path.insert(0, {os.path.join(REPO, "src")!r}); '
-                'from whisperwriter import record_command as r; r.main(["stop"]); '
+                'from whispernib import record_command as r; r.main(["stop"]); '
                 'print([m for m in sys.modules if m.startswith("PySide6")])')
         done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, WHISPERWRITER_IPC_NAME=self.path))

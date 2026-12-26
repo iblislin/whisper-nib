@@ -33,10 +33,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 from rewrite_specs.test_result_thread_spec import Base as TakeBase, SPEECH, frames  # noqa: E402
 
 OOM = 'CUDA failed with error out of memory'

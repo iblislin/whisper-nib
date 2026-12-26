@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#247: every place that opens a recording goes through `whisperwriter.audio_clip`, or is in the
+#247: every place that opens a recording goes through `whispernib.audio_clip`, or is in the
 lists below with the reason. The scan reads the source (AST) of src/, tools/ and the Python
 programs in bin/; a new reader, and an entry nothing needs any more, both fail here.
 
@@ -18,7 +18,7 @@ import ast
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-THE_READER = 'src/whisperwriter/audio_clip.py'
+THE_READER = 'src/whispernib/audio_clip.py'
 
 # module -> the calls that read a sound file. `wave.open` counts unless its mode is a literal 'w…'.
 READ_CALLS = {
@@ -38,7 +38,7 @@ PUBLIC = 'reads a public corpus, never a recording'
 STREAMING = 'a finished streaming experiment on public or 16 kHz test clips; not part of the app'
 
 READS = {
-    'src/whisperwriter/transcripts/session_audio.py':
+    'src/whispernib/transcripts/session_audio.py':
         'decodes the FLAC that it has just written, in blocks, to compare every sample with the WAV '
         'before the WAV is removed',
     'tools/decontam_check.py': 'its first step runs on the training computer with the standard library '
@@ -74,9 +74,9 @@ READS = {
 }
 
 NAMES = {
-    'src/whisperwriter/transcription.py': 'the pruning: every WAV as before, and a FLAC only when its '
+    'src/whispernib/transcription.py': 'the pruning: every WAV as before, and a FLAC only when its '
                                           'whole name is one of ours',
-    'src/whisperwriter/evalset/ui.py': 'its own temporary files, which it writes as WAV',
+    'src/whispernib/evalset/ui.py': 'its own temporary files, which it writes as WAV',
     'tools/nonspeech_set.py': PUBLIC,
     'tools/r7_noise_pool.py': PUBLIC,
     'tools/server_bench.py': 'its --clips folder is documented as WAV files, made for the measurement',
@@ -181,11 +181,11 @@ class EveryReaderIsKnown(unittest.TestCase):
 
     def test_files_that_decode_sound_themselves(self):
         self.assertEqual(sorted(scan(reads_sound)), sorted(READS),
-                         'read a recording with whisperwriter.audio_clip, or add the file with a reason')
+                         'read a recording with whispernib.audio_clip, or add the file with a reason')
 
     def test_files_that_take_a_wav_name_only(self):
         self.assertEqual(sorted(scan(names_wav_only)), sorted(NAMES),
-                         'use whisperwriter.audio_clip.is_clip_name, or add the file with a reason')
+                         'use whispernib.audio_clip.is_clip_name, or add the file with a reason')
 
     def test_every_entry_has_a_reason(self):
         for table in (READS, NAMES):

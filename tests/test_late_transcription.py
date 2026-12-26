@@ -29,10 +29,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_cut_off_dictation import PROBE, REPO, rows_of  # noqa: E402
 from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import (api_watch, audio_clip, engine_gate, late_transcription, line_files, main,  # noqa: E402
+from whispernib import (api_watch, audio_clip, engine_gate, late_transcription, line_files, main,  # noqa: E402
                            record_delete, result_thread, unfinished, update_blockers)
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.late_transcription import DONE, FAILED, GONE, LEFT, SILENT  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.late_transcription import DONE, FAILED, GONE, LEFT, SILENT  # noqa: E402
 
 SESSION = '20261225-101112-000'
 
@@ -186,7 +186,7 @@ class Segments(Late):
         self.assertEqual([row[0] for row in self.rows()], wavs)
         # the late one last: its text was no context of the third
         self.assertEqual(self.session_rows(), [(1, ''), (3, 'first'), (2, '')])
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         self.assertEqual([wav for wav, _text in cpn.read_session(SESSION).segments], wavs)
         self.assertFalse(cpn.read_session(SESSION).missing)
 
@@ -626,7 +626,7 @@ class OthersWriteToo(Late):
         code = textwrap.dedent('''
             import sys
             sys.path.insert(0, sys.argv[1])
-            from whisperwriter import line_files
+            from whispernib import line_files
             print('begins', flush=True)
             for n in range(1500):
                 line_files.append(sys.argv[2], f'2999{n:04d}-000000-000.wav\\t1.00\\tof the other\\n')
@@ -700,8 +700,8 @@ EXIT = textwrap.dedent('''
     from types import SimpleNamespace
     from unittest import mock
     from PySide6.QtCore import QTimer
-    from whisperwriter import main, transcription as tr, unfinished
-    from whisperwriter.ui.correction_panel import CorrectionState
+    from whispernib import main, transcription as tr, unfinished
+    from whispernib.ui.correction_panel import CorrectionState
     folder, way = sys.argv[1:]
     begun = threading.Event()
 

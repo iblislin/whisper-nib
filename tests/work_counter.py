@@ -31,7 +31,7 @@ from unittest import mock
 from fomantic_qt import frames
 from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QVariantAnimation
 
-from whisperwriter.cursor_trace import describe
+from whispernib.cursor_trace import describe
 
 KINDS = {
     QEvent.Type.Paint: 'paints',

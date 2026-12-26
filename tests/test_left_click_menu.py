@@ -23,8 +23,8 @@ from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.danger_menu import DangerMenu  # noqa: E402
-from whisperwriter.ui.widgets.left_click_menu import left_click_only  # noqa: E402
+from whispernib.ui.widgets.danger_menu import DangerMenu  # noqa: E402
+from whispernib.ui.widgets.left_click_menu import left_click_only  # noqa: E402
 
 LEFT, RIGHT, MIDDLE = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton
 # menus that nobody ever sees, by file: why
@@ -120,7 +120,7 @@ def menus(source):
 
 class EveryMenu(unittest.TestCase):
     def test_no_menu_of_the_program_takes_the_right_button(self):
-        root = pathlib.Path(REPO, 'src', 'whisperwriter')
+        root = pathlib.Path(REPO, 'src', 'whispernib')
         seen, bare = 0, {}
         for path in sorted(root.rglob('*.py')):
             found = menus(path.read_text(encoding='utf-8'))

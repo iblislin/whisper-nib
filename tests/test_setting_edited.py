@@ -24,10 +24,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.form import FormField  # noqa: E402
 from test_settings_models import EXTRA_SAMPLES, window, windows_environment  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.widgets.form_state import has_error_state  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 PROMPT = 'model_options.common.initial_prompt'
 TEMPERATURE = 'model_options.common.temperature'

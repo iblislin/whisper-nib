@@ -26,8 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 sys.path.insert(0, SRC)
 
-from whisperwriter import numerals  # noqa: E402
-from whisperwriter import postprocess  # noqa: E402
+from whispernib import numerals  # noqa: E402
+from whispernib import postprocess  # noqa: E402
 
 # LinearTime measures wall-clock time against a bound: run alone, not beside other shards.
 PARALLEL_SAFE = False
@@ -246,9 +246,9 @@ class Packaging(unittest.TestCase):
         # postprocess.py imports numerals.py, so a gateway image without it cannot start
         gateway = os.path.join(REPO, 'deploy', 'images', 'gateway')
         with open(os.path.join(gateway, 'Dockerfile'), encoding='utf-8') as f:
-            self.assertIn('src/whisperwriter/numerals.py', f.read())
+            self.assertIn('src/whispernib/numerals.py', f.read())
         with open(os.path.join(gateway, 'Dockerfile.dockerignore'), encoding='utf-8') as f:
-            self.assertIn('!src/whisperwriter/numerals.py', f.read().splitlines())
+            self.assertIn('!src/whispernib/numerals.py', f.read().splitlines())
 
     def test_the_module_imports_nothing_but_the_standard_library(self):
         imported = {name for name, value in vars(numerals).items()

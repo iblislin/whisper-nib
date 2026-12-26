@@ -2,7 +2,7 @@
 
 Read on 2026-12-23 in the sources named below, and measured the same day in containers: GNOME 51.2
 (`tools/gnome-test`, the program itself) and KWin 6.8.4 with xdg-desktop-portal-kde 6.8.4
-(`whisperwriter/wayland/shortcut.py` alone, without the rest of the program). The older measurements on
+(`whispernib/wayland/shortcut.py` alone, without the rest of the program). The older measurements on
 installed desktops are in [`wayland-input.md`](wayland-input.md).
 
 ## The interface

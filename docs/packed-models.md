@@ -7,7 +7,7 @@
 
 這份文件把格式寫到可以照著另外寫一個讀取程式。本專案的實作：
 
-- `src/whisperwriter/packed_model.py`：讀取（與寫出單一區塊）。只認得格式，不認得模型。
+- `src/whispernib/packed_model.py`：讀取（與寫出單一區塊）。只認得格式，不認得模型。
 - `tools/pack_model.py`：製作、解開、檢視。只有它認得 ggml 與 GGUF 的內容。
 
 **現況**：程式在 release 裡看到 `<檔名>.packed` 就會改用它（見「程式怎麼使用」）。

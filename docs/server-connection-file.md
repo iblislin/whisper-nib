@@ -2,7 +2,7 @@
 
 Status: written with #112 (0.3.x). The writer is the server setup skill's
 `server/skill/whisper-server-setup/scripts/write-connection.sh`; the reader is Settings › Model options (API) →
-「匯入連線設定」 (Import connection), `src/whisperwriter/connection_file.py`
+「匯入連線設定」 (Import connection), `src/whispernib/connection_file.py`
 (`ui/setting_actions.py`, action `import_connection`). The tests that pin this page are
 `tests/test_connection_file.py` and `tests/test_settings_install_import.py`.
 
@@ -85,7 +85,7 @@ Settings › Model options (API) → 「安裝到 Claude Code」 (Install for Cl
 the variable is not set; the user's profile folder on Windows). A folder already there is only
 replaced after one confirmation, atomically: the new copy is written to a hidden sibling first,
 the old folder is moved aside, the new one renamed into place and the old one dealt with; a
-failure at any step leaves the old folder as it was (`src/whisperwriter/skill_install.py`,
+failure at any step leaves the old folder as it was (`src/whispernib/skill_install.py`,
 `tests/test_skill_install.py`). The zip download next to it stays for other agents.
 
 **The button knows what is installed** (#128). The install also writes `.whispernib-skill.json`

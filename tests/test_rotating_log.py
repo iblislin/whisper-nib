@@ -28,10 +28,10 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import debug_trace  # noqa: E402
-from whisperwriter import rotating_log  # noqa: E402
-from whisperwriter.rotating_log import RotatingTextLog  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import debug_trace  # noqa: E402
+from whispernib import rotating_log  # noqa: E402
+from whispernib.rotating_log import RotatingTextLog  # noqa: E402
 
 real_replace = os.replace
 
@@ -333,7 +333,7 @@ class WhatGoesWrong(Case):
 HELD_AT_THE_END = '''
 import os, sys, threading, time
 sys.path.insert(0, sys.argv[1])
-from whisperwriter.rotating_log import RotatingTextLog
+from whispernib.rotating_log import RotatingTextLog
 log = RotatingTextLog(sys.argv[2])
 sys.stdout = sys.stderr = log
 print('before the end')

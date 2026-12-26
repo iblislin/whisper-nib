@@ -37,9 +37,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import install_files as files  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import install_files as files  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import updater  # noqa: E402
 from updater_support import end_controller  # noqa: E402
 
 FOLDER = r'C:\Users\someone\AppData\Local\Programs\WhisperNib'
@@ -455,7 +455,7 @@ class TheLibraryStaysClosed(unittest.TestCase):
     PROBE = '''
 import importlib.metadata, os, sys, zipfile
 sys.path.insert(0, {src!r})
-from whisperwriter import install_files
+from whispernib import install_files
 library = os.path.join({tmp!r}, 'base_library.zip')
 other = os.path.join({tmp!r}, 'other.zip')
 for name in (library, other):
@@ -974,8 +974,8 @@ class TheWindowsBuild(unittest.TestCase):
         self.assertNotIn('if', steps[i])
 
     def test_the_selftest_reports_it_with_a_control(self):
-        from whisperwriter import app_paths
-        from whisperwriter import selftest
+        from whispernib import app_paths
+        from whispernib import selftest
         me = {os.getpid(): 'WhisperNib'}
         for exe, library, expected in ((me, {}, False), (me, me, True), ({}, {}, None)):
             report = {}
@@ -990,7 +990,7 @@ class TheWindowsBuild(unittest.TestCase):
 
     def test_the_spec_names_the_module(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
-            self.assertIn("'whisperwriter.install_files'", f.read())
+            self.assertIn("'whispernib.install_files'", f.read())
 
 
 if __name__ == '__main__':

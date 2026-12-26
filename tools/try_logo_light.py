@@ -48,9 +48,9 @@ def build(texts):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QGridLayout, QLabel, QLayout, QWidget
-    from whisperwriter.ui import motion, theme
-    from whisperwriter.ui.app_window import LogoBanner
-    from whisperwriter.ui.widgets.toggle import Toggle
+    from whispernib.ui import motion, theme
+    from whispernib.ui.app_window import LogoBanner
+    from whispernib.ui.widgets.toggle import Toggle
 
     class Window(QWidget):
         def __init__(self):
@@ -130,7 +130,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     from PySide6.QtWidgets import QApplication
     app = QApplication(sys.argv[:1])
-    from whisperwriter.ui.theme import apply_theme
+    from whispernib.ui.theme import apply_theme
     apply_theme(app)
     window = build(TEXTS[a.language])
     window.show()

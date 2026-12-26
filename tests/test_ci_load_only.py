@@ -246,7 +246,7 @@ class NonAsciiFolder(unittest.TestCase):
 
     def test_no_8_3_names_are_needed(self):
         # the runner's D: has none; nothing here asks for a short path
-        with mock.patch('whisperwriter.whispercpp_backend.windows_short_path', side_effect=AssertionError):
+        with mock.patch('whispernib.whispercpp_backend.windows_short_path', side_effect=AssertionError):
             self.run_it(['server | ready', 'app    | ' + self.UTF8_NOTE])
 
     def test_a_load_without_the_workaround_line_does_not_count(self):

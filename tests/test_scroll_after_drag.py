@@ -27,9 +27,9 @@ from wait_support import assert_within  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets import scroll_after_drag  # noqa: E402
-from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets import scroll_after_drag  # noqa: E402
+from whispernib.ui.widgets.diff_highlight import DiffPlainTextEdit  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
 
 SCROLL_MS = 100         # Qt's timer in QPlainTextEdit
 TEXT = '\n'.join(f'synthetic line {n}' for n in range(40))

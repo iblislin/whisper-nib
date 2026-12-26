@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#406: the parts of a syllable (whisperwriter.close_sounds) and the count of the sounds that a model
+#406: the parts of a syllable (whispernib.close_sounds) and the count of the sounds that a model
 exchanges (tools/sound_exchanges.py).
 
 The dictionary is a handful of lines written for these tests; every sentence is synthetic.
@@ -18,8 +18,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import close_sounds as cs  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whispernib import close_sounds as cs  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
 import sound_exchanges as se  # noqa: E402
 
 CEDICT = """\

@@ -36,13 +36,13 @@ from test_replace_paste import FakeClock, Rig  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
-from whisperwriter import error_log, input_simulation, main  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.correction_paste import paste_correction  # noqa: E402
-from whisperwriter.last_paste import LastPaste  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
+from whispernib import error_log, input_simulation, main  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.continuous_session import SessionBuffer  # noqa: E402
+from whispernib.correction_paste import paste_correction  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
 
 SID = '20261225-090000-000'
 WINDOW = '111'

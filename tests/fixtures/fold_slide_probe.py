@@ -27,9 +27,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication([])
 
 from fold_page import FoldPage, difference  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
-from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import table as our_table  # noqa: E402
+from whispernib.ui import motion  # noqa: E402
+from whispernib.ui.theme import apply_theme  # noqa: E402
+from whispernib.ui.widgets import table as our_table  # noqa: E402
 from work_counter import FrameClock  # noqa: E402
 
 apply_theme(app)

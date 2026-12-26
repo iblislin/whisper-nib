@@ -44,7 +44,7 @@ WAVS_DIR = os.environ.get('WHISPER_REVIEW_WAVS') or os.path.join(REPO, 'recordin
 # #186: a recording the user excluded from training in the correction window is never offered.
 # training_exclusion is this checkout's own module (src/ next to bin/).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
-from whisperwriter import line_files, training_exclusion  # noqa: E402
+from whispernib import line_files, training_exclusion  # noqa: E402
 
 
 def excluded_wavs():

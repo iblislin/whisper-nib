@@ -22,7 +22,7 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-from whisperwriter import update_toast as toast  # noqa: E402
+from whispernib import update_toast as toast  # noqa: E402
 
 
 class Content(unittest.TestCase):
@@ -110,7 +110,7 @@ class ShowAndClear(unittest.TestCase):
 
 class Import(unittest.TestCase):
     def test_it_loads_no_qt(self):
-        code = ('import sys; import whisperwriter.update_toast; '
+        code = ('import sys; import whispernib.update_toast; '
                 'print(sorted(m for m in sys.modules if m.startswith("PySide6")))')
         done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                               env={**os.environ, 'PYTHONPATH': os.path.join(REPO, 'src')})

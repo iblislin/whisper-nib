@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#112: the server connection file (`whispernib-connection.json`, src/whisperwriter/connection_file.py,
+#112: the server connection file (`whispernib-connection.json`, src/whispernib/connection_file.py,
 docs/server-connection-file.md) and the skill script that writes it
 (server/skill/whisper-server-setup/scripts/write-connection.sh).
 
@@ -29,8 +29,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_server_setup_skill import SKILL, posix_shells  # noqa: E402
-from whisperwriter import connection_file  # noqa: E402
-from whisperwriter.connection_file import ConnectionFileError, parse  # noqa: E402
+from whispernib import connection_file  # noqa: E402
+from whispernib.connection_file import ConnectionFileError, parse  # noqa: E402
 
 SCRIPT = os.path.join(SKILL, 'scripts', 'write-connection.sh')
 

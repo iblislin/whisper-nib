@@ -6,7 +6,7 @@ take the clipboard of the screen the tests run on; with this in place of input_s
 it cannot have it, and sets the clipboard with the (faked) pyperclip. The real one is tested on a
 display of its own, tests/test_x11_loan.py.
 """
-from whisperwriter.x11_loan import Busy
+from whispernib.x11_loan import Busy
 
 
 class NoX11Clipboard:

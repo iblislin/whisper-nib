@@ -20,7 +20,7 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import mic_clicks  # noqa: E402
+from whispernib import mic_clicks  # noqa: E402
 
 RATE = 16000
 

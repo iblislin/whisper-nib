@@ -30,9 +30,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import gui_thread  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter import tray as tray_module  # noqa: E402
+from whispernib import gui_thread  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import tray as tray_module  # noqa: E402
 from app_timer_support import stop_timers  # noqa: E402
 from idle_queue_support import no_waiting  # noqa: E402
 from gui_thread_support import GuiThreadGuard  # noqa: E402
@@ -249,7 +249,7 @@ class Base(unittest.TestCase):
 
 class TheHostHasNoRealStore(Base):
     def test_the_token_rate_ring_is_not_the_users(self):
-        from whisperwriter import token_rate
+        from whispernib import token_rate
         self.assertNotIsInstance(self.host.token_rates, token_rate.TokenRateStore)
 
 
@@ -446,14 +446,14 @@ class WorkersReachTheGuiThroughTheSameMechanism(Base):
         self.guard.assert_clean(self)
 
     def test_the_updater_worker_signals_are_queued_to_the_gui_thread(self):
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         seen = []
         controller = update_ui.UpdateController(
             lambda title, message: seen.append((threading.current_thread().name, title)),
             lambda: None, auto_check=False, upd=None, reason='test')
         self.addCleanup(controller.deleteLater)
         # the worker's done() is an emit; the slot is the controller's own
-        from whisperwriter import updater
+        from whispernib import updater
         done = threading.Event()
         worker = updater.Worker(lambda: (_ for _ in ()).throw(updater.UpdateError('offline')),
                                 lambda result, error: (

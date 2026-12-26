@@ -133,7 +133,7 @@ class Digests(Folder):
 
     def test_the_samples_are_the_ones_the_app_gives_a_model(self):
         import pcm16
-        from whisperwriter import audio_clip
+        from whispernib import audio_clip
         values = np.array([2.0, -2.0, 0.5 / 32768, 1.5 / 32768, -2.5 / 32768, 0.123456789])
         for subtype in FLOATS:
             path = self.clip(f'app-{subtype}.wav', values, subtype)

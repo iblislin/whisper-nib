@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The transcription progress bar's source side (0.3.0): src/whisperwriter/transcribe_progress.py,
+The transcription progress bar's source side (0.3.0): src/whispernib/transcribe_progress.py,
 the whisper.cpp server's `-pp` lines, and the ResultThread signal. The label that draws the value is tests/test_rec_indicator_progress.py.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcribe_progress
@@ -27,10 +27,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import transcribe_progress as tp  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import transcribe_progress as tp  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 SAMPLE_RATE = 16000
 
@@ -299,7 +299,7 @@ class ResultThreadSignal(unittest.TestCase):
     def run_take(self, seconds, fail=False):
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
-        from whisperwriter import result_thread
+        from whispernib import result_thread
         # a QApplication, never a QCoreApplication: the process keeps whichever is made first,
         # and every widget test that runs later in the same shard needs the QApplication
         QApplication.instance() or QApplication([])

@@ -28,8 +28,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from soft_shade_support import far_apart, groove_rows, strengths  # noqa: E402
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui.widgets import groove, soft_shade  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui.widgets import groove, soft_shade  # noqa: E402
 
 FLOOR, WALL, RIM, INK, INK_WALL = '#5C9AD1', '#10304F', '#FFFFFF', '#AEAEAE', '#424242'
 GROUND = '#336633'

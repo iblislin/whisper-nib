@@ -24,7 +24,7 @@ Marks: **[read]** seen in the source or the issue. **[measured]** run for this d
 
 ### How I searched, and what I may have missed
 
-| Search over `src/whisperwriter` and `server` | Finds |
+| Search over `src/whispernib` and `server` | Finds |
 |---|---|
 | `whispercpp`, `whisper_cpp`, `use_api`, `ctranslate2`, `backend ==`, `is_openai`, `capabilities`, `server_version` | names |
 | `vendor`, `device_name`, `running_model`, `serves_preview`, `prompt_bpe`, `hasattr(engine` | questions by an attribute of the engine |
@@ -37,7 +37,7 @@ searched, except the commit of #315.
 
 ### 2.1 Questions about the model: the new answer replaces them
 
-| Place (`src/whisperwriter/`) | What it really wants to know | New member |
+| Place (`src/whispernib/`) | What it really wants to know | New member |
 |---|---|---|
 | `transcription.py:494`, `:737` `PROMPT_TOKEN_CAP` | how much text before fits | `prompt.limit` |
 | `transcription.py:812` `_server_context` | the same for a server. Counts prompt and text before, **not the word list** | `prompt.shared_with_word_list` |
@@ -249,7 +249,7 @@ in it: `server_version.classify` would take that for a WhisperNib server.
 **Models that are not Whisper (0.6.0):** their program is written by us from the start (#384). It answers `/health`,
 `/v1/capabilities` and `/v1/audio/transcriptions` itself. Then the program needs no translation for it, only a process to start.
 
-One module holds it all: `src/whisperwriter/model_details.py`, standard library only, no Qt.
+One module holds it all: `src/whispernib/model_details.py`, standard library only, no Qt.
 
 | Function | Gives |
 |---|---|

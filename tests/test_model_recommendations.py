@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#13 answer 3: the recommendations ship with the app in src/whisperwriter/model_recommendations.yaml, keyed by
+#13 answer 3: the recommendations ship with the app in src/whispernib/model_recommendations.yaml, keyed by
 model id, one reason per entry. They are only an input of the review, never a layer of the
 resolution (docs/model-settings-design.md sections 5 and 6).
 
@@ -22,8 +22,8 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import model_recommendations  # noqa: E402
-from whisperwriter.model_ids import ModelId  # noqa: E402
+from whispernib import model_recommendations  # noqa: E402
+from whispernib.model_ids import ModelId  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 PROMPT = 'model_options.common.initial_prompt'

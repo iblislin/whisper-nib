@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import sandboxed  # noqa: E402,F401
 
-from whisperwriter import early_notice  # noqa: E402
+from whispernib import early_notice  # noqa: E402
 
 
 # --------------------------------------------------------------------------------------------
@@ -145,9 +145,9 @@ class ChooseLanguageSpec(unittest.TestCase):
 
     def test_the_zh_tw_texts_here_are_the_ones_in_the_catalogue(self):
         # the Qt translator cannot be used by the waiting launch, so the texts are copied; this
-        # keeps the copy and translations/whisperwriter_zh_TW.ts from drifting apart
+        # keeps the copy and translations/whispernib_zh_TW.ts from drifting apart
         # (translate_in reads the catalogue without a Q(Core)Application)
-        from whisperwriter import i18n
+        from whispernib import i18n
         for source, copy in early_notice.ZH_TW.items():
             self.assertEqual(i18n.translate_in('zh_TW', 'early_notice', source), copy)
 
@@ -578,7 +578,7 @@ IMPORT_PROBE = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 before = set(sys.modules)
-from whisperwriter import early_notice, single_instance
+from whispernib import early_notice, single_instance
 quiet = set(sys.modules) - before                    # what merely importing them costs
 class Popen:
     def __init__(self, command, **kwargs): self.command = command
@@ -593,8 +593,8 @@ notice.close()
 shown = set(sys.modules) - before - quiet            # what showing it costs on top
 print(json.dumps({'quiet': sorted(quiet), 'shown': sorted(shown), 'all': sorted(sys.modules)}))
 '''
-HEAVY = ('PySide6', 'shiboken6', 'yaml', 'ctypes', 'whisperwriter.i18n', 'whisperwriter.main',
-         'whisperwriter.utils', 'numpy')        # (utils: ConfigManager)
+HEAVY = ('PySide6', 'shiboken6', 'yaml', 'ctypes', 'whispernib.i18n', 'whispernib.main',
+         'whispernib.utils', 'numpy')        # (utils: ConfigManager)
 
 
 class ImportSpec(unittest.TestCase):
@@ -610,15 +610,15 @@ class ImportSpec(unittest.TestCase):
         result = self.run_probe()
         everything = ' '.join(result['all'])
         # control: the probe really imported and ran the module and its helpers
-        self.assertIn('whisperwriter.early_notice', result['all'])
-        self.assertIn('whisperwriter.language_tags', result['all'])
+        self.assertIn('whispernib.early_notice', result['all'])
+        self.assertIn('whispernib.language_tags', result['all'])
         self.assertIn('subprocess', result['shown'] + result['quiet'] + result['all'])
         loaded = [m for m in result['all'] if m.split('.')[0] in HEAVY or m in HEAVY]
         self.assertEqual(loaded, [], everything)
 
     def test_a_launch_that_never_shows_it_does_not_even_import_subprocess(self):
         code = ("import sys; sys.path.insert(0, sys.argv[1]);"
-                "from whisperwriter import early_notice;"
+                "from whispernib import early_notice;"
                 "n = early_notice.StartingNotice(early_notice.LinuxBackend('/x/gdbus'), 0.0);"
                 "n.tick(0.1); n.close();"
                 "print('subprocess' in sys.modules)")

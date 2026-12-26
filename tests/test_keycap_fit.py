@@ -29,11 +29,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
-from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.stylesheet import build_stylesheet  # noqa: E402
+from whispernib.ui import settings_widgets as widgets  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 
 SCALES = (1.0, 1.25, 1.5, 2.0)
@@ -50,13 +50,13 @@ from PySide6.QtWidgets import QApplication
 app = QApplication([])
 from i18n_support import use_language
 use_language('zh_TW')
-from whisperwriter.ui import theme
+from whispernib.ui import theme
 theme.apply_theme(app)
-from whisperwriter import sound_devices
+from whispernib import sound_devices
 sound_devices.list_input_devices = lambda *a, **k: (['A'], 'A')
-from whisperwriter.ui import settings_window as sw
-from whisperwriter.ui import settings_widgets as widgets
-from whisperwriter.utils import ConfigManager
+from whispernib.ui import settings_window as sw
+from whispernib.ui import settings_widgets as widgets
+from whispernib.utils import ConfigManager
 cm = ConfigManager(); cm.schema = cm.load_config_schema(); cm.config = cm.load_default_config()
 ConfigManager._instance = cm
 win = sw.SettingsWindow(); win.show()

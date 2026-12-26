@@ -23,12 +23,12 @@ import test_safe_paste as safe  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import correction_paste, error_log, main, update_blockers  # noqa: E402
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.ui import rec_indicator, tokens  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
+from whispernib import correction_paste, error_log, main, update_blockers  # noqa: E402
+from whispernib import input_simulation as sim_mod  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.ui import rec_indicator, tokens  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
 
 CTRL_V = {'zh_TW': '貼上失敗，請按 Ctrl+V', 'en': 'the paste failed; press Ctrl+V'}
 IN_THE_WINDOW = {'zh_TW': '貼上失敗，文字在「修正」視窗裡',
@@ -108,7 +108,7 @@ class Case(safe.PasteCase):
         self.label._messages().say = said
 
     def dictate(self, text='你好'):
-        with mock.patch('whisperwriter.typing_worker.traceback.print_exc'):
+        with mock.patch('whispernib.typing_worker.traceback.print_exc'):
             self.app.on_transcription_complete(sim_mod.TakeText(text, '111'))
             self.assertTrue(self.app.typist.drain(20))
         assert_within(self, lambda: self.app.error_toaster.notify.called, 'the toast')

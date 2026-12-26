@@ -42,7 +42,7 @@
     and its marker with everything else.
   - Models: the full MSI's model is installed as a PERMANENT component in the user's models
     folder (rc.6 item 1), under its catalogue name (-d ModelFile=..., from `ci.py model-file`).
-    The folder follows the app's rule (src/whisperwriter/app_paths.py, #44 Q4/Q5):
+    The folder follows the app's rule (src/whispernib/app_paths.py, #44 Q4/Q5):
     %LOCALAPPDATA%\WhisperWriter\models when %LOCALAPPDATA%\WhisperWriter holds models or
     updates (an upgraded machine), else %LOCALAPPDATA%\WhisperNib\models. A model DOWNLOADED by
     the app is not part of any component, so no upgrade and no uninstall touches it. The staged
@@ -50,11 +50,11 @@
     excludes it. The app-only MSI is built without ModelFile: no component.
     #208: that MSI (q8_0 only) also installs the live preview's encoder adapter of the model's
     round, the same way: a second PERMANENT component in the models folder, under the name the app
-    looks for (-d AdapterFile=..., from the adapter flag of `ci.py model-file`; src/whisperwriter/models.py
+    looks for (-d AdapterFile=..., from the adapter flag of `ci.py model-file`; src/whispernib/models.py
     ADAPTER_ASSETS). An update by the app-only MSI and an uninstall leave it, as they leave the model.
     #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin; that permanent
     component of an older full install stays where it is and the app accepts either name
-    (src/whisperwriter/models.py LEGACY_FILES). The unit tests pin this; the Windows upgrade
+    (src/whispernib/models.py LEGACY_FILES). The unit tests pin this; the Windows upgrade
     check against the previous public release is `ci.py previous-upgrade-test` (#6).
   - Version is numeric X.Y.Z only. A release candidate (0.2.2-rc.1) is built with 0.2.2 (CI
     passes MSI_VERSION), so rc.1 -> rc.2 -> final are same-version upgrades that replace each
@@ -133,7 +133,7 @@
     <?endif?>
     <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="$(var.CabinetLevel)" />
 
-    <!-- #77: the in-app update starts msiexec itself and ends (src/whisperwriter/updater.py
+    <!-- #77: the in-app update starts msiexec itself and ends (src/whispernib/updater.py
          install_and_exit), passing WWRELAUNCH=1; nothing else sets it. After a SUCCESSFUL install
          of this product (not a repair, not an uninstall, not a manual install) the installed
          program is started again: a type 34 EXE action (Directory + ExeCommand), immediate, after

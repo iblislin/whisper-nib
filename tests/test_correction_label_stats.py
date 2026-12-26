@@ -37,11 +37,11 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOpt
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import label_stats as ls  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import label_stats as ls  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.app_window import CorrectionPage  # noqa: E402
 
 
 def settle(predicate, timeout=5.0):

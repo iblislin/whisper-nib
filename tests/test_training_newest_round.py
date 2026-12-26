@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 SKILL = os.path.join(REPO, 'tools', 'gpu-train', 'skill', 'whisper-personal-training')
 sys.dont_write_bytecode = True
 
-from whisperwriter import models  # noqa: E402
+from whispernib import models  # noqa: E402
 
 
 def read(*parts):

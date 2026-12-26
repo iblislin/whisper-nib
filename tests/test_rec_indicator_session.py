@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui.rec_indicator import RecIndicator, wrap_lines  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator, wrap_lines  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 6
 LATIN = 'the quick brown fox jumps over the lazy dog and keeps running through the field ' * 4

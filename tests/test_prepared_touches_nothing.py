@@ -30,9 +30,9 @@ import test_dictionary_page as words_tests  # noqa: E402
 import test_transcripts_wiring as wiring  # noqa: E402
 from i18n_support import zh_tw_module  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import idle_queue, personal_dictionary as pd, prompt_budget  # noqa: E402
-from whisperwriter.transcripts import store as tstore  # noqa: E402
-from whisperwriter.ui import dictionary_page as dp  # noqa: E402
+from whispernib import idle_queue, personal_dictionary as pd, prompt_budget  # noqa: E402
+from whispernib.transcripts import store as tstore  # noqa: E402
+from whispernib.ui import dictionary_page as dp  # noqa: E402
 
 zh_tw_module(globals())
 APP = wiring.APP

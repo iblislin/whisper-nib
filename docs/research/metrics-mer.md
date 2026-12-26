@@ -1,6 +1,6 @@
 # #176 混合錯誤率（MER）與詞彙層指標：定義、驗證，以及 r4 / r6 / blockcausal1 的重算
 
-狀態：**量測紀錄**（2026-12-19）。題目是 issue #176（在字元錯誤率（character error rate，CER）旁邊加混合錯誤率（mixed error rate，MER）與詞彙層指標，並重算既有結果），相關：#175、路線圖 #66 子目標 3。程式在 `src/whisperwriter/evalset/mixed_errors.py`，由三個既有的評分程式與 `tools/mer_report.py` 共用。
+狀態：**量測紀錄**（2026-12-19）。題目是 issue #176（在字元錯誤率（character error rate，CER）旁邊加混合錯誤率（mixed error rate，MER）與詞彙層指標，並重算既有結果），相關：#175、路線圖 #66 子目標 3。程式在 `src/whispernib/evalset/mixed_errors.py`，由三個既有的評分程式與 `tools/mer_report.py` 共用。
 
 **用語**：編輯距離（edit distance）、取代（substitution）、刪除（deletion）、插入（insertion）、對齊（alignment）、配對自助重抽法（paired bootstrap，統計學名詞譯作「自助重抽法」）、信賴區間（confidence interval，文中簡稱「區間」）、召回率（recall）與精確率（precision，這兩個詞在分類的意思上沒有查到官方譯名，保留英文）、中英夾雜（code-switching）、斷詞（tokenization，文中叫「斷成單位」）。
 
@@ -171,7 +171,7 @@ CER 側用**各評分程式自己的 CER 正規化**（評測集：`metrics.norm
 
 ```sh
 # 公開集（run 列的格式見各 --help）：加 --mer 就多出 MER、按文字別的 CER、詞彙層與配對差
-python tools/streaming-c/onnx/score.py --clips MANIFEST --mer --terms src/whisperwriter/evalset/terms.txt --base BASE.jsonl RUN.jsonl
+python tools/streaming-c/onnx/score.py --clips MANIFEST --mer --terms src/whispernib/evalset/terms.txt --base BASE.jsonl RUN.jsonl
 python tools/streaming-c/onnx/r6_engines.py cer --clips MANIFEST --mer RUN.jsonl
 python tools/streaming-d/score_ctc.py RUN.jsonl --base BASE.jsonl --mer [--s2twp]
 
@@ -179,7 +179,7 @@ python tools/streaming-d/score_ctc.py RUN.jsonl --base BASE.jsonl --mer [--s2twp
 bin/whisper-evalset-score PROFILE [PROFILE ...]
 # 已存的 run 檔，依子集（all/free/read/blind/assisted）出完整的數字與配對差
 python tools/mer_report.py --recordings-dir REC --base BASE_RUN.jsonl --subset all RUN.jsonl \
-    --terms src/whisperwriter/evalset/terms.txt [--per-term | --terms-from-refs]
+    --terms src/whispernib/evalset/terms.txt [--per-term | --terms-from-refs]
 ```
 
 只印數字：沒有參考文字、沒有輸出文字；詞只在你自己用 `--terms` / `--config` 給的、並加了 `--per-term` 時才印名字。

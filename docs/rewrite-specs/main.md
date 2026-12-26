@@ -1,4 +1,4 @@
-# Behavioural specification: `src/whisperwriter/main.py`
+# Behavioural specification: `src/whispernib/main.py`
 
 Status: written 2026-12-06 for the clean-room rewrite (rc.8, GitHub issue #2). This document
 describes what the module must do, in our own words, so that a new implementation can be written
@@ -7,8 +7,8 @@ without reading the current one. The executable form of this document is
 be fixed. (§21 records the removal of the old `run.py` launcher.)
 
 Module names in this document (`main`, `tray`, `ui.theme`, ...) are relative to the
-`whisperwriter` package since #18: `main` is `whisperwriter.main`, and tests patch
-`whisperwriter.<module>.<name>`.
+`whispernib` package since #18: `main` is `whispernib.main`, and tests patch
+`whispernib.<module>.<name>`.
 
 Items marked **[QUIRK]** describe current behaviour that looks unintended or fragile. The rewrite
 must reproduce them unless the user decides otherwise; each is pinned by a test, or, where a test
@@ -21,9 +21,9 @@ start-up). Neither has an observable effect.
 
 ## 1. Purpose
 
-`main.py` is the application's entry point and its glue. Run as the program (`python -m whisperwriter
+`main.py` is the application's entry point and its glue. Run as the program (`python -m whispernib
 [args]` with `src/` on the path, working directory = the repository root, or the bundle directory
-in the frozen Windows build; `whisperwriter/__main__.py` runs this module as `__main__`) it:
+in the frozen Windows build; `whispernib/__main__.py` runs this module as `__main__`) it:
 
 - starts the Qt application, the theme, the interface language and the one application window;
 - builds every component (key listener, input simulator, typing worker, recording-label overlay,
@@ -164,8 +164,8 @@ particular the methods that start with an underscore in §3 are part of the cont
 **Callers outside `main.py`:** `tools/stall_probe.py` (builds a host with `__new__`, runs
 `initialize_components`, `start_result_thread`, `on_transcription_complete`, replaces
 `start_ipc_server`, `create_tray_icon`, `setup_updater`, `notify`); `bin/whisperwriter` (execs
-`python -m whisperwriter "$@"` from the repository root, `PYTHONPATH` = `src/`); the PyInstaller
-spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the socket client of §10). Other test files:
+`python -m whispernib "$@"` from the repository root, `PYTHONPATH` = `src/`); the PyInstaller
+spec (entry script `src/whispernib/__main__.py`); `bin/whisper-correct` (the socket client of §10). Other test files:
 `test_window_lifecycle`, `test_apply_dispatch`, `test_activation_grace`, `test_no_model`,
 `test_continuous_recording`, `test_status_wiring`, `test_reload_overlay`, `test_model_download`,
 `test_updater`, `test_chime`, `test_tray`, `test_theme`, `test_status_indicator`,
@@ -211,7 +211,7 @@ spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the 
 - `NO_UPDATER_REASON = 'not a frozen build'` — passed untranslated to the window when there is no
   updater and no reason was given.
 - The following English source strings are **lookup keys of the translation catalogue**
-  (`translations/whisperwriter_*.ts`, context `main`); the exact words are therefore load-bearing
+  (`translations/whispernib_*.ts`, context `main`); the exact words are therefore load-bearing
   and must be reproduced letter for letter, and each must be translated at the moment it is shown
   (not when defined): `TRAY_HINT_MESSAGE` = "WhisperWriter is still running in the tray; choose
   Exit in the tray menu to quit"; `LAUNCH_HINT_MESSAGE` = "WhisperWriter is running in the tray:
@@ -716,7 +716,7 @@ offered to the status page as the fact `last_api_timing`.
 
 ## 13. Hotkeys: capture, suspension, the correction hotkey
 
-- `attach_key_capture()`: `from whisperwriter.key_capture import ListenerCaptureSource`;
+- `attach_key_capture()`: `from whispernib.key_capture import ListenerCaptureSource`;
   `settings_window.set_capture_source(ListenerCaptureSource(key_listener, suspend, resume))`
   with two positional lists: on `sys.platform == 'win32'` `[self.suspend_correction_hotkey]` and
   `[self.resume_correction_hotkey]`, else both empty. So the window's 「錄製」 buttons record with
@@ -749,7 +749,7 @@ offered to the status page as the fact `last_api_timing`.
 ## 14. Updater, model download, engine notices
 
 - `setup_updater()`: `update_controller = None`; if `not app_paths.is_frozen()` return (no
-  `update_reason` is set). Otherwise (`from whisperwriter import updater`, `from whisperwriter.update_ui import UpdateController`
+  `update_reason` is set). Otherwise (`from whispernib import updater`, `from whispernib.update_ui import UpdateController`
   inside): `upd, reason = updater.from_environment(channel=<updates.channel>)`; `update_reason =
   reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
@@ -898,10 +898,10 @@ offered to the status page as the fact `last_api_timing`.
   (the class-level call).
 - `restart_app()`: that line, `cleanup()`, `QApplication.quit()`, then
   `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is
-  truthy (a frozen executable is its own interpreter), else `['-m', 'whisperwriter']` followed by
+  truthy (a frozen executable is its own interpreter), else `['-m', 'whispernib']` followed by
   `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
-  `src/whisperwriter/main.py`, which cannot run as a script because it imports the
-  `whisperwriter` package; the child finds the package through the inherited `PYTHONPATH`).
+  `src/whispernib/main.py`, which cannot run as a script because it imports the
+  `whispernib` package; the child finds the package through the inherited `PYTHONPATH`).
   On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
   `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
   process.
@@ -1162,11 +1162,11 @@ makes a QApplication (pinned by `tests/test_qt_platform_choice.py`). Then
 this sets up the per-user config under the user's application-data folder, a log file, and
 cwd = the bundle directory. From the source tree it is a no-op returning a falsy value.
 
-**(2)** If `'--selftest'` is anywhere in `sys.argv`: `from whisperwriter import selftest` and
+**(2)** If `'--selftest'` is anywhere in `sys.argv`: `from whispernib import selftest` and
 `sys.exit(selftest.main(sys.argv[1:]))`. The list still contains `--selftest` itself. This is a
 headless check of config, backend and post-processing, used by CI.
 
-**(3)** Else if `'--update-check'` is in `sys.argv`: `from whisperwriter import updater` and
+**(3)** Else if `'--update-check'` is in `sys.argv`: `from whispernib import updater` and
 `sys.exit(updater.cli_main(sys.argv[1:]))`, a CI dry run of the updater with the build's own
 token. `--selftest` wins when both are present.
 
@@ -1202,7 +1202,7 @@ are pinned; the rest of the wording is free.
 The root-level `run.py` launcher is gone (issue #18). It only printed a banner, loaded `.env`
 and ran the main module in a child process; nothing in the repository used it: `bin/whisperwriter`,
 the systemd units and the Windows MSI all start the main module directly (since #18 as
-`python -m whisperwriter`, and the MSI as the frozen `whisperwriter/main.py`), and the extra process layer
+`python -m whispernib`, and the MSI as the frozen `whispernib/main.py`), and the extra process layer
 left the real application orphaned when the wrapper was signalled. Its three tests were removed
 together with this section.
 
@@ -1241,5 +1241,5 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
   the call structure is tested, with fakes.
 - That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
 - The wording of the console lines and the banner (see §20).
-- Real notifications through a real tray (the `Tray` class is `src/whisperwriter/tray.py`'s subject).
+- Real notifications through a real tray (the `Tray` class is `src/whispernib/tray.py`'s subject).
 - A running event loop: `run()` is tested with a fake application object.

@@ -77,7 +77,7 @@ class SourceScan(unittest.TestCase):
         # control: the scan really walks src/ and really reads the updater
         files = [os.path.join(d, n) for d, _, ns in os.walk(SRC) for n in ns if n.endswith('.py')]
         self.assertGreater(len(files), 20)
-        with open(os.path.join(SRC, 'whisperwriter', 'updater.py'), encoding='utf-8') as f:
+        with open(os.path.join(SRC, 'whispernib', 'updater.py'), encoding='utf-8') as f:
             self.assertIn('msiexec', python_without_comments(f.read()))
 
     def test_src_starts_no_script_interpreter(self):
@@ -101,16 +101,16 @@ class SourceScan(unittest.TestCase):
 
     def test_the_old_helper_in_the_real_tree_is_caught(self):
         # the 0.2.1 helper's argv, put back into a copy of the real updater.py
-        with open(os.path.join(SRC, 'whisperwriter', 'updater.py'), encoding='utf-8') as f:
+        with open(os.path.join(SRC, 'whispernib', 'updater.py'), encoding='utf-8') as f:
             source = f.read()
         old = ("\n\ndef helper_command(script, powershell='powershell.exe'):\n"
                "    return [powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', "
                "'Bypass',\n            '-WindowStyle', 'Hidden', '-EncodedCommand', script]\n")
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, 'whisperwriter'))
-            with open(os.path.join(tmp, 'whisperwriter', 'updater.py'), 'w', encoding='utf-8') as f:
+            os.makedirs(os.path.join(tmp, 'whispernib'))
+            with open(os.path.join(tmp, 'whispernib', 'updater.py'), 'w', encoding='utf-8') as f:
                 f.write(source + old)
-            self.assertEqual(scan(tmp), {os.path.join('whisperwriter', 'updater.py'): list(FORBIDDEN)})
+            self.assertEqual(scan(tmp), {os.path.join('whispernib', 'updater.py'): list(FORBIDDEN)})
         ast.parse(source + old)       # the mutation is valid Python, not a syntax accident
 
 
@@ -146,7 +146,7 @@ class RelaunchAction(unittest.TestCase):
         # #211: the same program, the same condition, and a flag that says why
         import sys
         sys.path.insert(0, SRC)
-        from whisperwriter import single_instance, updater
+        from whispernib import single_instance, updater
         action, scheduled = self.action(name='RelaunchAfterFailure'), self.scheduled(name='RelaunchAfterFailure')
         self.assertEqual(action.get('ExeCommand'),
                          f'{self.action().get("ExeCommand")} {updater.UPDATE_FAILED_FLAG}')
@@ -176,7 +176,7 @@ class RelaunchAction(unittest.TestCase):
     def test_the_updater_passes_the_same_property(self):
         import sys
         sys.path.insert(0, SRC)
-        from whisperwriter import updater
+        from whispernib import updater
         self.assertIn(f'{updater.RELAUNCH_PROPERTY} = "1"', self.scheduled().get('Condition'))
 
     def test_mutations_are_caught(self):

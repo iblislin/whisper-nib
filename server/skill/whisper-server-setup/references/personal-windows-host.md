@@ -111,7 +111,7 @@ first time so that an error is visible. The block ran as written on Windows Serv
 a folder with a space and Chinese characters in its name (`$env:LOCALAPPDATA` pointed there), so a
 user name that is not ASCII is not a problem for this server build.
 
-The flags, and where each comes from (`src/whisperwriter/whispercpp_backend.py`,
+The flags, and where each comes from (`src/whispernib/whispercpp_backend.py`,
 `transcription.py`):
 
 | Flag | Why |

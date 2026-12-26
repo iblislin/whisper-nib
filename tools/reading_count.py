@@ -12,7 +12,7 @@ computer that has the recordings.
         [--subjects 0-6,7-13] [--dictionary lexicon-1.bin --lm TRIGRAM.ngram] [--json OUT] [--final]
 
 BATCH is the folder of one batch. It has
-  recordings/      what the recorder of the eval set wrote (whisperwriter.evalset.store reads it: the last
+  recordings/      what the recorder of the eval set wrote (whispernib.evalset.store reads it: the last
                    version of each clip counts, a withdrawn one does not);
   subjects.txt     the subjects as ranges of `script_line`, both ends in it: `0-6,7-13`. --subjects says
                    the same for a single batch;
@@ -50,9 +50,9 @@ sys.path.insert(0, SRC)
 sys.path.insert(0, HERE)
 
 import candidate_measure as cm  # noqa: E402
-from whisperwriter import homophone_candidates as hc, label_rules  # noqa: E402
-from whisperwriter.evalset import store  # noqa: E402
-from whisperwriter.word_frequency import FrequencyRanker  # noqa: E402
+from whispernib import homophone_candidates as hc, label_rules  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
+from whispernib.word_frequency import FrequencyRanker  # noqa: E402
 
 JUDGED = 'r7.1'         # the model that the program recommends; the others are shown beside it
 LEAST_PLACES = 100
@@ -227,7 +227,7 @@ def count(rows, lexicon=None, lm=None):
 
 def the_list(dictionary, lm):
     """What orders the lists, so that a judgement names it."""
-    code = [os.path.join(SRC, 'whisperwriter', name + '.py') for name in CODE]
+    code = [os.path.join(SRC, 'whispernib', name + '.py') for name in CODE]
     return {'judged order': hc.load_ranker(lm).name if lm else None,
             'n-gram sha256': digest(lm) if lm else None,
             'dictionary sha256': digest(dictionary), 'code sha256': digest(*code)}

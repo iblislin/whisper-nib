@@ -31,8 +31,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from app_timer_support import stop_timers  # noqa: E402
 from idle_queue_support import no_waiting  # noqa: E402
-from whisperwriter import main, single_instance  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import main, single_instance  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 REAL_CREATE_TRAY_ICON = main.WhisperWriterApp.create_tray_icon
@@ -303,7 +303,7 @@ class NeededBeforeTheDeferredBuild(Base):
         main._tell_window_the_engine_changed(host)
         main._offer_new_model(host)
         host.engine_notice = 'a notice'
-        with mock.patch('whisperwriter.engine_notice.pending', return_value=True):
+        with mock.patch('whispernib.engine_notice.pending', return_value=True):
             main._show_engine_notice_line(host)
             self.assertEqual({call[0] for call in self.window.mock_calls}, {'build_piece'})
             host.show_window()
@@ -368,7 +368,7 @@ class NeededBeforeTheDeferredBuild(Base):
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
     def test_the_popup_is_built_over_the_windows_state(self):
-        from whisperwriter.ui.correction_panel import CorrectionState
+        from whispernib.ui.correction_panel import CorrectionState
         state = mock.Mock(spec=CorrectionState)
         self.window.correction_state = state
         seen = []
@@ -425,7 +425,7 @@ class WhatTheWindowMissed(Base):
 
 class Wiring(Base):
     def test_the_host_never_owns_a_real_token_rate_store(self):
-        from whisperwriter import token_rate
+        from whispernib import token_rate
         self.start()
         self.assertNotIsInstance(self.host.token_rates, token_rate.TokenRateStore)
 

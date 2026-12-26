@@ -53,7 +53,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(set(re.findall(r'^\| (\d+) \|', read('README.md'), re.M)), codes)
 
     def test_the_format_is_the_one_that_the_disk_is_reckoned_with(self):
-        from whisperwriter.transcripts import program_recording
+        from whispernib.transcripts import program_recording
         pacer = read('src', 'pacer.rs')
         self.assertIn(f'RATE: u32 = {program_recording.RATE:_};', pacer)
         self.assertIn(f'CHANNELS: u16 = {program_recording.CHANNELS};', pacer)

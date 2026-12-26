@@ -239,7 +239,7 @@ GTK 3 的陽春文字框也通過單次測試（它本身沒有復原），沒�
 
 ## 8. 程式裡的模組
 
-`src/whisperwriter/accessibility/`，由 `input_simulation.py` 在設定打開時使用（`post_processing.exact_replace`）。貼上的程式碼要做哪些呼叫，逐步寫在 `replacer.py` 開頭。
+`src/whispernib/accessibility/`，由 `input_simulation.py` 在設定打開時使用（`post_processing.exact_replace`）。貼上的程式碼要做哪些呼叫，逐步寫在 `replacer.py` 開頭。
 
 - **自己的一條執行緒，而且有時間上限。** 對方程式卡住時，最多等 5 秒就得到答案。如果那時還沒開始選取，之後也不會再選；如果已經開始，就回答「不知道畫面上是什麼」，呼叫端不可以再送任何按鍵。
 - **關閉時不載入任何東西。** `comtypes` 只在 Windows、第一次通知貼上時才匯入。

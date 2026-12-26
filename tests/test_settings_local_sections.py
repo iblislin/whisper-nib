@@ -31,10 +31,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 LINUX = ENVIRONMENTS['linux (all tools)']
 MO = 'model_options'

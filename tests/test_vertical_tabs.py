@@ -28,10 +28,10 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.vertical_tabs import VerticalTabs
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui import motion  # noqa: E402
 from easing_support import reference_bezier  # noqa: E402
 from test_theme import themed  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
@@ -305,7 +305,7 @@ class Scrolling(unittest.TestCase):
 
 class IconStrip(unittest.TestCase):
     def test_the_glyph_keeps_its_physical_size_on_a_scaled_screen(self):
-        from whisperwriter.ui.widgets import vertical_tabs
+        from whispernib.ui.widgets import vertical_tabs
         pixmap = QPixmap(40, 40)           # 20 logical px at a device pixel ratio of 2
         pixmap.setDevicePixelRatio(2.0)
         pixmap.fill(Qt.red)

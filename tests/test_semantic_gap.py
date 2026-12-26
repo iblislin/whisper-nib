@@ -32,7 +32,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 
 import semantic_gap as gap  # noqa: E402
 import semantic_gap_doc as doc  # noqa: E402
@@ -97,7 +97,7 @@ class Walk(unittest.TestCase):
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _scope, cls in self.raw}
-        self.assertIn('QLabel', classes)              # control: known to be created in src/whisperwriter/ui
+        self.assertIn('QLabel', classes)              # control: known to be created in src/whispernib/ui
         self.assertTrue(all(not path.startswith(('ui/widgets/',)) for path, _s, _c in self.raw))
 
     def test_the_scan_names_the_class_and_method_of_a_call(self):
@@ -163,7 +163,7 @@ class Walk(unittest.TestCase):
 
     def test_every_state_loading_the_registry_claims_is_a_real_api(self):
         # `loading: yes` on the buttons is `set_loading`; the other elements do not claim it
-        from whisperwriter.ui.widgets.buttons import Button
+        from whispernib.ui.widgets.buttons import Button
         self.assertTrue(callable(Button.set_loading))
         claimed = [e.name for e in reg.ELEMENTS if e.states.get('loading') == reg.Y]
         self.assertEqual(claimed, ['Button (grey, primary, basic, red)'])
@@ -235,17 +235,17 @@ class FomanticClaims(unittest.TestCase):
         row = fake_row('fomantic_qt.button', 'Button')
         self.assertEqual(row.key(), 'fomantic_qt.button.Button')
         # control: the same class name from the old package keeps its old key
-        self.assertEqual(fake_row('whisperwriter.ui.widgets.buttons', 'Buttons').key(), 'widgets.Buttons')
+        self.assertEqual(fake_row('whispernib.ui.widgets.buttons', 'Buttons').key(), 'widgets.Buttons')
 
     def test_an_adapter_over_a_fomantic_class_is_reported_as_that_class(self):
         # #198: `Toggle(Checkbox)` lives in the app's ui/widgets but IS a fomantic_qt Checkbox
-        row = fake_row('whisperwriter.ui.widgets.toggle', 'Toggle')
+        row = fake_row('whispernib.ui.widgets.toggle', 'Toggle')
         row.fomantic = 'fomantic_qt.checkbox.Checkbox'
         self.assertEqual(row.key(), 'fomantic_qt.checkbox.Checkbox')
         entry = self.harness_entry(['fomantic_qt.checkbox.Checkbox'], row='checkbox')
         self.assertEqual(gap.problems([row], [entry]), [])
         # control: the same row without the fomantic base class keeps the app's key
-        plain = fake_row('whisperwriter.ui.widgets.toggle', 'Toggle')
+        plain = fake_row('whispernib.ui.widgets.toggle', 'Toggle')
         self.assertEqual(plain.key(), 'widgets.Toggle')
 
     def test_the_live_walk_finds_the_fomantic_class_of_an_adapter(self):
@@ -255,7 +255,7 @@ class FomanticClaims(unittest.TestCase):
         from PySide6.QtWidgets import QApplication, QLabel, QWidget
         QApplication.instance() or QApplication([])
         base = type('Checkbox', (QWidget,), {'__module__': 'fomantic_qt.checkbox'})
-        adapter = type('Toggle', (base,), {'__module__': 'whisperwriter.ui.widgets.toggle'})
+        adapter = type('Toggle', (base,), {'__module__': 'whispernib.ui.widgets.toggle'})
         widgets = [adapter(), QLabel('y')]
         for widget in widgets:
             self.addCleanup(widget.deleteLater)
@@ -272,7 +272,7 @@ class FomanticClaims(unittest.TestCase):
                             for line in found), found)
 
     def test_a_harness_row_must_be_a_fomantic_widget(self):
-        for module, cls, key in (('whisperwriter.ui.widgets.buttons', 'Buttons', 'widgets.Buttons'),
+        for module, cls, key in (('whispernib.ui.widgets.buttons', 'Buttons', 'widgets.Buttons'),
                                  ('PySide6.QtWidgets', 'QLineEdit', 'QLineEdit')):
             found = gap.problems([fake_row(module, cls)], [self.harness_entry([key])])
             self.assertTrue(any(key in line and 'fomantic_qt' in line for line in found), (key, found))
@@ -283,7 +283,7 @@ class FomanticClaims(unittest.TestCase):
 
     def test_a_harness_row_mixing_both_libraries_is_reported(self):
         rows = [fake_row('fomantic_qt.button', 'Button'),
-                fake_row('whisperwriter.ui.widgets.buttons', 'Buttons')]
+                fake_row('whispernib.ui.widgets.buttons', 'Buttons')]
         entry = self.harness_entry(['fomantic_qt.button.Button', 'widgets.Buttons'])
         found = gap.problems(rows, [entry])
         self.assertTrue(any('widgets.Buttons' in line for line in found), found)

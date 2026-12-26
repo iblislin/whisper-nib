@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The mouse-cursor trace (#120, src/whisperwriter/cursor_trace.py, docs/debug-cursor-trace.md).
+The mouse-cursor trace (#120, src/whispernib/cursor_trace.py, docs/debug-cursor-trace.md).
 
 Offscreen Qt with a REAL pointer position (QCursor.setPos works on the offscreen platform) and
 real widgets, so what the trace writes is what a person's run would write; the Windows layer is a
@@ -45,9 +45,9 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import cursor_trace  # noqa: E402
-from whisperwriter.ui import app_window  # noqa: E402
-from whisperwriter.ui.cursor_trace_block import CursorTraceBlock  # noqa: E402
+from whispernib import cursor_trace  # noqa: E402
+from whispernib.ui import app_window  # noqa: E402
+from whispernib.ui.cursor_trace_block import CursorTraceBlock  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 from wait_support import assert_within  # noqa: E402
@@ -609,7 +609,7 @@ class SwitchesItselfOff(Base):
         self.assertFalse(cursor_trace.requested(['--trace-cursors', '--debug-trace']))
 
     def test_main_starts_the_trace_only_when_asked(self):
-        from whisperwriter import main
+        from whispernib import main
         tracer = mock.MagicMock(path='/x/cursor-trace.log')
         quits = []
         signal = types.SimpleNamespace(connect=quits.append)
@@ -624,14 +624,14 @@ class SwitchesItselfOff(Base):
         tracer.stop.assert_called_once_with('exit')
 
     def test_a_failure_to_start_never_stops_the_program(self):
-        from whisperwriter import main
+        from whispernib import main
         tracer = mock.MagicMock()
         tracer.start.side_effect = OSError('no')
         with mock.patch.object(cursor_trace, 'default', return_value=tracer):
             self.assertIsNone(main._start_cursor_trace_if_asked(types.SimpleNamespace(), ['--trace-cursor']))
 
     def test_main_is_wired_to_call_it_before_run(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as source:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as source:
             text = source.read()
         self.assertLess(text.index('_start_cursor_trace_if_asked(application)'),
                         text.index('application.run()'))
@@ -691,7 +691,7 @@ class PageSwitch(Base):
     def test_what_it_records_is_the_tooltip_of_the_switch_and_the_button(self):
         """#237: no paragraph between them; the words are a tooltip (a Fomantic popup)."""
         from PySide6.QtWidgets import QLabel
-        from whisperwriter.ui import cursor_trace_block as module
+        from whispernib.ui import cursor_trace_block as module
         block = self.page(self.tracer()).cursor_trace
         for widget in (block.toggle, block.open_button):
             self.assertIn('cursor-trace.log', widget.toolTip())
@@ -700,7 +700,7 @@ class PageSwitch(Base):
                          [], 'a paragraph of the note is still on the page')
 
     def test_a_refresh_creates_no_widget(self):
-        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        from whispernib.ui.widgets.widget_lists import all_widgets
         page = self.page(self.tracer())
         page.refresh()
         before = set(all_widgets())
@@ -714,7 +714,7 @@ class Wording(unittest.TestCase):
         from i18n_support import back_to_source, use_language
         use_language('zh_TW')
         self.addCleanup(back_to_source)
-        from whisperwriter.ui import cursor_trace_block as block
+        from whispernib.ui import cursor_trace_block as block
         self.assertEqual(block.tr(block.SWITCH), '記錄滑鼠游標（除錯用）')
         self.assertEqual(block.tr(block.OPEN_FOLDER), '打開記錄檔所在資料夾')
         note = block.tr(block.NOTE)

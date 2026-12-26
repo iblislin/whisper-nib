@@ -4,8 +4,8 @@
 #444: a text that sends somebody to a page of the program names a page that the window has, as the
 window shows it, in English and in zh-TW.
 
-Read: every source text and translation of translations/whisperwriter_zh_TW.ts, every string of
-src/whisperwriter/ that is not a docstring (a text may be untranslated), and the account service's
+Read: every source text and translation of translations/whispernib_zh_TW.ts, every string of
+src/whispernib/ that is not a docstring (a text may be untranslated), and the account service's
 strings and catalogue, which send people into the program too. A way to a setting is written
 "Settings › <page>" (「設定 › <頁>」), with the arrow of the guides.
 
@@ -24,12 +24,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import app_window, settings_window, status_page  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import app_window, settings_window, status_page  # noqa: E402
 
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 ACCOUNTS = os.path.join(REPO, 'server', 'accounts')
-TS = os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts')
+TS = os.path.join(REPO, 'translations', 'whispernib_zh_TW.ts')
 
 # "Settings > X", and the same in Chinese. Not "<Settings>" of a Task Scheduler file.
 EN_WAY = re.compile(r'(?<![<\w/])Settings\s*(>|›|→|»|->)\s*(.{0,40})', re.S)

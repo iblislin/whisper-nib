@@ -8,7 +8,7 @@ Make, unpack and describe the packed copy of a model file (#274, docs/packed-mod
     ~/venv/whisper-nib-314/bin/python tools/pack_model.py unpack MODEL.packed MODEL
     ~/venv/whisper-nib-314/bin/python tools/pack_model.py info MODEL.packed
 
-The format itself is src/whisperwriter/packed_model.py. This tool alone knows what is IN a model
+The format itself is src/whispernib/packed_model.py. This tool alone knows what is IN a model
 file: it finds the tensors of a whisper.cpp model (the older ggml `.bin`) or of a GGUF file, and
 decides where a chunk begins and how its bytes are arranged (`plan`):
 
@@ -32,7 +32,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import packed_model  # noqa: E402
+from whispernib import packed_model  # noqa: E402
 
 LEVEL = 3
 BEST = 'best'                   # --level best: each of these, and the smallest file is kept

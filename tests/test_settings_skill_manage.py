@@ -43,13 +43,13 @@ from PySide6.QtWidgets import QApplication, QDialog, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
-from whisperwriter import error_log, simulate, skill_export, skill_install  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.ui import setting_actions, skill_buttons  # noqa: E402
+from whispernib import error_log, simulate, skill_export, skill_install  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui import setting_actions, skill_buttons  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 BASE_URL = 'model_options.api.base_url'

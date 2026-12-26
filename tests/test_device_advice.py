@@ -46,10 +46,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_settings_widgets import patched_config  # noqa: E402
 from test_whispercpp_backend import FakeServerCase  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import app_paths, device_advice, device_check, engine_gate, main  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter.ui import settings_window as sw, status_page  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, device_advice, device_check, engine_gate, main  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib.ui import settings_window as sw, status_page  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 CHIP = 'Some Chip'
 INTEGRATED = {'device_lines': [f'ggml_vulkan: 0 = {CHIP} (driver) | uma: 1 | fp16: 1'], 'using': 'Vulkan0'}

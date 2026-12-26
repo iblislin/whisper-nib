@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275 step 3: the Chinese words of a user's texts (whisperwriter.text_words), and what they do to the
+#275 step 3: the Chinese words of a user's texts (whispernib.text_words), and what they do to the
 personal dictionary.
 
 The dictionary, the frequencies and every sentence are made up.
@@ -22,10 +22,10 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import lexicon as lx  # noqa: E402
-from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter import text_words as tw  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
+from whispernib import text_words as tw  # noqa: E402
 
 DAY = 86400.0
 NOW = 1000 * DAY

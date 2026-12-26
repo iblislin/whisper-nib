@@ -58,7 +58,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 # The feeder (a fake PortAudio thread with a device ring buffer) lives in src/ since rc.8: the
 # `--replay` debug flag drives the application with the same one.
-from whisperwriter.replay_input import BLOCK, SAMPLE_RATE, Feed, make_input_stream  # noqa: E402
+from whispernib.replay_input import BLOCK, SAMPLE_RATE, Feed, make_input_stream  # noqa: E402
 
 GUI_TICK_MS = 16
 
@@ -180,10 +180,10 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
 
     `inject_overflow_at`: block indices on which the fake device reports `input_overflow`,
     as PortAudio would (a test of the overflow counting)."""
-    from whisperwriter import main
-    from whisperwriter import result_thread as rt
-    from whisperwriter.ui.rec_indicator import RecIndicator
-    from whisperwriter.utils import ConfigManager
+    from whispernib import main
+    from whispernib import result_thread as rt
+    from whispernib.ui.rec_indicator import RecIndicator
+    from whispernib.utils import ConfigManager
 
     app = app or QApplication.instance() or QApplication(sys.argv)
     if _audio_stats() is not None:
@@ -205,7 +205,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
 
     # The first dictation of a start: nothing that counts tokens is in memory yet, and both that count are
     # the real ones (#381). They are what held the window.
-    from whisperwriter import prompt_budget
+    from whispernib import prompt_budget
     getattr(prompt_budget, 'forget_tokenizers', lambda: None)()
     day_counts = main.daily_stats.DailyStats(os.path.join(recordings, 'daily-stats.json'))
 
@@ -345,7 +345,7 @@ def _audio_stats():
     """The module counting audio callback flags (rc.6 item 17); None where it does not exist,
     so the probe also runs against the rc.5 code."""
     try:
-        from whisperwriter import audio_stats
+        from whispernib import audio_stats
     except ImportError:
         return None
     return audio_stats

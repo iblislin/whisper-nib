@@ -26,7 +26,7 @@ import local_engine_bridge  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
 from fake_bare_backend import DETAILS, MODEL, BareBackend, refusal  # noqa: E402
 from tools import contract_check  # noqa: E402
-from whisperwriter import model_details  # noqa: E402
+from whispernib import model_details  # noqa: E402
 
 CASES = ('test_model_details_are_of_listed_models', 'test_a_word_list_up_to_its_limit_and_beyond',
          'test_a_field_the_model_does_not_take_changes_nothing', 'test_the_languages_and_no_other',

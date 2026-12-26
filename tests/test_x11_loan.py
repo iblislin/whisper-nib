@@ -30,11 +30,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import fake_x11_keys  # noqa: E402
 import x11_user  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_for  # noqa: E402
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
-from whisperwriter.input_simulation import (ClipboardNotKept, InputSimulator, PasteNotRead,  # noqa: E402
+from whispernib import input_simulation as sim_mod  # noqa: E402
+from whispernib import x11_clipboard, x11_loan  # noqa: E402
+from whispernib.input_simulation import (ClipboardNotKept, InputSimulator, PasteNotRead,  # noqa: E402
                                             PasteOvertaken)
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 OLD, NEW, NEXT = 'what the user had', '口述的文字 one', '口述的文字 two'
 LONG_S = 20             # a wait that ends by what it waits for, never by this

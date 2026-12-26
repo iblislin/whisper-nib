@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The cycle collector is held off by the widget lists (GUI thread), and may be by another thread, as the
-live preview's model load did until #272. All go through whisperwriter/gc_hold.py, which must never
+live preview's model load did until #272. All go through whispernib/gc_hold.py, which must never
 leave the collector off.
 
 Pinned here:
@@ -27,8 +27,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import gc_hold  # noqa: E402
-from whisperwriter.ui.widgets import widget_lists  # noqa: E402
+from whispernib import gc_hold  # noqa: E402
+from whispernib.ui.widgets import widget_lists  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 
 

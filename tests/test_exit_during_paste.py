@@ -54,8 +54,8 @@ PROGRAM = textwrap.dedent('''
     import numpy as np
     from PySide6.QtCore import QCoreApplication, QEvent, QTimer
     from fake_windows_clipboard import WORD, FakeWindows
-    from whisperwriter import input_simulation as sim, main, result_thread, sigterm, updater, win_clipboard, x11_loan
-    from whisperwriter.last_paste import LastPaste
+    from whispernib import input_simulation as sim, main, result_thread, sigterm, updater, win_clipboard, x11_loan
+    from whispernib.last_paste import LastPaste
     system, during, way, window, reads_after, end_after, old, new = sys.argv[1:]
     said = lambda *words: print(*words, flush=True)
     key_is_out = threading.Event()

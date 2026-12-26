@@ -28,10 +28,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import engine_gate, input_simulation, main, result_thread  # noqa: E402
-from whisperwriter.input_simulation import WaylandRoute, WindowsRoute, X11Route  # noqa: E402
-from whisperwriter.last_paste import LastPaste  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whispernib import engine_gate, input_simulation, main, result_thread  # noqa: E402
+from whispernib.input_simulation import WaylandRoute, WindowsRoute, X11Route  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
 
 A, B, C = '0xA', '0xB', '0xC'       # windows
 WITHIN_S = 20
@@ -432,7 +432,7 @@ class TheCorrectionWindowFromTheTray(Case):
         self.assertEqual(self.from_the_tray(), A)
 
     def test_a_session_under_way(self):
-        from whisperwriter.continuous_session import OfSession, SessionBuffer
+        from whispernib.continuous_session import OfSession, SessionBuffer
         self.sim.target_window_id = B
         self.app.on_transcription_complete(OfSession(SessionBuffer(A), 'a segment'))
         self.assertEqual(self.from_the_tray(), A)
@@ -487,7 +487,7 @@ class OtherPastesMeanwhile(Case):
 
     def test_a_correction(self):
         go_on = self.recording_in(B)
-        from whisperwriter.correction_paste import paste_correction
+        from whispernib.correction_paste import paste_correction
         paste_correction(self.sim, 'corrected', A, None, False, lambda *said: None)
         self.assertEqual(self.sim.target_window_id, B, 'the window of the newest recording')
         go_on.set()
@@ -498,7 +498,7 @@ class OtherPastesMeanwhile(Case):
         self.dictate('one', A)
         self.until_pasted(1)
         self.front = B
-        from whisperwriter.correction_paste import paste_correction
+        from whispernib.correction_paste import paste_correction
         paste_correction(self.sim, 'corrected', None, None, False, lambda *said: None)
         self.assertEqual(self.pasted[-1], (B, 'corrected'))
 

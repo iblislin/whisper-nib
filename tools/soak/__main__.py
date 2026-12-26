@@ -68,8 +68,8 @@ def run_one(suite, name, rounds, repeats, verbose=False, where=False):
         from PySide6.QtWidgets import QApplication
         app = QApplication(sys.argv[:1])
         if suite == 'window':
-            from whisperwriter import i18n
-            from whisperwriter.ui import theme
+            from whispernib import i18n
+            from whispernib.ui import theme
             import window
             i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
             theme.apply_theme(app)

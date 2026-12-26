@@ -48,11 +48,11 @@ for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
 try:
     import PySide6  # noqa: F401
 except ImportError:
-    _i18n = types.ModuleType('whisperwriter.i18n')
+    _i18n = types.ModuleType('whispernib.i18n')
     _i18n.translate = lambda context, text, disambiguation=None, n=-1: text
     _i18n.QT_TRANSLATE_NOOP = lambda context, text: text
     _i18n.current_language = lambda: 'en'
-    sys.modules['whisperwriter.i18n'] = _i18n
+    sys.modules['whispernib.i18n'] = _i18n
 
 from tests import test_accounts as base  # noqa: E402  (skips itself when the dependencies are missing)
 from tests import test_accounts_app_sign_in as signin  # noqa: E402
@@ -65,7 +65,7 @@ if not MISSING:
     from gateway import app as gateway_app
     from gateway import backends
     from gateway import config as gateway_config
-    from whisperwriter import app_sign_in, credentials, server_version
+    from whispernib import app_sign_in, credentials, server_version
 
 API = base.PUBLIC + '/v1'               # same origin as the account service (decision 1)
 DEVICE = 'DESKTOP-01'

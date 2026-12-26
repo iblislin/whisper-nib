@@ -7,7 +7,7 @@ press keys on the screen that the tests run on. The real one is tested on a disp
 One deletion stands in the events as one call, `deleted(count)`: the program does not start xdotool for it, but the
 tests write a deletion down that way.
 """
-from whisperwriter import x11_keys
+from whispernib import x11_keys
 
 
 def deleted(count):

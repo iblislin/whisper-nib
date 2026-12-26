@@ -34,14 +34,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter.ui.widgets.inputs import Dropdown  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib.ui.widgets.inputs import Dropdown  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, option_labels  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
-from whisperwriter.ui import label_place, rec_indicator  # noqa: E402
-from whisperwriter.ui.label_style import BAR, STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui import label_place, rec_indicator  # noqa: E402
+from whispernib.ui.label_style import BAR, STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 PATH = 'misc.status_position'
 SCREEN = QRect(0, 0, 1920, 1080)        # a fake 1920 x 1080 screen, nothing reserved
@@ -74,7 +74,7 @@ class TheSetting(unittest.TestCase):
     def test_a_new_key_with_a_default_needs_no_schema_step(self):
         # rc.8 added the key while version 4 was current, without a step of its own: a
         # version-4 file without it upgrades without gaining it, and the default fills it in
-        from whisperwriter import config_upgrade
+        from whispernib import config_upgrade
         config = {'schema_version': 4, 'misc': {}}
         config_upgrade.upgrade(config)
         self.assertEqual(config, {'misc': {}})
@@ -177,7 +177,7 @@ class TheLabel(unittest.TestCase):
 
     def test_the_default_reads_the_setting(self):
         from test_settings_widgets import patched_config
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         patched_config(self, **{PATH: 'right'})
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
@@ -187,7 +187,7 @@ class TheLabel(unittest.TestCase):
         self.assertEqual(badge.position(), 'bottom')
 
     def test_without_a_loaded_configuration_it_is_the_top(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         with mock.patch.object(ConfigManager, '_instance', None):
             self.assertEqual(RecIndicator().position(), 'top')
 
@@ -333,7 +333,7 @@ class CustomPlace(unittest.TestCase):
         # `misc.status_place` is not a setting yet (#254 T4): the source asks for it all the same
         stored = {('misc', 'status_place'): {'x': .31, 'y': .77},
                   ('misc', 'status_position'): 'custom'}
-        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value',
+        with mock.patch('whispernib.utils.ConfigManager.get_config_value',
                         side_effect=lambda *keys: stored.get(keys)):
             self.assertEqual(RecIndicator._configured_place(), {'x': .31, 'y': .77})
             badge = RecIndicator()

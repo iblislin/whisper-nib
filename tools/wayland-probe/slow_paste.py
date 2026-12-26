@@ -28,7 +28,7 @@ LIMIT_S = 20
 
 
 def kde_key():
-    from whisperwriter.wayland.wire import Client, string, uint
+    from whispernib.wayland.wire import Client, string, uint
     client = Client()
     fake = client.bind('org_kde_kwin_fake_input', 4)
     client.send(fake, 0, string('probe') + string('test'))
@@ -59,7 +59,7 @@ def plug_a_keyboard_in():
     """A headless sway has no keyboard, so no window gets the focus. The client whose keyboard it is."""
     sys.path.insert(0, str(HERE / 'nested'))
     from fake_input import KEYBOARDS, KEYMAP
-    from whisperwriter.wayland.wire import Client, uint
+    from whispernib.wayland.wire import Client, uint
     client = Client()
     seat, manager = client.bind('wl_seat', 1), client.bind(KEYBOARDS, 1)
     keyboard = client.new_id()
@@ -134,8 +134,8 @@ def main():
     parser.add_argument('--manager', action='store_true')
     options = parser.parse_args()
     sys.path.insert(0, options.src)
-    from whisperwriter import input_simulation
-    from whisperwriter.utils import ConfigManager
+    from whispernib import input_simulation
+    from whispernib.utils import ConfigManager
     lines, reported = [], []
     ConfigManager.get_config_value = classmethod(
         lambda cls, *keys: {'input_method': 'clipboard'}.get(keys[-1], 0))

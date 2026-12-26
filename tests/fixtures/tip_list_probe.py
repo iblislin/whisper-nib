@@ -38,9 +38,9 @@ from wait_support import wait_for  # noqa: E402
 from fomantic_qt.list import List  # noqa: E402
 from fomantic_qt.popup import Popup  # noqa: E402
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import settings_window, theme  # noqa: E402
-from whisperwriter.ui.widgets.tip_body import ParagraphBlock  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import settings_window, theme  # noqa: E402
+from whispernib.ui.widgets.tip_body import ParagraphBlock  # noqa: E402
 
 theme.apply_theme(app)
 

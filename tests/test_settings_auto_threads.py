@@ -26,11 +26,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models, cpu_threads  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter.cpu_threads import Facts  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models, cpu_threads  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib.cpu_threads import Facts  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from test_model_overrides import Case  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 

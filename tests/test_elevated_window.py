@@ -26,7 +26,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from whisperwriter import elevated_window  # noqa: E402
+from whispernib import elevated_window  # noqa: E402
 
 OWN_PID = 4000
 ACCESS_DENIED = 5
@@ -126,7 +126,7 @@ class AProgramRunAsAdministrator(Case):
         def fail():
             raise WinError(ACCESS_DENIED)
         self.windows.own_elevated = fail
-        with self.assertLogs('whisperwriter.elevated_window', 'WARNING'):
+        with self.assertLogs('whispernib.elevated_window', 'WARNING'):
             self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.assertEqual(len(self.notices), 1)
 
@@ -180,7 +180,7 @@ class AccessDeniedCountsAsElevated(Case):
     """A non-elevated process may not open what runs above it: that is the case to tell."""
 
     def test_the_process_cannot_be_opened(self):
-        with self.assertLogs('whisperwriter.elevated_window', 'INFO') as logged:
+        with self.assertLogs('whispernib.elevated_window', 'INFO') as logged:
             self.bring(100, FakeProcess(None, open_error=ACCESS_DENIED), window_class='ThunderRT6FormDC')
         self.assertEqual(len(self.notices), 1)
         title, message = self.notices[0]

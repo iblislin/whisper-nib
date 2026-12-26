@@ -28,10 +28,10 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 
 from unittest import mock  # noqa: E402
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import diagnostics as dg  # noqa: E402
-from whisperwriter.credentials import Backend  # noqa: E402
-from whisperwriter.config_models import Environment  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import diagnostics as dg  # noqa: E402
+from whispernib.credentials import Backend  # noqa: E402
+from whispernib.config_models import Environment  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-7f3a9c-do-not-print'
 OUTSIDER = 'OUTSIDER-VALUE-91b2'
@@ -107,7 +107,7 @@ class Precedence(unittest.TestCase):
     def setUp(self):
         # The credential cache is per process: a key an earlier module stored (test_window_
         # lifecycle, test_mode_segments) would otherwise win over this test's config (#48).
-        from whisperwriter import credentials
+        from whispernib import credentials
         credentials.reset_cache()
         self.addCleanup(credentials.reset_cache)
 
@@ -189,12 +189,12 @@ class Precedence(unittest.TestCase):
     def test_the_threads_in_use_and_where_they_come_from(self):
         label = 'whisper.cpp 執行緒數'
         cfg = config()
-        with mock.patch('whisperwriter.cpu_threads.automatic', return_value=6):
+        with mock.patch('whispernib.cpu_threads.automatic', return_value=6):
             self.assertEqual(dg.precedence(sections(cfg=cfg), label), ('6', '自動'))
         # (#435: over what the computer has, the page says what whisper-server gets)
         for stored, used in ((4, '4'), (32, '20')):
             cfg['model_options']['whispercpp']['threads'] = stored
-            with mock.patch('whisperwriter.cpu_threads.known_limit', return_value=20):
+            with mock.patch('whispernib.cpu_threads.known_limit', return_value=20):
                 self.assertEqual(dg.precedence(sections(cfg=cfg), label),
                                  (used, '設定檔 model_options.whispercpp.threads'))
         cfg['model_options']['whispercpp']['extra_args'] = '-t 2'
@@ -249,7 +249,7 @@ class OtherSections(unittest.TestCase):
 
 
 def schema_sections(file_version, read_only=False, pending=(), program=3):
-    from whisperwriter.utils import UpgradeState
+    from whispernib.utils import UpgradeState
     state = UpgradeState(file_version, program, read_only, list(pending))
     return dg.collect(config(), environ(), Environment('linux', frozenset()), RUNTIME,
                       frozen=False, schema=state)
@@ -289,7 +289,7 @@ class ConfigurationSchema(unittest.TestCase):
         self.assertTrue(there.endswith('config.yaml.v1.2001-12-31.bak'), there)
 
     def test_pending_choices_say_where_to_review_them(self):
-        from whisperwriter.config_upgrade import Option, Question
+        from whispernib.config_upgrade import Option, Question
         question = Question('v4.x', 't', 'e', (Option('a', 'A'), Option('b', 'B')), 'a')
         self.assertEqual(self.rows(1, pending=[question])['狀態'],
                          '已用建議的答案升級；請開啟設定檢視這些選擇')
@@ -308,7 +308,7 @@ class ConfigurationSchema(unittest.TestCase):
         self.assertNotIn(dg.SCHEMA_SECTION, [title for title, _ in sections()])
 
     def test_the_live_collector_reads_the_config_manager(self):
-        from whisperwriter.utils import ConfigManager, UpgradeState
+        from whispernib.utils import ConfigManager, UpgradeState
         state = UpgradeState(99, 3, True, [])
         with mock.patch.object(ConfigManager, 'get_upgrade_state', return_value=state):
             found = dg.collect_current(config(), RUNTIME)

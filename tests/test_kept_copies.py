@@ -24,10 +24,10 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 from test_transcripts_view import APP, Case  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import error_log, simulate  # noqa: E402
-from whisperwriter.transcripts import unsaved_copies  # noqa: E402
-from whisperwriter.transcripts.store import TranscriptStore  # noqa: E402
-from whisperwriter.ui import kept_copies  # noqa: E402
+from whispernib import error_log, simulate  # noqa: E402
+from whispernib.transcripts import unsaved_copies  # noqa: E402
+from whispernib.transcripts.store import TranscriptStore  # noqa: E402
+from whispernib.ui import kept_copies  # noqa: E402
 
 zh_tw_module(globals())
 TEXT = 'ONLY IN THE COPY'

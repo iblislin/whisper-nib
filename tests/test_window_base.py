@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import window_base as wb  # noqa: E402
+from whispernib.ui import window_base as wb  # noqa: E402
 
 
 class Em(unittest.TestCase):

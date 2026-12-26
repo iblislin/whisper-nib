@@ -32,10 +32,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import test_model_use as base  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import app_paths, error_log, main  # noqa: E402
-from whisperwriter import model_delete, model_use, models, simulate, unused_models  # noqa: E402
-from whisperwriter import update_ui, updater  # noqa: E402
-from whisperwriter.ui import model_list, status_page  # noqa: E402
+from whispernib import app_paths, error_log, main  # noqa: E402
+from whispernib import model_delete, model_use, models, simulate, unused_models  # noqa: E402
+from whispernib import update_ui, updater  # noqa: E402
+from whispernib.ui import model_list, status_page  # noqa: E402
 
 R4, R6, R6_PREVIEW, R7 = base.R4, base.R6, base.R6_PREVIEW, base.R7
 

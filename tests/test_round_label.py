@@ -40,12 +40,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui import motion, rec_indicator, round_label, tokens, transcript_box  # noqa: E402
-from whisperwriter.ui.label_style import (  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui import motion, rec_indicator, round_label, tokens, transcript_box  # noqa: E402
+from whispernib.ui.label_style import (  # noqa: E402
     BAR, SPECTRUM_BANDS, STYLES, LabelStyle, style_named)
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.voice_ripples import LIFE_S  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.voice_ripples import LIFE_S  # noqa: E402
 
 ROUND = ('ring', 'round', 'wavy')
 LONG = '已刪除 12 個字，但貼上失敗；修正後的文字在剪貼簿，請按 Ctrl+V。' * 3
@@ -1115,7 +1115,7 @@ class Raised(CarvedLogo):
         self.assertGreater(shaded, 100, 'control: there is a shadow')
 
     def test_the_settings_pictures_show_the_same_logo(self):
-        from whisperwriter.ui.style_cards import PaintedLabel
+        from whispernib.ui.style_cards import PaintedLabel
         label = PaintedLabel(STYLES['ring'], lambda: 0.0, True)
         self.addCleanup(label.deleteLater)
         label._screen_for_label = lambda: self.screen

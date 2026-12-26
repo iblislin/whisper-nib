@@ -42,13 +42,13 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.form_state import set_error_state  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui.widgets.waveform import Waveform  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.ui.widgets.form_state import set_error_state  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets.waveform import Waveform  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
 
 
 def blend(top, bottom='#FFFFFF'):

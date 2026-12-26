@@ -28,10 +28,10 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whispernib.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 
 
 class Inputs(unittest.TestCase):

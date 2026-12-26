@@ -32,8 +32,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.toggle import InkColumn, InkOverhang, InkRoom, Toggle  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.toggle import InkColumn, InkOverhang, InkRoom, Toggle  # noqa: E402
 
 SCALES = ('1.0', '1.25', '1.5')
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'toggle_ink_probe.py')

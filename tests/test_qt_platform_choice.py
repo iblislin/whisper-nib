@@ -7,7 +7,7 @@ With Qt's own Wayland plugin the REC label takes the keyboard focus when it open
 keeps it off (measured in tools/gnome-test on GNOME 51: Tool and SplashScreen windows are focused,
 ToolTip and Popup are not shown at all without a parent window), so the first dictation was judged
 `own-window` and not pasted. packaging/linux/AppRun chose XWayland for the AppImage; a source
-install (bin/whispernib, `python -m whisperwriter`) did not, until the program chose it itself.
+install (bin/whispernib, `python -m whispernib`) did not, until the program chose it itself.
 """
 import os
 import sys
@@ -19,8 +19,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import diagnostics  # noqa: E402
-from whisperwriter.wayland import session  # noqa: E402
+from whispernib import diagnostics  # noqa: E402
+from whispernib.wayland import session  # noqa: E402
 
 WAYLAND = {'XDG_SESSION_TYPE': 'wayland', 'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}
 
@@ -77,7 +77,7 @@ class TheProgramChoosesBeforeQt(unittest.TestCase):
     """The program's entry block makes the choice before anything creates a QApplication."""
 
     def test_the_main_block_calls_it_first(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as file:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as file:
             tree = ast.parse(file.read())
         block = next(node for node in tree.body if isinstance(node, ast.If)
                      and ast.unparse(node.test) == "__name__ == '__main__'")

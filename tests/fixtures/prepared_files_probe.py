@@ -19,8 +19,8 @@ import sys
 
 
 def make(folder):
-    from whisperwriter import personal_dictionary
-    from whisperwriter.transcripts import session_audio, store as tstore
+    from whispernib import personal_dictionary
+    from whispernib.transcripts import session_audio, store as tstore
     words = os.path.join(folder, 'words')
     os.makedirs(words)
     with open(os.path.join(words, 'corrections.jsonl'), 'w', encoding='utf-8') as f:

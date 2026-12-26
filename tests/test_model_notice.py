@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #78: the one-time notice 「有新的模型 whisper-turbo-zhtw r7.1［下載］［稍後］」 for a user whose model
-is an older round of the catalogue (src/whisperwriter/model_notice.py, update_ui.ask_new_model,
+is an older round of the catalogue (src/whispernib/model_notice.py, update_ui.ask_new_model,
 main._offer_new_model).
 
 - who gets it: the whisper.cpp model in use is a catalogue model of an older round, the newest
@@ -40,9 +40,9 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import model_notice  # noqa: E402
-from whisperwriter import models  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import model_notice  # noqa: E402
+from whispernib import models  # noqa: E402
 
 R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
@@ -280,7 +280,7 @@ class Dialog(unittest.TestCase):
     """update_ui.new_model_modal / ask_new_model: the question the notice asks."""
 
     def modal(self):
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         modal = update_ui.new_model_modal(models.NEWEST)
         self.addCleanup(modal.deleteLater)
         return modal
@@ -297,8 +297,8 @@ class Dialog(unittest.TestCase):
         self.assertTrue(label.openExternalLinks())
 
     def test_the_download_answer_is_true_and_every_other_way_out_is_false(self):
-        from whisperwriter import update_ui
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib import update_ui
+        from whispernib.ui.widgets.modal import Modal
         for result, expected in ((Modal.Accepted, True), (Modal.Rejected, False)):
             with self.subTest(result=result), mock.patch.object(Modal, 'exec', return_value=result):
                 self.assertIs(update_ui.ask_new_model(models.NEWEST), expected)
@@ -309,7 +309,7 @@ class Offer(unittest.TestCase):
     the recommended download; nothing is switched."""
 
     def setUp(self):
-        from whisperwriter import main
+        from whispernib import main
         self.main = main
         self.window = mock.Mock(name='window')
         self.controller = mock.Mock(name='controller')
@@ -346,7 +346,7 @@ class Offer(unittest.TestCase):
         return self.answer
 
     def offer(self, host=None):
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         with mock.patch.object(update_ui, 'ask_new_model', self.ask):
             self.main._offer_new_model(host or self.host)
 
@@ -383,7 +383,7 @@ class Offer(unittest.TestCase):
     def test_a_question_that_raises_was_still_recorded(self):
         def boom(rnd, parent=None):
             raise RuntimeError('dialog broke')
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         with mock.patch.object(update_ui, 'ask_new_model', boom), self.assertRaises(RuntimeError):
             self.main._offer_new_model(self.host)
         self.assertEqual(self.calls, [('dismiss', 'r7.1')])

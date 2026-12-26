@@ -1,7 +1,7 @@
-# Behavioural specification: `src/whisperwriter/key_listener.py`
+# Behavioural specification: `src/whispernib/key_listener.py`
 
-Module names in this document are relative to the `whisperwriter` package since #18 (the
-module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
+Module names in this document are relative to the `whispernib` package since #18 (the
+module `x` is `whispernib.x`, and tests patch `whispernib.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). It describes what the
 module must do, in our own words, so a new implementation can be written without reading the
@@ -394,7 +394,7 @@ Qt must marshal to the GUI thread themselves.
 
 ## 9. Consumers and how they use the transitions (for orientation; not part of this module)
 
-- `src/whisperwriter/main.py` constructs `KeyListener()`, registers `on_activation` / `on_deactivation` /
+- `src/whispernib/main.py` constructs `KeyListener()`, registers `on_activation` / `on_deactivation` /
   `last_paste.on_activity`, reads `active_backend.reports_activity`, starts it from the main
   window's `startListening` signal and after each non-continuous dictation, and stops it on exit.
   Recording-mode semantics live there: a chord activation starts a recording when none is running;
@@ -402,11 +402,11 @@ Qt must marshal to the GUI thread themselves.
   `voice_activity_detection` and `hold_to_record`; a chord deactivation stops the recording only in
   `hold_to_record`. `main.py` also ignores an activation within a short grace window of the
   previous one (pedal bounce).
-- `src/whisperwriter/key_capture.py`: `parse_key_names`, `KeyCode` (names and order), `InputEvent`,
+- `src/whispernib/key_capture.py`: `parse_key_names`, `KeyCode` (names and order), `InputEvent`,
   `capture_hook`, `key_chord.pressed_keys` / `.chords` (§5.7).
-- `src/whisperwriter/config_models.py`: `parse_key_names` (validation of `activation_key`), `KeyCode` names.
-- `src/whisperwriter/last_paste.py`: `KeyCode` members (e.g. `MOUSE_LEFT`) in activity events.
-- `src/whisperwriter/ui/settings_widgets.py`: `KeyCode[...]` by name for the Qt-key fallback capture.
+- `src/whispernib/config_models.py`: `parse_key_names` (validation of `activation_key`), `KeyCode` names.
+- `src/whispernib/last_paste.py`: `KeyCode` members (e.g. `MOUSE_LEFT`) in activity events.
+- `src/whispernib/ui/settings_widgets.py`: `KeyCode[...]` by name for the Qt-key fallback capture.
 - Tests that reach in today: `tests/test_replace_paste.py` (drives `PynputBackend` private
   `_on_keyboard_press` etc. and sets `key_map` directly), `tests/test_settings_widgets.py`,
   `tests/test_config_models.py`, `tests/test_licensing.py` (lists this file as upstream-derived;

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#106: the diff between the recognised text and the correction (whisperwriter/text_diff.py).
+#106: the diff between the recognised text and the correction (whispernib/text_diff.py).
 Pure text, no Qt. A range is (start, end) in characters, end excluded.
 
 Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_text_diff
@@ -17,7 +17,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import text_diff  # noqa: E402
+from whispernib import text_diff  # noqa: E402
 
 
 def pieces(text, ranges):

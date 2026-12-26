@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The live preview made by whisper-server (#208, src/whisperwriter/whisper_stream_wcpp.py).
+The live preview made by whisper-server (#208, src/whispernib/whisper_stream_wcpp.py).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whisper_stream_wcpp
 
@@ -28,12 +28,12 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from fake_whisper_server import FakeStream  # noqa: E402
-from whisperwriter import main, models, transcription  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import streaming_partials  # noqa: E402
-from whisperwriter import whisper_stream_wcpp as wsw  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter import whispercpp_preview as wp  # noqa: E402
+from whispernib import main, models, transcription  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import streaming_partials  # noqa: E402
+from whispernib import whisper_stream_wcpp as wsw  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_preview as wp  # noqa: E402
 
 FRAME = 480
 C, P = FakeStream.COMMITTED, FakeStream.PROVISIONAL

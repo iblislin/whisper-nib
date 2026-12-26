@@ -12,7 +12,7 @@ import time
 from PySide6.QtWidgets import QApplication
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
-from whisperwriter.ui import correction_panel  # noqa: E402
+from whispernib.ui import correction_panel  # noqa: E402
 
 LIMIT_S = 20
 

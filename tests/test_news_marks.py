@@ -20,8 +20,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QObject, Signal  # noqa: E402
 
 from test_apply_bar import Base  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 UPDATES = 'updates'
 MODELS = 'model_options'
@@ -133,7 +133,7 @@ class AppWindowNews(Base):
 
     def setUp(self):
         super().setUp()
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         self.app = AppWindow()
         self.addCleanup(self.dispose, self.app)
         self.controller = FakeController()
@@ -164,7 +164,7 @@ class AppWindowNews(Base):
         self.assertIsNone(self.mark(UPDATES))
 
     def test_no_updater_no_dot(self):
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         window.set_update_controller(None, 'not a frozen build')

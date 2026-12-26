@@ -35,9 +35,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import app_paths, decode_log, line_files, record_delete, training_exclusion  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.evalset import score, store  # noqa: E402
+from whispernib import app_paths, decode_log, line_files, record_delete, training_exclusion  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.evalset import score, store  # noqa: E402
 
 SESSION = '20261201-100000-000'
 A = '20261201-100000-001.wav'       # the one that is deleted
@@ -479,7 +479,7 @@ class TheNoteOfAnOpenDeletion(Folder):
 
     def label(self, wav, ts):
         """A label of the correction window with this time."""
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         with mock.patch.object(cpn, 'utc_ts', lambda: ts):
             cpn.record_edit(wav, TEXT if wav == A else 'x', '改過的')
 
@@ -518,7 +518,7 @@ class TheNoteOfAnOpenDeletion(Folder):
         self.assertNotIn(note, self.tree())
 
     def test_a_recording_that_the_user_worked_on_since_is_kept(self):
-        from whisperwriter.ui import correction_panel as cpn
+        from whispernib.ui import correction_panel as cpn
         work = {'a correction': lambda: cpn.record_edit(A, TEXT, '改過的'),
                 'verified': lambda: cpn.record_verified(A, TEXT),
                 'used again': lambda: cpn.record_weak(A, TEXT),
@@ -829,7 +829,7 @@ class TheNoteOfAnOpenDeletion(Folder):
                 with self.subTest(name, how=how):
                     note, real, looks = self.open_deletion(), builtins.open, []
                     if name.startswith('corr'):
-                        from whisperwriter.ui import correction_panel as cpn
+                        from whispernib.ui import correction_panel as cpn
                         (cpn.record_edit if name == 'corrections.jsonl' else
                          lambda wav, text, _new: cpn.record_weak(wav, text))(A, TEXT, '改過的')
                     elif name != 'index.tsv':
@@ -1170,7 +1170,7 @@ class AToolThatMakesDrafts(Folder):
     ENGINE = '''
 import os, sys, types
 sys.path.insert(0, {src!r})
-from whisperwriter import record_delete
+from whispernib import record_delete
 class WhisperModel:
     def __init__(self, *_args, **_more):
         pass

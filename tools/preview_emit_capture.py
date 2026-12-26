@@ -41,7 +41,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import whisper_stream  # noqa: E402
-from whisperwriter import audio_clip  # noqa: E402
+from whispernib import audio_clip  # noqa: E402
 
 FRAME = whisper_stream.SAMPLE_RATE * 30 // 1000
 
@@ -103,7 +103,7 @@ def capture(engine, audio, mode, latency, cut_after):
     cutter, pending, session, outstanding = None, [], '', 0
     if mode == 'continuous':
         import webrtcvad
-        from whisperwriter import result_thread as rt
+        from whispernib import result_thread as rt
         cutter = rt._SegmentCutter(
             webrtcvad.Vad(rt.VAD_AGGRESSIVENESS), whisper_stream.SAMPLE_RATE,
             silence_frames=900 // rt.FRAME_MS,
@@ -178,9 +178,9 @@ def capture_app(args, audio):
     event has the time at which it really came. Returns (events, the server's times)."""
     import time
     import yaml
-    from whisperwriter import transcription, whisper_stream_wcpp, whispercpp_backend
-    from whisperwriter.preview_text import PreviewText
-    from whisperwriter.utils import ConfigManager
+    from whispernib import transcription, whisper_stream_wcpp, whispercpp_backend
+    from whispernib.preview_text import PreviewText
+    from whispernib.utils import ConfigManager
     ConfigManager._instance = manager = ConfigManager()
     manager.schema = manager.load_config_schema()
     manager.config = manager.load_default_config()

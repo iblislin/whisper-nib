@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The in-app updater (src/whisperwriter/updater.py, src/whisperwriter/update_ui.py) and its CI steps (packaging/windows/ci.py).
+The in-app updater (src/whispernib/updater.py, src/whispernib/update_ui.py) and its CI steps (packaging/windows/ci.py).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_updater
 
@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True
 
 from updater_support import FullDisk, end_controller, worker_ends  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import updater  # noqa: E402
 
 
 def read_repo_file(*parts):
@@ -77,7 +77,7 @@ class Versions(unittest.TestCase):
     def test_the_models_release_tags_are_never_an_app_release(self):
         # #42: the new models release must be skipped by every updater, on both channels; the
         # regex is the one 0.2.0 ships, so this is also what installed 0.2.0 does
-        from whisperwriter import models
+        from whispernib import models
         for tag in (models.MODELS_TAG, models.LEGACY_MODELS_TAG, 'models-whisper-turbo-zhtw-r3.2'):
             for channel in ('stable', 'beta'):
                 with self.subTest(tag=tag, channel=channel):
@@ -1036,8 +1036,8 @@ class Availability(unittest.TestCase):
     def from_env(self, token):
         install, internal = self.make_bundle(token)
         logged = []
-        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
-                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
+        with mock.patch('whispernib.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whispernib.app_paths.install_dir', return_value=install):
             upd, reason = updater.from_environment(log=logged.append, frozen=True)
             state = updater.token_state(frozen=True)
         return upd, reason, logged, state
@@ -1103,8 +1103,8 @@ class Availability(unittest.TestCase):
         os.remove(os.path.join(internal, 'build-info.json'))
         os.remove(os.path.join(install, 'models', 'variant.txt'))
         logged = []
-        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
-                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
+        with mock.patch('whispernib.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whispernib.app_paths.install_dir', return_value=install):
             client, reason = updater.client_from_environment(log=logged.append, frozen=True)
         self.assertIsNotNone(client)
         self.assertEqual(reason, 'enabled')
@@ -1113,8 +1113,8 @@ class Availability(unittest.TestCase):
     def test_the_model_client_works_without_a_token_in_a_frozen_build(self):
         install, internal = self.make_bundle(None)
         logged = []
-        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
-                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
+        with mock.patch('whispernib.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whispernib.app_paths.install_dir', return_value=install):
             client, reason = updater.client_from_environment(log=logged.append, frozen=True)
         self.assertIsNotNone(client)
         self.assertEqual(reason, 'enabled')
@@ -1136,8 +1136,8 @@ class Availability(unittest.TestCase):
         # frozen has no updater, and the model client of that very run exists.
         install, internal = self.make_bundle(None)
         logged = []
-        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
-                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
+        with mock.patch('whispernib.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whispernib.app_paths.install_dir', return_value=install):
             self.assertEqual(updater.from_environment(log=logged.append, frozen=False),
                              (None, 'not a frozen build'))
             self.assertIsNotNone(updater.client_from_environment(log=logged.append,
@@ -1450,7 +1450,7 @@ class InstallAndExit(unittest.TestCase):
     def test_a_real_process_ends_when_its_disk_is_full_once_msiexec_runs(self):
         """The real end (hard_exit) and a real file that takes no byte; only msiexec is a fake."""
         code = ('import os, sys, types\n'
-                'from whisperwriter import updater\n'
+                'from whispernib import updater\n'
                 'def popen(argv, creationflags, **kw):\n'
                 '    sys.stdout = sys.stderr = open("/dev/full", "w", buffering=1)\n'
                 '    return types.SimpleNamespace(pid=9)\n'
@@ -1475,7 +1475,7 @@ class InstallAndExit(unittest.TestCase):
         sums = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
         with open(sums, 'w') as f:
             f.write(f'{hashlib.sha256(b"msi bytes").hexdigest()}  WhisperNib-0.2.3-app.msi\n')
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         argv = [updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', '0.2.3',
                 '--report', os.path.join(self.tmp.name, 'r.json')]
         with mock.patch.object(app_paths, 'log_dir', return_value=self.logs), \
@@ -1491,7 +1491,7 @@ class InstallAndExit(unittest.TestCase):
             f.write(b'msi bytes')
         sums = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
         report = os.path.join(self.tmp.name, 'r.json')
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with mock.patch.object(app_paths, 'log_dir', return_value=self.logs):
             with open(sums, 'w') as f:
                 f.write(f'{"0" * 64}  WhisperNib-0.2.3-app.msi\n')
@@ -1512,7 +1512,7 @@ class InstallAndExit(unittest.TestCase):
             self.assertEqual(json.load(f)['version'], '0.2.3')
 
     def test_headless_flag_never_claims_the_lock(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.assertFalse(single_instance.guarded([updater.CLI_INSTALL_FLAG, MSI]))
 
 
@@ -1703,7 +1703,7 @@ class WhoStartsItAgain(unittest.TestCase):
         self.assertEqual(self.starts, [1625])
 
     def test_from_source_nothing_is_started(self):
-        with mock.patch('whisperwriter.run_as_admin.start_again') as start:
+        with mock.patch('whispernib.run_as_admin.start_again') as start:
             os.makedirs(self.dest)
             updater.write_pending(self.dest, '0.2.2', '0.2.1', MSI, MSI_LOG)
             self.assertFalse(updater.start_after_no_install(self.dest, 1618))
@@ -1981,7 +1981,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
     new name flipped on."""
 
     def setUp(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.local = self.tmp.name
@@ -2001,7 +2001,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
         return path
 
     def test_with_equal_names_it_is_one_folder(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         with mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', app_paths.LEGACY_APP_DIR_NAME):
             self.assertEqual(updater.updates_dirs(self.env), [self.old])
             self.assertEqual(updater.updates_dir(self.env), self.old)
@@ -2041,7 +2041,7 @@ class UpdatesFoldersAcrossTheRename(unittest.TestCase):
     def test_the_controller_reports_a_result_from_either_folder(self):
         os.makedirs(self.new)
         self.write(self.old, '0.2.1', 100)
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         with mock.patch.object(updater, 'updates_dirs', return_value=[self.new, self.old]), \
                 mock.patch.object(updater, 'updates_dir', return_value=self.new):
             notes = []
@@ -2168,7 +2168,7 @@ class Controller(unittest.TestCase):
 
     def make(self, upd=True, auto_check=True):
         from PySide6.QtWidgets import QMenu
-        from whisperwriter import update_ui
+        from whispernib import update_ui
         self.notes = []
         self.quits = []
         self.tmp = tempfile.TemporaryDirectory()
@@ -2237,7 +2237,7 @@ class Controller(unittest.TestCase):
     def test_declining_downloads_nothing(self):
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch('whispernib.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
             self.assertEqual(ctl.state, 'asking')
             ctl.decline()
@@ -2283,9 +2283,9 @@ class Controller(unittest.TestCase):
         order = []
         ctl.prepare_exit = lambda: order.append('release')
         ctl.on_check_finished(self.update(), None, False)
-        from whisperwriter import app_paths
-        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
-                mock.patch('whisperwriter.updater.launch_installer',
+        from whispernib import app_paths
+        with mock.patch('whispernib.updater.installer_present', return_value=True), \
+                mock.patch('whispernib.updater.launch_installer',
                            side_effect=lambda argv, popen=None, **kw: order.append(argv) or SimpleNamespace(pid=9)), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
@@ -2304,9 +2304,9 @@ class Controller(unittest.TestCase):
         ended = []
         ctl.exit_now = ended.append
         ctl.on_check_finished(self.update(), None, False)
-        from whisperwriter import app_paths
-        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
-                mock.patch('whisperwriter.updater.launch_installer', return_value=SimpleNamespace(pid=9)), \
+        from whispernib import app_paths
+        with mock.patch('whispernib.updater.installer_present', return_value=True), \
+                mock.patch('whispernib.updater.launch_installer', return_value=SimpleNamespace(pid=9)), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
@@ -2319,8 +2319,8 @@ class Controller(unittest.TestCase):
         released = []
         ctl.prepare_exit = lambda: released.append(1)
         ctl.on_check_finished(self.update(), None, False)
-        from whisperwriter import app_paths
-        with mock.patch('whisperwriter.updater.installer_present', return_value=False), \
+        from whispernib import app_paths
+        with mock.patch('whispernib.updater.installer_present', return_value=False), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
@@ -2332,12 +2332,12 @@ class Controller(unittest.TestCase):
     def test_a_failed_launch_after_the_release_says_why_and_quits(self):
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        from whisperwriter import app_paths
-        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
-                mock.patch('whisperwriter.updater.launch_installer', side_effect=OSError('refused')), \
+        from whispernib import app_paths
+        with mock.patch('whispernib.updater.installer_present', return_value=True), \
+                mock.patch('whispernib.updater.launch_installer', side_effect=OSError('refused')), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
-                mock.patch('whisperwriter.update_toast.Notice.clear', side_effect=OSError('full')), \
-                mock.patch('whisperwriter.update_ui.Modal.message') as message, \
+                mock.patch('whispernib.update_toast.Notice.clear', side_effect=OSError('full')), \
+                mock.patch('whispernib.update_ui.Modal.message') as message, \
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: self.quits, 'the program to quit')
@@ -2369,7 +2369,7 @@ class Controller(unittest.TestCase):
         ctl.quit_app = quit_app or (lambda: did.append('quit'))
         ctl.on_check_finished(self.update(), None, False)
         self.notes.clear()
-        from whisperwriter import app_paths, update_ui
+        from whispernib import app_paths, update_ui
         log = FullDisk(since)
         with mock.patch.object(updater, 'installer_present', return_value=True), \
                 mock.patch.object(updater, 'launch_installer', started), \
@@ -2515,12 +2515,12 @@ class Controller(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_schema_default_on(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         schema = config_models.ui_schema()
         self.assertIs(schema['updates']['auto_check']['value'], True)
 
     def test_schema_channel_defaults_to_stable(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         channel = config_models.ui_schema()['updates']['channel']
         self.assertEqual(channel['value'], 'stable')
         self.assertEqual(channel['type'], 'str')
@@ -2534,10 +2534,10 @@ class Wiring(unittest.TestCase):
         # Two options: a Semantic button group (ui-design.md: fewer than 4 options).
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
-        from whisperwriter import app_paths
-        from whisperwriter.ui.widgets.buttons import ButtonGroup
-        from whisperwriter.ui.settings_window import SettingsWindow
-        from whisperwriter.utils import ConfigManager
+        from whispernib import app_paths
+        from whispernib.ui.widgets.buttons import ButtonGroup
+        from whispernib.ui.settings_window import SettingsWindow
+        from whispernib.utils import ConfigManager
         for patch in (mock.patch.object(ConfigManager, '_instance', None),
                       mock.patch.dict(app_paths._configured)):
             patch.start()
@@ -2555,8 +2555,8 @@ class Wiring(unittest.TestCase):
         # #90: it used to leave the real ConfigManager singleton (misc.playful_status_text on)
         # for every later module of the shard, which made a bare RecIndicator pick random
         # Transcribing phrases and test_rec_indicator_session fail on their widths
-        from whisperwriter import app_paths
-        from whisperwriter.utils import ConfigManager
+        from whispernib import app_paths
+        from whispernib.utils import ConfigManager
         name = 'test_settings_window_offers_the_channel_as_a_button_group'
         with mock.patch.object(ConfigManager, '_instance', None), \
                 mock.patch.dict(app_paths._configured):
@@ -2568,7 +2568,7 @@ class Wiring(unittest.TestCase):
             self.assertEqual(app_paths._configured, folders)
 
     def test_main_passes_the_configured_channel(self):
-        from whisperwriter import main
+        from whispernib import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         host.notify = host.exit_app = lambda *a: None
         seen = {}
@@ -2577,22 +2577,22 @@ class Wiring(unittest.TestCase):
             seen['channel'] = channel
             return None, 'update token absent'
         for configured in ('beta', 'stable', None):
-            with mock.patch('whisperwriter.app_paths.is_frozen', return_value=True), \
-                    mock.patch('whisperwriter.updater.from_environment', side_effect=fake_env), \
+            with mock.patch('whispernib.app_paths.is_frozen', return_value=True), \
+                    mock.patch('whispernib.updater.from_environment', side_effect=fake_env), \
                     mock.patch.object(main.ConfigManager, 'get_config_value', return_value=configured), \
-                    mock.patch('whisperwriter.update_ui.UpdateController.__init__', return_value=None):
+                    mock.patch('whispernib.update_ui.UpdateController.__init__', return_value=None):
                 host.setup_updater()
             self.assertEqual(seen['channel'], configured)
 
     def test_main_lets_the_updater_hold_the_activation_key(self):
         # #355: without this the last look before the restart cannot keep a dictation out
-        from whisperwriter import main
+        from whispernib import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         host.notify = host.exit_app = lambda *a: None
-        with mock.patch('whisperwriter.app_paths.is_frozen', return_value=True), \
-                mock.patch('whisperwriter.updater.from_environment', return_value=(None, 'x')), \
+        with mock.patch('whispernib.app_paths.is_frozen', return_value=True), \
+                mock.patch('whispernib.updater.from_environment', return_value=(None, 'x')), \
                 mock.patch.object(main.ConfigManager, 'get_config_value', return_value=None), \
-                mock.patch('whisperwriter.update_ui.UpdateController.__init__',
+                mock.patch('whispernib.update_ui.UpdateController.__init__',
                            return_value=None) as init:
             host.setup_updater()
         self.assertEqual(init.call_args.kwargs['hold_dictations'], host.hold_dictations)
@@ -2602,13 +2602,13 @@ class Wiring(unittest.TestCase):
             spec = f.read()
         self.assertIn("os.environ['WW_BUILD_INFO']", spec)
         self.assertNotIn('WW_UPDATE_TOKEN_FILE', spec)
-        self.assertIn("'whisperwriter.updater'", spec)
-        self.assertIn("'whisperwriter.update_ui'", spec)
+        self.assertIn("'whispernib.updater'", spec)
+        self.assertIn("'whispernib.update_ui'", spec)
 
     def test_source_run_has_no_updater(self):
-        from whisperwriter import main
+        from whispernib import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
-        with mock.patch('whisperwriter.app_paths.is_frozen', return_value=False):
+        with mock.patch('whispernib.app_paths.is_frozen', return_value=False):
             host.setup_updater()
         self.assertIsNone(host.update_controller)
 

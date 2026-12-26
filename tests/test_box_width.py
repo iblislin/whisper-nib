@@ -37,15 +37,15 @@ from test_label_scale import SCREENS, TASKBAR, Screen  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import setting_actions  # noqa: E402
-from whisperwriter.ui.label_scale import label_scale  # noqa: E402
-from whisperwriter.ui.transcript_box import wrap_lines  # noqa: E402
-from whisperwriter.ui.label_style import BAR, STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import (  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import setting_actions  # noqa: E402
+from whispernib.ui.label_scale import label_scale  # noqa: E402
+from whispernib.ui.transcript_box import wrap_lines  # noqa: E402
+from whispernib.ui.label_style import BAR, STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import (  # noqa: E402
     BASE_FONT_PT, FONT_SCALE, RecIndicator, transcript_font,
 )
-from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
+from whispernib.ui.transcript_box import TranscriptBox  # noqa: E402
 
 LINUX = ENVIRONMENTS['linux (all tools)']
 SHORT = '今天天氣很好'
@@ -296,7 +296,7 @@ class TheSettingIsRead(Label):
                 self.assertEqual(self.box.width(), self.limit(self.SIZE, value))
 
     def test_the_default_reads_the_setting(self):
-        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value',
+        with mock.patch('whispernib.utils.ConfigManager.get_config_value',
                         side_effect=lambda section, key: 30 if key == 'transcript_box_width' else None):
             self.assertEqual(RecIndicator._configured_box_width(), 30)
             badge = RecIndicator(position_source=lambda: 'top', playful_source=lambda: False,

@@ -8,7 +8,7 @@
 # THE SWITCH. false: the package is still src/whisperwriter. tools/rename_package.py writes true, and from then on
 # tests/test_old_names.py fails for every "whisperwriter" that is not listed here. The test compares the switch with
 # the folders that are there, so it cannot be forgotten.
-renamed = false
+renamed = true
 
 # [[stays]]: `match` is a regular expression that holds the old name and what is around it on ONE line. An
 # occurrence inside a match stays. `pins` are lines of files, word for word, that installations depend on: the test

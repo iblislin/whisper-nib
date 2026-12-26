@@ -24,8 +24,8 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 class Loader(unittest.TestCase):
@@ -119,7 +119,7 @@ class Migration(Loader):
         overlay = os.path.join(self.tmp, 'profiles', 'p.yaml')
         with open(overlay, 'w', encoding='utf-8') as f:
             yaml.safe_dump({'misc': {'hide_status_window': True}}, f)
-        with mock.patch.object(sys.modules['whisperwriter.utils'], 'PROFILES_DIR',
+        with mock.patch.object(sys.modules['whispernib.utils'], 'PROFILES_DIR',
                                os.path.join(self.tmp, 'profiles')), \
                 mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'p'}):
             cm = self.load({})
@@ -132,7 +132,7 @@ class MainWiring(unittest.TestCase):
 
     def setUp(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-        from whisperwriter import main
+        from whispernib import main
         self.main = main
         self.host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         self.host.rec_indicator = None
@@ -173,7 +173,7 @@ class MainWiring(unittest.TestCase):
 
 class Deletion(unittest.TestCase):
     def test_the_status_window_module_is_gone(self):
-        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'status_window.py')))
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'src', 'whispernib', 'ui', 'status_window.py')))
 
     def test_nothing_imports_it(self):
         out = subprocess.run(['git', '-C', REPO, 'ls-files'], capture_output=True, text=True,

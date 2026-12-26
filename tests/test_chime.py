@@ -41,8 +41,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import audio_player  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import audio_player  # noqa: E402
 import make_chime  # noqa: E402
 
 CHIME = os.path.join(REPO, 'assets', 'chime.wav')
@@ -111,7 +111,7 @@ class TheFile(unittest.TestCase):
 
     def test_nothing_imports_the_third_party_audioplayer_any_more(self):
         for name in ('main.py', 'audio_player.py'):
-            with open(os.path.join(REPO, 'src', 'whisperwriter', name), encoding='utf-8') as f:
+            with open(os.path.join(REPO, 'src', 'whispernib', name), encoding='utf-8') as f:
                 text = f.read()
             self.assertNotIn('from audioplayer', text)
             self.assertNotIn('import audioplayer', text)
@@ -238,7 +238,7 @@ class OnCompletion(unittest.TestCase):
     """main.WhisperWriterApp.on_transcription_complete plays it when the setting is on."""
 
     def setUp(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         self.ConfigManager = ConfigManager
         self.settings = {('misc', 'noise_on_completion'): False,
                          ('recording_options', 'recording_mode'): 'press_to_toggle'}
@@ -252,7 +252,7 @@ class OnCompletion(unittest.TestCase):
         self.addCleanup(printer.stop)
 
     def finish(self, host):
-        from whisperwriter import main
+        from whispernib import main
         main.WhisperWriterApp.on_transcription_complete(host, 'text')
 
     def test_it_plays_when_the_setting_is_on_and_not_when_it_is_off(self):
@@ -273,8 +273,8 @@ class OnCompletion(unittest.TestCase):
         self.assertEqual(host.chime.play.call_args, mock.call())
 
     def test_the_app_builds_the_chime_and_shows_its_one_notice_through_notify(self):
-        from whisperwriter import main
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        from whispernib import main
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             text = f.read()
         self.assertIn('self.chime = Chime(', text)
         self.assertIn('self.chime.failed.connect(', text)
@@ -283,7 +283,7 @@ class OnCompletion(unittest.TestCase):
 
 class SelftestReport(unittest.TestCase):
     def test_the_selftest_reports_the_sound_file_it_found(self):
-        from whisperwriter import selftest
+        from whispernib import selftest
         report = {}
         selftest.add_chime(report)
         self.assertTrue(report['chime_found'])
@@ -310,7 +310,7 @@ class SelftestReport(unittest.TestCase):
 
 # -- the setting and its 「試聽」 button ---------------------------------------------------------
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 
 
@@ -329,7 +329,7 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(len(buttons), 1)
         self.assertEqual(buttons[0].text(), '試聽')
         self.assertIsNotNone(buttons[0].icon_rect())             # Phosphor `play`
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('noise_on_completion', f.read())
         # the button sits right of the switch in the field's row (a wide window: at the minimum
         # width a button that does not fit wraps under the control, #56)
@@ -382,7 +382,7 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(setting.field.hint(), '')
 
     def test_the_translation_has_the_button_text(self):
-        from whisperwriter import i18n
+        from whispernib import i18n
         self.assertEqual(i18n.translate('setting_actions', 'Preview'), '試聽')
 
 

@@ -16,7 +16,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
 import taught_row_measure as trm  # noqa: E402
 from test_taught_row import CEDICT, Hates  # noqa: E402
 

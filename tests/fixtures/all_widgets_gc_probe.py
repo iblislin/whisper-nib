@@ -53,10 +53,10 @@ RAW_MEASURED = ('2026-12-14, PySide6 6.12, Python 3.14: margins 0, 25 and 100 cr
                 '200 and 2000 survived 5/5; the combo boxes\' popup frames are top-level and of '
                 'a class not yet wrapped')
 if walk == 'theme':
-    from whisperwriter.ui.widgets.theme_helpers import install_theme_helpers
+    from whispernib.ui.widgets.theme_helpers import install_theme_helpers
     run_walk = lambda: install_theme_helpers(app)  # noqa: E731
 else:
-    from whisperwriter.ui.widgets.widget_lists import top_level_widgets
+    from whispernib.ui.widgets.widget_lists import top_level_widgets
     run_walk = {'top_level_widgets': lambda: top_level_widgets(app),
                 'raw_top_level_widgets': lambda: app.topLevelWidgets()}[walk]
 

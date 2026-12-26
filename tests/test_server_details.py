@@ -34,11 +34,11 @@ import fake_bare_backend  # noqa: E402
 import fake_keyring  # noqa: E402
 from fake_bare_backend import KEY, MODEL, BareBackend  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import bounded_http  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import model_details as md  # noqa: E402
-from whisperwriter import server_details as sd  # noqa: E402
-from whisperwriter import server_version as sv  # noqa: E402
+from whispernib import bounded_http  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import model_details as md  # noqa: E402
+from whispernib import server_details as sd  # noqa: E402
+from whispernib import server_version as sv  # noqa: E402
 
 ROUTE = '/v1/capabilities'
 BARE = md.from_answer({'model_details': [fake_bare_backend.DETAILS]}, MODEL)

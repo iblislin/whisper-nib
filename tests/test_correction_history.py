@@ -29,9 +29,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 
 PATH = ('correction_popup', 'history_length')
@@ -97,7 +97,7 @@ class TheSetting(unittest.TestCase):
         self.assertIn('text only', text)
 
     def test_the_zh_tw_title_is_the_agreed_one(self):
-        from whisperwriter.i18n import translate
+        from whispernib.i18n import translate
         self.assertEqual(translate('config:correction_popup.history_length',
                                    'Entries in the list'), '清單顯示筆數')
 

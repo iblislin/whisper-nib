@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275: the character n-gram of the candidate list: the reader (whisperwriter.char_ngram), the builder
+#275: the character n-gram of the candidate list: the reader (whispernib.char_ngram), the builder
 (tools/build_char_ngram.py) and `homophone_candidates.NgramRanker`.
 
 `ARPA` is a trigram of 20 units written for these tests; every expected number is added up by hand
@@ -28,8 +28,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import char_ngram  # noqa: E402
-from whisperwriter import homophone_candidates as hc  # noqa: E402
+from whispernib import char_ngram  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
 import build_char_ngram  # noqa: E402
 
 ARPA = """\

@@ -37,11 +37,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths, config_models, config_upgrade  # noqa: E402
-from whisperwriter import diagnostics as dg  # noqa: E402
-from whisperwriter import shipped_files  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, config_models, config_upgrade  # noqa: E402
+from whispernib import diagnostics as dg  # noqa: E402
+from whispernib import shipped_files  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 WINDOWS_SERVER = 'whisper.cpp/whisper-server.exe'
 LINUX_SERVER = 'whisper.cpp/whisper-server'
@@ -425,7 +425,7 @@ class ShareThatDoesNotAnswer(Case):
 
         for target, value in (('os.path.exists', stuck(real_exists)),
                               ('os.path.isfile', stuck(real_isfile)),
-                              ('whisperwriter.shipped_files.PROBE_WAIT_S', 0.2)):
+                              ('whispernib.shipped_files.PROBE_WAIT_S', 0.2)):
             patcher = mock.patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -493,7 +493,7 @@ class NoShippedFile(Case):
         return SimpleNamespace(notify=mock.Mock(), _shutting_down=False)
 
     def test_a_missing_server_gives_one_notification(self):
-        from whisperwriter import main
+        from whispernib import main
         self.start()
         host = self.host()
         main._notify_engine_failure(host, OSError('cannot start'))
@@ -505,7 +505,7 @@ class NoShippedFile(Case):
         self.assertTrue(callable(on_click))
 
     def test_another_engine_failure_keeps_its_own_words(self):
-        from whisperwriter import main
+        from whispernib import main
         self.start(server=self.server())
         host = self.host()
         main._notify_engine_failure(host, OSError('boom'))
@@ -612,7 +612,7 @@ class BuiltFromSource(Case):
             self.assertIsNone(shipped_files.built('server_path'))
 
     def test_without_a_build_the_two_ways_are_told(self):
-        from whisperwriter import main
+        from whispernib import main
         for server in (LINUX_SERVER, None):
             with self.subTest(server=server):
                 self.start(server=LINUX_SERVER, vad=VAD)
@@ -643,7 +643,7 @@ class AppImage(Case):
 
 class Button(Case):
     def page(self):
-        from whisperwriter.ui import app_window
+        from whispernib.ui import app_window
         page = app_window.DiagnosticsPage(
             error_log_source=lambda: mock.MagicMock(entries=lambda: []), dev_mode=False,
             cursor_tracer=mock.MagicMock(active=False))
@@ -674,7 +674,7 @@ class Button(Case):
         self.assertTrue(button.isHidden())
 
     def test_the_window_forwards_the_pages_signal(self):
-        from whisperwriter.ui import app_window
+        from whispernib.ui import app_window
         self.start()
         window = app_window.AppWindow()
         self.addCleanup(window.deleteLater)
@@ -686,8 +686,8 @@ class Button(Case):
 
 class Wiring(unittest.TestCase):
     def test_main_repairs_before_the_engine_and_rebuilds_after_the_button(self):
-        from whisperwriter import main
-        from whisperwriter.ui import app_window
+        from whispernib import main
+        from whispernib.ui import app_window
         init = inspect.getsource(main.WhisperWriterApp.__init__)
         self.assertLess(init.index('shipped_files.repair'), init.index('initialize_components'))
         whole = inspect.getsource(main.WhisperWriterApp)

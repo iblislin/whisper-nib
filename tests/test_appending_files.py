@@ -5,7 +5,7 @@
 that file or the reason why it needs none. A new one that is not listed fails: a file that only
 grows is how whisperwriter.log got as large as it liked.
 
-Found by reading the syntax tree of src/whisperwriter: open() / .open() with a mode holding 'a',
+Found by reading the syntax tree of src/whispernib: open() / .open() with a mode holding 'a',
 os.O_APPEND, a FileHandler of logging, RotatingTextLog, and line_files.append.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_appending_files
@@ -20,7 +20,7 @@ import re
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter')
+PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 
 WITH_RECORDINGS = 'rows of the recordings; a row goes when its recording is pruned or deleted'
 USERS_OWN = "the user's own labels and choices, written by hand actions; never thrown away"

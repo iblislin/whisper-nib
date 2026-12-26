@@ -124,7 +124,7 @@ class WhatCounts(Files):
     NAMES = sc.Names(classes={'LabelledProgress': {'Mixin', 'Progress'}, 'Panel': {'QWidget'}, 'Progress': {'BoxWidget'},
                               'BoxWidget': {'QWidget'}, 'Route': {'Route', 'object'}},
                      library={'Progress', 'BoxWidget'}, defined={'edit'}, qt={'viewport', 'pressed'},
-                     modules={'whisperwriter'})
+                     modules={'whispernib'})
 
     def wanted(self, rule, message):
         return sc.wanted(rule, message, self.NAMES)
@@ -155,7 +155,7 @@ class WhatCounts(Files):
         self.assertFalse(self.wanted('reportAttributeAccessIssue',
                                      '"WinDLL" is not a known attribute of module "ctypes"'))
         self.assertTrue(self.wanted('reportAttributeAccessIssue',
-                                    '"clip" is not a known attribute of module "whisperwriter.utils"'))
+                                    '"clip" is not a known attribute of module "whispernib.utils"'))
 
     def test_a_method_that_answers_something_else(self):
         def override(base, why='Return type mismatch: base method returns type "QStyle"'):

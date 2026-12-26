@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QApplication
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import correction_ipc  # noqa: E402
+from whispernib import correction_ipc  # noqa: E402
 
 HOST_ID = 'legacy-ipc-test-host'
 

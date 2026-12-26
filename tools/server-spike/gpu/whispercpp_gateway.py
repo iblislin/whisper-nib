@@ -10,7 +10,7 @@ Run inside the gateway image, which has the `gateway` package:
 
 `WhisperCppBackend` is what the gateway would need for candidate (b); it is not part of the product.
 The request fields are the ones the app sends its own local whisper-server
-(src/whisperwriter/whispercpp_backend.py, build_request_fields).
+(src/whispernib/whispercpp_backend.py, build_request_fields).
 """
 import logging
 import os

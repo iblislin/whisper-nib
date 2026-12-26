@@ -34,12 +34,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
-from whisperwriter import error_log, simulate, skill_export  # noqa: E402
-from whisperwriter.ui import setting_actions  # noqa: E402
+from whispernib import error_log, simulate, skill_export  # noqa: E402
+from whispernib.ui import setting_actions  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 BASE_URL = 'model_options.api.base_url'
@@ -100,7 +100,7 @@ class OnTheApiPage(Case):
         # the declaration is the field's metadata; control: the metadata is there
         # #112 added two more actions after it: the first is the one beside the control
         self.assertEqual(self.window.settings[BASE_URL].meta.get('action')[0], 'download_server_skill')
-        source = open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'),
+        source = open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'),
                       encoding='utf-8').read()
         self.assertNotIn('download_server_skill', source)
 

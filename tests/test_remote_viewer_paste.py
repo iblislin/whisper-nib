@@ -21,9 +21,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fake_windows_clipboard import WORD  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
-from whisperwriter import error_log, input_simulation  # noqa: E402
-from whisperwriter.input_simulation import ClipboardNotKept, Key, PasteNotRead, ReplaceRequest  # noqa: E402
-from whisperwriter.win_clipboard import CF_UNICODETEXT, encode  # noqa: E402
+from whispernib import error_log, input_simulation  # noqa: E402
+from whispernib.input_simulation import ClipboardNotKept, Key, PasteNotRead, ReplaceRequest  # noqa: E402
+from whispernib.win_clipboard import CF_UNICODETEXT, encode  # noqa: E402
 
 VIEWER = 6
 RTF, DIB = 0xC001, 8

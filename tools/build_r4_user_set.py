@@ -8,7 +8,7 @@
 __doc__ = """Build the round-4 user training set: the user's own labelled clips as a manifest.
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
-as src/whisperwriter/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
+as src/whispernib/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
 the reference from ``corrected_normalized`` when the row has it (tools/normalize_labels.py) and
 from ``corrected`` otherwise (never ``draft``: the draft is the old model's output),
 normalises it exactly like rounds 3.1/3.2 did on the remote GPU machine, and writes one JSONL row per clip:
@@ -32,10 +32,10 @@ written, possibly empty), never into ``user_set.jsonl``, whose readers reject an
 
 Excluded, each counted:
   * clips the user excluded from training in the correction window (#186,
-    whisperwriter.training_exclusion), whatever their label (``excluded_by_user``); a kept
+    whispernib.training_exclusion), whatever their label (``excluded_by_user``); a kept
     clip of a continuous session whose context may be such a clip's text gets ``"context": ""``
     (``context_dropped_for_exclusion``);
-  * clips in the eval set (whisperwriter.evalset.store.eval_wavs(rec_dir, strict=True)); the
+  * clips in the eval set (whispernib.evalset.store.eval_wavs(rec_dir, strict=True)); the
     written set is then asserted disjoint from it;
   * clips whose wav is missing from recordings/labeled/ or whose header cannot be read;
   * clips longer than --max-seconds (Whisper sees 30 s; a longer clip would be trained
@@ -75,10 +75,10 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-from whisperwriter import audio_clip  # noqa: E402
-from whisperwriter import label_rules  # noqa: E402
-from whisperwriter import training_exclusion  # noqa: E402
-from whisperwriter.evalset import store  # noqa: E402
+from whispernib import audio_clip  # noqa: E402
+from whispernib import label_rules  # noqa: E402
+from whispernib import training_exclusion  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
 
 DEFAULT_OUT_DIR = os.path.expanduser('~/.local/share/whisper-r4')
 MANIFEST_NAME = 'user_set.jsonl'

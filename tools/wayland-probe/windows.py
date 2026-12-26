@@ -14,7 +14,7 @@ label opens at the top centre of the screen and repaints 30 times a second:
   qt       a QWidget with the flags of RecIndicator, on Qt's own platform
   x11      no second Qt platform: Qt paints a QImage, and this process shows it in an
            override-redirect X11 window of its own through python-xlib
-  layer    the same QImage on a wlr-layer-shell surface through whisperwriter.wayland.wire
+  layer    the same QImage on a wlr-layer-shell surface through whispernib.wayland.wire
   process  the QWidget in a second process that runs on xcb, driven by lines on its stdin
 
 --popup S opens, S seconds after the start, a second window as the correction window does (frameless
@@ -152,7 +152,7 @@ class LayerLabel(ImageLabel):
 
     def start(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-        from whisperwriter.wayland.wire import Client, read_uint, string, uint
+        from whispernib.wayland.wire import Client, read_uint, string, uint
         self.uint = uint
         self.client = client = Client()
         compositor = client.bind('wl_compositor', 4)

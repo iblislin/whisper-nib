@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The recording hotkey through the GlobalShortcuts portal (#49 step 8, whisperwriter/wayland/shortcut.py)
+The recording hotkey through the GlobalShortcuts portal (#49 step 8, whispernib/wayland/shortcut.py)
 against a fake portal: which chord goes which way on each desktop, "asked once, by the button", one
 press counted once, a key that repeats, a release that never comes, a portal that goes away; what
 the program does with a press; and that X11 and Windows get nothing of it.
@@ -32,12 +32,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import sleep_pump, wait_for  # noqa: E402
-from whisperwriter import key_listener, main  # noqa: E402
-from whisperwriter.key_listener import InputEvent, KeyCode  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
-from whisperwriter.wayland import shortcut  # noqa: E402
-from whisperwriter.wayland.portal import PortalError, Refused  # noqa: E402
-from whisperwriter.wayland.shortcut import (  # noqa: E402
+from whispernib import key_listener, main  # noqa: E402
+from whispernib.key_listener import InputEvent, KeyCode  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
+from whispernib.wayland import shortcut  # noqa: E402
+from whispernib.wayland.portal import PortalError, Refused  # noqa: E402
+from whispernib.wayland.shortcut import (  # noqa: E402
     ASKING, BOUND, KEY_CHANGED, LISTENER, LOST, NO_ENTRY, NO_KEY, NOT_ASKED, NOT_POSSIBLE, REFUSED,
     TAKEN, UNKNOWN_PROGRAM, UNSUPPORTED, ShortcutKeys, plan, trigger)
 
@@ -710,8 +710,8 @@ class Program(unittest.TestCase):
 
     def test_the_program_loads_nothing_of_it_at_import(self):
         # what an X11 session and Windows run: importing main must not bring the portal in
-        code = ('import sys, whisperwriter.main; print([m for m in sys.modules if m in '
-                "('jeepney', 'whisperwriter.wayland.shortcut', 'whisperwriter.desktop_entry')])")
+        code = ('import sys, whispernib.main; print([m for m in sys.modules if m in '
+                "('jeepney', 'whispernib.wayland.shortcut', 'whispernib.desktop_entry')])")
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                              env=dict(os.environ, PYTHONPATH=os.path.join(REPO, 'src')), timeout=120)
         self.assertEqual(out.stdout.strip().splitlines()[-1:], ['[]'], out.stderr[-500:])

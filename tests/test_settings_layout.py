@@ -25,16 +25,16 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from fomantic_qt.header import Header as FomanticHeader  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 LINUX = ENVIRONMENTS['linux (all tools)']
@@ -167,7 +167,7 @@ class SectionMechanism(unittest.TestCase):
         self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION,
                                   config_models.KEEPING_RECORDINGS, config_models.FEEDBACK,
                                   config_models.COMPATIBILITY, *config_models.LOCAL_SECTIONS})
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):
             self.assertNotIn(name, source)

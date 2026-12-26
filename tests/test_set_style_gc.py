@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'set_style_gc_probe.py')
 # Before the fix (2026-12-14, PySide6 6.12, Python 3.14), the probe's raw arms crashed at every

@@ -10,8 +10,8 @@ adds two fields to every row it changes, never touching the text a person wrote:
     normalized_rules       the rules version, e.g. "v1:keep_list_repair,fullwidth_comma,..."
 
 `corrected` stays exactly as it is. The readers that score or train on labels
-(tools/build_r4_user_set.py, whisperwriter.evalset.score) use the normalised text when the row has
-it. The rules are src/whisperwriter/label_rules.py: only FORMATTING (the pipeline's
+(tools/build_r4_user_set.py, whispernib.evalset.score) use the normalised text when the row has
+it. The rules are src/whispernib/label_rules.py: only FORMATTING (the pipeline's
 full-width comma, exclamation-to-period, collapse and CJK-Latin spacing steps) and the
 keep-list repair (a known OpenCC mis-conversion the human left in, 隻有 for 只有; a measure
 word such as 一隻有毛的貓 is skipped). No OpenCC conversion, no replacements.
@@ -37,8 +37,8 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
-from whisperwriter import label_rules  # noqa: E402
-from whisperwriter import training_exclusion  # noqa: E402
+from whispernib import label_rules  # noqa: E402
+from whispernib import training_exclusion  # noqa: E402
 
 EXAMPLES_PER_RULE = 3
 # (file relative to the recordings folder, the human field, the field written next to it)

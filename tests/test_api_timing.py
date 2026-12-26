@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-src/whisperwriter/api_timing.py (#47): the W3C `traceparent` the app sends with each dictation
+src/whispernib/api_timing.py (#47): the W3C `traceparent` the app sends with each dictation
 request to a self-hosted server, the parsing of the reply's `Server-Timing`, and the split of
 the app's own total into network / queue / decode.
 
@@ -20,7 +20,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import api_timing as at  # noqa: E402
+from whispernib import api_timing as at  # noqa: E402
 
 # W3C Trace Context, level 1: version "-" trace-id "-" parent-id "-" trace-flags, lower-case hex.
 TRACEPARENT = re.compile(r'^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$')

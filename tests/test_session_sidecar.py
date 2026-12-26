@@ -29,8 +29,8 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from recording_support import write_before_returning  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(16000, dtype=np.int16)
 SESSION_ID = re.compile(r'^\d{8}-\d{6}-\d{3}$')
@@ -152,7 +152,7 @@ class TranscribeWritesBoth(Env):
 
 # -- the continuous recorder hands the session over -----------------------------------------------
 
-from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
 from test_continuous_recording import (  # noqa: E402
     Base, Stream, key, wait_until)
 

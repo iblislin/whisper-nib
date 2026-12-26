@@ -38,12 +38,12 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import server_details  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter import whispercpp_backend as wb  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import server_details  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib import whispercpp_backend as wb  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 TABLE = os.path.join(REPO, 'tests', 'fixtures', 'backend_requests.json')
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7   # 0.2 s

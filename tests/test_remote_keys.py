@@ -1,12 +1,12 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The paste key through the RemoteDesktop portal (#49 steps 6-7, whisperwriter/wayland/remote_keys.py)
+The paste key through the RemoteDesktop portal (#49 steps 6-7, whispernib/wayland/remote_keys.py)
 against a fake portal: the permission states of docs/wayland-design.md section 6 (and
 `allowed_once`), the restore token, "never asked for during a dictation", one re-open with the token,
 and no key sent twice.
 
-The fake stands in for whisperwriter.wayland.portal.Portal, the class the code is given; portal.py
+The fake stands in for whispernib.wayland.portal.Portal, the class the code is given; portal.py
 itself is tested in test_portal.py.
 """
 import os
@@ -24,9 +24,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from wait_support import sleep_pump, wait_for  # noqa: E402
-from whisperwriter.wayland import remote_keys  # noqa: E402
-from whisperwriter.wayland.portal import PortalError, Refused  # noqa: E402
-from whisperwriter.wayland.remote_keys import (  # noqa: E402
+from whispernib.wayland import remote_keys  # noqa: E402
+from whispernib.wayland.portal import PortalError, Refused  # noqa: E402
+from whispernib.wayland.remote_keys import (  # noqa: E402
     ALLOWED, ALLOWED_ONCE, ASKING, NOT_ASKED, REFUSED, UNSUPPORTED, RemoteKeys)
 
 SHIFT_INSERT = [(42, 1), (110, 1), (110, 0), (42, 0)]
@@ -438,7 +438,7 @@ class Shared(unittest.TestCase):
                 keys = remote_keys.shared(environ)
                 self.assertIs(remote_keys.shared(environ), keys)
                 self.assertEqual(keys.keep_open, keep_open)
-                from whisperwriter import app_paths
+                from whispernib import app_paths
                 self.assertEqual(os.path.dirname(keys.path), app_paths.user_data_dir(environ))
 
 

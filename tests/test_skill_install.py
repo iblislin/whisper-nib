@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #112, #128: installing the server setup skill into Claude Code's skills folder, telling what is
-installed, updating it and removing it (src/whisperwriter/skill_install.py).
+installed, updating it and removing it (src/whispernib/skill_install.py).
 
 What is pinned: the target folder follows CLAUDE_CONFIG_DIR (else ~/.claude, which here is the
 sandbox's HOME, never the user's); a fresh install writes exactly the zip's files with SKILL.md
@@ -36,7 +36,7 @@ import sandboxed  # noqa: E402,F401
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import simulate, skill_export, skill_install  # noqa: E402
+from whispernib import simulate, skill_export, skill_install  # noqa: E402
 
 MANIFEST = skill_install.MANIFEST_NAME
 NOW = datetime.datetime(2026, 12, 16, 15, 30, 12)

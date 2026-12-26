@@ -83,7 +83,7 @@ class TheScanFindsWhatItShould(unittest.TestCase):
     def test_each_shape_of_raw_call_is_found(self):
         source = '\n'.join([
             'theme.apply_theme(app)',                               # 1
-            'from whisperwriter.ui.theme import apply_theme',
+            'from whispernib.ui.theme import apply_theme',
             'apply_theme(app)',                                     # 3
             'self.theme.configure_fomantic(app, font)',             # 4
             'import fomantic_qt',
