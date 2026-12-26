@@ -380,7 +380,7 @@ class Coalescing(IndicatorCase):
         self.assertFalse(self.badge._level_timer.isActive())
         self.badge.updateStatus('recording')
         self.assertTrue(self.badge._level_timer.isActive())
-        self.assertGreaterEqual(self.badge._level_timer.interval(), 1000 // 30)
+        self.assertLessEqual(self.badge._level_timer.rate(), 31)
         self.badge.updateStatus('transcribing')
         self.assertTrue(self.badge._level_timer.isActive())
         self.badge.updateStatus('idle')

@@ -11,8 +11,12 @@ records through sounddevice, so playback uses the same library, and the file is 
 
 Threads: sounddevice calls `_callback` on PortAudio's own thread. The callback only reads
 the immutable PCM bytes and moves one integer frame counter forward; everything Qt (signals,
-state) happens on the GUI thread, from a QTimer that polls that counter. So the player never
+state) happens on the GUI thread, from a timer that polls that counter. So the player never
 emits a signal from a foreign thread.
+
+The counter moves by whole blocks (tens of milliseconds), and a playhead that follows it would jump.
+While it plays, `positionChanged` gives the place inside the block, by the time since the device
+asked for it.
 
 The output stream is made by `stream_factory(samplerate, channels, callback)`, which must
 return an object with start(), stop() and close() and later call
@@ -20,15 +24,15 @@ return an object with start(), stop() and close() and later call
 bytes. The default opens a sounddevice.RawOutputStream; tests pass a fake.
 """
 import os
+import time
 
 import numpy as np
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import audio_clip
+from whisperwriter.ui.widgets.screen_beat import ScreenBeat
 
 SAMPLE_WIDTH = 2        # int16, as result_thread.py records
-# How often the GUI learns the play position: ~30 updates a second keeps the playhead smooth.
-TICK_MS = 33
 
 
 def open_output_stream(samplerate, channels, callback):
@@ -58,7 +62,7 @@ class AudioPlayer(QObject):
     stateChanged = Signal(int)
     errorOccurred = Signal(str)
 
-    def __init__(self, parent=None, stream_factory=None, tick_ms=TICK_MS):
+    def __init__(self, parent=None, stream_factory=None):
         super().__init__(parent)
         self.stream_factory = stream_factory or open_output_stream
         self._source = None
@@ -72,8 +76,11 @@ class AudioPlayer(QObject):
         self._stream = None
         self._state = self.StoppedState
         self._error = ''
-        self._timer = QTimer(self)
-        self._timer.setInterval(tick_ms)
+        # (the first frame of the newest block, when the device asked for it): one tuple, so that the
+        # audio thread changes both at once
+        self._block = None
+        self._clock = time.perf_counter
+        self._timer = ScreenBeat(self)      # the playhead moves at the pace of the screen (#407)
         self._timer.timeout.connect(self._tick)
 
     # -- source ----------------------------------------------------------------------
@@ -149,6 +156,7 @@ class AudioPlayer(QObject):
         if not self._rate:
             return
         self._frame = max(0, min(self._frames, round(ms * self._rate / 1000)))
+        self._block = None
         self._finished = False
         self.positionChanged.emit(self.position())
 
@@ -157,6 +165,7 @@ class AudioPlayer(QObject):
             return
         if self._frame >= self._frames:
             self._frame = 0
+        self._block = None
         self._finished = False
         try:
             stream = self.stream_factory(self._rate, self._channels, self._callback)
@@ -182,6 +191,10 @@ class AudioPlayer(QObject):
         if self._state != self.StoppedState:
             self._set_state(self.StoppedState)
             self.positionChanged.emit(0)
+
+    def animation(self):
+        """What moves the playhead: it runs while the clip plays (pace_watch.follow)."""
+        return self._timer.animation
 
     # -- internals -------------------------------------------------------------------
 
@@ -210,12 +223,20 @@ class AudioPlayer(QObject):
             self._finished = True
         outdata[:] = chunk
         self._frame = start + count
+        self._block = (start, self._clock())
+
+    def _playhead(self):
+        """The position in ms to draw now: inside the newest block, never past its end."""
+        block, frame = self._block, self._frame
+        if block is not None and self._rate:
+            frame = min(frame, block[0] + int((self._clock() - block[1]) * self._rate))
+        return max(0, frame) * 1000 // self._rate if self._rate else 0
 
     def _tick(self):
         if self._finished:
             self.stop()     # end of media: rewind, as the next play() starts over
             return
-        self.positionChanged.emit(self.position())
+        self.positionChanged.emit(self._playhead())
 
 
 # -- the completion chime (rc.6 item 14) ---------------------------------------------------------

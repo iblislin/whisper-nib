@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from whisperwriter import result_thread  # noqa: E402
 from whisperwriter.ui import voice_ripples  # noqa: E402
 from whisperwriter.ui.voice_ripples import (  # noqa: E402
-    CALM_S, CALM_START, LEVEL_S, LIFE_S, MIN_GAP_S, Ripple, RippleTrigger, Start, irregularity_of, reach,
+    CALM_S, CALM_START, LEVEL_S, LIFE_S, MIN_GAP_S, POINTS, WAVE_SHARE, Ripple, RippleTrigger, Start,
+    irregularity_of, reach,
 )
 
 MINUTE = round(60 / LEVEL_S)
@@ -166,6 +167,24 @@ class TheFront(unittest.TestCase):
                     self.assertLessEqual(max(radii), reach(irregularity) + 1e-9)
             spreads.append(most)
         self.assertEqual(spreads, sorted(spreads))
+
+    def test_the_front_is_its_formula(self):
+        """All points are worked out together (#407); here one by one."""
+        for seed in range(5):
+            ripple = self.ripple(0.7, seed)
+            for step in range(12):
+                now = 10.0 + LIFE_S * step / 11
+                progress = ripple.progress(now)
+                height = WAVE_SHARE * 0.7 * (0.35 + 0.65 * (1 - (1 - progress) ** 2))
+                xs, ys = ripple.outline(now, 47.0)
+                self.assertEqual((len(xs), len(ys)), (POINTS, POINTS))
+                for i in range(POINTS):
+                    a = 2 * math.pi * i / POINTS
+                    wave = sum(z * math.sin(n * a + phase + speed * progress)
+                               for n, phase, speed, z in ripple.waves)
+                    r = 47.0 * ripple.radius(now) * (1 + height * wave)
+                    self.assertAlmostEqual(xs[i], r * math.cos(a), 9)
+                    self.assertAlmostEqual(ys[i], r * math.sin(a), 9)
 
     def test_no_two_look_alike(self):
         self.assertNotEqual(self.ripple(0.7, 1).front(10.5), self.ripple(0.7, 2).front(10.5))

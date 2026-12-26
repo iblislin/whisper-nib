@@ -31,6 +31,8 @@ import math
 import random
 from collections import namedtuple
 
+import numpy as np
+
 LEVEL_S = 0.03                  # one level per audio block (result_thread.FRAME_MS)
 MIN_GAP_S = 0.36
 CALM_S = 2.5
@@ -149,6 +151,7 @@ class Ripple:
         self.born = born
         self.waves = [(n, rng.uniform(0, 2 * math.pi), rng.choice((-1, 1)) * rng.uniform(*SPEEDS),
                        z * rng.uniform(0.7, 1.0)) for n, z in SINES] if irregularity > 0 else []
+        self._sines = {}                # points -> what of the sines stays the same in every frame
 
     def progress(self, now):
         """0 at its start, 1 when it is over."""
@@ -165,19 +168,24 @@ class Ripple:
 
     def front(self, now, points=POINTS):
         """The outline as [(x, y)] in disc radii around the centre; [] for a plain circle."""
+        return list(zip(*self.outline(now, 1.0, points)))
+
+    def outline(self, now, scale, points=POINTS):
+        """The same as (all x, all y), `scale` times as large. Drawn in each frame of the screen (#407),
+        so all its points are worked out together."""
         if not self.waves:
-            return []
+            return [], []
+        if points not in self._sines:
+            angles = 2 * math.pi * np.arange(points) / points
+            self._sines[points] = (np.cos(angles), np.sin(angles),
+                                   [(n * angles + phase, speed, z) for n, phase, speed, z in self.waves])
+        cos, sin, waves = self._sines[points]
         progress, radius = self.progress(now), self.radius(now)
         grown = 1.0 - (1.0 - progress) ** 2
         height = WAVE_SHARE * self.irregularity * (0.35 + 0.65 * grown)
-        outline = []
-        for i in range(points):
-            a = 2 * math.pi * i / points
-            wave = sum(z * math.sin(n * a + phase + speed * progress)
-                       for n, phase, speed, z in self.waves)
-            r = radius * (1 + height * wave)
-            outline.append((r * math.cos(a), r * math.sin(a)))
-        return outline
+        wave = sum(z * np.sin(at + speed * progress) for at, speed, z in waves)
+        r = radius * (1 + height * wave)
+        return (r * cos * scale).tolist(), (r * sin * scale).tolist()
 
 
 def irregularity_of(loudness, most, follows_voice):

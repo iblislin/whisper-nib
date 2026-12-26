@@ -11,6 +11,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import icons
+from whisperwriter import pace_watch
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import tokens
@@ -63,6 +64,7 @@ class UpdateSteps(QWidget):
         self.bar = LabelledProgress()
         self.bar.show_text = False
         self.bar.set_indeterminate(ANIMATION)
+        pace_watch.follow('update bar', self.bar, self.bar.loop_animation())
         layout.addWidget(self.bar)
         grid = QGridLayout()
         grid.setHorizontalSpacing(tokens.px(GAP_EM, base))

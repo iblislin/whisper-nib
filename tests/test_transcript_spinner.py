@@ -240,7 +240,7 @@ class D_The_timer(BoxCase):
         self.assertFalse(self.box.spinner_timer_active())              # shown, spinner off
         self.place(SHORT, recognising=True)
         self.assertTrue(self.box.spinner_timer_active())
-        self.assertEqual(self.box._spin_timer.interval(), tokens.SPINNER_FRAME_MS)
+        self.assertEqual(self.box._spin_timer.rate(), 60)       # of a screen that says nothing (#407)
         self.place(SHORT, recognising=False)
         self.assertFalse(self.box.spinner_timer_active())
 

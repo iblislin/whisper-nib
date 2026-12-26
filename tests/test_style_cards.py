@@ -138,8 +138,8 @@ class Moving(Case):
         self.activate()
         self.assertTrue(self.cards.moving())
         first = self.pictures()
-        frames = self.cards._frames
-        assert_within(self, lambda: self.cards._frames >= frames + 5, 'five frames')
+        then = self.cards._ms
+        assert_within(self, lambda: self.cards._ms >= then + 5 * style_cards.LEVEL_MS, 'five levels')
         for before, after, (name, *_rest) in zip(first, self.pictures(), OPTIONS):
             self.assertNotEqual(before, after, name)
         self.page.hide()
@@ -157,12 +157,39 @@ class Moving(Case):
         APP.processEvents()
         self.assertFalse(self.cards.isActiveWindow())
         self.assertFalse(self.cards.moving())
-        still, frames = self.pictures(), self.cards._frames
-        wait_out_timers(self, 3 * style_cards.FRAME_MS, 'the frames that must not come')
-        self.assertEqual((self.cards._frames, self.pictures()), (frames, still))
+        still, then = self.pictures(), self.cards._ms
+        wait_out_timers(self, 3 * style_cards.LEVEL_MS, 'the frames that must not come')
+        self.assertEqual((self.cards._ms, self.pictures()), (then, still))
         self.activate()
         self.assertTrue(self.cards.moving())
-        assert_within(self, lambda: self.cards._frames > frames, 'a frame more')
+        assert_within(self, lambda: self.cards._ms > then, 'a frame more')
+        self.assertLess(self.cards._ms - then, 3 * style_cards.LEVEL_MS + 1, 'they go on where they stood')
+
+    def test_a_ripple_is_painted_in_every_frame_and_the_bars_with_their_levels(self):
+        """#407: a ripple's front moves by the clock, so it has the pace of the screen. The others show
+        the levels, and those come each LEVEL_MS."""
+        self.page.show()
+        self.activate()             # (it starts the timer: not in the middle of the frames below)
+        self.cards._timer.stop()
+        APP.processEvents()
+        counts = []
+        for picture in self.cards.pictures:
+            counts.append(Paints())
+            picture.installEventFilter(counts[-1])
+            self.addCleanup(picture.removeEventFilter, counts[-1])
+        rippling = [0] * len(counts)
+        frames, levels = 144, 0
+        for _ in range(frames):                 # two seconds on a screen of 144 Hz
+            before = self.cards._level_due
+            self.cards.step(1000 / 72)
+            levels += self.cards._level_due > before
+            for i, picture in enumerate(self.cards.pictures):
+                rippling[i] += picture.label.face().rippling() or self.cards._level_due > before
+            APP.processEvents()
+        self.assertTrue(59 <= levels <= 62, levels)
+        self.assertEqual([paints.count for paints in counts], rippling)
+        self.assertGreater(max(rippling), 1.8 * levels, 'control: a card with ripples')
+        self.assertIn(levels, rippling, 'control: a card without')
 
     def test_hidden_cards_stay_still_when_their_window_becomes_active(self):
         other = QWidget()
