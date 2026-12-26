@@ -24,6 +24,7 @@ from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
 from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
 from whisperwriter import input_simulation, x11_keys  # noqa: E402
+from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import PasteNotSent, ReplaceRequest, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import (  # noqa: E402
     AnyKeyChord, InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names)
@@ -123,6 +124,20 @@ class ADictationOnWindows(OnWindows):
     def test_its_window_was_closed(self):
         self.front, self.closed = str(MANAGER), True
         self.not_pasted(self.type()[1], TargetWindowGone)
+
+    def test_another_window_has_its_number_now(self):
+        for at_the_paste in (False, True):
+            with self.subTest(during_the_paste=at_the_paste):
+                kinds = {str(WORD): (10, 'word')}
+                with mock.patch.object(input_simulation, 'window_identity', kinds.get):
+                    self.sim.remember_target_window()
+
+                    def settle():
+                        kinds[str(WORD)] = (99, 'terminal')
+                    if not at_the_paste:
+                        settle()
+                    with mock.patch.object(self.sim.route, 'settle', settle):
+                        self.not_pasted(self.type()[1], TargetWindowGone)
 
     def test_another_window_comes_while_ctrl_is_held(self):
         def once():
@@ -379,6 +394,73 @@ class KeyByKey(OnX11):
     def test_control_the_user_stays(self):
         self.assertTrue(self.rig.sim.typewrite(self.TEXT).pasted)
         self.assertEqual(self.typed[A], self.TEXT)
+
+
+class AnotherWindowHasItsNumber(OnX11):
+    """The window was closed while the user spoke, and a program opened since got its number (review-050)."""
+
+    def setUp(self):
+        super().setUp()
+        self.windows = {A: (10, 'editor'), B: (20, 'mail')}
+        self.typed, sim = [], self.rig.sim
+        sim._type_with_pynput = lambda text, delay, window: self.typed.append(text)
+        patch = mock.patch.object(input_simulation, 'window_identity', self.windows.get)
+        patch.start()
+        self.addCleanup(patch.stop)
+        sim.remember_target_window()
+        self.rig.events.clear()
+
+    def refused(self, paste, *arguments):
+        self.rig.events.clear()
+        with self.assertRaises(TargetWindowGone) as caught:
+            paste(*arguments)
+        self.not_pasted(caught.exception, 'text')
+        self.assertEqual(self.typed, [])
+
+    def test_a_dictation(self):
+        self.windows[A] = (99, 'terminal')
+        for method in ('clipboard', 'pynput'):
+            with self.subTest(method):
+                self.rig.sim.input_method = method
+                self.refused(self.rig.sim.typewrite, 'text')
+
+    def test_a_dictation_whose_text_comes_when_the_next_one_has_begun(self):
+        take = input_simulation.TakeText('text', self.rig.sim.target_window_id)
+        self.windows[A], self.rig.active = (99, 'terminal'), B
+        self.rig.sim.remember_target_window()
+        self.refused(lambda: self.rig.sim.typewrite(str(take), target=take.target))
+
+    def test_a_continuous_recording(self):
+        session = SessionBuffer(self.rig.sim.target_window_id)
+        self.windows[A] = (99, 'terminal')
+        self.refused(self.rig.sim.paste_into, session.target, 'text')
+
+    def test_the_same_program_with_a_window_of_another_kind(self):
+        self.windows[A] = (10, 'dialog')
+        self.refused(self.rig.sim.typewrite, 'text')
+
+    def test_it_is_closed_only_during_the_paste(self):
+        def settle():
+            self.windows[A] = (99, 'terminal')
+        with mock.patch.object(self.rig.sim.route, 'settle', settle):
+            self.refused(self.rig.sim.typewrite, 'text')
+
+    def test_an_identity_that_cannot_be_read_now_is_no_reason(self):
+        del self.windows[A]
+        self.rig.sim.typewrite('text')
+        self.assertIn(('run', PASTE), self.rig.events)
+
+    def test_nor_one_that_could_not_be_read_at_the_start(self):
+        del self.windows[A]
+        self.rig.sim.remember_target_window()
+        self.windows[A] = (99, 'terminal')
+        self.rig.sim.typewrite('text')
+        self.assertIn(('run', PASTE), self.rig.events)
+
+    def test_control_the_same_window(self):
+        self.rig.sim.typewrite('text')
+        self.rig.sim.paste_into(self.rig.sim.target_window_id, 'text')
+        self.assertEqual(self.rig.events.count(('run', PASTE)), 2)
 
 
 class AReplacementOnX11(OnX11):

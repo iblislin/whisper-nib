@@ -515,8 +515,9 @@ def active_window_id():
 
 def window_exists(window_id):
     """Whether `window_id` (as active_window_id() gave it) is still a window: False for nothing,
-    and for a window that has been closed since (#75). The one platform seam of that check."""
-    if not window_id:
+    and for a window that has been closed since (#75), also when another one has its number now. The one
+    platform seam of that check."""
+    if not window_id or number_was_given_away(window_id):
         return False
     if sys.platform == 'win32':
         return bool(_user32.IsWindow(int(window_id)))
@@ -574,6 +575,24 @@ def window_identity(window_id):
         return _x11_window_identity(number)
     except Exception:
         return None
+
+
+class TargetWindow(str):
+    """A window's number, as active_window_id() gives it, with the window_identity() it had then: the system may
+    give the number to a new window once this one is closed. Whoever only wants the number has a str."""
+
+    def __new__(cls, window_id, identity):
+        made = super().__new__(cls, window_id)
+        made.identity = identity
+        return made
+
+
+def number_was_given_away(window_id):
+    """Is the window of this number another one than the TargetWindow `window_id` was? False when nobody can
+    tell: then, now, or for a plain number."""
+    was = getattr(window_id, 'identity', None)
+    now = None if was is None else window_identity(window_id)
+    return now is not None and now != was
 
 
 def _x11_window_identity(number):
@@ -901,6 +920,10 @@ class X11Route:
         """Right before a key: raise, with the text on the clipboard, unless `target` is in front (#353).
         `again`: ask it to the front once more first. An answer that took X11_LOOK_S may be old by now: it
         counts for none, and nothing else is asked."""
+        if number_was_given_away(target):       # (first: the look has to be the last thing before the key)
+            self.set_selections(text)
+            raise TargetWindowGone(target)
+
         def look():
             begun = time.monotonic()
             front = active_window_id()
@@ -1134,6 +1157,9 @@ class WindowsRoute(X11Route):
         if simulate.take(ANOTHER_WINDOW):       # (the dev switch: any paste, as if Windows had refused)
             self._leave_there(text)
             raise PasteNotSent(ANOTHER_WINDOW)
+        if number_was_given_away(target):
+            self._leave_there(text)
+            raise TargetWindowGone(target)
         if not target or active_window_id() == target:
             return
         there = window_exists(target)
@@ -1948,7 +1974,10 @@ class InputSimulator:
         """
         self.takes += 1
         take = self.takes
-        self.target_window_id = self.target_for(self.route.target())
+        window = self.route.target()
+        if window and window not in self.own_targets:
+            window = TargetWindow(window, window_identity(window))
+        self.target_window_id = self.target_for(window)
         # Windows: text that is typed never takes the clipboard, so nobody is asked for what is there
         if self.input_method == 'clipboard' or not isinstance(self.route, WindowsRoute):
             self.route.recording_started()
@@ -1970,7 +1999,8 @@ class InputSimulator:
 
     def window_of_this_take(self):
         """The EntryWindow of the recording that has just begun (remember_target_window())."""
-        return EntryWindow(self.target_window_id, window_identity(self.target_window_id))
+        window = self.target_window_id
+        return EntryWindow(window, window.identity if isinstance(window, TargetWindow) else window_identity(window))
 
     def take_over(self, take):
         """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
@@ -2048,9 +2078,10 @@ class InputSimulator:
             self.route.set_selections(text)
             raise PasteNotSent(OWN_WINDOW)
         _stop_if_blocked(text, self.route)
-        if only_there is not None and window_identity(target) != only_there.identity:
+        if (number_was_given_away(meant) if only_there is None else
+                window_identity(target) != only_there.identity):
             self.route.set_selections(text)
-            raise TargetWindowGone(target)
+            raise TargetWindowGone(meant)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method

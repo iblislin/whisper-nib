@@ -269,7 +269,12 @@ correction window notes the window it is opened over through it as well.
 
 ### 5.2a The windows of the entries (#289, #296)
 
-- `window_of_this_take()`: `EntryWindow(target_window_id, window_identity(target_window_id))`.
+- `window_of_this_take()`: `EntryWindow(target_window_id, <the identity noted with it>)`.
+- `target_window_id` is a `TargetWindow` (review-050): the number, a `str`, with the `window_identity()` that the
+  window had when the recording began. It goes on with the text (`TakeText.target`, `SessionBuffer.target`).
+  `number_was_given_away(window)`: the identity is another one now. `False` when either cannot be read.
+  Then `window_exists()` is `False`. `typewrite` asks after step 1b, and again right before the paste key, or
+  the first typed one: the text goes to the clipboard and `TargetWindowGone` is raised.
 - `window_identity(window)`: `(process, class)`, or `None` when there is no such window or nobody can tell;
   never raises. X11: the process the server knows for the client (XRes), and `WM_CLASS`; Windows:
   `GetWindowThreadProcessId` and the class name. Left open: the same process makes a new window of the same
