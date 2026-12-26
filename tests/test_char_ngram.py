@@ -21,6 +21,7 @@ import random
 import struct
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -281,6 +282,47 @@ class Generated(Models):
         self.assertLess(max(self.differences(model, prob, back, words, kept)), 1e-5)
 
 
+class TheNumbersOfTheUnits(Models):
+    """`Units` finds in the file what a dictionary of all units would say."""
+    NAMES = ['<unk>', '<s>', '</s>', '我', '𠮷', 'a', 'qt', 'q', 'qtx', 'xqt', '我們', 'é', '\ufffd', 'last']
+
+    def units(self, names):
+        return char_ngram.Units(memoryview('\n'.join(names).encode('utf-8')))
+
+    def all_the_same(self, names):
+        units = self.units(names)
+        self.assertEqual(units.count, len(names))
+        for n, name in enumerate(names):
+            self.assertEqual((units[name], units.number(name)), (n, n), name)
+        return units
+
+    def test_first_last_short_long_and_wide(self):
+        for names in (self.NAMES, self.NAMES[::-1]):
+            units = self.all_the_same(names)
+            for name in ('las', 'ast', 't', '', '們', '貓', '我\n𠮷', '\n', '<unk>\n', '\ud800', '\ud800x', '\x00',
+                         '𠮸', 'x' * 500):
+                self.assertIsNone(units.number(name), ascii(name))
+                self.assertEqual(units[name], names.index('<unk>'), ascii(name))
+
+    def test_more_units_than_one_mark_covers(self):
+        self.all_the_same(self.NAMES + [f'w{n}' for n in range(1000)] + ['wide' * 9])
+
+    def test_it_never_holds_more_than_its_limit(self):
+        units = self.units(self.NAMES)
+        with mock.patch.object(char_ngram.Units, 'MOST', 5):
+            for n in range(40):
+                self.assertEqual(units[f'new{n}'], 0)
+                self.assertEqual(units['qt'], 6)
+                self.assertLessEqual(len(units), 5)
+
+    def test_opening_a_file_makes_no_object_for_each_unit(self):
+        text, _, _, words = generated(2)
+        model = self.open(self.build(text))
+        self.assertEqual(len(model._ids), 0)
+        walk(model, model.begin(), words[:3] + words[:3])
+        self.assertEqual(set(model._ids), set(words[:3]))
+
+
 class Head(Models):
     def test_the_source_the_licence_and_the_errors_are_recorded(self):
         model = self.model(name='m.ngram')
@@ -360,6 +402,22 @@ class Damaged(Models):
         with self.assertRaisesRegex(char_ngram.ModelError, 'damaged'):
             model.verify()
         sound.verify()
+
+    def test_a_damaged_list_of_units(self):
+        data = self.data()
+        for old, new, words in (('題'.encode(), b'\xff\xff\xff', 'damaged'), (b'<unk>', b'<unq>', 'damaged'),
+                                (b'<num>', b'<nu\xff>', 'damaged'),
+                                (b'</s>', b'</t>', 'units'), (b'qt', b'q\n', 'units')):
+            with self.subTest(old=old):
+                self.assertEqual(data.count(old), 1)        # so the head stays as it was
+                self.refused(data.replace(old, new), words)
+
+    def test_a_unit_that_is_there_twice_is_found_by_the_check(self):
+        data = self.data()
+        model = self.open(self.put(data.replace('題'.encode(), '問'.encode())))
+        model.head['blocks']['units'][2] = zlib.crc32(model._raw['units'])
+        with self.assertRaisesRegex(char_ngram.ModelError, 'twice'):
+            model.verify()
 
     def test_a_missing_file_is_not_a_damaged_one(self):
         with self.assertRaises(FileNotFoundError):

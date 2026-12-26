@@ -318,7 +318,7 @@ def check(reference, ours, text, units=1_000_000, seed=275, say=print):
     for number, line in enumerate(sample_lines(text, seed)):
         if number % 2:
             shuffle.shuffle(line)
-        words = [w if w in model._ids else fmt.UNKNOWN for w in line]
+        words = [w if model._ids.number(w) is not None else fmt.UNKNOWN for w in line]
         unknown += sum(w == fmt.UNKNOWN for w in words)
         state, before, after = model.begin(), kenlm.State(), kenlm.State()
         if number % 10 >= 8:        # one line in five with no context

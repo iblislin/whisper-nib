@@ -37,10 +37,12 @@ group with the unit exists gives the probability; the back-off weights of all lo
 context that exist are added. A state is the list of the nodes of those ends, so one unit costs one
 search per level.
 
-**Threads.** A reader does not change after it is made: any number of threads may call `step`,
-`begin` and `nothing` at once, and a state (a tuple) may be used any number of times. `close` must
-not run while another thread is in `step` or `verify`.
+**Threads.** Only the numbers of the units met so far change after a reader is made (`Units`), each
+in one step: any number of threads may call `step`, `begin` and `nothing` at once, and a state (a
+tuple) may be used any number of times. `close` must not run while another thread is in `step` or
+`verify`.
 """
+import array
 import bisect
 import json
 import mmap
@@ -90,6 +92,59 @@ def block_shapes(order, bits, counts):
             shapes[f'count{n}'] = ('H', entries)
             shapes[f'base{n}'] = ('I', (entries + BLOCK - 1) // BLOCK + 1)
     return shapes
+
+
+class Units(dict):
+    """{unit: its number}, filled when a unit is asked for (`units[unit]`); one that the file does not
+    have gets the number of `<unk>`. All 65,535 at once are 7 MB of Python objects, and the lists of a
+    whole day need some thousand. `raw` is the block `units`, 0.4 MB; it is copied, because a search
+    in `bytes` is much quicker than one in the map."""
+    MOST = 8192         # then it begins again: a text can bring any number of unknown units
+    EVERY = 256         # units per entry of `_marks`
+
+    def __init__(self, raw):
+        super().__init__()
+        text = self._text = b'\n' + bytes(raw) + b'\n'
+        text.decode('utf-8')        # raises for a damaged block
+        self.count = text.count(b'\n') - 1
+        # single characters by their code, most units of a Chinese text; -1: not there
+        self._single = array.array('i', [-1]) * 0x10000
+        self._marks = array.array('I')          # where unit 0, 256, 512, ... begins
+        at = 1
+        for number in range(self.count):
+            end = text.find(b'\n', at)
+            if number % self.EVERY == 0:
+                self._marks.append(at)
+            if end - at <= 3:                   # 4 bytes are one character beyond 0xFFFF
+                unit = text[at:end].decode('utf-8')
+                if len(unit) == 1:
+                    self._single[ord(unit)] = number
+            at = end + 1
+        self._unknown = self.number(UNKNOWN)
+        if self._unknown is None:
+            raise ValueError(f'no unit {UNKNOWN}')
+
+    def number(self, unit):
+        """The number of `unit` in the file, or None."""
+        if len(unit) == 1 and ord(unit) < 0x10000:
+            number = self._single[ord(unit)]
+            return None if number < 0 else number
+        if '\n' in unit:
+            return None
+        at = self._text.find(b'\n' + unit.encode('utf-8', 'surrogatepass') + b'\n') + 1
+        if not at:
+            return None
+        mark = bisect.bisect_right(self._marks, at) - 1
+        return mark * self.EVERY + self._text.count(b'\n', self._marks[mark], at)
+
+    def __missing__(self, unit):
+        number = self.number(unit)
+        if number is None:
+            number = self._unknown
+        if len(self) >= self.MOST:
+            self.clear()
+        self[unit] = number
+        return number
 
 
 class CharNgram:
@@ -151,13 +206,11 @@ class CharNgram:
             raw = self._raw[name] = self._view(data[start + offset:start + offset + size])
             views[name] = self._view(raw.cast(form))
 
-        units = bytes(views['units']).decode('utf-8').split('\n')
-        self._ids = {unit: n for n, unit in enumerate(units)}
-        if len(units) != counts[0] or len(self._ids) != len(units):
+        self._ids = Units(views['units'])
+        self._begin = self._ids.number(BEGIN)
+        if (self._ids.count != counts[0] or self._begin is None
+                or self._ids.number(END) is None):
             raise ModelError(f'{path}: the list of units in the model file is damaged')
-        self._unknown = self._ids[UNKNOWN]
-        self._begin = self._ids[BEGIN]
-        self._ids[END]
 
         # by level, from 1; index 0 is not used
         levels = range(order + 1)
@@ -185,6 +238,9 @@ class CharNgram:
         for name, (_, _, crc) in self.head['blocks'].items():
             if zlib.crc32(self._raw[name]) != crc:
                 raise ModelError(f'{self._path}: the model file is damaged (block {name})')
+        units = bytes(self._raw['units']).split(b'\n')
+        if len(set(units)) != len(units):
+            raise ModelError(f'{self._path}: the model file has a unit twice')
 
     def close(self):
         """Releases every view and the map; Windows cannot delete a file that is mapped."""
@@ -214,7 +270,7 @@ class CharNgram:
 
     def step(self, state, unit):
         """(log10 probability of `unit` after `state`, the state after it)."""
-        word = self._ids.get(unit, self._unknown)
+        word = self._ids[unit]
         found = [word]                  # found[n]: the node of the last n units and `word`
         longest = 0
         for level, node in enumerate(state, 1):

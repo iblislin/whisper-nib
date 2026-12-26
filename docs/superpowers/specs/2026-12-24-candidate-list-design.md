@@ -68,7 +68,7 @@ New modules are in `src/whisperwriter/`. "Order" is the order to build them.
 | (b) word cutting | `word_cutting.py` | – | – | 2, built |
 | (i, j) attribution | licence files, 「關於」 page | – | – | with 1 |
 | (g) personal dictionary | `personal_dictionary.py`, `text_words.py` | – | – | 3; whole words built, frequent words off |
-| (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 50 MB (trigram) | the pages in use | 4, built |
+| (e) n-gram reader | `char_ngram.py`, `tools/build_char_ngram.py` | 50 MB (trigram) | 2.3 MB, and the pages in use | 4, built |
 | (f) ranking | `homophone_candidates.py`, `word_frequency.py` | – | – | 5; 5a, the order without a model, built |
 | (c, d) sound costs, only if judged good | `sound_costs.py`, a table file | under 300 KB | under 2 MB [E] | 6 |
 | (i) download and removal | `candidate_model.py` | – | – | 7 |
@@ -300,6 +300,27 @@ writes into the head. In the suite: a model of 20 units in ARPA text, with every
 **Which file: the trigram is offered** (decided 2026-12-24). It is a download of 28 MB and 50 MB on the disk; the 4-gram is 138 and 243 MB.
 On `dev` the 4-gram puts 2.4 points [1.1, 3.8] more homophones into the first three, and a 5-gram only 1.0 [0.1, 2.0] more than that [M].
 The 4-gram stays possible: the reader takes any order.
+
+**Memory of the trigram, 49.6 MB on the disk** [M, 2026-12-26, Linux, lists at real wrong places of `dev`, three runs that agree to 0.1 MB]:
+
+| After | Our own memory, before | Our own memory, now | Pages of the file |
+|---|---:|---:|---:|
+| opening | 7.8 MB | 0.5 MB | 0.7 MB |
+| 1 list | 7.8 MB | 0.5 MB | 3.4 MB |
+| 10 lists | 8.2 MB | 0.8 MB | 43.3 MB |
+| 50 lists | 8.6 MB | 1.3 MB | 47.0 MB |
+| 200 lists | 9.0 MB | 2.2 MB | 47.3 MB |
+| 1,000 lists | 9.3 MB | 2.3 MB | 47.3 MB |
+
+- **The pages of the file are not our own.** They are a read-only map: the system takes them back when it needs memory, and does not write them out.
+  A task manager may still count them as ours. The file was in the system's cache already, and Linux then maps the neighbours of a page too, so the
+  third column is an upper figure.
+- **What was our own** were 65,535 strings, their numbers and the dictionary around them. `char_ngram.Units` keeps the list as one string of bytes
+  and a table of the single characters, and looks a unit up when a list asks for it. It keeps 8,192 units at most. All 65,535 numbers are the same,
+  and so are 30,770 lists of `dev`, scores included.
+  The time of a list, old and new by turns: 1.6 % and 1.0 % more in all (a click, a selected word), no difference in the median.
+- **Closing the correction page gives nothing back:** the list has one engine for the whole program, and the map stays open until the program ends.
+- **On Windows it is not measured.**
 
 **Both are built again from the `s2tw` text** (rule written on 2026-12-24, before the run): the same dump, the same sentences, prunes and
 format; only the conversion is another. The new trigram replaces the old one when, on `dev` of the new ruler, it is not worse for the
