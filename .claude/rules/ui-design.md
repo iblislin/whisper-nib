@@ -629,8 +629,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
 - **The 逐字稿 page holds the whole transcripts feature; it never opens a window of its own**
-  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
-  first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
+  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is made by main.py in quiet
+  moments after the start, without the rows of the list (#409, maintainer 2026-12-26), or on the first
+  visit when that comes first; start-up itself loads none of it. The list is read, and what the last run
+  left is repaired, only when somebody opens the page (`begin()`): a preparation changes no file. A queue item is two rows (the file name alone, its
   full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
   detail under the queue. The queue and the detail are the two fields of a `ui/widgets/field_row.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
@@ -776,7 +778,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. **At most nine rows of
   words that sound the same, and one row apart** (#406, maintainer 2026-12-26): the key 0, behind a thin line and
-  farthest from the word, for one word of a close sound when the selected text is no word (卡住 for 卡出). The nine are
+  farthest from the word, for one word of a close sound when the selected text is no word (卡住 for 卡出), or, before that, for a word of the user that has the sound of
+  the text (#440; its note is 「我的詞」, and it may replace more than the nine do). The nine are
   exactly those of a list without it, and with too little room it is the first to go. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It

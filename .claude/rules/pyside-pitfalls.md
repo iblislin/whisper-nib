@@ -160,6 +160,21 @@ The underlying facts:
     - do not lower the switch interval for the whole program: it lessens the wait and does not end it. (This
       last point is a judgement, not a measurement: no other effect of the interval was looked at.)
 
+13. **Never ask a layout for its items with `itemAt()` or `itemAtPosition()` when a widget of it can go**
+    (fomantic-qt #91, 2026-12-26). PySide 6.12.1 keeps the wrapper of the item as long as the layout lives. When
+    the widget goes with `setParent(None)` or `deleteLater()`, Qt deletes the item and PySide does not learn it:
+    its entry for that address stays. A later object at the same address is freed and then used again (SIGSEGV in
+    `BindingManager::unregisterWrapper`, or a damaged heap), far from the call that caused it. Take a widget
+    out with `takeAt()` or `removeWidget()`; find one with `indexOf()`; the layouts in a layout with
+    `findChildren(QLayout)`; or keep a list of your own.
+    - Found in a test of fomantic-qt that died in about 2 of 100 processes on a busy computer. Measured with freed
+      memory overwritten, PySide alone, 48 processes each: 48 died with `itemAt()`, 0 without it, 0 with `takeAt()`,
+      0 with `removeWidget()`.
+    - fomantic-qt up to 0.22.0 made the call itself on OUR layouts, for an `Accordion`, `FormField` or `Message` that
+      stands in a layout in a layout (repaired in 0.23.0).
+    - Scan: `tests/test_item_at_scan.py`. 18 old test modules are allowed there; one that dies with -11 without a
+      reason: look at this first.
+
 ## When a test shard dies with -11
 
 It is never "flaky". Read the core before rerunning: `coredumpctl list`, then

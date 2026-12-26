@@ -155,6 +155,7 @@ CANDIDATE_SOUNDS = {
     'tw-near': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
     'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
     'close': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
+    'taught': QT_TRANSLATE_NOOP('correction_popup', 'my word'),       # as the tab "My words"
 }
 CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # A Zhuyin input method takes the plain digits as symbols (measured with Microsoft Bopomofo: 1 begins
@@ -163,7 +164,7 @@ CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # an input method may be on (candidate_keys).
 CANDIDATE_KEYS = QT_TRANSLATE_NOOP('correction_popup', '1-9 or Alt+1-9')
 CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when not in Zhuyin')
-# and while the list has the row of a close sound (#406)
+# and while the list has the row apart, a close sound (#406) or a word of the user (#440)
 CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
 CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
@@ -3252,10 +3253,10 @@ class CorrectionPanel(QWidget):
         # and it came with one in seven wrong words.
         if not cursor.hasSelection():       # the menu key at a caret
             self._select(found[0].start, found[0].end)
-        rows, close = ([s for s in found if (s.sound == 'close') == wanted] for wanted in (False, True))
-        if self._open_candidates(rows, close=close[0] if close else None):
+        rows, apart = ([s for s in found if (s.sound in ('close', 'taught')) == wanted] for wanted in (False, True))
+        if self._open_candidates(rows, apart=apart[0] if apart else None):
             popup = self.candidate_popup
-            self._suggestions = rows[:popup.count() - popup.has_apart()] + (close if popup.has_apart() else [])
+            self._suggestions = rows[:popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
             self._suggested_by = source
 
     def _wants_a_word(self):
@@ -3267,11 +3268,12 @@ class CorrectionPanel(QWidget):
             text, text_index(text, cursor.selectionStart()),
             text_index(text, cursor.selectionEnd())))
 
-    def _open_candidates(self, found, message='', close=None):
-        """Show the list of the Suggestions `found`, `close` as the row apart (or the one line `message`), at
+    def _open_candidates(self, found, message='', apart=None):
+        """Show the list of the Suggestions `found`, `apart` as the row apart (or the one line `message`), at
         the selection, else at the caret. False: no room."""
         rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
-        apart = (close.text, tr(CANDIDATE_SOUNDS[close.sound]), tr(candidate_keys(close=True))) if close else None
+        if apart is not None:
+            apart = apart.text, tr(CANDIDATE_SOUNDS[apart.sound]), tr(candidate_keys(close=True))
         if self.candidate_popup is None:
             from whisperwriter.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)

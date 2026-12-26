@@ -751,7 +751,7 @@ class TheUserIsTold(PasteCase):
 
     def test_not_set_up_says_where_to_set_it_up(self):
         # #180: the toast's next step is the button that ends it
-        self.assertIn('Settings > Recording options > Wayland', error_log.code_hint('paste-not-set-up'))
+        self.assertIn('Settings › Recording options › Wayland', error_log.code_hint('paste-not-set-up'))
         self.assertIn('"Set up"', error_log.code_hint('paste-not-set-up'))
 
     def test_the_dev_switch_takes_the_same_path(self):

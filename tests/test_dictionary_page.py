@@ -30,15 +30,16 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea  # noqa: E402
 from fomantic_qt import table as fomantic_table  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, picture_at_rest  # noqa: E402
 from whisperwriter import config_models, i18n  # noqa: E402
+from whisperwriter import input_method_words as imw  # noqa: E402
 from whisperwriter import personal_dictionary as pd  # noqa: E402
 from whisperwriter import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
 from whisperwriter.ui import app_window, dictionary_page as dp  # noqa: E402
@@ -141,6 +142,78 @@ class Case(ConfigCase):
 
     def said(self, page):
         return page.strip.text()
+
+
+class BeforeTheFirstVisit(Case):
+    """#409: the page is prepared with its rows in quiet moments; the first visit is then like a later one."""
+    HOTWORDS = tuple(f'Word{n:02d}' for n in range(12))
+
+    def early(self, shown=True):
+        self.start()
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        page.resize(900, 700)
+        page.ask_early()
+        assert_within(self, lambda: page._early_answer is not None, 'the early answer')
+        self.assertIsNone(page.answer)
+        if shown:
+            with mock.patch.object(page, '_switch', side_effect=page._switch) as made:
+                self.pieces = len(list(page.show_early()))
+            self.assertEqual(made.call_count, len(self.HOTWORDS), 'each switch is made once')
+        return page
+
+    def test_the_words_are_there_and_the_visit_builds_no_row(self):
+        page = self.early()
+        self.assertGreater(self.pieces, 4)
+        self.assertWords(page, *self.HOTWORDS)
+        self.assertSwitches(page, *self.HOTWORDS)
+        page.show()
+        with mock.patch.object(page, '_switch') as made, mock.patch.object(page, '_lay_rows') as laid:
+            self.answered(page)
+        self.assertEqual((made.call_count, laid.call_count), (0, 0))
+
+    def test_a_word_added_in_between_is_there_after_the_answer_and_the_choice_stays(self):
+        page = self.early()
+        self.dictionary.add('Zebra')
+        page.show()
+        self.assertNotIn('Zebra', self.words(page), 'the control: the old rows until the worker has answered')
+        self.choose(page, 'Word05')
+        self.answered(page)
+        self.assertWords(page, 'Zebra', *self.HOTWORDS)
+        self.assertEqual(page.chosen().text, 'Word05')
+        self.assertEqual(self.words(page)[page.table.active_row()], 'Word05')
+
+    def test_a_visit_before_the_rows_are_shown_is_an_ordinary_one(self):
+        for pieces in range(4):
+            page = self.early(shown=False)
+            work = page.show_early()
+            for _ in range(pieces):
+                next(work)
+            page.show()
+            self.answered(page)
+            for _ in work:                  # the queue goes on
+                pass
+            self.assertWords(page, *self.HOTWORDS)
+            self.assertSwitches(page, *self.HOTWORDS)
+            self.assertEqual(len(page.switches), len(self.HOTWORDS), pieces)
+
+    def test_an_answer_that_has_not_come_yet_is_not_waited_for(self):
+        self.start()
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        page.ask_early()
+        self.assertEqual(list(page.show_early()), [])
+        page.show()
+        self.answered(page)
+        self.assertWords(page, *self.HOTWORDS)
+
+    def test_it_looks_like_a_page_that_was_not_prepared(self):
+        page = self.early()
+        page.show()
+        self.answered(page)
+        prepared = picture_at_rest(self, page)
+        page.hide()
+        self.assertEqual(picture_at_rest(self, self.page()), prepared)
 
 
 class TheTable(Case):
@@ -1453,6 +1526,93 @@ class Suggestions(Case):
         self.assertTrue(page.more_suggestions.isHidden())
 
 
+class WordsOfTheInputMethod(Case):
+    """The switch for the words taught to Chewing (#439), and the line that says what is there."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.path(os.path.join('v4', 'user_dict.csv'))
+        self.taught = imw.ChewingWords(lambda: ConfigManager.get_config_value(*imw.SETTING), lambda: [self.file])
+
+    def put(self, text='雲杉筆,ㄩㄣˊ ㄕㄢ ㄅㄧˇ,0\n湛予禾,ㄓㄢˋ ㄩˇ ㄏㄜˊ,0\n湛,ㄓㄢˋ,0\n'):
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        with open(self.file, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_off_it_says_that_there_is_one_and_opens_nothing(self):
+        self.put()
+        with mock.patch.object(imw, 'open_shared', side_effect=AssertionError('opened')):
+            page = self.page(taught=self.taught)
+            self.assertFalse(page.taught_block.isHidden())
+            self.assertFalse(page.taught.isChecked())
+            self.assertEqual(page.taught_line.text(), '這台電腦有新酷音的詞庫。目前沒有讀取。')
+
+    def test_a_click_reads_it_and_stores_the_choice_at_once(self):
+        self.put()
+        page = self.page(taught=self.taught)
+        changed = []
+        page.listsChanged.connect(lambda: changed.append(1))
+        self.click(page, page.taught)
+        self.assertEqual(page.taught_line.text(), '已讀取新酷音的詞庫，有 2 個詞可以提供。')
+        self.assertIs(at(self.saved(), imw.SETTING), True)
+        self.assertEqual(changed, [], 'the lists of the settings pages did not change')
+        shown = ' '.join(label.text() for label in page.findChildren(QLabel))
+        self.assertNotIn('雲杉筆', shown, 'how many, never which')
+        self.assertNotIn('雲杉筆', ' '.join(self.words(page)))
+        self.click(page, page.taught)
+        self.assertEqual(page.taught_line.text(), '這台電腦有新酷音的詞庫。目前沒有讀取。')
+        self.assertIs(at(self.saved(), imw.SETTING), False)
+
+    def test_who_has_no_chewing_does_not_see_it(self):
+        page = self.page(taught=self.taught)
+        self.assertTrue(page.taught_block.isHidden())
+        self.put()
+        page.refresh()
+        self.answered(page)
+        self.assertFalse(page.taught_block.isHidden(), 'control')
+
+    def test_switched_on_it_stays_in_view_whatever_is_found(self):
+        page = self.page({'misc': {'input_method_words': True}}, taught=self.taught)
+        self.assertEqual((page.taught_block.isHidden(), page.taught.isChecked(), page.taught_line.text()),
+                         (False, True, '這台電腦沒有新酷音的詞庫。'))
+        self.put('雲杉筆\n')
+        page.refresh()
+        self.answered(page)
+        self.assertEqual(page.taught_line.text(), 'WhisperNib 看不懂這一版新酷音的詞庫。')
+
+    def test_without_the_candidate_list_there_is_no_switch(self):
+        self.put()
+        self.assertTrue(self.page().taught_block.isHidden())
+
+    def test_a_page_that_is_prepared_early_has_it_before_the_visit_is_answered(self):
+        """#409: and the preparation opens the file only while the switch is on."""
+        self.put()
+        for on, line in ((False, '這台電腦有新酷音的詞庫。目前沒有讀取。'),
+                         (True, '已讀取新酷音的詞庫，有 2 個詞可以提供。')):
+            with self.subTest(on=on):
+                self.start({'misc': {'input_method_words': on}})
+                page = dp.DictionaryPage(self.dictionary, lambda: self.context, taught=self.taught)
+                self.addCleanup(self.drop, page)
+                page.resize(900, 700)
+                with mock.patch.object(imw, 'open_shared', wraps=imw.open_shared) as opened:
+                    page.ask_early()
+                    assert_within(self, lambda: page._early_answer is not None, 'the early answer')
+                    list(page.show_early())
+                    self.assertEqual(opened.called, on)
+                self.assertEqual((page.taught_block.isHidden(), page.taught.isChecked(), page.taught_line.text()),
+                                 (False, on, line))
+                self.assertIs(ConfigManager.get_config_value(*imw.SETTING), on, 'shown, not switched')
+
+    def test_a_file_that_cannot_be_written_leaves_the_switch_as_it_was(self):
+        self.put()
+        page = self.page(taught=self.taught)
+        with mock.patch.object(ConfigManager, 'save_config', side_effect=PermissionError()):
+            page.taught.click()
+        self.assertFalse(page.taught.isChecked())
+        self.assertIs(ConfigManager.get_config_value(*imw.SETTING), False)
+        self.assertEqual(page.strip.text(), dp.tr(dp.CONFIG_IO))
+
+
 class TheWorker(Case):
     def test_the_page_dropped_during_a_read_dies_at_once(self):
         self.start()
@@ -1501,6 +1661,14 @@ class InTheWindow(Case):
         window.tabs.setCurrentIndex(window.dictionary_index)
         self.answered(page)
         return window, page
+
+    def test_the_switch_for_the_input_method_comes_with_the_candidate_list(self):
+        self.start()
+        for there in (False, True):
+            with mock.patch.object(app_window, 'candidates_enabled', return_value=there):
+                window = app_window.AppWindow()
+            self.addCleanup(window.deleteLater)
+            self.assertIs(window.dictionary_page._taught, imw.default_words() if there else None)
 
     def test_the_links_open_their_tabs_and_count(self):
         self.start()

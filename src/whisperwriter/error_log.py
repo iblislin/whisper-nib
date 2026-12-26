@@ -341,8 +341,8 @@ _ADVICE = {
         'you want it'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
-        'you want it. To have WhisperNib paste from now on, press "Set up" in Settings > '
-        'Recording options > Wayland and allow it in the window GNOME opens'),
+        'you want it. To have WhisperNib paste from now on, press "Set up" in Settings › '
+        'Recording options › Wayland and allow it in the window GNOME opens'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window. Click where you '
         'want it, check that it is not there already, and press Ctrl+V'),
@@ -399,15 +399,15 @@ _ADVICE = {
         'error_log', 'The disk may be slow or full, or another program has the file open. Wait a moment, '
         'then try again'),
     NO_KEY: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
-        'your own'),
+        'error_log', 'Enter your API key in Settings › Model options (Recognition: API), or point the '
+        'Base URL at a server of your own'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter the key this server gave you in Settings > API (or sign in, if the '
-        'server has sign-in), then try again'),
+        'error_log', 'Enter the key this server gave you in Settings › Model options (Recognition: '
+        'API), or sign in if the server has sign-in, then try again'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'OPENAI_API_KEY from the environment is only sent to api.openai.com, never '
-        'to another server. Enter the key this server gave you in Settings > API (or sign in, if '
-        'the server has sign-in), then try again'),
+        'to another server. Enter the key this server gave you in Settings › Model options '
+        '(Recognition: API), or sign in if the server has sign-in, then try again'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
         'error_log', 'Try again later. If it happens again, tell the person who runs the server'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
@@ -415,7 +415,7 @@ _ADVICE = {
         'server: a proxy in front of it probably has a time limit that is too short'),
     RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
         'error_log', 'Make shorter recordings, or use the continuous mode. If the program keeps your '
-        'recordings, this one is on the Corrections page, where you can send it all the same'),
+        'recordings, this one is on the Correction page, where you can send it all the same'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -438,8 +438,8 @@ _HINTS = {
     PASTE_KEY_LATE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard and may still be pasted'),
     NOT_TYPED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
-        'error_log', 'The text is on the clipboard; press "Set up" in Settings > Recording '
-        'options > Wayland'),
+        'error_log', 'The text is on the clipboard; press "Set up" in Settings › Recording '
+        'options › Wayland'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text is in the correction window'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
@@ -463,7 +463,8 @@ _HINTS = {
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
+        'error_log', 'Enter its key in Settings › Model options (Recognition: API); OPENAI_API_KEY '
+        'is only sent to OpenAI'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
     RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'Make shorter recordings'),

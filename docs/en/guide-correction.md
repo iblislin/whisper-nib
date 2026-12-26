@@ -41,10 +41,16 @@ A wrong Chinese word often has the same sound as the right one. You can pick the
 
 The words 1 to 9 have the same sound or almost the same sound.
 
-Sometimes there is one more, with the number **0** and a line before it:
+Sometimes there is one more, with the number **0** and a line before it. The text beside it says what it is:
 
-- Its sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
-- It is there only when the selected text is no word and this word fits the sentence clearly better.
+- **"my word"**: a name from your [dictionary](guide-dictation.md#dictionary) with the same sound as the wrong text.
+  - It replaces the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房. Double-click 木 and press 0.
+    All three characters change.
+  - The name must have two to four Chinese characters. It is not there when one of the words 1 to 9 is the same.
+  - The words that you taught the input method Chewing can be used too. Turn on the
+    [switch](guide-dictation.md#words-from-chewing) on the page "Dictionary".
+- **"near sound"**: the sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
+  - It is there only when the selected text is no word and this word fits the sentence clearly better.
 
 A number that is not in the list closes the list.
 
@@ -114,6 +120,8 @@ A dictation older than the [saved recordings](guide-install.md#how-many-recordin
 A blue line joins the parts of one recording in the mode "Continuous". Correct each part for its own sound.
 If a word is cut between two parts, correct both parts.
 
+The selected dictation can leave the list by itself. Then select one before you press Enter.
+
 Right-click a dictation for more:
 
 | Choice | What it does |
@@ -122,12 +130,35 @@ Right-click a dictation for more:
 | Exclude from training | The dictation stays in the list, but does not become a label. "Use for training" brings it back |
 | Delete the audio and text of this record | Deletes the sound and all its text. **You cannot undo this** |
 
-A deletion can be cut short, for example by a power failure. The program finishes it at its next start.
+A deletion can be cut short, for example when the program is killed or another program holds a file. The program finishes it at its next start.
 A record that you changed or labelled after that stays.
 
 The deletion does not change `whisperwriter.log`. It [can still contain the text](guide-install.md#files).
 
 Labels stay in the recordings folder on your computer. Enter without a change is weak evidence, so the program stores it apart.
+
+## Recordings without text
+
+Two kinds of recordings have no text. The list shows a clock icon for both:
+
+| The list says | Why |
+|---|---|
+| not transcribed yet | The program ended while it still transcribed |
+| could not be transcribed | It failed, for example because the server did not answer. Or you pressed the hotkey twice to give up on a slow server |
+
+To add the text:
+
+1. Select the dictation.
+2. Press "Transcribe".
+
+- The text only shows in the list. The program does not paste it.
+- A dictation that you transcribed this way stays in the list until the program ends.
+- Enter pastes into the window of that dictation, as for any [older dictation](#correct-the-last-dictation).
+- If you open the window with Win+Q, the newest one goes into the window that you just used.
+- The program transcribes one at a time. While you dictate, it waits.
+- When it has started, a new dictation waits for it. With a very slow server, it lets the new dictation go first.
+- With "Save recordings" at 0, the program keeps no sound, so there are no such entries.
+- The newest 50 of these recordings do not count for "Save recordings". Older ones count like all others.
 
 ## Train your own model
 

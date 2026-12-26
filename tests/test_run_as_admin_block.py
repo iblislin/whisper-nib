@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import back_to_source, use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E402
@@ -220,6 +220,71 @@ class TheLogonToggle(BlockCase):
     def test_a_task_left_behind_can_still_be_turned_off(self):
         block = self.shown(self.block(admin=False, task=True))
         self.assertTrue(block.task_toggle.isEnabled())
+
+
+RISK_ZH = '這個開關有風險：電腦裡如果有惡意程式，它可能藉此取得系統管理員權限。需要時才打開。'
+RISK_EN = ('This switch has a risk: malware on this computer could use it to get administrator '
+           'rights. Turn it on only when you need it.')
+
+
+class TheRiskWarning(BlockCase):
+    """#445: the logon switch's risk is on the page itself, before the switch is turned on."""
+
+    def check(self, text):
+        block = self.shown(self.block())
+        self.assertFalse(block.task_toggle.isChecked())
+        self.assertTrue(block.risk_message.isVisibleTo(block))
+        self.assertEqual(block.risk_message.text(), text)
+        self.assertEqual(block.risk_message.variant(), 'warning')
+        APP.processEvents()
+        # directly under the switch
+        self.assertGreaterEqual(block.risk_message.y(), block.task_toggle.geometry().bottom())
+        self.assertEqual(block.restart_button.isVisibleTo(block), False)
+        self.assertEqual(self.system.calls, [])
+        self.assertEqual(self.reg.writes, [])
+
+    def test_visible_while_the_switch_is_off_zh(self):
+        self.check(RISK_ZH)
+
+    def test_visible_while_the_switch_is_off_en(self):
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        self.check(RISK_EN)
+
+
+class TheRiskWarningFits(unittest.TestCase):
+    """At the settings window's smallest width nothing of the warning is cut off or runs over its
+    neighbour, in either language."""
+
+    def check(self, text):
+        themed(self)
+        win = env_window(self, ENVIRONMENTS['win32'])
+        win.resize(win.minimumSize())
+        win.show()
+        self.addCleanup(win.hide)
+        win.tabs.setCurrentIndex(win.tabs.indexOf(win.tab_pages['misc']))
+        APP.processEvents()
+        block, page = win.run_as_admin_block, win.tab_pages['misc']
+        risk = block.risk_message
+        self.assertTrue(risk.isVisible())
+        self.assertEqual(risk.text(), text)
+        self.assertGreater(page.viewport().width(), 0)              # control: laid out
+        self.assertLessEqual(page.widget().width(), page.viewport().width())
+        self.assertGreater(risk.width(), 0)
+        self.assertLessEqual(risk.geometry().right(), block.width() - 1)
+        self.assertGreaterEqual(risk.height(), risk.heightForWidth(risk.width()))
+        self.assertLessEqual(risk.geometry().bottom(), block.height() - 1)
+        self.assertFalse(risk.geometry().intersects(block.task_toggle.geometry()))
+        self.assertFalse(risk.geometry().intersects(block.layer_toggle.geometry()))
+        self.assertGreaterEqual(block.height(), block.layout().minimumSize().height())
+
+    def test_zh(self):
+        self.check(RISK_ZH)
+
+    def test_en(self):
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        self.check(RISK_EN)
 
 
 class FromSource(BlockCase):

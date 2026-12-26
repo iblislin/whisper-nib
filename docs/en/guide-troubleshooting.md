@@ -83,7 +83,12 @@ Know this about "Run as administrator":
 - To go back, turn the switch off and restart WhisperNib.
 - To try it once, right-click WhisperNib in the Start menu. Choose "More", then "Run as administrator".
 
+**The second switch has a risk**: malware on this computer could use it to get administrator rights. Turn it on only when you need it.
+
 The second switch makes a task in the Windows Task Scheduler. If WhisperNib is also in your Startup folder, remove it there.
+
+A task that you make yourself has the same risk: malware on this computer could use it to get administrator rights.
+Make it only when you need it.
 
 To make the task yourself:
 
@@ -91,9 +96,9 @@ To make the task yourself:
 2. Choose "Create Task…", not "Create Basic Task".
 3. On the tab "General", type the name `WhisperNib`.
 4. Choose "Run only when user is logged on", and tick "Run with highest privileges".
-5. On the tab "Triggers", press "New…". Choose "At log on" and your own account.
+5. On the tab "Triggers", press "New…". Choose "At log on" and your own account, then press "OK".
 6. On the tab "Actions", press "New…". Choose "Start a program".
-7. Choose `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` with "Browse".
+7. Choose `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` with "Browse", then press "OK".
 8. On a laptop, open "Conditions". Clear "Start the task only if the computer is on AC power".
 9. On the tab "Settings", clear "Stop the task if it runs longer than". Otherwise Windows stops it after 3 days.
 10. Press "OK".

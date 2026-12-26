@@ -248,7 +248,7 @@ LABELS_EXIT_SLOW = QT_TRANSLATE_NOOP(
     'main', '{count} of your corrections are still being written. The disk is slow, or another program '
             'has the file open.\n\nWait a moment, then try again.')
 LABELS_EXIT_FAILED = QT_TRANSLATE_NOOP(
-    'main', '{count} of your corrections could not be saved. Their rows on the Corrections page are marked. '
+    'main', '{count} of your corrections could not be saved. Their rows on the Correction page are marked. '
             'They are lost when the program ends.\n\nTo keep them, cancel and label those rows again.')
 LABELS_EXIT_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the corrections')
 # #159: a click on the elevated-window notice (offer_run_as_admin).
@@ -274,7 +274,7 @@ HOTKEY_NONE_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'No hotkey could be registered; open the correction popup from the tray icon menu.')
 HOTKEY_FALLBACK_TITLE = QT_TRANSLATE_NOOP('main', 'Correction popup hotkey: {hotkey}')
 HOTKEY_FALLBACK_MESSAGE = QT_TRANSLATE_NOOP(
-    'main', '{explanation}. See why, or make it available, in Settings → Correction popup.')
+    'main', '{explanation}. See why, or make it available, in Settings › Correction.')
 # A second launch found a WhisperWriter that holds the single-instance lock but did not answer
 # (docs/single-instance-design.md §6.1). The other process is never killed.
 NOT_RESPONDING_TITLE = QT_TRANSLATE_NOOP(
@@ -520,6 +520,7 @@ def _start_idle_queue(host):
         pages = getattr(host.settings_window, 'quiet_jobs', None)
         if pages is not None:           # the window exists only now
             host.idle_queue.add(pages())
+        host.idle_queue.add([('transcripts', host._transcripts_page_in_pieces)])
         host.idle_queue.add([('dictionary of the candidates', correction_panel.prepare_candidates)])
     jobs = [('settings window', host._settings_window_in_pieces), ('correction popup', the_popup)]
 
@@ -2789,44 +2790,92 @@ class WhisperWriterApp(QObject):
     # ----------------------------------------------------------------------------------
     # the offline transcriber (#14)
     #
-    # Nothing of it is imported or built before the user opens it: the imports below are local
+    # Nothing of it is imported or built while the program starts: the imports below are local
     # to the methods that need them (startup-fast-paths.md). The one exception is the sweep of
     # leftover temp files, which needs only `transcripts.media` and runs on a worker after the
     # first engine is ready.
     # ----------------------------------------------------------------------------------
-    def _ensure_transcripts_view(self):
-        """The content of the main window's 「逐字稿」 page, with its store and queue, built now
-        when it does not exist yet and put in the page when the window is there (a window built
-        later gets it in `attach_window`). GUI thread; never returns None. Never called while
-        the first engine loads (only a user action reaches it)."""
-        view = getattr(self, 'transcripts_view', None)
-        if view is not None:
-            return view
+    def _make_transcripts(self):
+        """The next piece of what `_ensure_transcripts_view` needs (#409); False when all of it is there. It
+        changes no file and reads no transcript, and nobody else gets to see it: for the rest of the program
+        the 「逐字稿」 page has not been opened yet."""
+        work = getattr(self, '_transcripts_work', None)
+        if work is None:
+            work = self._transcripts_work = self._transcripts_in_pieces()
+        try:
+            next(work)
+            return True
+        except StopIteration:
+            return False
+        except Exception:
+            self._transcripts_work = None       # half of it is of no use: the next one begins anew
+            for part in self.__dict__.pop('_transcripts_parts', {}).values():
+                part.deleteLater()
+            raise
+
+    def _transcripts_in_pieces(self):
         from whisperwriter import app_capture
+        yield
         from whisperwriter.transcripts import media, recording_files
-        from whisperwriter.transcripts import queue as transcript_queue
+        yield
         from whisperwriter.transcripts import store as transcript_store
+        yield
+        from whisperwriter.transcripts import queue as transcript_queue
+        yield
         from whisperwriter.transcripts.program_recording import ProgramRecording
+        yield
         from whisperwriter.ui.transcripts_view import TranscriptsView
-        steps = StartupSteps(min_s=0)
-        store = self.transcripts_store = transcript_store.TranscriptStore(parent=self)
-        # #376: what a recording left behind when the program died, before anything resumes or converts
-        _run_logged('the recordings of the last run', lambda: recording_files.recover(store))
-        keeper = self.transcripts_keeper = recording_files.FlacKeeper(store, parent=self)
-        self.transcripts_queue = transcript_queue.TranscriptQueue(
+        yield
+        parts = self._transcripts_parts = {}
+        store = parts['store'] = transcript_store.TranscriptStore(parent=self)
+        keeper = parts['keeper'] = recording_files.FlacKeeper(store, parent=self)
+        queue = parts['queue'] = transcript_queue.TranscriptQueue(
             store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
             unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
             low_priority=_transcripts_low_priority, keeper=keeper, parent=self)
-        queue = self.transcripts_queue
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
-        self.program_recording = ProgramRecording(
+        recording = parts['recording'] = ProgramRecording(
             store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info,
             limit=_longest_capture_s, parent=self)
-        view = self.transcripts_view = TranscriptsView(
+        view = parts['view'] = TranscriptsView(
             queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
-            ffmpeg=media.ffmpeg_path, keeper=keeper, recording=self.program_recording)
+            ffmpeg=media.ffmpeg_path, keeper=keeper, recording=recording, at_once=False)
+        yield
+        yield from view.building
+
+    def _transcripts_page_in_pieces(self):
+        """For the idle queue (#409): the 「逐字稿」 page without its rows, laid out before anybody opens it."""
+        while getattr(self, 'transcripts_view', None) is None and self._make_transcripts():
+            yield
+        prepare = getattr(self.settings_window, 'prepare_transcripts', None)
+        if getattr(self, 'transcripts_view', None) is None and prepare is not None:
+            yield
+            yield from prepare(self._transcripts_parts['view'])
+
+    def _ensure_transcripts_view(self):
+        """The content of the main window's 「逐字稿」 page, with its store and queue, made now as far as
+        the idle queue has not made it, and put in the page when the window is there (a window built
+        later gets it in `attach_window`). GUI thread; never returns None. Never called while
+        the first engine loads (only a user action reaches it).
+
+        What repairs or converts files is done here and not in the preparation: somebody opens the page."""
+        view = getattr(self, 'transcripts_view', None)
+        if view is not None:
+            return view
+        steps = StartupSteps(min_s=0)
+        while self._make_transcripts():
+            pass
+        from whisperwriter.transcripts import recording_files
+        parts = self._transcripts_parts
+        store = self.transcripts_store = parts['store']
+        # #376: what a recording left behind when the program died, before anything resumes or converts
+        _run_logged('the recordings of the last run', lambda: recording_files.recover(store))
+        keeper = self.transcripts_keeper = parts['keeper']
+        self.transcripts_queue, self.program_recording = parts['queue'], parts['recording']
+        view = self.transcripts_view = parts['view']
+        view.begin()
         _run_logged('the sound of finished recordings',
                     lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
         if self.program_recording.available():

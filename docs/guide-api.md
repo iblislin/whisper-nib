@@ -65,7 +65,7 @@ OpenAI 的 API 沒有這個欄位，所以 `api.openai.com` 不會收到。
 3. 請它架設 WhisperNib 伺服器。
 
 架好之後，skill 會寫出 `whispernib-connection.json`。在程式裡按「匯入連線設定」，選這個檔案，「API 網址」就會填好。
-檔案裡沒有金鑰，格式見[連線檔的說明](server-connection-file.md)。
+檔案裡沒有金鑰，格式見[連線檔的說明](server-connection-file.md)（英文）。
 
 想自己動手架設，見 [Compose 的安裝說明](../deploy/compose/README.md)（英文）。
 

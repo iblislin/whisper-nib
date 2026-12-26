@@ -48,10 +48,12 @@ RECHECK_INTERVAL_S = 60.0
 
 INVALID_MESSAGE = QT_TRANSLATE_NOOP(
     'key_health',
-    'The API key is no longer valid (revoked or expired). Open Settings > API and sign in again.')
+    'The API key is no longer valid (revoked or expired). Open Settings › Model options '
+    '(Recognition: API) and sign in again.')
 EXPIRING_MESSAGE = QT_TRANSLATE_NOOP(
     'key_health',
-    'The API key expires in {days} days ({date}). Open Settings > API and sign in again before then.')
+    'The API key expires in {days} days ({date}). Open Settings › Model options (Recognition: '
+    'API) and sign in again before then.')
 
 # state: 'none' | 'expiring' | 'expired'; days: whole days left, rounded up (0 once expired)
 Expiry = collections.namedtuple('Expiry', 'state days date')
