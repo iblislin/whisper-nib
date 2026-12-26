@@ -336,6 +336,28 @@ class Transcripts(TrayCase):
         self.assertEqual(texts[2], 'Transcripts')
         self.assertEqual(tray.TRANSCRIPTS_LABEL, 'Transcripts')
 
+    def test_a_window_s_sound_is_recorded(self):          # #376
+        stopped = []
+        built = self.build(on_transcripts=lambda: None, on_stop_recording=lambda: stopped.append(1))
+        item = built.stop_recording
+        self.assertEqual((item.text(), item.isVisible()), ('停止錄製視窗的聲音', False))
+        built.set_extra_line('x 42%')
+        built.set_recording('Islet Meeting')
+        self.assertTrue(item.isVisible())
+        self.assertEqual(built.icon.toolTip(),
+                         tray.tray_tooltip('idle') + '\n正在錄製「Islet Meeting」的聲音\nx 42%')
+        with mock.patch.object(built.icon, 'setToolTip') as handed:
+            built.set_recording('Islet Meeting')
+            handed.assert_not_called()          # some times a second
+        built.set_recording('n' * 300)
+        self.assertLess(len(built.icon.toolTip()), 127)
+        item.trigger()
+        self.assertEqual(stopped, [1])
+        built.set_recording(None)
+        self.assertFalse(item.isVisible())
+        self.assertEqual(built.icon.toolTip(), tray.tray_tooltip('idle') + '\nx 42%')
+        self.assertIsNone(self.tray.stop_recording, 'without a callback there is no item')
+
     def test_extra_line_survives_status_change(self):
         base = tray.tray_tooltip('idle')
         self.tray.set_extra_line('逐字稿：會議.mp4 42%')

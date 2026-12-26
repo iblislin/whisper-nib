@@ -132,6 +132,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79
+                            'misc.capture_max_hours',    # #376
                             'misc.recording_quality',    # #247
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu

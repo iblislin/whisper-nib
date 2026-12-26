@@ -724,11 +724,14 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
+    'app_capture': QT_TRANSLATE_NOOP(
+        'config_models', "This computer cannot record a window's sound."),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
 # (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
 # Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
-HIDDEN_WITHOUT = frozenset({'streaming_partials'})
+# #376: without a capture the 逐字稿 page has no block to record with, and no setting for it either.
+HIDDEN_WITHOUT = frozenset({'streaming_partials', 'app_capture'})
 # The same on one platform only: on Linux nothing but the AppImage updates itself, and a program
 # run from source does not show the Updates settings (#314). On Windows they stay, greyed.
 HIDDEN_WITHOUT_ON = {'linux': frozenset({'updater'})}
@@ -751,9 +754,11 @@ def detect_capabilities():
     for tool in ('ydotool', 'dotool'):
         if shutil.which(tool):
             found.add(tool)
-    from whisperwriter import streaming_partials
+    from whisperwriter import app_capture, streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
+    if app_capture.available():
+        found.add('app_capture')
     return frozenset(found)
 
 
@@ -1833,6 +1838,20 @@ class Misc(Section):
             'This helps most when the processor does the transcribing. It does not change the '
             'graphics card: there the file waits between its sentences while you dictate, with '
             'this setting on or off. The next file uses the new choice.'))
+    # #376. A file without it gets the default (no schema step: the default is valid).
+    capture_max_hours: int = Field(
+        4, ge=0, le=24, title="Longest recording of a window's sound",
+        json_schema_extra=ui(apply='live', portability=PORTABLE, requires=['app_capture'], step=1, suffix=' h',
+                             unlimited=0,
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.capture_max_hours', 'No limit')),
+        description=(
+            "How long a recording of a window's sound (the Transcripts page) may run. It then stops by "
+            'itself, so that a forgotten one does not fill the disk. What was recorded is kept, and its '
+            'transcript is made.\n\n'
+            'One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.\n\n'
+            'Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly '
+            'full. The next recording uses the new choice.'))
 
 
 class CorrectionPopup(Section):

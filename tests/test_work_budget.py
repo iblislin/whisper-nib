@@ -83,7 +83,8 @@ BUDGETS = {
     'resize_model_page': {'blurred_px': 1799160, 'field_heights': 99, 'layouts': 14,
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
-    'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
+    # #376: 38 paints and 25 resizes more in all five, for the block of a window's sound; it has no rows
+    'resize_transcripts': {'painted_px': 58016002, 'paints': 425, 'resizes': 310, 'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
     # note, which says what labels and sounds there were; the same number however many rows there are
     'delete_an_entry': {'file_calls': 28, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
@@ -100,6 +101,10 @@ GROWS = {
     ('resize_transcripts', 'paints'): 'the same',
     ('resize_transcripts', 'resizes'): 'the same',
 }
+# Growth that need not show in every run. Since #376 a block stands over the queue, so less of the queue is
+# in view and its paints with many rows are only about SLACK above those with few (468 and 516, 395 and
+# 425). The `resizes` above have the same cause and say when it is gone; take these out with it.
+NEAR_THE_LIMIT = {('scroll_transcripts', 'paints'), ('resize_transcripts', 'paints')}
 
 FAULTS = {      # the name in the probe: (interaction, the kind that must go over its budget)
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
@@ -231,7 +236,7 @@ class WorkBudget(unittest.TestCase):
                 if not grew(few, many, kind):
                     del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
-        self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')
+        self.assertEqual(set(GROWS) - set(grown) - NEAR_THE_LIMIT, set(), 'grows no more: take it out of GROWS')
 
     def test_a_finding_that_is_repaired_leaves_the_list(self):
         for (interaction, kind), what in FINDINGS.items():

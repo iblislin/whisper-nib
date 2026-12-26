@@ -61,6 +61,7 @@ def find(app):
     queue = getattr(app, 'transcripts_queue', None)
     store = getattr(app, 'transcripts_store', None)
     view = getattr(app, 'transcripts_view', None)
+    program = getattr(app, 'program_recording', None)
     recorder = getattr(app, 'result_thread', None)
     typist = getattr(app, 'typist', None)
     late = getattr(app, 'late_transcriber', None)
@@ -83,6 +84,7 @@ def find(app):
         'correction': any(panel.has_draft_in_view() for panel in panels),
         # a question of ours that waits for its answer is no modal window of Qt (#375)
         'dialog': (Modal.running() or QApplication.activeModalWidget()) is not None,
+        'recording': program is not None and program.recording(),       # of a window's sound (#376)
         'transcripts': queue is not None and queue.active(),
         'unsaved': store is not None and bool(store.unsaved()),     # #351
         'export': view is not None and view.audio_exporting(),

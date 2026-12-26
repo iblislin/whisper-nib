@@ -214,6 +214,13 @@ TRANSCRIPT_EXIT_TEXT = QT_TRANSLATE_NOOP(
     'main', 'A transcript is still being made. Cancel it and exit?')
 TRANSCRIPT_EXIT_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel transcribing and exit')
 TRANSCRIPT_EXIT_KEEP = QT_TRANSLATE_NOOP('main', 'Keep transcribing')
+# #376: the same while the sound of a window is recorded
+RECORDING_EXIT_TITLE = QT_TRANSLATE_NOOP('main', 'Recording in progress')
+RECORDING_EXIT_TEXT = QT_TRANSLATE_NOOP(
+    'main', 'The sound of a program is being recorded. Stop and exit?\n\nWhat has been recorded is kept. '
+            'After the next start, Resume on the Transcripts page makes its text.')
+RECORDING_EXIT_STOP = QT_TRANSLATE_NOOP('main', 'Stop recording and exit')
+RECORDING_EXIT_KEEP = QT_TRANSLATE_NOOP('main', 'Keep recording')
 # #351: Exit or a restart while a transcript cannot be saved, with a copy of it elsewhere, and without
 UNSAVED_TITLE = QT_TRANSLATE_NOOP('main', 'A transcript is not saved')
 UNSAVED_COPY_TEXT = QT_TRANSLATE_NOOP(
@@ -300,6 +307,12 @@ def _model_options():
 
 def _transcripts_low_priority():
     return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
+
+
+def _longest_capture_s():
+    """The longest recording of a window's sound (#376) in seconds, None for no limit."""
+    hours = ConfigManager.get_config_value('misc', 'capture_max_hours')
+    return hours * 3600.0 if hours else None
 
 
 def _recording_mode():
@@ -869,7 +882,9 @@ def _save_open_text(host):
     one, where the next start finds it. Safe to call again, and to break off (each file is replaced
     whole). Also runs in aboutToQuit (#281): at the end of a session Windows may stop the process as
     soon as that returns, so nothing slow, no question and no event loop. A module function, so the
-    stub hosts that borrow begin_cleanup need nothing new."""
+    stub hosts that borrow begin_cleanup need nothing new. The sound file of a recording is closed
+    first (#376), which says in the store how long it is."""
+    _end_recording(host)
     _write_open_text(host)
     transcripts = getattr(host, 'transcripts_store', None)
     if transcripts is not None and transcripts.unsaved():
@@ -877,6 +892,14 @@ def _save_open_text(host):
             'transcripts: not saved in their place; copies: '
             + ', '.join(f'{tid}: {copy or "NONE, the last changes are lost"}'
                         for tid, copy in transcripts.save_copies().items())))
+
+
+def _end_recording(host):
+    """The program ends: so does the recording of a window's sound (#376), if there is one. 「繼續」 makes
+    its text after the next start."""
+    recording = getattr(host, 'program_recording', None)
+    if recording is not None:
+        _run_logged('the end of the recording', recording.interrupt)
 
 
 def _write_open_text(host):
@@ -1880,6 +1903,9 @@ class WhisperWriterApp(QObject):
             current.hide()
             current.deleteLater()
             self.rec_indicator = None
+        small = getattr(self, 'capture_label', None)
+        if small is not None:       # #376: it makes room for this one, and shows without it too
+            small.set_status_label(self.rec_indicator)
 
     # ----------------------------------------------------------------------------------
     # rebuilding the engine in place
@@ -2451,7 +2477,8 @@ class WhisperWriterApp(QObject):
                          on_correct=self.open_correction_popup_from_tray,
                          on_open_logs=self.open_log_folder, on_exit=self.exit_app,
                          add_update_actions=adder, log_dir_text=app_paths.log_dir(),
-                         on_transcripts=self.open_transcripts_page)
+                         on_transcripts=self.open_transcripts_page,
+                         on_stop_recording=lambda: self.program_recording.stop())
         self.tray_icon, self.tray_icons = self.tray.icon, self.tray.icons
         self.tray.show()
 
@@ -2554,23 +2581,39 @@ class WhisperWriterApp(QObject):
         view = getattr(self, 'transcripts_view', None)
         if view is not None:
             return view
-        from whisperwriter.transcripts import media
+        from whisperwriter import app_capture
+        from whisperwriter.transcripts import media, recording_files
         from whisperwriter.transcripts import queue as transcript_queue
         from whisperwriter.transcripts import store as transcript_store
+        from whisperwriter.transcripts.program_recording import ProgramRecording
         from whisperwriter.ui.transcripts_view import TranscriptsView
         steps = StartupSteps(min_s=0)
-        self.transcripts_store = transcript_store.TranscriptStore(parent=self)
+        store = self.transcripts_store = transcript_store.TranscriptStore(parent=self)
+        # #376: what a recording left behind when the program died, before anything resumes or converts
+        _run_logged('the recordings of the last run', lambda: recording_files.recover(store))
+        keeper = self.transcripts_keeper = recording_files.FlacKeeper(store, parent=self)
         self.transcripts_queue = transcript_queue.TranscriptQueue(
-            self.transcripts_store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
+            store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
             unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
-            low_priority=_transcripts_low_priority, parent=self)
+            low_priority=_transcripts_low_priority, keeper=keeper, parent=self)
         queue = self.transcripts_queue
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
+        self.program_recording = ProgramRecording(
+            store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info,
+            limit=_longest_capture_s, parent=self)
         view = self.transcripts_view = TranscriptsView(
-            queue, self.transcripts_store, self._transcripts_engine_status,
+            queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
-            ffmpeg=media.ffmpeg_path)
+            ffmpeg=media.ffmpeg_path, keeper=keeper, recording=self.program_recording)
+        _run_logged('the sound of finished recordings',
+                    lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
+        if self.program_recording.available():
+            from whisperwriter.ui.capture_label import CaptureLabel
+            self.capture_label = CaptureLabel(self.program_recording, getattr(self, 'rec_indicator', None))
+            self.capture_label.clicked.connect(self.open_transcripts_page)
+            self.program_recording.changed.connect(self._show_recording_in_tray)
+            self.program_recording.ended.connect(self._on_recording_ended)
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_transcripts_view(view)
@@ -2634,6 +2677,20 @@ class WhisperWriterApp(QObject):
         except (AttributeError, KeyError, OSError, ValueError):
             return None
 
+    @Slot()
+    def _show_recording_in_tray(self):
+        """#376; some times a second while a window's sound is recorded: the tray compares."""
+        source = self.program_recording.source()
+        self.tray.set_recording(None if source is None else source.name)
+
+    @Slot(str, str)
+    def _on_recording_ended(self, tid, reason):
+        """#376: a notice for an end that the user did not ask for; the page may be closed."""
+        from whisperwriter.ui.failure_words import recording_end
+        words = recording_end(self.transcripts_store, tid, reason)
+        if words is not None:
+            self.notify(words.header, words.text, self.open_transcripts_page)
+
     @Slot(str, float, float)
     def _on_transcript_progress(self, tid, processed_s, total_s):
         percent = 0 if total_s <= 0 else max(0, min(100, int(processed_s / total_s * 100)))
@@ -2658,18 +2715,26 @@ class WhisperWriterApp(QObject):
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
 
     def _confirm_transcripts_exit(self):
-        """True to go on with an exit or restart. With a transcript running or waiting it asks
-        first; cancelling stops the queue (the finished cues stay, the transcript becomes
-        interrupted) before the engine is closed."""
-        queue = getattr(self, 'transcripts_queue', None)
-        if queue is None or not queue.active():
-            return True
+        """True to go on with an exit or restart. While the sound of a window is recorded (#376), and
+        with a transcript running or waiting, it asks first; nothing ends before both answers are in.
+        Cancelling stops the queue (the finished cues stay, the transcript becomes interrupted) before
+        the engine is closed. The recording goes on: there may be another question
+        (_confirm_unsaved_exit) with a way to stay, and nobody can get back the sound that was missed.
+        cleanup() ends it, when the end is certain."""
         window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
-        if not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
-                             yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
+        recording = getattr(self, 'program_recording', None)
+        if recording is not None and recording.recording() and not Modal.confirm(
+                parent, tr(RECORDING_EXIT_TITLE), tr(RECORDING_EXIT_TEXT),
+                yes=tr(RECORDING_EXIT_STOP), no=tr(RECORDING_EXIT_KEEP)):
             return False
-        self._stop_transcripts(queue)
+        queue = getattr(self, 'transcripts_queue', None)
+        busy = queue is not None and queue.active()
+        if busy and not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
+                                      yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
+            return False
+        if busy:
+            self._stop_transcripts(queue)
         return True
 
     def _confirm_unsaved_exit(self, go_on):
@@ -2767,6 +2832,10 @@ class WhisperWriterApp(QObject):
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
         # before anything else can fail (an update exits through here too, without the question of
         # exit_app)
+        keeper = getattr(self, 'transcripts_keeper', None)
+        if keeper is not None:      # (it writes the name of a sound it has finished into the store)
+            _end_recording(self)
+            _run_logged('the sound of a recording', keeper.stop)
         _save_open_text(self)
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
@@ -3065,6 +3134,9 @@ class WhisperWriterApp(QObject):
         # With the REC label off, the tray icon is the only status feedback, so it is always wired.
         thread.statusSignal.connect(self.update_tray_status)
         thread.statusSignal.connect(self.note_status)
+        small = getattr(self, 'capture_label', None)
+        if small is not None:       # #376: with the status label off it hears of a dictation from here
+            thread.statusSignal.connect(small.dictation)
         if self.rec_indicator:
             thread.statusSignal.connect(self.rec_indicator.updateStatus)
             thread.levelSignal.connect(self.rec_indicator.push_level)

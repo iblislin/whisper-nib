@@ -619,6 +619,35 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   highlight and open that transcript (Up with nothing open takes the last row, Down the first),
   Enter or Space opens the highlighted one; each tick box is its own tab stop and Space toggles it
   while it has the focus. Guarded by `tests/test_transcripts_view.py::OpeningFromTheList`.
+- **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
+  with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
+  While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
+  arrives, at the very TOP of the page, with the red edge; the drop zone is its slim strip then, the
+  tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.
+  - **The first recording asks once** (a `Message` with 「我知道了」 under the chosen program), kept in
+    `ui-state.json` (`capture_notice_seen`). A program that leaves the list empties the choice; the
+    block never takes another one by itself.
+  - **A block that changes its place after the user's click glides** (`ui/block_glide.py`,
+    `BlockGlide`): the page is at its end at once, and pictures of before and after cover it for
+    `GLIDE_MS`. None with less motion, none for an end that nobody clicked, and that one leaves the
+    scroll bar alone.
+  - **What comes to lie under the pointer gets no rest of a double click** (`ClickGuard`): for the
+    system's double click time the page takes no press and no Enter or Space, with or without a glide.
+  - **An end that nobody asked for is said** (`failure_words.ended_words`: what happened, what is kept,
+    what to do) as a `Message` in the block until 「我知道了」 or the next recording, and as a notice that
+    opens the page. Orange where something went wrong; blue when the program was closed or the longest
+    time is over. The disk is looked at when a program is chosen and at each press of 「開始錄製」; with
+    too little room the press says how much to free, and the button is not greyed.
+  - **The small label outside the page** (`ui/capture_label.py`): one look for every style of the status
+    label, the grey, the font and the ink of its transcribing, at 0.75 of its size; orange when no sound
+    arrives. No microphone, for it does not listen to the user. Alone it stands at the status label's
+    place, also with that one switched off. During a dictation it glides aside: to its right at the top
+    and the bottom, below it at the left and the right, where the transcript box then opens above. The
+    status label never waits for it, and nothing changes its side during a dictation. A dictation that
+    begins on another screen brings it there: it appears beside it, without a glide, and stays there. A
+    click opens the page and stops nothing. Guarded by `tests/test_capture_label.py`.
+  - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
+    `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
   (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`

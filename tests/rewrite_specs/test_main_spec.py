@@ -2510,10 +2510,14 @@ class TraySpec(Base):
         self.assertEqual(kw['on_open_logs'], host.open_log_folder)
         self.assertEqual(kw['on_exit'], host.exit_app)
         self.assertEqual(kw['log_dir_text'], '/the/logs')
-        # #14 (plan Task 11): the 「逐字稿」 item is the one addition to the rc.5 menu
+        # two additions to the rc.5 menu: #14 (plan Task 11) the 「逐字稿」 item, #376 the one that stops the
+        # recording of a window's sound, there only while one runs
         self.assertEqual(kw['on_transcripts'], host.open_transcripts_page)
-        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
-                                   'add_update_actions', 'log_dir_text', 'on_transcripts'})
+        host.program_recording = mock.Mock()
+        kw['on_stop_recording']()
+        host.program_recording.stop.assert_called_once_with()
+        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit', 'add_update_actions',
+                                   'log_dir_text', 'on_transcripts', 'on_stop_recording'})
 
     def test_the_attributes_other_code_reads_are_kept_and_the_tray_is_shown(self):
         host, cls = self.create(None)

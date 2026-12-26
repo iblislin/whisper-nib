@@ -18,6 +18,7 @@ from PySide6.QtCore import QRunnable, QThreadPool, QTimer, Slot
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.transcripts import audio_export, media
+from whisperwriter.transcripts.store import KIND_RECORDING
 from whisperwriter.ui.correction_panel import CorrectionSource
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
@@ -27,6 +28,7 @@ CLIP_THREADS = 2
 
 SOURCE_MISSING = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 SOURCE_CHANGED = QT_TRANSLATE_NOOP('transcripts', 'The source file is another file now')
+SOUND_GONE = QT_TRANSLATE_NOOP('transcripts', 'The sound of this recording was not found')
 CLIP_FAILED = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this part of the source file')
 
 
@@ -37,6 +39,8 @@ def is_another_file(transcript):
 
 def source_problem(transcript):
     """Why its source cannot be used, in the same words over the lines and at the play button."""
+    if transcript.kind == KIND_RECORDING:
+        return translate(CONTEXT, SOUND_GONE)
     return translate(CONTEXT, SOURCE_CHANGED if is_another_file(transcript) else SOURCE_MISSING)
 
 

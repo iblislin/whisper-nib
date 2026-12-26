@@ -205,9 +205,9 @@ class EveryPageEnglish(unittest.TestCase):
 
     # -- the 逐字稿 page in its states ---------------------------------------------------------
 
-    def transcripts_view(self, past, queued, engine):
+    def transcripts_view(self, past, queued, engine, recording=None):
         """A fresh view in the window's 逐字稿 page: `past` rows, `queued` files, `engine` as
-        `engine_status` says it; two of the past files have a long name."""
+        `engine_status` says it, `recording` (#376); two of the past files have a long name."""
         from whisperwriter.transcripts import store as tstore
         from whisperwriter.ui.transcripts_view import TranscriptsView
         folder = tempfile.mkdtemp(dir=self.root)
@@ -224,7 +224,7 @@ class EveryPageEnglish(unittest.TestCase):
                                             tstore.TranscriptCue(2.0, 4.0, 'y' * 200)], 4.0)
                 store.set_status(made.id, status)
         view = TranscriptsView(queue, store, lambda: engine, lambda: None, lambda: None,
-                               ffmpeg=lambda: None)
+                               ffmpeg=lambda: None, recording=recording or probe.still_recording())
         page = self.window.transcripts_page
         if page.view is not None:
             page.view.hide()
@@ -265,6 +265,51 @@ class EveryPageEnglish(unittest.TestCase):
         self.assert_transcripts_fit(view, 'open')
         view.toolbox.advanced_toggle.setChecked(True)
         self.assert_transcripts_fit(view, 'open with the advanced export')
+
+    def test_the_block_of_a_window_s_sound_fits_in_every_state(self):
+        """#376: also with a program's long name, and no text of it is cut."""
+        from whisperwriter.ui import capture_block
+        usual, long = probe.PROGRAM_NAMES, (LONG_NAME, LONG_CJK, 'x')
+        for state, names, live, silent_s in (
+                ('choose', usual, False, None), ('first notice', usual, False, None),
+                ('nothing plays', (), False, None), ('long names', long, False, None),
+                ('recording', usual, True, None), ('recording without sound', usual, True, 45.0),
+                ('recording a long name', long, True, None),
+                ('recording a long name in one word', long[1:], True, 600.0)):
+            seen = state != 'first notice'
+            with self.subTest(state=state), \
+                    mock.patch.object(capture_block, 'notice_seen', return_value=seen):
+                recording = probe.still_recording(names, live=live, silent_s=silent_s)
+                view, _store = self.transcripts_view(3, 0, None, recording)
+                block = view.capture_block
+                if names and not live:
+                    block.dropdown.set_value('program-0')
+                self.assert_transcripts_fit(view, state)
+                self.assertTrue(block.isVisible(), 'control')
+                self.assertEqual(block.is_live(), live, 'control')
+                self.assertEqual(block.first_notice.isVisible(), not seen, 'control')
+                self.assertLessEqual(block.minimumSizeHint().width(), block.width(), state)
+                self.assertGreaterEqual(block.height(), block.layout().totalHeightForWidth(block.width()), state)
+        # step 7: the disk, and each reason of an end that nobody asked for
+        from whisperwriter.transcripts.program_recording import Room
+        from whisperwriter.ui import failure_words
+        for room in (Room(100.0, 14400.0, 280_000), Room(6700.0, 14400.0, 280_000)):
+            for reason in failure_words.ENDED:
+                for status in ('queued', 'interrupted', 'failed'):
+                    with self.subTest(room=room.seconds, reason=reason, status=status), \
+                            mock.patch.object(capture_block, 'notice_seen', return_value=True):
+                        if (reason, status) == ('target_exited', 'queued'):
+                            recording = probe.still_recording()
+                            recording.on_disk = room
+                            view, _store = self.transcripts_view(3, 0, None, recording)
+                            block = view.capture_block
+                            block.dropdown.set_value('program-0')
+                        block.show_end(failure_words.ended_words(reason, status))
+                        self.assert_transcripts_fit(view, reason)
+                        self.assertTrue(block.room_note.isVisible() and block.end_notice.isVisible(), 'control')
+                        self.assertLessEqual(block.minimumSizeHint().width(), block.width())
+                        self.assertGreaterEqual(
+                            block.height(), block.layout().totalHeightForWidth(block.width()))
 
 
 class EveryPageTraditionalChinese(EveryPageEnglish):

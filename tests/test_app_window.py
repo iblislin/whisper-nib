@@ -235,6 +235,29 @@ class TranscriptsPage(unittest.TestCase):
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.assertEqual(seen, [1], 'a page that has its content asks for nothing')
 
+    def test_a_recording_shows_on_the_tab_from_every_page(self):
+        """#376: the red dot of a window's sound that is being recorded; a page that comes while one
+        runs has it at once, and handing the same page over again connects nothing twice."""
+        from whisperwriter.ui.tokens import RED
+        tab = self.w.tabs.tab_button(self.w.transcripts_index)
+        view = self.view()
+        for _ in range(2):
+            self.w.set_transcripts_view(view)
+        self.assertIsNone(tab._mark)
+        with mock.patch.object(self.w.tabs, 'set_tab_mark', wraps=self.w.tabs.set_tab_mark) as marks:
+            view.recordingShown.emit(True)
+            marks.assert_called_once()
+        self.assertEqual((tab._mark, tab.toolTip()), (RED, '正在錄製視窗的聲音'))
+        view.recordingShown.emit(False)
+        self.assertIsNone(tab._mark)
+
+    def test_a_recording_that_runs_already_shows_at_once(self):
+        from whisperwriter.ui.tokens import RED
+        view = self.view()
+        with mock.patch.object(view, 'records', return_value=True):
+            self.w.set_transcripts_view(view)
+        self.assertEqual(self.w.tabs.tab_button(self.w.transcripts_index)._mark, RED)
+
     def test_the_page_follows_the_window_width_by_the_settings_rule(self):
         view = self.view()
         self.w.set_transcripts_view(view)

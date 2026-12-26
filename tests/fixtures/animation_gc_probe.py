@@ -30,14 +30,16 @@ if sys.platform != 'win32':
 faulthandler.enable()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
 
-from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QLineEdit, QListWidget, QScrollArea, QScrollBar, QVBoxLayout, QWidget,
 )
 
 app = QApplication([])
 
-from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
+from whisperwriter.transcripts import live_session  # noqa: E402
+from whisperwriter.ui import app_window, block_glide, capture_label, motion  # noqa: E402
+from whisperwriter.ui import ratio_bar, rec_indicator, theme  # noqa: E402
 from whisperwriter.ui.widgets import (  # noqa: E402
     fold_slide, form_state, leaving_rows, scrollbar, table, vertical_tabs,
 )
@@ -137,6 +139,41 @@ def leaving(window):
     return rows.animation
 
 
+def block(window):
+    area = QScrollArea(window)
+    page = QWidget()
+    moved = QWidget(page)
+    moved.resize(100, 40)
+    page.resize(300, 300)
+    area.setWidget(page)
+    area.resize(400, 400)
+    before = block_glide._Page(area, moved)     # as `start` does for a page that is on the screen
+    moved.move(0, 100)
+    return block_glide.BlockGlide(area, before, block_glide._Page(area, moved)).animation
+
+
+class Recorded(QObject):
+    """What capture_label.CaptureLabel asks of a recording."""
+    changed = Signal()
+
+    def recording(self):
+        return True
+
+    def source(self):
+        return live_session.AudioSource('m', 'Islet Meeting', True)
+
+    def state(self):
+        return live_session.SessionState(phase=live_session.RECORDING)
+
+
+def aside(window):
+    window.recorded = Recorded(window)
+    window.small = capture_label.CaptureLabel(window.recorded)
+    window.small.setParent(window)
+    window.small.glide.start()
+    return window.small.glide
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -155,9 +192,10 @@ def timer(window):
 
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
-        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'timer': timer}
+        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'block': block,
+        'aside': aside, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
-         '_timer_slot', 'slot'}
+         '_step', '_glided', '_timer_slot', 'slot'}
 
 
 def loop(ms, done=lambda: False):

@@ -103,7 +103,7 @@ import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QPointF, QRect, QRectF, QSize, Qt, QTimer, Slot,
+    QAbstractAnimation, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Slot,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
@@ -399,6 +399,8 @@ def _delete_later(widget):
 
 
 class RecIndicator(QWidget):
+    placed = Signal()       # it has appeared, taken another place or size, or gone (#376)
+
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
@@ -472,6 +474,8 @@ class RecIndicator(QWidget):
         self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
         self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
+        self._company = None                         # says whether another label stands below (set_company)
+        self._box_up = False                         # the box opens above although the label is at a side
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._screen_rect = None                     # its available area, kept for the transcript box
         self._position_source = position_source or self._configured_position
@@ -728,6 +732,7 @@ class RecIndicator(QWidget):
         self._partial = text
         if self.morph.state() == QAbstractAnimation.Stopped:
             self._place(self.sizeHint().width())
+            self.placed.emit()
         self.update()
 
     # -- the live Whisper preview (#71) ------------------------------------------------------
@@ -886,13 +891,37 @@ class RecIndicator(QWidget):
             if provisional:
                 grey.append((len(text), len(text) + len(provisional)))
                 text += provisional
-        self._box.place(text, font, self._room_taken(), self._anchor[0] == 'bottom', self._screen_rect,
+        self._box.place(text, font, self.room(), self.box_above(), self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
                         recognising=self._recognising, grey=grey, scale=self._scale,
                         joined=not self._style.round)
         self._refresh_shape()
 
-    def _room_taken(self):
+    def set_company(self, source):
+        """`source()` says whether the small label of a window's recording shows (#376); None: there is
+        none. It stands below a label at the left or the right of the screen, so the transcript box opens
+        above that one. Asked when a dictation begins, so the box keeps its side until it is over."""
+        self._company = source
+
+    def box_above(self):
+        """Whether the transcript box stands above the label, or would."""
+        return self._anchor[0] == 'bottom' or self._box_up and self._anchor[0] != 'top'
+
+    def stands_at(self):
+        """The edge of the screen the label stands at: one of POSITIONS."""
+        return self._anchor[0]
+
+    def stands_on(self):
+        """The QScreen the label is on; None before the first one, or when it is gone."""
+        return self._live_screen()
+
+    def middle(self):
+        """The middle of the bar or of the disc, in global px."""
+        if self._style.round and self._layout is not None:
+            return QPointF(self._layout.centre).toPoint()
+        return self.geometry().center()
+
+    def room(self):
         """What the transcript box stands beside: the label, or a round label with the room of its
         ripples (#255), which is the same in every state, so the box does not move with them."""
         if not self._style.round or self._layout is None:
@@ -1618,7 +1647,7 @@ class RecIndicator(QWidget):
         shown."""
         if not self._box.isVisible() or self._style.round:
             return None
-        return 'top' if self._anchor[0] == 'bottom' else 'bottom'
+        return 'top' if self.box_above() else 'bottom'
 
     def square_corners(self):
         """The corners drawn square: both corners of the shared edge while the box is shown (#93),
@@ -1687,6 +1716,7 @@ class RecIndicator(QWidget):
         self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
+        self.placed.emit()
 
     def _morph_frame(self, progress):
         """One frame of REC -> Transcribing: resize around the anchor (every resize re-cuts the
@@ -1702,6 +1732,8 @@ class RecIndicator(QWidget):
         start_width = self._morph_from[0]
         width = round(start_width + (self.sizeHint().width() - start_width) * self._morph_progress)
         self._place(width)
+        if progress >= 1.0:
+            self.placed.emit()
         self.update()
 
     def _place(self, width):
@@ -1843,6 +1875,8 @@ class RecIndicator(QWidget):
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
         self._anchor = self._anchor_for(self.position(), screen, self._edge_margin())
+        if not self.isVisible() and not self._box.isVisible():
+            self._box_up = self._company is not None and bool(self._company())
         self._morph_progress = 0.0
         if morph:
             self.morph.start()      # its first frame sets the old width and colour again
@@ -1865,3 +1899,4 @@ class RecIndicator(QWidget):
         self._tick_opacity()        # the box may be up already
         self._set_pace()
         self._level_timer.start()   # the pointer check of every state needs the tick, not only the wave's
+        self.placed.emit()

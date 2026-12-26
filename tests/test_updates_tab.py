@@ -895,6 +895,14 @@ class WhatCountsAsBusy(Case):
         self.assertEqual(self.found(), [])
         self.assertIn('逐字稿', update_ui.blocker_text('unsaved'))
 
+    def test_the_sound_of_a_window_that_is_recorded(self):          # #376
+        running = [True]
+        self.app.program_recording = SimpleNamespace(recording=lambda: running[0])
+        self.assertEqual(self.found(), ['recording'])
+        running[0] = False
+        self.assertEqual(self.found(), [])
+        self.assertIn('錄製', update_ui.blocker_text('recording'))
+
     def test_a_recording_and_its_text_until_it_is_typed(self):
         running = [True]
         self.app.result_thread = SimpleNamespace(isRunning=lambda: running[0])
@@ -1065,7 +1073,7 @@ class WhatCountsAsBusy(Case):
 
     def test_every_name_has_a_text(self):
         names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'unsaved', 'export',
-                 'model', 'engine', 'installer'}
+                 'model', 'engine', 'installer', 'recording'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
