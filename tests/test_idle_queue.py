@@ -99,6 +99,21 @@ class Queue(unittest.TestCase):
             self.assertEqual(len(self.done), before + 1)
             queue.stop()
 
+    def test_the_events_of_a_piece_itself_do_not_go_through_the_filter(self):
+        """#409: a piece makes widgets, and each event of theirs was a call of Python."""
+        seen = []
+
+        def work():
+            with mock.patch.object(idle_queue.IdleQueue, 'eventFilter',
+                                   lambda _queue, _obj, event: bool(seen.append(event.type()))):
+                APP.sendEvent(self.widget, QEvent(QEvent.Type.User))
+        queue = self.queue(('widgets', work), self.pieces('a', 1))
+        self.now = 10
+        self.look(queue)
+        self.assertEqual(seen, [])
+        QTest.keyClick(self.widget, Qt.Key.Key_A)       # the control: between the pieces it listens again
+        self.assertEqual(queue._touched, self.now)
+
     def test_what_begins_between_two_pieces_stops_the_next_one(self):
         """A dictation, a load, a question: main names them (update_blockers)."""
         queue = self.queue(self.pieces('a', 3))

@@ -258,6 +258,20 @@ class NeededBeforeTheDeferredBuild(Base):
         self.assertEqual(self.window.build_piece.call_count, pieces)
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
+    def test_a_second_launch_while_the_window_is_made_in_pieces_shows_it_whole(self):
+        self.pieces = [True] * 10 ** 6
+        host = self.start(settle=False)
+        self.assertTrue(pump(lambda: self.window.build_piece.call_count > 3))
+        order = mock.Mock()
+        order.attach_mock(self.window.finish, 'finish')
+        order.attach_mock(self.window.bring_to_front, 'bring_to_front')
+        sock = mock.MagicMock(name='sock')
+        sock.canReadLine.return_value = True
+        sock.readLine.return_value = (single_instance.SHOW_REQUEST + '\n').encode()
+        host.on_ipc_ready(sock)
+        self.assertEqual(order.mock_calls, [mock.call.finish(), mock.call.bring_to_front()])
+        self.assertEqual(self.events, ['tray', 'AppWindow'])
+
     def test_a_correction_in_the_first_seconds_gets_its_popup_at_once(self):
         """#409: the hotkey does not wait for a quiet moment, neither with the window half made ..."""
         self.pieces = [True] * 10 ** 6

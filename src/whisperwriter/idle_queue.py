@@ -22,7 +22,7 @@ log = logging.getLogger('app_window')
 
 QUIET_S = 2.0
 LOOK_MS = 500       # while the program is busy
-GAP_MS = 10         # between two pieces: the window alone has more than a hundred
+GAP_MS = 1          # between two pieces: one turn of the event loop, the window alone has over a hundred
 INPUT = frozenset({
     QEvent.Type.KeyPress, QEvent.Type.KeyRelease, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
     QEvent.Type.MouseMove, QEvent.Type.Wheel, QEvent.Type.TouchBegin, QEvent.Type.InputMethod,
@@ -86,9 +86,15 @@ class IdleQueue(QObject):
             if self._app is not None:           # (it may have found that the program ends)
                 self._timer.start(LOOK_MS)
             return
-        self._piece()
-        if self._app is not None:
-            self._timer.start(GAP_MS)
+        # Not during a piece: making widgets sends thousands of events, each one a call of the filter, and
+        # nobody's key gets in between.
+        self._app.removeEventFilter(self)
+        try:
+            self._piece()
+        finally:
+            if self._app is not None:
+                self._app.installEventFilter(self)
+                self._timer.start(GAP_MS)
 
     def _piece(self):
         started = time.perf_counter()
