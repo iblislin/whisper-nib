@@ -49,6 +49,8 @@ cmake -S $src -B $build -A x64 `
     -DWHISPER_BUILD_TESTS=OFF `
     -DWHISPER_SDL2=OFF `
     "-DCMAKE_PREFIX_PATH=$work\hi"
+# the clocks include <cmath> before whisper.cpp asks for M_PI
+$env:CL = '/D_USE_MATH_DEFINES'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 cmake --build $build --config Release -j $env:NUMBER_OF_PROCESSORS
 Write-Host "BUILD $Arm took $([int] $clock.Elapsed.TotalSeconds) s"
