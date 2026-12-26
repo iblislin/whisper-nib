@@ -29,7 +29,7 @@
 [project]
 name = "whisperwriter-zhtw"
 # of the next release; the same as info.version of docs/api/openapi.yaml (tests/test_api_compat_gate.py says when)
-version = "0.4.1"
+version = "0.4.2"
 description = "Speech-to-text dictation for Traditional Chinese (Taiwan)"
 license = "Apache-2.0"
 requires-python = ">=3.14,<3.15"
