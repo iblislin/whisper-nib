@@ -18,7 +18,9 @@ import ctypes
 import fcntl
 import hashlib
 import json
+import signal
 import struct
+import subprocess
 import threading
 import time
 import unittest
@@ -34,6 +36,8 @@ from whispernib.ui import dictionary_page as dp  # noqa: E402
 
 zh_tw_module(globals())
 APP = wiring.APP
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROBE = os.path.join(REPO, 'tests', 'fixtures', 'prepared_files_probe.py')
 WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 CHANGES = {'os.rename', 'os.remove', 'os.rmdir', 'os.mkdir', 'os.link', 'os.symlink', 'os.truncate', 'os.utime',
            'os.chmod', 'os.chown', 'fcntl.flock', 'fcntl.lockf', 'tempfile.mkstemp', 'tempfile.mkdtemp'}
@@ -45,10 +49,9 @@ def _hook(event, args):
         return
     if event == 'open':
         path, _mode, flags = args
-        if isinstance(flags, int) and flags & WRITES and path != os.devnull and (
-                '__pycache__' not in str(path)):       # (Python's own, at the first import of a module)
+        if isinstance(flags, int) and flags & WRITES and path != os.devnull:
             _heard.append((event, str(path)))
-    elif event in CHANGES and '__pycache__' not in str(args[0]):
+    elif event in CHANGES:
         _heard.append((event, str(args[0])))
 
 
@@ -151,6 +154,22 @@ class TheWatchSees(unittest.TestCase):
             assert held.tryLock(100)
             held.unlock()
 
+        def by_number():
+            os.fdopen(os.memfd_create('m'), 'w').close()
+
+        def import_a_new_module():      # Python writes its byte code
+            folder = os.path.join(self.root, 'new')
+            os.mkdir(folder)
+            with open(os.path.join(folder, 'imported_by_the_watch_test.py'), 'w'):
+                pass
+            self.addCleanup(sys.modules.pop, 'imported_by_the_watch_test', None)
+
+            def work():
+                with mock.patch.object(sys, 'path', [folder]), mock.patch.object(sys, 'dont_write_bytecode', False), \
+                        mock.patch.object(sys, 'pycache_prefix', None):
+                    __import__('imported_by_the_watch_test')
+            return work
+
         def come_and_go():
             os.mkdir(self.path + 'b')
             os.rmdir(self.path + 'b')
@@ -159,6 +178,8 @@ class TheWatchSees(unittest.TestCase):
                 ('move', lambda: os.replace(self.path, self.path + '2') or os.replace(self.path + '2', self.path),
                  (True, True, True)),
                 ('flock', lock, (False, False, True)), ('QLockFile', lock_file, (True, True, False)),
+                ('a descriptor opened by its number', by_number, (False, False, True)),
+                ('byte code', import_a_new_module(), (True, True, True)),
                 ('a folder that comes and goes', come_and_go, (True, True, True))):
             with self.subTest(name):
                 self.assertEqual(self.look(work), seen)
@@ -170,19 +191,19 @@ class TheWholePreparation(wiring.PreparedInQuietMoments):
     def setUp(self):
         super().setUp()
         self.prepared = False
-        self.words_dir = os.path.join(self.dir.name, 'words')
-        os.makedirs(self.words_dir)
-        with open(os.path.join(self.words_dir, 'corrections.jsonl'), 'w', encoding='utf-8') as f:
-            for n in range(6):
-                f.write(json.dumps({'wav': f'{n}.wav', 'action': 'edit', 'draft': '用cloud寫',
-                                    'corrected': '用Claude寫', 'ts': '2026-12-01T12:00:00+00:00'}) + '\n')
-            f.write('{"torn')
+        # The preparation imports modules, and Python writes the byte code of one that has none yet: no file of
+        # the user's, so Python is told not to, and the watch needs no exception.
+        patch = mock.patch.object(sys, 'dont_write_bytecode', True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        # made in a process that has ended: nobody here has any of these files open, or had
+        made = subprocess.run([sys.executable, PROBE, REPO, self.dir.name], stdout=subprocess.PIPE)
+        self.assertEqual(made.returncode, -signal.SIGKILL)
+        self.killed, self.done = json.loads(made.stdout)
+        words = os.path.join(self.dir.name, 'words')
         self.dictionary = pd.PersonalDictionary(
-            os.path.join(self.words_dir, 'personal-dictionary.json'), lambda: self.words_dir,
+            os.path.join(words, 'personal-dictionary.json'), lambda: words,
             transcripts=lambda: os.path.join(self.dir.name, 'transcripts'), vocabulary=lambda: ('Kafka',))
-        for n in range(12):
-            self.dictionary.add(f'Word{n:02d}')
-        self.dictionary.block('Blocked')
         self.page = self.window.dictionary_page
         self.page.set_dictionary(self.dictionary)
         patch = mock.patch.object(prompt_budget, 'tokenizer_for', return_value=words_tests.FakeTokenizer())
@@ -211,7 +232,6 @@ class TheWholePreparation(wiring.PreparedInQuietMoments):
         self.assertEqual(failed, [])
 
     def test_no_file_is_touched_and_the_opening_does_touch_some(self):
-        killed, done = self.recorded(tstore.RECORDING), self.recorded(tstore.DONE)
         with Watch(self.dir.name, sandboxed.ROOT) as watch:
             self.run_queue()
             time.sleep(0.3)             # what a thread might still do; the control is below
@@ -225,9 +245,9 @@ class TheWholePreparation(wiring.PreparedInQuietMoments):
         with Watch(self.dir.name, sandboxed.ROOT) as opening:
             self.open()
             store = self.host.transcripts_store
-            assert_within(self, lambda: store.head(done).audio == 'audio.flac', 'the FLAC')
+            assert_within(self, lambda: store.head(self.done).audio == 'audio.flac', 'the FLAC')
             self.host.transcripts_keeper.stop()
-        self.assertEqual(store.head(killed).status, 'interrupted')
+        self.assertEqual(store.head(self.killed).status, 'interrupted')
         self.assertTrue(opening.changes and opening.calls and opening.before != opening.after)
 
     def edited(self, name, text):
