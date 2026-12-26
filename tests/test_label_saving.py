@@ -722,11 +722,12 @@ class TheProgramEnds(Saving):
         host = self.host()
         self.shown._menu_key = wav_name(4)
         with mock.patch.object(cpn.line_files, 'append', side_effect=FULL), \
+                mock.patch.object(main, 'Modal', side_effect=AssertionError('a question')), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.shown._menu_no_speech()
-            self.assertEqual(self.ends(host), (False, []))
-        self.assertEqual(self.reported, [(FULL, error_log.MARK)])
-        self.assertEqual(self.ends(host), (True, []))
+            self.assertFalse(host._may_end('go'))
+            self.assertEqual(self.reported, [(FULL, error_log.MARK)])
+            self.assertTrue(host._may_end('go'))
 
     def test_the_end_from_outside_has_a_limit_and_leaves_a_line(self):
         host = self.host()
