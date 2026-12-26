@@ -405,6 +405,15 @@ class TextPassesSpec(unittest.TestCase):
         self.assertEqual(s('㐀a豈b'), '㐀 a 豈 b')            # extension A and compatibility
         self.assertEqual(s('漢_x'), '漢_x')                  # underscore is not Latin here
         self.assertEqual(s('カタカナA'), 'カタカナA')          # kana is not Han
+        # changed 2026-12-27 (#319, the maintainer): a percentage is written as in English
+        self.assertEqual(s('提升10%以上'), '提升 10% 以上')
+        self.assertEqual(s('100%，好'), '100%，好')
+        self.assertEqual(s('用%表示'), '用%表示')              # no digit before it: a mark like others
+        self.assertEqual(s('看#420'), '看 #420')              # and a number with its # (2026-12-27)
+        self.assertEqual(s('（#420）'), '（#420）')
+        self.assertEqual(s('看#標題'), '看#標題')
+        for text in ('提升10%以上', '第3輪，100%同意。', 'IP ， 好', '10% 以上', '看#420先做', '看##420'):
+            self.assertEqual(s(s(text)), s(text))             # a second run changes nothing
 
 
 # --------------------------------------------------------------------------------------------

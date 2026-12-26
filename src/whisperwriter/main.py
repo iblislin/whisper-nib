@@ -1776,9 +1776,11 @@ class WhisperWriterApp(QObject):
 
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
-        engine load has no such status, so the label is shown here, unless a recording is on:
-        then the REC label is not taken away, and the toast says it. A take retried on the CPU
-        went through: a toast, no error label."""
+        engine load has no such status, so the label is shown here. While a recording is on, the
+        REC label is not taken away: the reason stands beside it, in red (#434). A failed paste says
+        what to do, not only that it failed (error_log.entry_label). Of a correction that had deleted
+        the old text already, paste_correction() has said it (`told`). A take retried on the CPU went
+        through: a toast, no error label."""
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
@@ -1791,14 +1793,16 @@ class WhisperWriterApp(QObject):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
         if (quiet or not indicator or entry.get('fallback') or entry.get('category') == error_log.EXPORT
-                or entry.get('code') in error_log.WARNING_CODES):
+                or entry.get('code') in error_log.WARNING_CODES or entry.get('told')):
             return          # a failed save (#67) says nothing to the recording label
-        reason = error_log.category_label(entry['category'])
+        reason = error_log.entry_label(entry)
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
             indicator.set_error_reason(reason)
         elif not _thread_running(getattr(self, 'result_thread', None)):
             indicator.set_error_reason(reason)
             indicator.updateStatus('error')
+        else:
+            indicator.show_notice(reason, theme.RED, icon='warning-circle')
 
     def show_error_details(self):
         """The toast's 「詳細」: the 診斷 page, where the failure is listed."""
@@ -2721,8 +2725,9 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                # (nothing to tell after a take: the user sees the text)
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+            elif kind == 'failed':
+                indicator.show_notice(message, theme.RED, icon='warning-circle')
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 
@@ -3688,6 +3693,8 @@ if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
+    if '_COMMAND_NOTE' in globals():        # #377: set by the old name of the command, before this module runs
+        print(globals()['_COMMAND_NOTE'], flush=True)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

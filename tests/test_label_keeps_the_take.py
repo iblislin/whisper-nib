@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 While a take is recorded or recognised, the label belongs to it (#433): a message neither replaces nor
-hides it. One that still matters afterwards waits in the label until the take is over.
+hides it. It stands beside it (#434; tests/test_message_label.py has the places and the look).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_label_keeps_the_take
 """
@@ -29,17 +29,17 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from whisperwriter import main, result_thread, streaming_partials  # noqa: E402
-from whisperwriter.ui import rec_indicator, theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.label_style import STYLES  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
 App = main.WhisperWriterApp
-# every caller of show_notice, with whether its message waits for the end of the take
+# every caller of show_notice
 CALLERS = {
-    'replaced': (lambda host: App.announce_paste(host, 'replaced', 'MESSAGE'), False),
-    'only pasted': (lambda host: App.announce_paste(host, 'plain', 'MESSAGE'), True),
-    'older server': (lambda host: App.announce_server_notice(host, 'TITLE', 'MESSAGE'), True),
-    'model loading': (App.announce_engine_loading, True),
+    'replaced': lambda host: App.announce_paste(host, 'replaced', 'MESSAGE'),
+    'only pasted': lambda host: App.announce_paste(host, 'plain', 'MESSAGE'),
+    'older server': lambda host: App.announce_server_notice(host, 'TITLE', 'MESSAGE'),
+    'model loading': App.announce_engine_loading,
 }
 DURING = {
     'recording': ('recording',),
@@ -69,20 +69,23 @@ class Case(unittest.TestCase):
         return types.SimpleNamespace(rec_indicator=badge, tray_icon=mock.Mock(), notify=mock.Mock())
 
     def every(self, check):
-        """check(its call, whether it waits, a new label) for each style and caller."""
+        """check(its call, a new label) for each style and caller."""
         for style in STYLES:
-            for name, (call, waits) in CALLERS.items():
+            for name, call in CALLERS.items():
                 with self.subTest(style=style, caller=name):
                     badge = self.badge(style)
-                    check(lambda: call(self.host(badge)), waits, badge)
+                    check(lambda: call(self.host(badge)), badge)
                     badge.hide()
 
     def after_the_timers(self, badge):
         """Whatever the message started has had its time."""
         wait_out_timers(self, 80, 'the message')
 
-    def shown_later(self, badge):
-        assert_within(self, lambda: badge.isVisible() and badge.text() == 'MESSAGE', 'the message')
+    def assert_beside(self, badge):
+        message = badge.message_label()
+        self.assertEqual((message.isVisible(), message.text()), (True, 'MESSAGE'))
+        for window in (badge, badge.transcript_box()):
+            self.assertFalse(window.isVisible() and message.stands().intersects(window.geometry()))
 
 
 def state(badge):
@@ -112,11 +115,12 @@ class AMessageDuringATake(Case):
 
     def test_changes_nothing_on_the_label(self):
         for when, statuses in DURING.items():
-            def check(message, waits, badge):
+            def check(message, badge):
                 with self.subTest(when=when):
                     self.begin(badge, statuses)
                     before = state(badge)
                     message()
+                    self.assert_beside(badge)
                     after = state(badge)
                     self.assertEqual([key for key in before if before[key] != after[key]], [])
                     self.assertEqual((badge.text(), badge.isVisible()), (STATUS_TEXTS[statuses[-1]], True))
@@ -134,7 +138,7 @@ class AMessageDuringATake(Case):
             self.assertEqual(badge.levels()[-1], 0.5, style)
 
     def test_between_two_pieces_of_a_session(self):
-        def check(message, waits, badge):
+        def check(message, badge):
             self.begin(badge, ['recording'])
             badge.set_recognising(True)
             badge.set_session_text('第一段。')
@@ -148,7 +152,7 @@ class AMessageDuringATake(Case):
         self.every(check)
 
     def test_the_progress_of_the_recognition_stays(self):
-        def check(message, waits, badge):
+        def check(message, badge):
             self.begin(badge, ['recording', 'transcribing'])
             badge.set_progress(0.4)
             message()
@@ -235,39 +239,39 @@ class TheBoxWithTheLiveText(Case):
                'the recognition of a session': (recognition_of_a_session, '第一句。第二句第三句')}
 
     def each(self, check):
-        """check(a label with its box, the text in it, whether the message waits) for each moment, both
-        kinds of label, and the box below and above it."""
+        """check(a label with its box, the text in it) for each moment, both kinds of label, and the box
+        below and above it."""
         for moment, (begin, text) in self.MOMENTS.items():
             for style in ('bar', 'ring'):
-                for position in ('top', 'bottom'):
-                    for waits in (True, False):
-                        with self.subTest(moment=moment, style=style, position=position, waits=waits):
-                            badge = self.badge(style, position)
-                            begin(badge)
-                            box = badge.transcript_box()
-                            self.assertEqual((box.isVisible(), box.shown_text()), (True, text), 'control')
-                            self.assertEqual(box.geometry().center().y() < badge.geometry().center().y(),
-                                             position == 'bottom', 'control: above or below')
-                            check(badge, text, waits)
-                            badge.hide()
-                            box.hide()
+                for position in ('top', 'bottom', 'left', 'right'):
+                    with self.subTest(moment=moment, style=style, position=position):
+                        badge = self.badge(style, position)
+                        begin(badge)
+                        box = badge.transcript_box()
+                        self.assertEqual((box.isVisible(), box.shown_text()), (True, text), 'control')
+                        self.assertEqual(box.geometry().center().y() < badge.geometry().center().y(),
+                                         position == 'bottom', 'control: above or below')
+                        check(badge, text)
+                        badge.hide()
+                        box.hide()
 
-    def message(self, badge, waits):
-        badge.show_notice('MESSAGE', theme.ORANGE, hide_ms=50, waits=waits)
+    def message(self, badge):
+        badge.show_notice('MESSAGE', theme.ORANGE, hide_ms=50)
+        self.assert_beside(badge)
 
     def test_the_label_beside_it_stays(self):
-        def check(badge, text, waits):
+        def check(badge, text):
             before = state(badge)
-            self.message(badge, waits)
+            self.message(badge)
             after = state(badge)
             self.assertEqual([key for key in before if before[key] != after[key]], [])
         self.each(check)
 
     def test_it_is_not_hidden_or_moved_for_a_moment(self):
-        def check(badge, text, waits):
+        def check(badge, text):
             box = badge.transcript_box()
             watch, place = Watch(badge), box.geometry()
-            self.message(badge, waits)
+            self.message(badge)
             self.after_the_timers(badge)        # and at the end of the message
             self.assertEqual(watch.changes(), [])
             self.assertEqual((box.isVisible(), box.geometry()), (True, place))
@@ -279,9 +283,9 @@ class TheBoxWithTheLiveText(Case):
             return (box.shown_text(), box.lines(), box.settled_mask(), badge.session_text(),
                     badge.held_previews(), badge.preview(), badge.recognising(), box.spinner_timer_active())
 
-        def check(badge, text, waits):
+        def check(badge, text):
             before, watch = content(badge), Watch(badge)
-            self.message(badge, waits)
+            self.message(badge)
             self.assertEqual(content(badge), before)
             self.after_the_timers(badge)
             self.assertEqual(content(badge), before)
@@ -296,7 +300,7 @@ class TheBoxWithTheLiveText(Case):
                         badge = self.badge(style, position)
                         TheBoxWithTheLiveText.session_with_previews(badge)
                         box, watch = badge.transcript_box(), Watch(badge)
-                        self.message(badge, True)
+                        self.message(badge)
                         if when != 'at once':
                             self.after_the_timers(badge)
                         badge.set_preview(streaming_partials.current_take(), '第三句', '說完')
@@ -308,7 +312,7 @@ class TheBoxWithTheLiveText(Case):
                         badge.hide()
                         badge.end_session_text()
 
-    def test_it_ends_as_always_and_the_message_comes_after_it(self):
+    def test_it_ends_as_always(self):
         final = '第一句。第二句。第三句說完了。'
         for kind in ('one take', 'session'):
             for style in ('bar', 'ring'):
@@ -322,7 +326,7 @@ class TheBoxWithTheLiveText(Case):
                         assert_within(self, lambda: not box.typing_pending(), 'the text before')
                         watch = Watch(badge)
                         if message:
-                            self.message(badge, True)
+                            self.message(badge)
                         badge.updateStatus('transcribing')
                         badge.morph.stop()
                         if kind == 'session':
@@ -336,97 +340,24 @@ class TheBoxWithTheLiveText(Case):
                         assert_within(self, lambda: not box.isVisible(), 'the end of the box')
                         texts = [entry[2] for entry in watch.log if entry[1] == 'paint' and entry[2]]
                         ends[message] = (texts[-1] if texts else None,watch.log.count(('box', 'hide')))
-                        if message:
-                            self.shown_later(badge)
-                            shown = len(watch.log) - 1 - watch.log[::-1].index(('label', 'show'))
-                            self.assertLess(watch.log.index(('box', 'hide')), shown, (kind, style, position))
-                            self.assertFalse(box.isVisible())
                         badge.hide()
                     self.assertEqual(ends, {False: (final, 1), True: (final, 1)}, (kind, style, position))
 
 
 class AfterTheTake(Case):
-    def test_what_still_matters_is_shown_then_and_what_does_not_is_gone(self):
-        def check(message, waits, badge):
+    def test_the_label_does_not_come_back_with_a_message(self):
+        def check(message, badge):
             badge.updateStatus('recording')
             message()
             badge.updateStatus('transcribing')
-            self.now += 5
             badge.updateStatus('idle')
-            if waits:
-                self.shown_later(badge)
-                self.assertTrue(badge._hide_timer.isActive())
-                self.assertFalse(badge.waveform_visible())
-            else:
-                self.after_the_timers(badge)
-                self.assertFalse(badge.isVisible())
+            badge.message_label()._end.start(50)
+            self.after_the_timers(badge)
+            self.assertFalse(badge.isVisible())
+            self.assertFalse(badge.message_label().isVisible())
         self.every(check)
 
-    def test_of_two_only_the_newest(self):
-        for style in STYLES:
-            badge = self.badge(style)
-            badge.updateStatus('recording')
-            badge.show_notice('FIRST', theme.ORANGE)
-            badge.show_notice('MESSAGE', theme.ORANGE)
-            badge.updateStatus('idle')
-            self.shown_later(badge)
-            badge.hide()
-            self.after_the_timers(badge)
-            self.assertFalse(badge.isVisible(), 'the first one is not shown after it')
-
-    def test_replaced_does_not_push_a_waiting_one_out(self):
-        badge = self.badge()
-        badge.updateStatus('recording')
-        badge.show_notice('MESSAGE', theme.ORANGE)
-        App.announce_paste(self.host(badge), 'replaced', 'REPLACED')
-        badge.updateStatus('idle')
-        self.shown_later(badge)
-
-    def test_not_when_it_is_too_old(self):
-        for age, shown in ((rec_indicator.NOTICE_WAITS_S - 1, True), (rec_indicator.NOTICE_WAITS_S + 1, False)):
-            badge = self.badge()
-            badge.updateStatus('recording')
-            badge.show_notice('MESSAGE', theme.ORANGE)
-            self.now += age
-            badge.updateStatus('idle')
-            self.after_the_timers(badge)
-            self.assertEqual(badge.isVisible(), shown, age)
-
-    def test_after_the_error_of_the_take(self):
-        with mock.patch.object(rec_indicator, 'ERROR_HIDE_MS', 60):
-            badge = self.badge()
-            badge.updateStatus('recording')
-            badge.show_notice('MESSAGE', theme.ORANGE)
-            badge.updateStatus('error')
-            self.assertEqual(badge.text(), '錯誤')
-            self.shown_later(badge)
-
-    def test_the_next_take_goes_first(self):
-        for style in STYLES:
-            badge = self.badge(style)
-            badge.updateStatus('recording')
-            badge.show_notice('MESSAGE', theme.ORANGE)
-            badge.updateStatus('idle')
-            badge.updateStatus('recording')
-            self.after_the_timers(badge)
-            self.assertEqual((badge.text(), badge.waveform_visible()), ('REC', True), style)
-            badge.updateStatus('idle')
-            self.shown_later(badge)
-
-    def test_a_second_take_does_not_make_it_younger(self):
-        badge = self.badge()
-        badge.updateStatus('recording')
-        badge.show_notice('MESSAGE', theme.ORANGE)
-        for _take in range(2):
-            self.now += 0.6 * rec_indicator.NOTICE_WAITS_S
-            badge.updateStatus('idle')
-            badge.updateStatus('recording')
-            self.after_the_timers(badge)
-        badge.updateStatus('idle')
-        self.after_the_timers(badge)
-        self.assertFalse(badge.isVisible())
-
-    def test_the_final_text_of_the_take_settles_first(self):
+    def test_the_final_text_of_the_take_settles_beside_a_message(self):
         badge = self.badge()
         badge._transcript_typing_source = lambda: 20
         badge.updateStatus('recording')
@@ -434,48 +365,20 @@ class AfterTheTake(Case):
         badge.show_notice('MESSAGE', theme.ORANGE)
         badge.updateStatus('transcribing')
         badge.updateStatus('idle')
-        self.after_the_timers(badge)
-        self.assertFalse(badge.isVisible(), 'the text is still to come')
         badge.take_result('今天天氣很好')
         self.assertTrue(badge.finishing(), 'control: it takes some steps')
-        self.after_the_timers(badge)
-        if badge.finishing():
-            self.assertFalse(badge.isVisible())
-        self.shown_later(badge)
-        self.assertFalse(badge.transcript_box().isVisible())
-
-    def test_the_text_of_a_session_is_pasted_first(self):
-        badge = self.badge()
-        badge.updateStatus('recording')
-        badge.set_session_text('第一段。')
-        badge.show_notice('MESSAGE', theme.ORANGE)
-        badge.updateStatus('idle')
-        self.after_the_timers(badge)
-        self.assertFalse(badge.isVisible())
-        self.assertTrue(badge.transcript_box().isVisible())
-        badge.end_session_text()
-        self.shown_later(badge)
-
-    def test_it_does_not_come_back_with_a_label_that_was_hidden_meanwhile(self):
-        badge = self.badge()
-        badge.updateStatus('recording')
-        badge.show_notice('FIRST', theme.ORANGE)
-        badge.updateStatus('error')
-        badge.hide()                                    # the end of the error; the first one may come now
-        badge.show_notice('MESSAGE', theme.ORANGE)      # but this one is newer
-        self.assertEqual(badge.text(), 'MESSAGE')
-        badge.hide()
-        self.after_the_timers(badge)
+        self.assert_beside(badge)
+        assert_within(self, lambda: not badge.transcript_box().isVisible(), 'the end of the box')
         self.assertFalse(badge.isVisible())
 
     def test_a_message_without_a_take_is_shown_at_once(self):       # (guard)
-        def check(message, waits, badge):
+        def check(message, badge):
             message()
             self.assertEqual((badge.isVisible(), badge.text()), (True, 'MESSAGE'))
         self.every(check)
 
     def test_also_in_place_of_an_error_that_is_not_of_a_take(self):     # (guard)
-        def check(message, waits, badge):
+        def check(message, badge):
             badge.updateStatus('error')
             message()
             self.assertEqual(badge.text(), 'MESSAGE')

@@ -531,6 +531,81 @@ class Alignment(unittest.TestCase):
         self.assert_aligned(page)
 
 
+class BarsFillTheirCells(unittest.TestCase):
+    """#451: a share bar takes the width of its column, the bar of a loading model the rest of its
+    value cell. `ui progress` is a block; a plain widget in a cell keeps its size hint."""
+
+    SHARES = resources.GpuUsage(resources.GPU_UNUSED, 0, 0)
+
+    def shown(self, facts=None, width=900):
+        page = build(self, facts)
+        page.resize(width, 900)
+        page.refresh_facts()
+        page.show()
+        page.show_snapshot(snapshot(self.SHARES))
+        self.settle(page, width)
+        return page
+
+    def settle(self, page, width):
+        page.resize(width, 900)
+        for _ in range(10):
+            APP.processEvents()
+
+    def gaps(self, table, row, column, widget):
+        """(left, right): what of the cell is beside `widget`, in pixels."""
+        cell = table.cell_rect(row, column)
+        left = widget.mapTo(table, QPoint(0, 0)).x()
+        return left - cell.left(), cell.left() + cell.width() - (left + widget.width())
+
+    def assert_full(self, page):
+        table = page.memory_table
+        looked = 0
+        for r in range(table.row_count()):
+            bar = table.cell_widget(r, 2)
+            if bar is None:
+                continue
+            left, right = self.gaps(table, r, 2, bar)
+            self.assertLessEqual(abs(left - right), 2, f'row {r}: {left} px left, {right} px right')
+            self.assertLess(right, bar.height() * 3, f'row {r}: {right} px of the cell are empty')
+            looked += 1
+        self.assertEqual(looked, 2, 'control: one bar for each of the two processes')
+
+    def test_the_share_bars_are_as_wide_as_their_column(self):
+        page = self.shown()
+        self.assert_full(page)
+
+    def test_they_follow_the_window_wider_and_narrower_and_an_update_in_place(self):
+        page = self.shown(width=700)
+        bar = page.memory_table.cell_widget(1, 2)
+        narrow = bar.width()
+        self.settle(page, 1400)
+        self.assertGreater(bar.width(), narrow)
+        self.assert_full(page)
+        page.show_snapshot(snapshot(self.SHARES, ram_usage=ram(1800 * MB)))
+        self.assertIs(page.memory_table.cell_widget(1, 2), bar)
+        self.settle(page, 1400)
+        self.assert_full(page)
+        self.settle(page, 700)
+        self.assertEqual(bar.width(), narrow)
+        self.assert_full(page)
+
+    def test_the_column_is_never_narrower_than_the_bar_was(self):
+        page = self.shown(width=250)        # narrower than the page ever is: the column is squeezed
+        bar = page.memory_table.cell_widget(1, 2)
+        self.assertGreaterEqual(bar.width(), bar.sizeHint().width())
+
+    def test_the_bar_of_a_loading_model_takes_the_rest_of_its_cell(self):
+        page = self.shown(ModelLoadBar.LOADING, width=1200)
+        cell, bar = page.table.cell_widget(2, 1), bar_of(page.table, 2)
+        for width in (1200, 800, 1400):
+            with self.subTest(width=width):
+                self.settle(page, width)
+                _left, right = self.gaps(page.table, 2, 1, cell)
+                self.assertLess(right, bar.height() * 3, f'{right} px of the cell are empty')
+                self.assertEqual(bar.geometry().right(), cell.width() - 1)
+                self.assertGreaterEqual(bar.width(), bar.sizeHint().width())
+
+
 class ModelLoadBar(unittest.TestCase):
     """#51 on #53: the read bar sits in the model row's value cell of the general table."""
 

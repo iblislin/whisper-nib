@@ -60,6 +60,7 @@ def report(**over):
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'pydantic': '2.14.4',
            'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
            'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
+           'token_probe_table': True,
            'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
            'accessibility': {'starts': True, 'generated': []}, 'packed_model_problems': [],
            'dictionary': ci.repo_dictionary(), 'candidate_model': ci.candidate_model_pin(),

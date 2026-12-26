@@ -105,8 +105,11 @@ _COLLAPSIBLE_RUN = re.compile('[' + re.escape(_COLLAPSIBLE) + ']{2,}')
 _HAN = '㐀-䶿一-鿿豈-﫿'
 _LATIN_OR_DIGIT = 'A-Za-z0-9'
 _FULLWIDTH_MARKS = '，。、；：？！（）「」『』【】〈〉《》…'
-_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([{_LATIN_OR_DIGIT}])')
-_LATIN_THEN_HAN = re.compile(f'([{_LATIN_OR_DIGIT}])([{_HAN}])')
+# #420 and 10% are one word each: the sign belongs to its number
+_HAN_THEN_LATIN = re.compile(f'([{_HAN}])([{_LATIN_OR_DIGIT}]|#[0-9])')
+_LATIN_THEN_HAN = re.compile(f'([{_LATIN_OR_DIGIT}]|[0-9]%)([{_HAN}])')
+# For the live preview: a # at the end gets a space before it if a digit comes next
+HAN_AND_SIGN_AT_THE_END = re.compile(f'(?<=[{_HAN}])#$')
 # The marks cjk_latin_spacing keeps spaces away from: every full-width punctuation mark, not
 # only the ones Chinese text uses most. CJK Symbols and Punctuation without the letters
 # (U+3004-3007, the 々 〆 〇 among them) and the Hangzhou numerals, then the full-width forms of the
@@ -227,8 +230,11 @@ def cjk_latin_spacing(text):
     The rule of the maintainer's writing (2026-12-10): between Chinese and English there is
     one space, and digits count as English (CJK-digit gets a space too: 第 3 輪, 等 30 秒); but
     there is never a space between English or digits and a full-width punctuation mark
-    (IP，  3。  A＋B; _SPACING_MARKS), and no space is added next to any punctuation (ASCII
-    ones included: 10%以上, 中文,abc). Only U+0020 spaces are removed around the marks. Spaces
+    (IP，  3。  A＋B; _SPACING_MARKS), and no space is added next to other punctuation (中文,abc).
+    A % behind a digit belongs to the number, as in English (the maintainer, 2026-12-27: 10% 以上,
+    100% 同意; before that it got no space), and so does a # before a digit (the same day: 看 #420;
+    not 看#標題, 看##420). A full-width ％ is a full-width mark (10％以上).
+    Only U+0020 spaces are removed around the marks. Spaces
     that already separate Han and Latin text are left alone. Full-width digits and letters
     are neither, and kana are not Han, so they get no spaces.
     """

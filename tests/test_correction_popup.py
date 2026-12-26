@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
+from button_form import is_labeled, wrong_forms  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -824,7 +825,10 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.play_button.text(), '')
         self.assertEqual(self.popup.play_button.icon_name(), 'play')
         self.assertEqual(self.popup.verify_button.text(), '標註')   # VERIFY_TEXT in zh_TW
-        self.assertIsNotNone(self.popup.verify_button.icon_rect())
+        self.assertTrue(is_labeled(self.popup.verify_button))         # #450
+        self.assertGreaterEqual(self.popup.verify_button.width(),
+                                self.popup.verify_button.sizeHint().width())
+        self.assertEqual(wrong_forms(self.popup), [])
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
         for glyph in ('▶', '✓', '↑', '↓'):

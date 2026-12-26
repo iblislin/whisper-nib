@@ -140,7 +140,8 @@ PASTE_NOT_READ = 'paste-not-read'
 PASTE_OVERTAKEN = 'paste-overtaken'
 # Another window than the target is in front, and the target does not come back
 ANOTHER_WINDOW = 'another-window'
-# the same while a text was being typed key by key: a part of it is in the window that it was for (#448)
+# That, a locked screen or a window of our own, while a text was being typed key by key: a part of it is in the
+# window that it was for (#448)
 TYPING_STOPPED = 'typing-stopped'
 # Nobody knows which window the text is for (NO_WINDOW, #399)
 WINDOW_UNKNOWN = 'window-unknown'
@@ -2110,14 +2111,19 @@ class InputSimulator:
         return PasteResult(True, 0, note)
 
     def _type_with_pynput(self, text, delay, window):
-        """`window`: the one that has to stay in front, or None when nobody can tell which one is."""
+        """`window`: the one that has to stay in front, or None when nobody can tell which one is. Whatever
+        stops it after the first character, a part of the text is there: TYPING_STOPPED."""
         checked = time.monotonic()
-        for char in text:
-            if time.monotonic() - checked >= _TYPING_CHECK_S:
-                _stop_if_blocked(text, self.route)      # a long text takes seconds
-                if window and active_window_id() not in (window, None):     # (None: no answer this time)
+        for typed, char in enumerate(text):
+            if time.monotonic() - checked >= _TYPING_CHECK_S:       # a long text takes seconds
+                reason = blocked_reason()
+                if reason is None and window and active_window_id() not in (window, None):  # (None: no answer)
+                    reason = ANOTHER_WINDOW
+                if reason is not None:
                     self.route.set_selections(text)
-                    raise PasteNotSent(TYPING_STOPPED) if window_exists(window) else TargetWindowGone(window)
+                    if reason == ANOTHER_WINDOW and not window_exists(window):
+                        raise TargetWindowGone(window)
+                    raise PasteNotSent(TYPING_STOPPED if typed else reason)
                 checked = time.monotonic()
             with self._key_lock:
                 if self._ended:

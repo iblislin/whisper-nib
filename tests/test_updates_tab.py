@@ -47,7 +47,9 @@ from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import update_toast  # noqa: E402
 from whisperwriter import updater  # noqa: E402
-from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
+from whisperwriter.input_simulation import (  # noqa: E402
+    OWN_WINDOW, SCREEN_LOCKED, TYPING_STOPPED, PasteNotSent,
+)
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
@@ -950,19 +952,21 @@ class WhatCountsAsBusy(Case):
             self.assertTrue(app.typist.drain(20), 'a refused paste leaves the worker free')
 
     def test_a_text_refused_by_the_lock_screen_waits_for_the_unlock_and_two_minutes(self):
-        now, locked = [1000.0], [True]
-        self.refuse(SCREEN_LOCKED, now, locked)
-        self.assertEqual(self.found(), ['clipboard'])
-        now[0] += 10 * 3600                         # a night
-        self.assertEqual(self.found(), ['clipboard'])
-        locked[0] = False                           # the two minutes begin now
-        self.assertEqual(self.found(), ['clipboard'])
-        now[0] += update_blockers.TIME_TO_PASTE_S - 1
-        self.assertEqual(self.found(), ['clipboard'])
-        now[0] += 1
-        self.assertEqual(self.found(), [])
-        locked[0] = True                            # locked again: that text had its time
-        self.assertEqual(self.found(), [])
+        for reason in (SCREEN_LOCKED, TYPING_STOPPED):      # (the lock may have stopped the typing, #448)
+            with self.subTest(reason):
+                now, locked = [1000.0], [True]
+                self.refuse(reason, now, locked)
+                self.assertEqual(self.found(), ['clipboard'])
+                now[0] += 10 * 3600                         # a night
+                self.assertEqual(self.found(), ['clipboard'])
+                locked[0] = False                           # the two minutes begin now
+                self.assertEqual(self.found(), ['clipboard'])
+                now[0] += update_blockers.TIME_TO_PASTE_S - 1
+                self.assertEqual(self.found(), ['clipboard'])
+                now[0] += 1
+                self.assertEqual(self.found(), [])
+                locked[0] = True                            # locked again: that text had its time
+                self.assertEqual(self.found(), [])
 
     def test_an_unknown_lock_state_does_not_hold_it_for_ever(self):
         now, locked = [1000.0], [None]

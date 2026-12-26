@@ -409,7 +409,8 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
-        Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json, counts prompt tokens)', '',
+        Entry('Whisper tokenizer vocabulary (assets/whisper-tokenizer.json and the table made of it, '
+              'assets/whisper-tokens.bin; counts prompt tokens)', '',
               'MIT (OpenAI Whisper, as stated in LICENSING.md)', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
         # #41: MODEL_CARD_PATH is the model card. The base is MIT; the maintainer has not chosen a

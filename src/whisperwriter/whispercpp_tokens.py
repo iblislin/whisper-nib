@@ -49,6 +49,8 @@ import threading
 import time
 import unicodedata
 
+from whisperwriter import token_table
+
 GGML_FILE_MAGIC = 0x67676d6c   # "ggml", whisper_model_load
 _HPARAMS = 11                  # int32 values after the magic: n_vocab ... ftype
 MAX_VOCAB = 1 << 20            # a sane bound; real models have 51864-51866
@@ -69,16 +71,18 @@ _SPLIT_STOCK = re.compile(
 
 
 class Vocabulary:
-    """token bytes -> id, with the longest entry's length (bounds the greedy search)."""
+    """token bytes -> id (a dict, or a token_table.TokenTable), with the longest entry's length (bounds the
+    greedy search)."""
 
-    def __init__(self, token_to_id):
+    def __init__(self, token_to_id, longest=None):
         self.token_to_id = token_to_id
-        self.longest = max((len(t) for t in token_to_id), default=0)
+        self.longest = max((len(t) for t in token_to_id), default=0) if longest is None else longest
 
 
 def read_vocabulary(path, gently=False):
     """
-    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_breathe), 0.1 s longer.
+    The vocabulary of a ggml whisper model file. That of the multilingual models is the program's own table
+    (token_table.py). `gently`: another one is read with pauses for the window (_breathe), 0.1 s longer.
 
     Raises:
         ValueError: not a ggml whisper file, or truncated.
@@ -99,6 +103,9 @@ def read_vocabulary(path, gently=False):
         if n_mel < 0 or n_fft < 0 or n_mel * n_fft > (1 << 24):
             raise ValueError('implausible mel filter size')
         f.seek(4 * n_mel * n_fft, os.SEEK_CUR)
+        table = token_table.shipped()
+        if table is not None and table.is_of_block(f):      # every multilingual model: nothing to read (#381)
+            return Vocabulary(table, table.longest)
         n_vocab, = struct.unpack('<i', take(4))
         if not 0 < n_vocab <= MAX_VOCAB:
             raise ValueError(f'implausible vocabulary size {n_vocab}')

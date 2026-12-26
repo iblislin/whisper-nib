@@ -8,10 +8,66 @@ the real simulator and the `announce` callback that shows the user what happened
 """
 import functools
 
-from whisperwriter.i18n import translate
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
                                             INTERRUPTED, NO_WINDOW, PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
+from whisperwriter.notice import PRESS_CTRL_V, Notice
+
+PART_MISSING = QT_TRANSLATE_NOOP(
+    'correction_paste', 'a part of this continuous recording is missing; the rest was pasted')
+UNSUPPORTED = QT_TRANSLATE_NOOP(
+    'correction_paste', 'replace is not supported here; delete the old text by hand')
+OTHER_RECORDING = QT_TRANSLATE_NOOP(
+    'correction_paste', 'not replaced: the last paste is not this recording with all its parts; delete the '
+                        'old text by hand')
+UNCERTAIN = QT_TRANSLATE_NOOP(
+    'correction_paste', 'check the text: nobody can tell whether it was replaced. The corrected text is on '
+                        'the clipboard')
+REPLACED = QT_TRANSLATE_NOOP('correction_paste', 'replaced {count} chars')
+CARET_BEHIND = QT_TRANSLATE_NOOP(
+    'correction_paste', 'replaced {count} chars; the cursor is now behind the corrected text')
+NOTHING_PASTED = QT_TRANSLATE_NOOP('correction_paste', 'nothing was pasted (the paste keystroke failed)')
+OVERTAKEN = QT_TRANSLATE_NOOP(
+    'correction_paste', 'deleted {count} chars but the paste failed; something else is on the clipboard, the '
+                        'corrected text is in the correction window')
+DELETED_TEXT_GONE = QT_TRANSLATE_NOOP(
+    'correction_paste', 'deleted {count} chars but the paste failed; the corrected text is in the correction '
+                        'window')
+STOPPED = QT_TRANSLATE_NOOP(
+    'correction_paste', 'stopped while the old text was being deleted; look how much of it is left. The '
+                        'corrected text is on the clipboard, press Ctrl+V')
+DELETED = QT_TRANSLATE_NOOP(
+    'correction_paste', 'deleted {count} chars but the paste failed; the corrected text is on the clipboard, '
+                        'press Ctrl+V')
+PLAIN = QT_TRANSLATE_NOOP('correction_paste', 'plain paste (reason: {reason})')
+
+_IN_THE_WINDOW = QT_TRANSLATE_NOOP(
+    'correction_paste', 'the paste failed; the corrected text is in the correction window')
+# Everything `announce` says, and the short sentence that stands beside the recording label during a take
+# (#434): it still says what to do. None: the message is short enough in every language
+# (tests/test_message_label.py measures all of them).
+MESSAGES = {
+    PART_MISSING: None,
+    UNSUPPORTED: None,
+    OTHER_RECORDING: QT_TRANSLATE_NOOP('correction_paste', 'not replaced; delete the old text by hand'),
+    UNCERTAIN: QT_TRANSLATE_NOOP('correction_paste', 'check the text; the corrected one is on the clipboard'),
+    REPLACED: None,
+    CARET_BEHIND: None,
+    NOTHING_PASTED: None,
+    OVERTAKEN: _IN_THE_WINDOW,
+    DELETED_TEXT_GONE: _IN_THE_WINDOW,
+    STOPPED: QT_TRANSLATE_NOOP('correction_paste', 'stopped while deleting; check the text, then press Ctrl+V'),
+    DELETED: PRESS_CTRL_V,
+    PLAIN: QT_TRANSLATE_NOOP('correction_paste', 'not replaced, only pasted'),
+}
+
+
+def notice(source, **values):
+    """The Notice of a message of MESSAGES, in the interface language."""
+    short = MESSAGES[source]
+    return Notice(translate('correction_paste', source).format(**values),
+                  short and translate('correction_paste', short).format(**values))
 
 
 class ReplaceRefused(Exception):
@@ -34,8 +90,9 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         `session_id` is set) has its spaces already, those of its segments, and may replace the last
         paste only when that was this very recording with exactly this text. When a part of it is
         `missing`, the user is told.
-    announce(kind, message): kind is 'replaced' or 'plain'; on any thread. Called only for Shift+Enter,
-        the one path that tries to replace, so Enter stays quiet as it always was.
+    announce(kind, message): kind is 'replaced', 'plain' or 'failed' (the old text is gone and the new one
+        did not arrive; the message says what to do); on any thread. Called only for Shift+Enter, the one
+        path that tries to replace, so Enter stays quiet as it always was.
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
 
@@ -51,7 +108,8 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     what is left when nothing is known about it.
 
     PasteNotSent and TargetWindowGone go on to the caller, which tells the user as it does for a dictation; the
-    text is on the clipboard then.
+    text is on the clipboard then. An error whose message was announced here is marked `told`: only here are
+    both known, why it failed and that the old text is gone, so the label needs no second message (#434).
     """
     session = None if submission is None else submission.session_id
     space = ' ' if add_trailing_space and session is None else ''
@@ -68,17 +126,19 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         if submission is not None and result is not None and getattr(result, 'pasted', False):
             last.mark_correction_of(submission.original, session, submission.segments)
 
-    def refused(reason, notice):
-        announce('plain', notice)
+    def refused(reason, message):
+        announce('plain', message)
         if report is not None:
             report(ReplaceRefused(reason))
+
+    def failed(count, error):
+        error.told = True
+        announce('failed', _deleted_only(count, error))
 
     if submission is None or not submission.verified:
         remember_correction(typewrite(text))
         if submission is not None and submission.missing:
-            announce('plain', translate(
-                'correction_paste', 'a part of this continuous recording is missing; the rest was '
-                                    'pasted'))
+            announce('plain', notice(PART_MISSING))
         return
 
     expected = last.expected_for(submission.original, submission.original + space)
@@ -94,14 +154,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     if blocker is not None and not exact:
         remember_correction(typewrite(text))
         if blocker.startswith(NOT_SUPPORTED):
-            refused(blocker, translate(
-                'correction_paste', 'replace is not supported here; delete the old text by hand'))
+            refused(blocker, notice(UNSUPPORTED))
         elif session is not None and blocker.startswith((SESSION_MISMATCH, TEXT_MISMATCH)):
-            refused(blocker, translate(
-                'correction_paste', 'not replaced: the last paste is not this recording with all its '
-                                    'parts; delete the old text by hand'))
+            refused(blocker, notice(OTHER_RECORDING))
         else:
-            refused(blocker, _plain(blocker))
+            refused(blocker, notice(PLAIN, reason=blocker))
         return
 
     # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
@@ -112,43 +169,36 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     except Exception as error:
         # (#352) The caller tells of the failure; only here is it known that the old text is gone.
         if getattr(error, 'replaced', 0):
-            announce('plain', _deleted_only(error.replaced, error))
+            failed(error.replaced, error)
         raise
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
-        refused(result.note, translate(
-            'correction_paste', 'check the text: nobody can tell whether it was replaced. The '
-                                'corrected text is on the clipboard'))
+        refused(result.note, notice(UNCERTAIN))
         return
     if result.exact == EXACT_DONE:
-        announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
-            count=result.replaced))
+        announce('replaced', notice(REPLACED, count=result.replaced))
         return
     if result.exact == EXACT_CARET_BEHIND:
-        announce('replaced', translate(
-            'correction_paste', 'replaced {count} chars; the cursor is now behind the corrected '
-                                'text').format(count=result.replaced))
+        announce('replaced', notice(CARET_BEHIND, count=result.replaced))
         return
     # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
     # stays as it is.
     if result.replaced and result.pasted:
         def ended(error):
             if error is None:
-                announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
-                    count=result.replaced))
+                announce('replaced', notice(REPLACED, count=result.replaced))
             else:
-                announce('plain', _deleted_only(result.replaced, error))
+                failed(result.replaced, error)
         if result.ending is None:
             ended(None)
         else:
             result.ending.then(ended)       # (perhaps later, on another thread)
     elif result.pasted:
         reason = result.note or 'replace was not attempted'
-        refused(reason, _plain(result.note or translate('correction_paste',
-                                                        'replace was not attempted')))
+        refused(reason, notice(PLAIN, reason=result.note or translate('correction_paste',
+                                                                      'replace was not attempted')))
     else:
-        announce('plain', translate('correction_paste',
-                                    'nothing was pasted (the paste keystroke failed)'))
+        announce('failed', notice(NOTHING_PASTED))
 
 
 def _window_for(simulator, text, submission, target):
@@ -174,22 +224,10 @@ def _window_for(simulator, text, submission, target):
 
 def _deleted_only(count, error):
     if isinstance(error, PasteOvertaken):       # (#301)
-        return translate(
-            'correction_paste', 'deleted {count} chars but the paste failed; something else is on the '
-                                'clipboard, the corrected text is in the correction window').format(count=count)
+        return notice(OVERTAKEN, count=count)
     if getattr(error, 'text_gone', False):
-        return translate(
-            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                                'is in the correction window').format(count=count)
+        return notice(DELETED_TEXT_GONE, count=count)
     if getattr(error, 'paste_blocked', None) == INTERRUPTED:
         # (#353) no number: the user's own key may have deleted or brought back some, Ctrl+Z for example
-        return translate(
-            'correction_paste', 'stopped while the old text was being deleted; look how much of it is left. The '
-                                'corrected text is on the clipboard, press Ctrl+V')
-    return translate(
-        'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                            'is on the clipboard, press Ctrl+V').format(count=count)
-
-
-def _plain(reason):
-    return translate('correction_paste', 'plain paste (reason: {reason})').format(reason=reason)
+        return notice(STOPPED)
+    return notice(DELETED, count=count)

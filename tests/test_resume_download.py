@@ -596,7 +596,7 @@ class OnTheRow(ControllerCase):
         cell = self.panel._cells['q8_0']
         self.assertEqual(self.panel.status_text('q8_0'), '連線中斷，重試中…')
         self.assertTrue(cell.download.isHidden())
-        self.assertEqual(self.panel.button('q8_0').text(), '取消')
+        self.assertEqual(self.panel.button('q8_0').icon_name(), 'x')
         self.ctl.on_download_progress('q8_0', 3 * CHUNK, SIZE)
         self.assertFalse(cell.download.isHidden())
         self.assertFalse(self.ctl.retrying('q8_0'))

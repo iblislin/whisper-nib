@@ -55,7 +55,8 @@ def selftest_problems(report, expected, version):
               'packed_model_problems': [],      # #274
               'dictionary': digest(DICTIONARY), 'candidate_model': candidate_model_pin(),
               'opencc_probe': expected['opencc_probe'],
-              'token_probe_count': expected['token_probe_count']}
+              'token_probe_count': expected['token_probe_count'],
+              'token_probe_table': True}        # #381
     problems = [f'{key}: {report.get(key)!r}, expected {value!r}'
                 for key, value in wanted.items() if report.get(key) != value]
     problems += [f'fomantic_qt: no {kind}' for kind in

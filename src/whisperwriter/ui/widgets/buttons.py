@@ -76,18 +76,39 @@ class Button(FomanticButton):
     """`Button(text, variant, parent, icon=...)`. `icon` is the name of one of the app's
     Phosphor icons (`app_icon`) or of a fomantic-qt icon; `set_icon` changes it later. The
     variants are fomantic-qt's: default, primary, basic and red (the destructive action).
-    A button with an icon and no text is a `ui icon button`; its tooltip is its accessible name."""
+    A button with an icon and no text is a `ui icon button`; its tooltip is its accessible name.
+    A button with an icon AND a text is a `ui labeled icon button`, whenever it gets both (#450,
+    ui-design.md). `labeled=False` is the exception and needs its reason beside it."""
 
-    def __init__(self, text='', variant='default', parent=None, *, icon=None, labeled=False,
+    _form_follows = False       # True once fomantic-qt's constructor is through
+
+    def __init__(self, text='', variant='default', parent=None, *, icon=None, labeled=True,
                  icon_side='left', circular=False):
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
         self._asked_icon = icon     # what was asked for, by the app's name
         self._auto_default = False
         self._default = False
-        super().__init__(text, variant, parent, icon=_icon_for_fomantic(icon), labeled=labeled,
+        # fomantic-qt takes `labeled` in its constructor only, and only with an icon: a button
+        # that gets its icon later is made with a stand-in that is taken away again.
+        stand_in = labeled and icon is None
+        super().__init__(text, variant, parent,
+                         icon=_icon_for_fomantic('plus' if stand_in else icon), labeled=labeled,
                          icon_side=icon_side, circular=circular)
+        if stand_in:
+            super().set_icon(None)
         self._name_from_tooltip = bool(icon and not text)
+        self._form_follows = True
+
+    def setText(self, text):  # noqa: N802
+        """fomantic-qt 0.22.0 looks at the text for the form in the constructor and in
+        `set_icon` only, so a text that comes after the icon sets the icon again."""
+        came = not self.text() and bool(text)
+        super().setText(text)
+        icon = super().icon_name()
+        if came and icon and self._form_follows:
+            super().set_icon(None)
+            super().set_icon(icon)
 
     # -- the icon, by the app's names -------------------------------------------------------
     def icon_name(self):

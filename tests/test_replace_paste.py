@@ -569,7 +569,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         with self.assertRaises(PasteNotSent):       # the caller tells why
             self.rig.correct()
         self.assertEqual(len(self.rig.messages), 1)
-        self.assertTrue(self.rig.messages[0].startswith('[plain] deleted 18 chars but the paste failed'))
+        self.assertTrue(self.rig.messages[0].startswith('[failed] deleted 18 chars but the paste failed'))
         self.assertEqual(self.rig.sends()[-1], ('run', PASTE), 'the text stays on the clipboard, as it says')
         self.assertFalse(self.rig.sim.last_paste.armed)
 
@@ -637,7 +637,7 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.assertEqual(self.rig.messages, [])
 
     def test_the_notice_does_not_offer_what_somebody_else_has_copied(self):
-        said = ('[plain] deleted 18 chars but the paste failed; something else is on the clipboard, the corrected '
+        said = ('[failed] deleted 18 chars but the paste failed; something else is on the clipboard, the corrected '
                 'text is in the correction window')
         self.rig.dictate()
         overtaken = input_simulation.PasteOvertaken()
@@ -1256,7 +1256,7 @@ class WindowsReplaceTests(unittest.TestCase):
 
     @staticmethod
     def deleted(count):
-        return (f'[plain] deleted {count} chars but the paste failed; the corrected text is on the clipboard, '
+        return (f'[failed] deleted {count} chars but the paste failed; the corrected text is on the clipboard, '
                 f'press Ctrl+V')
 
     def clipboard(self, **answers):

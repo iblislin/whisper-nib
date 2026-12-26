@@ -111,6 +111,44 @@ def small_label_below(place):
     return place in (PLACES['left'], PLACES['right'])
 
 
+def beside(area, margin, place, room, middle, above, lay_out, taken=None):
+    """(what `lay_out` gave, its top left corner): where a small label stands beside the status label at
+    `place`. Both have it from here: the one of a window's recording (#376) and the one of the messages (#434).
+
+    `room` (QRect) is what the status label takes and `middle` its middle. `taken` (QRect or None) is the
+    small label that stands there already: this one goes beyond it. `lay_out(width)` gives something with
+    a `size`, cut to `width` px; None: whole.
+
+    In a row: right of the status label; left of it where the right side has no room; cut, on the wider
+    side, where neither has. In a column (small_label_below): `above` the status label or below it."""
+    left, right = area.left() + margin, area.right() + 1 - margin
+    found = lay_out(None)
+    if found.size.width() > right - left:
+        found = lay_out(right - left)
+    width, height = found.size.width(), found.size.height()
+    if small_label_below(place):
+        used = room if taken is None else room.united(taken)
+        x = min(max(middle.x() - width // 2, left), right - width)
+        return found, QPoint(x, used.top() - margin - height if above else used.bottom() + 1 + margin)
+    y = middle.y() - height // 2
+    # a custom place (#254) can be near a corner: never past the screen's edge
+    y = min(max(y, area.top() + margin), area.bottom() + 1 - margin - height)
+    x, end = room.right() + 1 + margin, room.left() - margin
+    if taken is not None and taken.center().x() > middle.x():
+        x = max(x, taken.right() + 1 + margin)
+    elif taken is not None:
+        end = min(end, taken.left() - margin)
+    if x + width > right:
+        if end - width >= left:
+            x = end - width
+        elif right - x >= end - left:       # no side has room for all of it: the wider one
+            found = lay_out(right - x)
+        else:
+            found = lay_out(end - left)
+            x = end - found.size.width()
+    return found, QPoint(x, y)
+
+
 def text_on_left(place):
     """Whether a round label's notice stands left of the disc (in the right half), else right."""
     return place.x > .5

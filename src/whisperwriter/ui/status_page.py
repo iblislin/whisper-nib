@@ -37,7 +37,7 @@ from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.table import Block, Table
 from whisperwriter.ui.widgets.tiny_progress import TinyProgress
 from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.stylesheet import ROLE
@@ -279,7 +279,7 @@ class ModelCell(QWidget):
         self.bar.set_percent(percent)
         self.bar.setToolTip(f'{percent:.0f} %')
         row.addWidget(self.label, 0, Qt.AlignVCenter)
-        row.addWidget(self.bar, 0, Qt.AlignVCenter)
+        row.addWidget(self.bar, 1, Qt.AlignVCenter)      # #451: the rest of the cell
 
     def set_text(self, text):
         self.label.setText(text)
@@ -632,14 +632,17 @@ class StatusPage(QWidget):
                 # #53: the read bar lives in the model row's value cell, not in a third column
                 self._model_cell = ModelCell(self._texts.get(key, DASH), shares[key])
                 self._bars[key] = self._model_cell.bar
-                value, bar = self._model_cell, ''
+                value, bar = Block(self._model_cell), ''
             else:
                 value, bar = self._texts.get(key, DASH), ''
                 if has_bar:
-                    bar = TinyProgress()
-                    bar.set_percent(shares[key])
-                    bar.setToolTip(f'{shares[key]:.0f} %')
-                    self._bars[key] = bar
+                    self._bars[key] = TinyProgress()
+                    self._bars[key].set_percent(shares[key])
+                    self._bars[key].setToolTip(f'{shares[key]:.0f} %')
+                    # #451: as wide as its column, and never less than it was as a plain widget
+                    # (a block's least width is the bar's minimum, which is smaller)
+                    self._bars[key].setMinimumWidth(self._bars[key].sizeHint().width())
+                    bar = Block(self._bars[key])
             rows.append((label, value, bar) if table.column_count() > 2 else (label, value))
         table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
         if table is self.table:
