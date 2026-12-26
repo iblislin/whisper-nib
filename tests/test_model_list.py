@@ -750,6 +750,40 @@ class ProgressReports(ListCase):
             act()
         return {name: spy.call_count for name, spy in spies.items()}
 
+    def looks_of(self, act):
+        """{path: how often `act()` asked the disk about it}."""
+        asked, real = {}, os.stat
+
+        def stat(path, *args, **kwargs):
+            asked[str(path)] = asked.get(str(path), 0) + 1
+            return real(path, *args, **kwargs)
+        with mock.patch.object(os, 'stat', stat):
+            act()
+        return asked
+
+    def test_a_refresh_looks_once_for_each_file(self):
+        """Each row looked twice, for its state and for its size, and each time for the bundled model too, which
+        has nothing to do with the row."""
+        self.put(Q8, self.gh.model)
+        self.show_list()
+        asked = self.looks_of(self.list.refresh)
+        self.assertGreaterEqual(asked.pop(os.path.join(self.dir, Q8)), 1)       # the size is one more look
+        self.assertGreater(len([path for path in asked if path.endswith(('.bin', '.gguf'))]), 10, 'the control')
+        # (the field's path and the row's own file are found on two ways)
+        self.assertEqual({path: n for path, n in asked.items() if n > 1}, {})
+
+    def test_the_next_refresh_looks_again(self):
+        self.show_list()
+        self.assertEqual(self.state('q8_0'), 'absent')
+        path = self.put(Q8, self.gh.model)
+        self.list.refresh()
+        self.assertIn(self.state('q8_0'), ('in_use', 'downloaded'))
+        self.assertTrue(self.list.local_files(models.asset_by_key('q8_0')))
+        os.remove(path or os.path.join(self.dir, Q8))
+        self.assertFalse(self.list.local_files(models.asset_by_key('q8_0')), 'nothing is kept after a refresh')
+        self.list.refresh()
+        self.assertEqual(self.state('q8_0'), 'absent')
+
     def test_a_download_report_touches_its_own_cell_only(self):
         self.slow_model()
         self.show_list()

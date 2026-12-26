@@ -134,6 +134,12 @@ def fault_list_layout():
     leaving_rows.LeavingRows._step = with_layout
 
 
+def fault_rows_look_again():
+    """#337: each row of the model page looked for its files for its state, again for its size, and each time
+    for the bundled model."""
+    model_list.ModelList._once = lambda self, what, look: look()
+
+
 FAULTS = {name[len('fault_'):]: value for name, value in list(globals().items())
           if name.startswith('fault_')}
 if args.fault:

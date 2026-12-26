@@ -327,6 +327,7 @@ class ModelList(QWidget):
     def __init__(self, path_value=None, parent=None):
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
+        self._seen = None           # what one refresh has found on the disk (_once)
         self.controller = None
         self.specs = self.catalogue()
         base = _base(self)
@@ -484,9 +485,26 @@ class ModelList(QWidget):
         listing = getattr(self.controller, 'listing', None)
         return f'{spec.file}\n\n' + _catalogue_remote(spec).describe(self._options, listing)
 
+    def _once(self, what, look):
+        """`look()`, the first time in one `refresh`; then what it said. Outside of one always `look()`."""
+        if self._seen is None:
+            return look()
+        if what not in self._seen:
+            self._seen[what] = look()
+        return self._seen[what]
+
     def local_files(self, spec):
         """The files or folders on this computer that may be the row's model."""
-        return models.local_candidates(_catalogue_remote(spec))
+        return self._once(('files', spec.key), lambda: self.look_for_files(spec))
+
+    def look_for_files(self, spec):
+        return models.local_candidates(_catalogue_remote(spec),
+                                       bundled=self._once('bundled', models.bundled_here))
+
+    def _chosen_file(self):
+        """The model file that the path in the field stands for, or None."""
+        path = self.path_value()
+        return self._once(('chosen', path), lambda: models.resolve_model(path)).path
 
     def can_download_row(self, spec):
         controller = self.controller
@@ -508,9 +526,8 @@ class ModelList(QWidget):
         """The size of a local file (a folder: its weights) in bytes."""
         return os.path.getsize(path)
 
-    def in_use_key_for(self, path):
-        choice = models.resolve_model(path)
-        return models.catalogue_key(choice.path) if choice.path else None
+    def look_for_key_in_use(self):
+        return models.catalogue_key(self._chosen_file())
 
     # -- wiring ------------------------------------------------------------------------------
     def set_controller(self, controller):
@@ -782,7 +799,7 @@ class ModelList(QWidget):
 
     def in_use_key(self):
         """The catalogue key of the model the field's path resolves to, or None."""
-        return self.in_use_key_for(self.path_value())
+        return self._once('key in use', self.look_for_key_in_use)
 
     def state_of(self, spec, in_use):
         controller, key = self.controller, spec.key
@@ -814,8 +831,7 @@ class ModelList(QWidget):
         except RuntimeError:            # no configuration (a list built on its own)
             return False
         return whispercpp_preview.wants_newer_adapter(
-            spec, models.resolve_model(self.path_value()).path, section.get('stream_precision'),
-            preview_on)
+            spec, self._chosen_file(), section.get('stream_precision'), preview_on)
 
     def local_path(self, spec):
         """The file 「使用」 puts into the field: the verified one, else the first found."""
@@ -862,6 +878,14 @@ class ModelList(QWidget):
 
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
+        """Every row, from one look at the disk: several parts of a row ask for the same files."""
+        before, self._seen = self._seen, {}
+        try:
+            self._refresh()
+        finally:
+            self._seen = before
+
+    def _refresh(self):
         self.table.end_slide()          # its pictures show the rows as they were
         controller = self.controller
         in_use = self.in_use_key()
@@ -1080,14 +1104,14 @@ class Ct2ModelList(ModelList):
     def row_tip(self, spec):
         return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)
 
-    def local_files(self, spec):
+    def look_for_files(self, spec):
         return ct2_models.local_folders(spec)
 
     def row_size(self, path):
         return os.path.getsize(os.path.join(path, ct2_models.WEIGHTS))
 
-    def in_use_key_for(self, path):
-        return ct2_models.in_use_key(path, self.name_value())
+    def look_for_key_in_use(self):
+        return ct2_models.in_use_key(self.path_value(), self.name_value())
 
     def can_download_row(self, spec):
         controller = self.controller
