@@ -127,6 +127,24 @@ To replace a word, open "Replacements". Fill in the columns "Wrong" and "Right".
 
 All rules are in [`replacements-dsl.md`](../replacements-dsl.md).
 
+### Words from Chewing
+
+Do you use the input method Chewing? The words that you taught it can be in the
+[candidate list](guide-correction.md) too.
+
+1. Open the page "Dictionary", then "My words".
+2. Turn on "Also offer the words I taught Chewing".
+
+The line under the switch says how many words can be offered.
+
+- They are only for the candidate list. The model is not told these words.
+- A word must have two to four Chinese characters.
+- WhisperNib only reads Chewing's dictionary. It changes nothing there.
+- The words are sent nowhere. They are not in the log or in an exported settings file.
+- While the switch is off, that dictionary is not opened. It is off at first.
+- Without a dictionary of Chewing on the computer, the switch is not there.
+- Chewing must be version 0.8.5 or later.
+
 ## Post processing
 
 Settings › Post processing changes the text before the paste.

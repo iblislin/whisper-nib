@@ -687,6 +687,21 @@ Unlimited (0 in the configuration file): it runs until you stop it or the disk i
     </message>
 </context>
 <context>
+    <name>config:misc.input_method_words</name>
+    <message>
+        <source>Also offer the words I taught Chewing</source>
+        <translation>候選字也用我教過新酷音的詞</translation>
+    </message>
+    <message>
+        <source>When a name is written wrong, the candidate list can offer a word that you taught the input method Chewing, with the key 0.
+
+While this is on, WhisperNib reads Chewing&apos;s dictionary on this computer. It changes nothing there, and the words are sent nowhere. While it is off, that file is not opened.</source>
+        <translation>名字寫錯時，候選清單可以提供你教過新酷音輸入法的詞，按 0 就能選。
+
+開啟後，WhisperNib 會讀這台電腦上的新酷音詞庫。它不會改動詞庫，也不會把詞送出去。關閉時，不會打開那個檔案。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.log_dir</name>
     <message>
         <source>Log folder</source>
@@ -3009,6 +3024,30 @@ This cannot be undone.</source>
     <message>
         <source>The model takes at most {cap} characters of words, the marks between them included.</source>
         <translation>模型最多能收 {cap} 個字的提示詞，詞和詞之間的符號也算。</translation>
+    </message>
+    <message>
+        <source>Chewing&apos;s dictionary is on this computer. It is not read now.</source>
+        <translation>這台電腦有新酷音的詞庫。目前沒有讀取。</translation>
+    </message>
+    <message>
+        <source>Read from Chewing&apos;s dictionary: {count} words that can be offered.</source>
+        <translation>已讀取新酷音的詞庫，有 {count} 個詞可以提供。</translation>
+    </message>
+    <message>
+        <source>There is no dictionary of Chewing on this computer.</source>
+        <translation>這台電腦沒有新酷音的詞庫。</translation>
+    </message>
+    <message>
+        <source>This version of Chewing keeps its words in a form that WhisperNib does not know.</source>
+        <translation>WhisperNib 看不懂這一版新酷音的詞庫。</translation>
+    </message>
+    <message>
+        <source>Chewing&apos;s dictionary could not be read just now.</source>
+        <translation>剛才讀不到新酷音的詞庫。</translation>
+    </message>
+    <message>
+        <source>The profile “{profile}” sets this, so it cannot be changed here. Change it in the profile’s file, or stop using the profile.</source>
+        <translation>profile「{profile}」指定了這一項，所以這裡不能改。請改那個 profile 的檔案，或停用它。</translation>
     </message>
     <message>
         <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>

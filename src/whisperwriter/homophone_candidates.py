@@ -869,12 +869,13 @@ def default_ranker(lexicon):
 
 def default_engine():
     """The app's engine: the compact dictionary and the trigram of the program, the
-    corrections in the recordings folder, and the personal dictionary."""
-    from whisperwriter import app_paths, learned_corrections, personal_dictionary
+    corrections in the recordings folder, the personal dictionary, and the words of the input method
+    while the setting for them is on."""
+    from whisperwriter import app_paths, input_method_words, learned_corrections, personal_dictionary
     engine = CandidateEngine(
         load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
         can_warm=lambda: os.path.exists(lexicon_path())
         or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)),
-        own=personal_dictionary.default_dictionary())
+        own=personal_dictionary.default_dictionary(), taught=input_method_words.default_words())
     return engine

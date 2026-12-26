@@ -267,6 +267,17 @@ person's; 2,000 places where nothing is wrong and half of the real errors of `de
 - The time: 18.9 ms in the median instead of 18.5, 58 ms for 95 % of the lists, on one core of a busy test host.
 - For information: 7 of 157 words that a person adds and that ARE in our dictionary were not among the nine rows. The row does not help there.
 
+**Words that somebody taught Chewing** (#439; `input_method_words.py`). They come into the same row, as a second source of the engine, and nowhere else: not to the model, not into the
+personal dictionary.
+
+- **Off until it is switched on,** on the page 「詞庫」, tab 「我的詞」. Off, no file is opened; the page only asks whether one is there. It says how many words can be offered, never which.
+- **The files are read by code of ours.** Chewing's library creates files in the folder that it opens. Known forms: `v4/user_dict.csv` (0.14, Windows since 26.11.724) and `chewing.dat` (before).
+  Another form gives no words, and the page says so. The older `chewing.sqlite3` is not read and counts as "no dictionary".
+- **Chewing must be able to save meanwhile.** On Windows it could not while a file was open the way Python opens it, and the word that had just been taught was lost (measured with two
+  versions). So the file is opened with `FILE_SHARE_DELETE`, and a test holds it there.
+- **The file is read again only when it has changed,** on the worker of the list, with rests.
+- **Not measured with the words of real people.** The numbers above are for invented words. A person may have taught many more than 100.
+
 ### (d) The table of confusion costs
 
 The best form in #229: costs of whole syllable pairs over patterns of their changed parts, and **no cost for the tone**. The file has to

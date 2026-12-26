@@ -12,7 +12,8 @@ Term = namedtuple('Term', 'text weight readings origin used', defaults=(None,))
 # weight    nats >= 0, a prior: how much the user uses the term and corrects to it, older evidence
 #           counting less. 0: nothing is known but the term itself
 # readings  extra readings the user typed; mostly (). A reading that can be computed is the reader's
-# origin    the strongest one: 'user', 'settings', 'correction' or 'text', for a measurement by source
+# origin    the strongest one: 'user', 'settings', 'correction' or 'text', for a measurement by source; or
+#           'input method' (input_method_words.py)
 # used      when it was last used, seconds since the epoch; None: not known. A counter of another program
 #           is no such time
 

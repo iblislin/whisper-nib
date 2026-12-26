@@ -47,6 +47,8 @@ Sometimes there is one more, with the number **0** and a line before it. The tex
   - It replaces the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房. Double-click 木 and press 0.
     All three characters change.
   - The name must have two to four Chinese characters. It is not there when one of the words 1 to 9 is the same.
+  - The words that you taught the input method Chewing can be used too. Turn on the
+    [switch](guide-dictation.md#words-from-chewing) on the page "Dictionary".
 - **"near sound"**: the sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
   - It is there only when the selected text is no word and this word fits the sentence clearly better.
 
