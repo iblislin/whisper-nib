@@ -12,7 +12,7 @@
 
 模型的名稱是 whisper-turbo-zhtw。它是針對台灣華語訓練的 Whisper large-v3-turbo。
 
-目前最新的一輪是 r7.1。每一輪有幾種檔案：
+我們建議的一輪是 r7.1。每一輪有幾種檔案：
 
 | 檔案 | 大小 | 適合誰 |
 |---|---|---|
@@ -23,8 +23,14 @@
 f16 和 q8_0 用舊的 r3.2 模型比較過，材料是作者自己的 295 段聽寫。
 字元錯誤率是 4.49% 和 5.01%。
 
+### 另一種選擇：r8.1
+
+r8.1 給有自己詞表的人，例如人名、產品名或術語。它更會用詞表裡的詞。
+它的弱點也在這裡：詞表裡的詞和你說的詞同音時，它可能寫錯。
+沒有詞表，或需要錄音中的即時預覽，請用 r7.1。
+
 各輪的數字與差別，見模型說明：
-[r7.1](models/whisper-turbo-zhtw-r7.1.md)、[r6](models/whisper-turbo-zhtw-r6.md)、[r4](models/whisper-turbo-zhtw-r4.md)、[r3.2](models/whisper-turbo-zhtw-r3.2.md)。
+[r7.1](models/whisper-turbo-zhtw-r7.1.md)、[r8.1](models/whisper-turbo-zhtw-r8.1.md)、[r6](models/whisper-turbo-zhtw-r6.md)、[r4](models/whisper-turbo-zhtw-r4.md)、[r3.2](models/whisper-turbo-zhtw-r3.2.md)。
 
 ## 下載與更換模型
 
@@ -33,7 +39,8 @@ f16 和 q8_0 用舊的 r3.2 模型比較過，材料是作者自己的 295 段�
 3. 下載完成後，按那一列的「使用」。
 4. 按「套用」。
 
-- 清單分成「最新」和「舊版」。舊版仍然可以下載和使用。
+- 清單分成「最新」、「另一種選擇」和「舊版」。舊版仍然可以下載和使用。
+- 程式讀到 r8.1 的發佈資料後，才會出現「另一種選擇」。這需要網路。
 - 程式會用發佈時的檢查碼核對每個檔案。
 - 不要的模型，按那一列的紅色垃圾桶刪除。
 

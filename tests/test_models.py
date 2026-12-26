@@ -63,8 +63,8 @@ R71_RELEASE = {
     R71_Q6: (680343215, '927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc'),
     R71_F16: (1624555275, 'bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c'),
 }
-# #293: r8.1, offered beside r7.1. The files as they were made (size, sha256); not published yet, so
-# the card is held against them and no release
+# #293: r8.1, offered beside r7.1. The files of its release (size, sha256), read with
+# `gh release view` on 2026-12-26
 R81_TAG = 'models-whisper-turbo-zhtw-r8.1'
 R81_FILES = {
     'ggml-whisper-turbo-zhtw-r8.1-q8_0.bin':
