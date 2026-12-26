@@ -14,10 +14,12 @@ went in 0.5.0 (#272): the files of CT2_FILES in `<models directory>/ct2/<key>` f
 had. A folder with another name, another file in one of these, a linked folder and the Hugging Face
 cache are the user's and stay.
 
-`why_not` says why a row may not be deleted now: the program is using its file, or a profile
-selects it.
+`why_not` says why a row may not be deleted now: the program is using its file, or would after a
+change of the profile (#397).
 """
+import collections
 import errno
+import functools
 import os
 import stat
 
@@ -39,6 +41,8 @@ CT2_FILES = ('model.bin', 'config.json', 'preprocessor_config.json', 'tokenizer.
 IN_USE = 'in_use'           # the model the program runs, or would on its next start
 PREVIEW = 'preview'         # the adapter the live preview uses
 PROFILE = 'profile'         # a profile selects it; the reason is (PROFILE, its name)
+PROFILE_PREVIEW = 'profile_preview'     # the live preview needs it with a profile: (PROFILE_PREVIEW, its name)
+BELOW_PROFILE = 'below_profile'         # the settings need it when the active profile is gone
 
 
 def _norm(path):
@@ -159,9 +163,10 @@ def delete_parts(spec, environ=None):
 
 # -- what may not be deleted -----------------------------------------------------------------
 
-def _profile_names():
-    """{profile name: its model_options} of every profile that can be read."""
-    from whisperwriter import utils
+def _profiles():
+    """{profile name: its settings, as ConfigManager.apply_profile lays them over} of every profile that
+    can be read."""
+    from whisperwriter import config_upgrade, utils
     import yaml
     found = {}
     for directory in utils.profile_dirs():
@@ -175,10 +180,14 @@ def _profile_names():
                 continue
             try:
                 with open(os.path.join(directory, filename), encoding='utf-8') as handle:
-                    options = yaml.safe_load(handle)['model_options']
-            except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError):
+                    options = yaml.safe_load(handle)
+            except (OSError, UnicodeDecodeError, yaml.YAMLError):
                 continue
             if isinstance(options, dict):
+                try:
+                    config_upgrade.upgrade(config_upgrade.without_engine(options))
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    pass            # not one that can be applied; what it names stays all the same
                 found[name] = options
     return found
 
@@ -188,14 +197,75 @@ def _section(options, key):
     return value if isinstance(value, dict) else {}
 
 
-def profile_selections(environ=None):
-    """{normalised path: (PROFILE, name)} of what the profiles select."""
+# The settings without the active profile: whether there is one, their model_options and misc sections.
+Below = collections.namedtuple('Below', 'covered model_options misc')
+
+
+def below_profile():
+    """The Below of the saved settings. For the GUI thread, which changes them."""
+    from whisperwriter.utils import ConfigManager
+    try:
+        name, settings = ConfigManager.below_profile()
+    except RuntimeError:            # no configuration (a list built on its own)
+        return Below(False, {}, {})
+    return Below(bool(name), _section(settings, 'model_options'), _section(settings, 'misc'))
+
+
+def _over(below, above):
+    """The section `above` of a profile laid over `below`."""
+    merged = dict(below)
+    for key, value in above.items():
+        merged[key] = _over(merged[key], value) if (
+            isinstance(value, dict) and isinstance(merged.get(key), dict)) else value
+    return merged
+
+
+def _preview_plan(options, selected, environ):
+    """What the live preview would start with for the model file `selected`, or None."""
+    from whisperwriter import whispercpp_preview
+    section = _section(options, 'whispercpp')
+    plan = whispercpp_preview.plan(
+        selected, section.get('stream_precision') or whispercpp_preview.DEFAULT_PRECISION,
+        section.get('device') != 'cpu', environ, language=_section(options, 'common').get('language'))
+    return plan if plan.adapter else None
+
+
+def profile_selections(environ=None, below=None):
+    """{normalised path: reason} of what the program would use after a change of the profile:
+    (PROFILE, name), (PROFILE_PREVIEW, name), and BELOW_PROFILE for the settings that the active one
+    covers (#397). `below` is `below_profile()`; without it the settings are read here, on the GUI thread."""
+    below = below or below_profile()
     found = {}
-    for name, options in _profile_names().items():
-        reason = (PROFILE, name)
-        path = _section(options, 'whispercpp').get('model_path')
+
+    def hold(path, reason):
+        if path:
+            found.setdefault(_norm(path), reason)
+
+    @functools.lru_cache(maxsize=1)
+    def model_below():      # (it can search every folder, and the model list asks on the GUI thread)
+        return models.resolve_model(_section(below.model_options, 'whispercpp').get('model_path'), environ).path
+
+    def hold_preview(options, misc, selected, reason):
+        if misc.get('whisper_stream_preview') is not True:
+            return
+        selected = selected or model_below()
+        plan = _preview_plan(options, selected, environ) if selected else None
+        if plan is not None:
+            for path in (plan.adapter, plan.model, plan.fallback):
+                hold(path, reason)
+
+    profiles, own = _profiles(), {}
+    for name, settings in profiles.items():
+        path = _section(_section(settings, 'model_options'), 'whispercpp').get('model_path')
         if isinstance(path, str) and path:
-            found.setdefault(_norm(app_paths.resolve_install_path(path)), reason)
+            own[name] = app_paths.resolve_install_path(path)
+            hold(own[name], (PROFILE, name))
+    if below.covered:
+        hold(model_below(), BELOW_PROFILE)
+        hold_preview(below.model_options, below.misc, None, BELOW_PROFILE)
+    for name, settings in profiles.items():
+        hold_preview(_over(below.model_options, _section(settings, 'model_options')),
+                     _over(below.misc, _section(settings, 'misc')), own.get(name), (PROFILE_PREVIEW, name))
     return found
 
 
@@ -221,11 +291,8 @@ def in_use(model_options, preview_on, engine=None, environ=None):
         hold(facts.opts.get('stream_adapter'), PREVIEW)
     elif preview_on and selected:
         # no engine to ask: what the next one would be started with
-        plan = whispercpp_preview.plan(
-            selected, section.get('stream_precision') or whispercpp_preview.DEFAULT_PRECISION,
-            section.get('device') != 'cpu', environ,
-            language=_section(options, 'common').get('language'))
-        if plan.adapter:
+        plan = _preview_plan(options, selected, environ)
+        if plan is not None:
             hold(plan.model)
             hold(plan.fallback)
             hold(plan.adapter, PREVIEW)
@@ -233,6 +300,6 @@ def in_use(model_options, preview_on, engine=None, environ=None):
 
 
 def why_not(spec, held, environ=None):
-    """Why the row of `spec` may not be deleted: IN_USE, PREVIEW, (PROFILE, name) or None.
+    """Why the row of `spec` may not be deleted (one of the reasons above), or None.
     `held` is `in_use()` and `profile_selections()` merged."""
     return next((held[_norm(p)] for p in files_of(spec, environ) if _norm(p) in held), None)

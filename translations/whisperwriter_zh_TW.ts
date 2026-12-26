@@ -3452,6 +3452,18 @@ This cannot be undone.</source>
         <translation>錄音太長，伺服器不收</translation>
     </message>
     <message>
+        <source>The text is not pasted yet</source>
+        <translation>文字還沒有貼上</translation>
+    </message>
+    <message>
+        <source>The desktop does not answer, so the text is not pasted yet. It may still be pasted</source>
+        <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
+    </message>
+    <message>
+        <source>WhisperNib does not know which window this recording was for, so the text was not pasted</source>
+        <translation>不知道這段錄音要貼到哪個視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
         <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
     </message>
@@ -3574,6 +3586,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard and in the correction window. Wait a moment before you paste it yourself</source>
+        <translation>文字在剪貼簿和修正視窗裡。請先等一下，再自己貼上</translation>
     </message>
     <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
@@ -3702,6 +3718,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard</source>
         <translation>文字已放進剪貼簿</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard and may still be pasted</source>
+        <translation>文字已放進剪貼簿，等一下還可能會貼上</translation>
     </message>
     <message>
         <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
@@ -4477,6 +4497,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The profile {name} uses this model.</source>
         <translation>profile {name} 使用這個模型。</translation>
+    </message>
+    <message>
+        <source>The live preview of the profile {name} uses this file.</source>
+        <translation>profile {name} 的即時預覽使用這個檔案。</translation>
+    </message>
+    <message>
+        <source>Without a profile, your settings use this file.</source>
+        <translation>不用 profile 時，你的設定使用這個檔案。</translation>
     </message>
     <message>
         <source>The file is being checked.</source>

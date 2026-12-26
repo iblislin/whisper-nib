@@ -31,6 +31,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import yaml  # noqa: E402
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -38,9 +39,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import error_log, model_delete, models, simulate, update_ui  # noqa: E402
+from whisperwriter import config_models, error_log, model_delete, models, simulate, update_ui  # noqa: E402
 from whisperwriter.ui import model_list  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 R6_Q8, R6_F16, R6_PREVIEW = (models.asset_by_key(k) for k in ('r6-q8_0', 'r6-f16', 'r6-preview'))
@@ -219,6 +221,79 @@ class Held(Folders):
         self.assertIsNone(self.why(R6_F16, held))
 
 
+class UnderAProfile(Folders):
+    """#397: what the settings need when another profile, or none, is chosen. The real settings."""
+
+    def config(self, profile='', profiles=(), **settings):
+        os.makedirs(self.profiles, exist_ok=True)
+        for name, options in dict(profiles).items():
+            with open(os.path.join(self.profiles, name + '.yaml'), 'w', encoding='utf-8') as f:
+                yaml.safe_dump({'schema_version': config_models.SCHEMA_VERSION, **options}, f)
+        path = os.path.join(self.root, 'config.yaml')
+        with open(path, 'w', encoding='utf-8') as f:
+            yaml.safe_dump({'schema_version': config_models.SCHEMA_VERSION, **settings}, f)
+        before = ConfigManager._instance
+        self.addCleanup(setattr, ConfigManager, '_instance', before)
+        ConfigManager._instance = None
+        with mock.patch.object(app_paths, 'user_config_path', lambda *a, **k: path), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': profile}):
+            ConfigManager.initialize()
+
+    def why(self, spec):
+        """As the pages ask, without a running engine."""
+        held = {**model_delete.profile_selections(), **model_delete.in_use(
+            ConfigManager.get_config_section('model_options'),
+            ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True)}
+        return model_delete.why_not(spec, held)
+
+    @staticmethod
+    def model(path, **misc):
+        return {'model_options': {'whispercpp': {'model_path': path}}, **({'misc': misc} if misc else {})}
+
+    def test_the_model_of_the_settings_below_a_profile(self):
+        below, above = self.put(R6_Q8.file), self.put(R7_Q8.file)
+        self.config('mine', {'mine': self.model(above)}, **self.model(below))
+        self.assertEqual((self.why(R7_Q8), self.why(R6_Q8)), (model_delete.IN_USE, model_delete.BELOW_PROFILE))
+
+    def test_its_preview_file_too(self):
+        below, above = self.put(R6_Q8.file), self.put(R7_Q8.file)
+        self.put(R6_PREVIEW.file)
+        for on, reason in ((True, model_delete.BELOW_PROFILE), (False, None)):
+            with self.subTest(preview=on):
+                self.config('mine', {'mine': self.model(above, whisper_stream_preview=False)},
+                            **self.model(below, whisper_stream_preview=on))
+                self.assertEqual(self.why(R6_PREVIEW), reason)
+
+    def test_the_preview_file_of_a_profile(self):
+        other, base = self.put(R6_Q8.file), self.put(R7_Q8.file)
+        self.put(R6_PREVIEW.file)
+        for below, own, reason in ((True, {}, (model_delete.PROFILE_PREVIEW, 'mine')), (False, {}, None),
+                                   (False, {'whisper_stream_preview': True}, (model_delete.PROFILE_PREVIEW, 'mine')),
+                                   (True, {'whisper_stream_preview': False}, None)):
+            with self.subTest(below=below, own=own):
+                self.config('', {'mine': self.model(other, **own)},
+                            **self.model(base, whisper_stream_preview=below))
+                self.assertEqual((self.why(R6_Q8), self.why(R6_PREVIEW)), ((model_delete.PROFILE, 'mine'), reason))
+
+    def test_an_old_profile_counts_as_it_would_be_applied(self):
+        # its "off" is the former default, which the upgrade takes out (#235)
+        old = {'schema_version': 5, **self.model(self.put(R6_Q8.file), whisper_stream_preview=False)}
+        self.put(R6_PREVIEW.file)
+        self.config('', {'mine': old}, **self.model(self.put(R7_Q8.file), whisper_stream_preview=True))
+        self.assertEqual(self.why(R6_PREVIEW), (model_delete.PROFILE_PREVIEW, 'mine'))
+
+    def test_a_profile_that_only_switches_the_preview_on(self):
+        self.config('', {'mine': {'misc': {'whisper_stream_preview': True}}},
+                    **self.model(self.put(R6_Q8.file), whisper_stream_preview=False))
+        self.put(R6_PREVIEW.file)
+        self.assertEqual(self.why(R6_PREVIEW), (model_delete.PROFILE_PREVIEW, 'mine'))
+
+    def test_without_a_profile_there_is_nothing_below(self):
+        self.config('', **self.model(self.put(R7_Q8.file)))
+        self.put(R6_Q8.file)
+        self.assertEqual((self.why(R7_Q8), self.why(R6_Q8)), (model_delete.IN_USE, None))
+
+
 class ListCase(Folders):
     """The whisper.cpp list over a controller with no network."""
 
@@ -290,6 +365,12 @@ class Buttons(ListCase):
         self.holding = {model_delete._norm(adapter): (model_delete.PROFILE, 'mine')}
         panel.refresh()
         self.assertIn('mine', panel.delete_button('r6-preview').toolTip())
+        for reason, words in (((model_delete.PROFILE_PREVIEW, 'mine'), 'profile mine 的即時預覽使用這個檔案。'),
+                              (model_delete.BELOW_PROFILE, '不用 profile 時，你的設定使用這個檔案。')):
+            self.holding = {model_delete._norm(adapter): reason}
+            panel.refresh()
+            self.assertEqual(panel.delete_button('r6-preview').toolTip(), words)
+            self.assertFalse(panel.delete_button('r6-preview').isEnabled())
         with mock.patch.object(self.ctl, 'check', return_value='queued'):
             panel.refresh()
             self.assertFalse(panel.delete_button('r6-q8_0').isEnabled())

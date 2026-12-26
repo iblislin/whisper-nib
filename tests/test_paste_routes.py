@@ -19,7 +19,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from fake_loan import FakeLoan, no_threads  # noqa: E402
+from fake_loan import AtOnce, FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter import x11_loan  # noqa: E402
@@ -355,7 +355,8 @@ class AWaylandPaste(WaylandCase):
         # the next paste may begin while the wait for the last one goes on
         typist, waiting = self.start(), []
         self.patch(sim_mod, 'threading', SimpleNamespace(
-            Thread=lambda target, args, **_named: SimpleNamespace(start=lambda: waiting.append((target, args))),
+            Thread=lambda target, args, name, **_named: AtOnce(target, args) if name == 'xdotool-key' else SimpleNamespace(
+                start=lambda: waiting.append((target, args))),
             current_thread=lambda: 1, main_thread=lambda: 1, Lock=threading.Lock))
         typist.typewrite('one')
         first = self.desk.loan
