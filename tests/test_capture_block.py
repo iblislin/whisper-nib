@@ -581,6 +581,21 @@ class TheSecondClick(PageCase):
         self.press(self.view.drop_zone.choose_button)
         self.assertEqual(self.dialogs, [1], 'control: a new click does')
 
+    def test_nor_does_a_click_on_stop_that_comes_when_it_has_just_ended_by_itself(self):
+        # review-050: the program was closed; the hand was on its way to the button
+        view = self.page()
+        self.begin_recording()
+        self.play_value(500)
+        self.out_of_the_guard()
+        with mock.patch.object(self.queue, '_pump'):
+            self.capture.event(E.TARGET_EXITED)
+            self.until(lambda: not view.capture_block.is_live(), 'the end')
+            self.press(view.drop_zone.choose_button)        # (as in stop_and_press_again)
+        self.assertEqual(self.dialogs, [])
+        self.out_of_the_guard()
+        self.press(view.drop_zone.choose_button)
+        self.assertEqual(self.dialogs, [1], 'control: a new click does')
+
     def test_nor_with_less_motion(self):
         with mock.patch.object(motion, 'motion_reduced', return_value=True):
             self.stop_and_press_again()

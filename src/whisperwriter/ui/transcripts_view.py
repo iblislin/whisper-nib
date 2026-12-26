@@ -580,6 +580,8 @@ class TranscriptsView(QWidget):
         the drop zone at all other times."""
         block, source = self.capture_block, self.recording.source()
         if (source is not None) != block.is_live():
+            if self.isVisible() and not self.findChildren(ClickGuard):
+                ClickGuard(self)        # it ended by itself: a hand may be on its way to 「停止錄製」 (review-050)
             block.set_live(source)
             column = self.queue_column.layout()
             column.removeWidget(block)
