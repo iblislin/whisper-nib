@@ -31,6 +31,12 @@ FILE_CONTENTS = 'filecontents'
 # Formats that only have to be there; some programs offer them without any data. The first keeps a
 # password out of the clipboard history.
 MARKS = frozenset({'excludeclipboardcontentfrommonitorprocessing', 'msdevcolumnselect', 'msdevlineselect'})
+# What we put beside everything that we put there (#420), each a DWORD of 0: not into the clipboard history (Win+V),
+# not into the cloud clipboard ("Clipboard Formats", Microsoft). A dictation belongs in neither, and the user's
+# content, when it goes back, is in the history already, since they copied it. So these two are not kept from the old
+# content: a 0 is written again, and a 1 ("include it") would ask for a second entry. Not the first of MARKS: from
+# memory, clipboard managers such as Ditto obey it too, and those get the dictation on purpose (Loan.give_back).
+OURS = ('CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard')
 
 # All formats of one copy together. A 4K screenshot is 33 MB, and may be there twice.
 MAX_BYTES = 200_000_000
@@ -91,6 +97,7 @@ def _plan(listed):
         leave.add(CF_METAFILEPICT)
     if CF_UNICODETEXT in numbers:
         leave |= {CF_TEXT, CF_OEMTEXT}
+    unwanted = UNWANTED | {FILE_CONTENTS, *(name.lower() for name in OURS)}
     return [number for number, name in listed
-            if number not in leave and name.lower() not in UNWANTED | {FILE_CONTENTS}
+            if number not in leave and name.lower() not in unwanted
             and not name.lower().startswith('link source')], False

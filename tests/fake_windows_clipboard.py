@@ -218,6 +218,11 @@ class FakeWindows:
         self.formats.update({number: data for number, data in formats.items() if number not in self.refused})
         return not self.refused & set(formats)
 
+    def mark(self):
+        """(What the two marks do: test_windows_clipboard_history.py.)"""
+        assert self.opened is not None, 'the clipboard is not open'
+        return True
+
     def owner(self):
         return self.owned_by
 

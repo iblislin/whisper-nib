@@ -84,6 +84,11 @@ answer (ui/widgets/clipboard_calls.py).
 What is really there is ours as long as Windows' sequence number is the one noted while the clipboard still
 named our window as its owner. An offer goes by its owner: its number changes when somebody reads it.
 
+WHAT STAYS OUT of Windows' clipboard history (Win+V) and its cloud clipboard (#420, the maintainer's decision):
+everything that this module puts there, by two marks beside it (win_clipboard_formats.OURS). What the user copies,
+also with a button of ours, does not come through here and is kept as ever. Two ways round it: a remote
+viewer that sends our text back puts it there itself, without marks; and the other computer has a history of its own.
+
 The rules of #197: every wait has a limit, a call that gets no answer raises Busy, and a call that
 answers late changes nothing any more. A caller on the GUI thread goes on answering Windows' messages
 while it waits, because the clipboard's owner may be our own Qt.
@@ -99,7 +104,7 @@ import queue
 import threading
 import time
 
-from whisperwriter.win_clipboard_formats import CF_ENHMETAFILE, CF_UNICODETEXT, Content, TooLarge
+from whisperwriter.win_clipboard_formats import CF_ENHMETAFILE, CF_UNICODETEXT, OURS, Content, TooLarge
 
 # How long the thread tries to open a clipboard that somebody else has open (as pyperclip does).
 OPEN_S = 0.5
@@ -714,11 +719,12 @@ class Clipboard:
             self._empty()
             if given_up():
                 # (lost and emptied: the text, which was not pasted, is better than nothing)
-                self._api.write({CF_UNICODETEXT: encode(text)} if saved.lost else saved.formats)
+                self._write({CF_UNICODETEXT: encode(text)} if saved.lost else saved.formats)
                 return None
             loan = Loan(self, saved)
             self._loan, self._lender = (loan, text), self._writer
             self._api.offer_text()
+            self._api.mark()
             self._changed()         # Windows' own word of it comes only after this
             return loan
         finally:
@@ -736,10 +742,10 @@ class Clipboard:
             if not (self.is_owner() or self._came_back()) or given_up():
                 return False
             self._empty()
-            if not self._api.write(formats):
+            if not self._write(formats):
                 loan.saved.lose()
                 self._empty()
-                self._api.write(text)
+                self._write(text)
             return True
         finally:
             self._close(opening)
@@ -795,9 +801,17 @@ class Clipboard:
             if not given_up():
                 self._loan = None
                 self._empty()
-                self._api.write({CF_UNICODETEXT: encode(text)})
+                self._write({CF_UNICODETEXT: encode(text)})
         finally:
             self._close(opening)
+
+    def _write(self, formats):
+        """Put them there with our marks (#420), in the same opening, so nobody sees them without; whether Windows
+        took `formats`. An empty clipboard stays empty."""
+        taken = self._api.write(formats)
+        if formats:
+            self._api.mark()            # (refused: the content is worth more than its marks)
+        return taken
 
     # -- the interface ---------------------------------------------------------------------------
 
@@ -978,6 +992,7 @@ class Win32:
                 (user.GetClipboardSequenceNumber, w.DWORD, []),
                 (user.EnumClipboardFormats, w.UINT, [w.UINT]),
                 (user.GetClipboardFormatNameW, number, [w.UINT, w.LPWSTR, number]),
+                (user.RegisterClipboardFormatW, w.UINT, [w.LPCWSTR]),
                 (gdi.GetEnhMetaFileBits, w.UINT, [w.HANDLE, w.UINT, pointer]),
                 (gdi.SetEnhMetaFileBits, w.HANDLE, [w.UINT, pointer]),
                 (gdi.DeleteEnhMetaFile, w.BOOL, [w.HANDLE]),
@@ -1114,6 +1129,12 @@ class Win32:
     def write(self, formats):
         """{format: bytes}; whether Windows took them all."""
         return all([self._set(number, data) for number, data in formats.items()])
+
+    def mark(self):
+        """Keep what is put there in this opening out of the clipboard history and the cloud clipboard; whether
+        Windows took it. Real data, never only offered: Microsoft's page does not say that they are asked for."""
+        numbers = [self._user.RegisterClipboardFormatW(name) for name in OURS]
+        return all([bool(number) and self._set(number, bytes(4)) for number in numbers])
 
     def _set(self, number, data):
         if number == CF_ENHMETAFILE:

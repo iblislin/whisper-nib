@@ -634,6 +634,13 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
     `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
     the label says nothing.
+  - Out of Windows' clipboard history (Win+V) and its cloud clipboard (#420): beside everything that this route
+    puts there (the offer, a text that stays, the old content that goes back) stand
+    `CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard`, each a DWORD of 0, as real data in the same
+    opening of the clipboard. The old content is in the history already, since the user copied it, so its own
+    two marks are not kept but written again as 0. An empty clipboard stays empty. When Windows does not take
+    the marks, the paste goes on. What the user copies with a button of ours has no marks. Other clipboard
+    managers get the text as before.
   - An owner that does not hand over a format: 0.5 s after the paste asked for the clipboard, the reading
     is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
     kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste
