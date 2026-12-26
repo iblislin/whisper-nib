@@ -95,6 +95,7 @@ class I1I2IndicatorWithoutCompositor(unittest.TestCase):
         b.updateStatus('error')      # the recording label is wide since the waveform (rc.5 item 24)
         APP.processEvents()
         before = b.mask().boundingRect()
+        b.updateStatus('idle')
         b.show_notice('一段比較長的通知文字', tokens.GREEN, icon='copy')
         APP.processEvents()
         self.assertGreater(b.mask().boundingRect().width(), before.width())

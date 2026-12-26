@@ -154,9 +154,11 @@ class Place(Case):
                     badge = self.make()
                     where = (width, name, self.position)
                     centres = set()
-                    for show in (lambda: badge.updateStatus('recording'),
+                    for show in (lambda: badge.show_notice(LONG, '#21BA45', icon='copy'),
+                                 lambda: badge.updateStatus('recording'),
                                  lambda: badge.updateStatus('transcribing'),
                                  lambda: badge.updateStatus('error'),
+                                 badge.hide,
                                  lambda: badge.show_notice(LONG, '#21BA45', icon='copy')):
                         show()
                         area = self.screen.availableGeometry()
@@ -380,6 +382,7 @@ class WithoutRipples(Case):
             corner = QPoint(1, 1)
             self.assertFalse(badge.mask().contains(corner))
             self.assertTrue(badge.mask().contains(badge._disc_centre().toPoint()))
+            badge.updateStatus('idle')
             badge.show_notice('已複製', '#21BA45')
             self.assertTrue(badge.mask().contains(badge._notice_rect().center()))
             badge.hide()
@@ -895,6 +898,7 @@ class Engraving(CarvedLogo):
         for show, colour in ((lambda: badge.updateStatus('error'), tokens.RED),
                              (lambda: badge.show_notice('已複製', '#21BA45'), '#21BA45'),
                              (lambda: badge.show_notice('請稍候', tokens.ORANGE), tokens.ORANGE)):
+            badge.updateStatus('idle')
             show()
             disc = self.disc_of(badge)
             floor, shadow = icons.groove_tones(QColor(colour))
@@ -1151,8 +1155,10 @@ class FromRaisedToEngraved(CarvedLogo):
             self.assertEqual(self.disc_of(badge), settled, style)
 
     def test_what_comes_in_the_middle_of_it_is_shown_whole(self):
-        for show, colour in ((lambda b: b.updateStatus('error'), tokens.RED),
-                             (lambda b: b.show_notice('已複製', '#21BA45'), '#21BA45')):
+        def notice(label):      # (it comes when the take is over)
+            label.updateStatus('idle')
+            label.show_notice('已複製', '#21BA45')
+        for show, colour in ((lambda b: b.updateStatus('error'), tokens.RED), (notice, '#21BA45')):
             badge, _last = self.stopping(self.SMALLER)
             self.at(badge, 0.4)
             show(badge)
@@ -1186,6 +1192,7 @@ class FromRaisedToEngraved(CarvedLogo):
         badge = self.make()
         badge.updateStatus('recording')
         painted(badge)
+        badge.updateStatus('idle')
         badge.show_notice('已複製', '#21BA45')
         badge.updateStatus('transcribing')
         self.assertEqual(badge.morph.state(), QAbstractAnimation.Stopped)

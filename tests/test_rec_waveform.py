@@ -207,7 +207,6 @@ class Appearance(IndicatorCase):
             self.badge.updateStatus('recording')
             self.badge.updateStatus(status)
             self.assertFalse(self.badge.waveform_visible(), status)
-        self.badge.updateStatus('recording')
         self.badge.show_notice('x', '#21BA45', hide_ms=5000)
         self.assertFalse(self.badge.waveform_visible(), 'notice')
 

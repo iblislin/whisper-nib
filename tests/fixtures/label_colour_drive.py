@@ -195,9 +195,13 @@ def tell(status):
 
 
 def notice():
+    label.show_notice('文字', '#21BA45', hide_ms=6000)      # (now, or when the take is over, #433)
+
+
+def note_the_notice():
     global state
-    label.show_notice('文字', '#21BA45', hide_ms=6000)
-    state = 'notice'
+    if label.isVisible() and label.text() == '文字':
+        state = 'notice'
 
 
 def fill_point():
@@ -298,6 +302,7 @@ while clock.now_ms < end:
                 move(FRAME_MS)
     for _ in range(SETTLE_MS // FRAME_MS):
         move(FRAME_MS)
+    note_the_notice()
     if not label.isVisible():
         continue
     looks += 1

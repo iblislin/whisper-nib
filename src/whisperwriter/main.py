@@ -2340,7 +2340,8 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+                # (nothing to tell after a take: the user sees the text)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 

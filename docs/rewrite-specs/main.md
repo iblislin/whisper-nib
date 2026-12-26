@@ -814,7 +814,9 @@ offered to the status page as the fact `last_api_timing`.
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
   `kind == 'replaced'` → `rec_indicator.show_notice(message, theme.GREEN,
-  icon='arrows-clockwise')`, any other kind → `show_notice(message, theme.ORANGE, icon='copy')`.
+  icon='arrows-clockwise', waits=False)`, any other kind → `show_notice(message, theme.ORANGE,
+  icon='copy')`. `waits=False` (#433): during a take the label drops it; the others wait there until
+  the take is over.
 - `create_tray_icon()`: `tray = Tray(app, on_open_window=self.show_window,
   on_correct=self.open_correction_popup_from_tray, on_open_logs=self.open_log_folder,
   on_exit=self.exit_app, add_update_actions=<None when update_controller (missing → none) is

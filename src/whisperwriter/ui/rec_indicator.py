@@ -276,6 +276,7 @@ SPECTRUM_RISE, SPECTRUM_FALL = 0.7, 0.8
 SPECTRUM_BAR_SHARE = 0.6
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
+NOTICE_WAITS_S = 30    # a notice that waited longer for the end of a take says nothing useful any more
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
@@ -450,6 +451,8 @@ class RecIndicator(QWidget):
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
+        self._of_take = False                       # the label belongs to a take (#433, show_notice)
+        self._waiting = None                        # (clock seconds it came, show_notice's arguments)
         self._held_check = QTimer(self)             # see set_preview (#234)
         self._held_check.setSingleShot(True)
         self._held_check.timeout.connect(self._check_held)
@@ -564,6 +567,7 @@ class RecIndicator(QWidget):
         self._end_closing()
         if status not in STYLES:
             fill_first = status == 'idle' and self._ring_to_fill()
+            self._of_take = False
             self._status = None
             self._error_reason = None
             self._take_icon = None
@@ -575,6 +579,8 @@ class RecIndicator(QWidget):
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
+        if status != 'error':       # (an error is of whatever the label showed: the take, or nothing)
+            self._of_take = True
         if recording:
             if self._take_icon is None:     # a take starts: draw once, keep it until it ends (#82)
                 self._take_icon = seasonal.take_icon(self._today_source(), self._random_source)
@@ -650,17 +656,40 @@ class RecIndicator(QWidget):
         self._last_phrase = self._phrase
         return self._phrase
 
-    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
+    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None, waits=True):
         """Flash a one-off message in the badge (what a correction paste just did).
 
         Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
+
+        What the microphone does goes first (#433): from 'recording' until 'idle', or until the error
+        of the take has had its time, the label is the take's, and a message changes nothing on it. With
+        `waits` it is shown when the take is over, only the newest one and none older than
+        NOTICE_WAITS_S; without, it is dropped.
         """
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
+        if waits:       # (it also takes the place of an older one that still waits)
+            self._waiting = (self._clock(), (text, color, hide_ms, icon)) if self._of_take else None
+        if self._of_take:
+            return
         self._hide_timer.stop()
         self._end_closing()
         self._status = None
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
+
+    def _show_waiting(self):
+        """Show the notice that waited for the end of a take (#433), once the label is off the screen
+        and the text of the take has settled in its box, which a notice would cut short."""
+        if self._waiting is None or self.isVisible() or self._box.isVisible():
+            return
+        (came, notice), self._waiting = self._waiting, None
+        if self._clock() - came <= NOTICE_WAITS_S:
+            self.show_notice(*notice)
+
+    def _look_at_waiting(self):
+        """The label or its box may have gone: look once the caller is through (a hide event shows nothing)."""
+        if self._waiting is not None:
+            QTimer.singleShot(0, self, self._show_waiting)
 
     # -- live waveform -------------------------------------------------------------------
 
@@ -1656,6 +1685,7 @@ class RecIndicator(QWidget):
         elif self._water_origin is None:
             self._water_origin = self._clock()
         self.update()
+        self._look_at_waiting()     # (every change of the box comes here)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1686,6 +1716,8 @@ class RecIndicator(QWidget):
         self._transcribed = self._closing = False
         self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
+        self._of_take = False   # also after the error of a take, which no 'idle' follows (#433)
+        self._look_at_waiting()
         super().hideEvent(event)
 
     def _morph_frame(self, progress):
