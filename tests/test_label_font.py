@@ -348,6 +348,7 @@ class TheLabel(unittest.TestCase):
             self.badge.updateStatus(status)
             self.assertEqual(self.family(), 'WhisperNib Label', status)
             self.assertFalse(self.badge.font().bold(), status)
+        self.badge.updateStatus('idle')
         self.badge.show_notice('x', rec_indicator.RED)
         self.assertEqual(self.family(), 'WhisperNib Label')
 
@@ -397,6 +398,7 @@ class TheLabel(unittest.TestCase):
                 self.badge.updateStatus(status)
                 heights[(playful, status)] = self.badge.sizeHint().height()
                 self.assertEqual(self.badge.height(), heights[(playful, status)])
+            self.badge.updateStatus('idle')
             self.badge.show_notice('plain paste', rec_indicator.RED, icon='copy')
             heights[(playful, 'notice')] = self.badge.sizeHint().height()
         for state in ('recording', 'transcribing', 'error', 'notice'):
@@ -434,6 +436,7 @@ class TheLabel(unittest.TestCase):
             for status in ('recording', 'transcribing', 'error'):
                 badge.updateStatus(status)
                 heights[(playful, status)] = badge.sizeHint().height()
+            badge.updateStatus('idle')
             badge.show_notice('plain paste', rec_indicator.RED, icon='copy')
             heights[(playful, 'notice')] = badge.sizeHint().height()
         for state in ('recording', 'transcribing', 'error', 'notice'):

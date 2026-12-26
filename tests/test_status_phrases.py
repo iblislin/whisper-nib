@@ -199,6 +199,7 @@ class TheLabel(unittest.TestCase):
 
     def test_a_notice_between_two_transcriptions_does_not_keep_the_phrase(self):
         phrase = self.transcription()
+        self.badge.updateStatus('idle')
         self.badge.show_notice('notice', '#21BA45')
         self.badge.updateStatus('transcribing')
         self.assertNotEqual(self.badge.text(), phrase)

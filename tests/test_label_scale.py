@@ -221,6 +221,12 @@ class OneScreenPerAppearance(unittest.TestCase):
         self.addCleanup(self.badge.transcript_box().hide)
         self.addCleanup(self.badge.hide)
 
+    def test_a_notice_in_place_of_an_error_keeps_the_size_of_its_screen(self):
+        self.badge.updateStatus('error')
+        self.pointer = QPoint(2000, 100)
+        self.badge.show_notice('已複製', '#21BA45')
+        self.assertEqual((self.badge.text(), self.badge.scale()), ('已複製', 0.5))
+
     def test_the_size_is_the_one_of_the_screen_it_is_on_until_it_hides(self):
         self.badge.updateStatus('recording')
         self.assertEqual(self.badge.scale(), 0.5)
@@ -228,8 +234,6 @@ class OneScreenPerAppearance(unittest.TestCase):
         for status in ('transcribing', 'error'):
             self.badge.updateStatus(status)
             self.assertEqual(self.badge.scale(), 0.5, status)
-        self.badge.show_notice('已複製', '#21BA45')
-        self.assertEqual(self.badge.scale(), 0.5)
         self.badge.updateStatus('idle')
         self.badge.updateStatus('recording')        # the next appearance is on the large one
         self.assertEqual(self.badge.scale(), 1.0)

@@ -256,6 +256,7 @@ class TranslucentLabel(unittest.TestCase):
             self.assertGreater(sum(1 for x in range(image.width()) for y in range(image.height())
                                    if image.pixelColor(x, y).alpha() == 255), 30,
                                f'{status}: text and icon pixels are fully opaque')
+        badge.updateStatus('idle')
         badge.show_notice('已取代 5 個字', '#21BA45', hide_ms=5000)
         image = badge.grab().toImage()
         self.assertAlmostEqual(image.pixelColor(image.width() // 2, 3).alpha(), 204, delta=2)

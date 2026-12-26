@@ -2495,7 +2495,7 @@ class CorrectionHelpersSpec(Base):
     def test_replaced_paste_is_green_with_arrows(self):
         host = self.announce('replaced')
         host.rec_indicator.show_notice.assert_called_once_with(
-            'MESSAGE', tokens.GREEN, icon='arrows-clockwise')
+            'MESSAGE', tokens.GREEN, icon='arrows-clockwise', waits=False)
 
     def test_every_other_kind_is_orange_with_a_copy_icon(self):
         for kind in ('pasted', 'anything'):
