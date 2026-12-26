@@ -221,7 +221,7 @@ class List(TwoFiles):
         self.panel.button('f16').click()                    # download it again: it waits
         self.assertEqual(self.panel.row_state('f16'), 'waiting')
         self.assertEqual(self.panel.status_text('f16'), '排隊中')
-        self.assertEqual(self.panel.button('f16').text(), '取消')
+        self.assertEqual(self.panel.button('f16').icon_name(), 'x')
         self.assertTrue(self.panel.button('f16').isEnabled())
         self.assertTrue(self.panel.delete_button('f16').isHidden())
         self.panel.button('f16').click()

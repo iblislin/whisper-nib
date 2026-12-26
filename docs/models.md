@@ -87,13 +87,14 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    shown or put in an exception message) is fetched on a worker thread the first time the list is
    shown, not before; a failed fetch says why under the table and is tried again the next time.
    A release without `SHA256SUMS.txt` offers nothing.
-2. **States**, strongest first: downloading (fomantic-qt's compact download row, #143: a bar and
-   「N%」, 「已下載 X / Y MB」 in its tooltip, 「檢查中…」 while the checksum is verified; 「取消」),
+2. **States**, strongest first (the row's button is an icon alone in each of them, like the
+   trash button beside it; its words are the tooltip and the accessible name; #450): downloading (fomantic-qt's compact download row, #143: a bar and
+   「N%」, 「已下載 X / Y MB」 in its tooltip, 「檢查中…」 while the checksum is verified; the `x` button, 「取消下載」),
    下載失敗 (reason in the tooltip,
    「下載」), 檢查碼不符 (the file is not the release's: 「下載」 replaces it in place), 使用中 (the
    model the field's path resolves to through `models.resolve_model`, so with no path set the newest
-   model of the models folder; no button), 檢查中… N% (the file being hashed; 「使用」 disabled),
-   等待檢查 (waits for its turn; 「使用」 disabled), 已下載 (「使用」), 未下載
+   model of the models folder; no button), 檢查中… N% (the file being hashed; the `check` button disabled),
+   等待檢查 (waits for its turn; the same, disabled), 已下載 (the `check` button, 「使用這個模型」), 未下載
    (「下載」, primary for the recommended model, Phosphor `download-simple`).
    **What is already there is verified (rc.6 item 16, #233):** every local candidate (its names in the
    models directory, and the model an rc.5 full install keeps under its install dir) is hashed with
@@ -109,20 +110,20 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    the list reads every file anew. When the sums were never had, a present file counts as downloaded.
 3. **The download runs in the row**, one at a time. Both lists and the preview files share one
    queue (#246, `download_queue.py`): a click while something downloads puts the row in it (「排隊中」,
-   「取消」 takes it out; no trash button meanwhile). The next one starts when the running one ends,
+   the `x` button takes it out; no trash button meanwhile). The next one starts when the running one ends,
    also after a failure or a cancel, and its free space is checked then. The queue is not kept over
    a restart. A download goes to `<name>.part` in the models directory (or over
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
    `SHA256SUMS.txt`, renamed over the final name in one step. Until then an existing model is
    untouched. What happens when it breaks is in "Going on after an interruption" below.
-4. **「使用」 puts the file's path into 「模型路徑」**, an edit like 「瀏覽」: nothing is stored before
+4. **The `check` button (「使用這個模型」) puts the file's path into 「模型路徑」**, an edit like 「瀏覽」: nothing is stored before
    「套用」, which rebuilds the engine once (the setting's `reload_backend` level); 「還原」 undoes it.
    The list follows the field, not the stored value.
 5. After a download `main.on_model_installed` rebuilds the engine (`reload_backend()`, no restart)
    only when the new file is now the model in use: no path set (the newest download wins), or the
    configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
    progress in the row). A model downloaded while another configured model is in use waits for
-   「使用」 and 「套用」. In API mode the file just waits.
+   the `check` button and 「套用」. In API mode the file just waits.
 
 **Going on after an interruption (#274, `resumable.py`).** For the whisper.cpp models and the preview
 files; the program's own update starts again from zero, as before.
@@ -272,7 +273,7 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   the configuration. Not for API mode, a model of the user's own, a user on the
   newest round or one who already has the recommended file. With 「模型路徑」 left at its default
   the model in use is the newest file of the models folder (the rule above), so such a user's new
-  download becomes the model in use when it arrives; with a path set it waits for 「使用」.
+  download becomes the model in use when it arrives; with a path set it waits for the `check` button.
 
 ## The live preview adapters (#208)
 
@@ -309,7 +310,7 @@ changed the encoder, and the server refuses the file by its fingerprint.
   too (`Listing.adapters`; one that cannot be read is left out), and `ModelController` treats it as one
   more file, with the same states, the same SHA-256 check and the same single download at a time. In
   「可用的模型」 it is a row after the models of its round, 「r7.1 即時預覽」, because it belongs to the
-  round and not to one precision. It has no 「使用」: the engine takes it together with its model.
+  round and not to one precision. It has no `check` button: the engine takes it together with its model.
 - **It is downloaded only after a click**, on that row or on the button of the message under the
   preview's switch (`ui/preview_needs.py`). When the file the preview of the model in use was waiting
   for arrives, `main.on_model_installed` starts the engine again; no restart of the program.

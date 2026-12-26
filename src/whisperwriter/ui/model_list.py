@@ -135,9 +135,13 @@ MISMATCH_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'The file does not match the release; downloading it again is recommended')
 DOWNLOAD = QT_TRANSLATE_NOOP('model_list', 'Download')
 CANCEL = QT_TRANSLATE_NOOP('model_list', 'Cancel')
-USE = QT_TRANSLATE_NOOP('model_list', 'Use')
-USE_TIP = QT_TRANSLATE_NOOP(
-    'model_list', 'Put this model into Model path; it is used once you apply the settings')
+# 「使用」 and 「取消」 of a row are icons alone, like the download and the trash button beside them
+# (#450, the maintainer 2026-12-27): the words are the tooltip and the accessible name
+USE_TIP = QT_TRANSLATE_NOOP('model_list', 'Use this model')
+USE_NAME = QT_TRANSLATE_NOOP('model_list', 'Use the model {name}')
+WHY_CHECK_FIRST = QT_TRANSLATE_NOOP('model_list', 'The file has to be checked first.')
+CANCEL_TIP = QT_TRANSLATE_NOOP('model_list', 'Cancel the download')
+CANCEL_NAME = QT_TRANSLATE_NOOP('model_list', 'Cancel the download of {name}')
 FOLDER = QT_TRANSLATE_NOOP('model_list', 'Download location: {folder}')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
@@ -1035,9 +1039,6 @@ class ModelList(QWidget):
 
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
-        # the download arrow belongs to the states that offer a download
-        button.set_icon('download-simple'
-                        if state in ('absent', 'mismatch', 'failed', 'outdated') else None)
         # a preview file (#235) is used with its model by itself: nothing to choose once it is here
         if state == 'in_use' or (models.is_adapter(spec)
                                  and state in ('downloaded', 'verifying', 'queued')):
@@ -1045,18 +1046,23 @@ class ModelList(QWidget):
             return
         button.show()
         if state in ('downloading', 'waiting'):
-            button.setText(tr(CANCEL))
-            button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
+            button.set_icon('x')
+            button.setText('')
+            # #158: not the 「下載」 it had before
+            button.setAccessibleName(tr(CANCEL_NAME).format(name=self.row_name(spec)))
             button.setEnabled(True)
-            button.setToolTip('')
+            button.setToolTip(tr(CANCEL_TIP))
             self._style(button, primary=False)
         elif state in ('downloaded', 'verifying', 'queued'):
-            button.setText(tr(USE))
-            button.setAccessibleName(tr(USE))
-            button.setEnabled(state == 'downloaded')
-            button.setToolTip(tr(USE_TIP))
+            button.set_icon('check')
+            button.setText('')
+            button.setAccessibleName(tr(USE_NAME).format(name=self.row_name(spec)))
+            ready = state == 'downloaded'
+            button.setEnabled(ready)
+            button.setToolTip(tr(USE_TIP) if ready else f'{tr(USE_TIP)}\n\n{tr(WHY_CHECK_FIRST)}')
             self._style(button, primary=False)
         else:                                   # absent, mismatch, failed, outdated
+            button.set_icon('download-simple')
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
             # #246: enabled while another file downloads: a click joins the queue

@@ -4597,12 +4597,24 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>取消</translation>
     </message>
     <message>
-        <source>Use</source>
-        <translation>使用</translation>
+        <source>Use this model</source>
+        <translation>使用這個模型</translation>
     </message>
     <message>
-        <source>Put this model into Model path; it is used once you apply the settings</source>
-        <translation>把這個模型填入「模型路徑」；按「套用」後才會使用</translation>
+        <source>Use the model {name}</source>
+        <translation>使用模型 {name}</translation>
+    </message>
+    <message>
+        <source>The file has to be checked first.</source>
+        <translation>要等檔案檢查完。</translation>
+    </message>
+    <message>
+        <source>Cancel the download</source>
+        <translation>取消下載</translation>
+    </message>
+    <message>
+        <source>Cancel the download of {name}</source>
+        <translation>取消下載 {name}</translation>
     </message>
     <message>
         <source>Download location: {folder}</source>
