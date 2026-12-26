@@ -27,6 +27,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFrame, QScrollArea  # noqa: E402
 
@@ -610,6 +611,54 @@ class DataSourceInterface(unittest.TestCase):
         self.assertEqual(panel.selected_keys(), ['k1', 'k2', 'k3', 'k4'])
         self.click(2)       # a plain click starts over
         self.assertEqual(panel.selected_keys(), ['k2'])
+
+    def choose_as_a_screen_reader(self, row, clear=True):
+        """It marks a row and leaves Qt's "current" row where it was (#442)."""
+        view = QAccessible.queryAccessibleInterface(self.panel.list)
+        if clear:
+            view.selectionInterface().clear()
+        self.assertTrue(view.selectionInterface().select(view.child(row)))
+
+    def test_a_row_chosen_by_a_screen_reader_is_the_one_corrected(self):
+        for several in (False, True):
+            with self.subTest(multi_select=several):
+                self.doCleanups()
+                self.setUp()
+                self.source.multi_select = several
+                self.panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
+                                                 player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
+                self.addCleanup(close_and_delete, self.panel)
+                self.show()
+                self.panel.edit.setPlainText('typed for 0')
+                self.choose_as_a_screen_reader(2)
+                self.assertEqual(self.panel.selected_keys(), ['k2'])
+                self.assertEqual(self.panel.edit.toPlainText(), 'line 2')
+                self.assertEqual(self.source.drafts, {'k0': 'typed for 0'})
+                self.panel.edit.setPlainText('line 2, fixed')
+                self.panel.submit()
+                self.assertEqual(self.source.records, [('k2', 'line 2', 'line 2, fixed', False, False)])
+
+    def test_a_screen_reader_can_mark_a_range(self):
+        self.source.multi_select = True
+        self.panel = cpn.CorrectionPanel(state=self.source, shortcuts=False,
+                                         player=AudioPlayer(stream_factory=lambda *a: FakeStream(*a)))
+        self.addCleanup(close_and_delete, self.panel)
+        self.show()
+        self.choose_as_a_screen_reader(2)
+        self.choose_as_a_screen_reader(3, clear=False)
+        self.assertEqual(self.panel.selected_keys(), ['k2', 'k3'])
+        self.assertEqual(self.panel.edit.toPlainText(), 'line 2')
+
+    def test_each_way_of_choosing_a_row_loads_it_once(self):
+        self.show()
+        ways = (('mouse', lambda: self.click(1)), ('key', lambda: QTest.keyClick(self.panel.list, Qt.Key_Down)),
+                ('program', lambda: self.panel.list.setCurrentRow(3)),
+                ('screen reader', lambda: self.choose_as_a_screen_reader(4)))
+        for row, (way, choose) in enumerate(ways, 1):
+            with self.subTest(way):
+                self.source.audio_requests.clear()
+                choose()
+                self.assertEqual([key for key, _done in self.source.audio_requests], [f'k{row}'])
 
     def test_single_select_source_keeps_one_selected_row(self):
         self.show()

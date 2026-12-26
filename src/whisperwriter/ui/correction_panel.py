@@ -2072,6 +2072,7 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
+        self.list.itemSelectionChanged.connect(self._follow_selection)
         # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
         # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
@@ -2524,8 +2525,16 @@ class CorrectionPanel(QWidget):
     def _chosen(self, *_item):
         self._not_chosen = False
 
+    def _follow_selection(self):
+        """The text box, and so the correction, belongs to the row that is marked. A screen reader marks a row
+        and leaves the current one where it was (#442); the mouse, the keys and setCurrentRow move that one
+        first, so there is nothing to do for them."""
+        marked = self.list.selectedIndexes()
+        if len(marked) == 1 and marked[0].row() != self.list.currentRow():
+            self.list.setCurrentRow(marked[0].row())
+
     def _on_row_changed(self, row):
-        self._chosen()          # (_rebuild takes it back)
+        self._chosen()         # (_rebuild takes it back)
         entries = self.state.entries
         if 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'header':
             # A header is never selected (it is not selectable); should a key or a click land
