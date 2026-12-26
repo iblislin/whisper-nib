@@ -357,7 +357,8 @@ class LabeledButtonGroup(ButtonGroup):
         options = list(options)
         super().__init__([(option_value, text) for option_value, text, _unit in options],
                          value, parent)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        # (not Fixed: that is the height of ONE row whatever the width, and a column was cut off)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         row = self.layout()
         row.setSpacing(gap)
         while row.count():

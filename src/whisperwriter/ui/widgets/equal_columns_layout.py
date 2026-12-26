@@ -123,7 +123,11 @@ class RowOrStackLayout(EqualColumnsLayout):
     """One row while every item fits it at its own minimum width, else one column (#374: the
     three totals of the heatmap, whose numbers grow with use). In the row the columns are equal
     while the widest item allows that; otherwise each gets its minimum and the same share of
-    what is left, as a row of stretched widgets does."""
+    what is left, as a row of stretched widgets does. The spacing is also that of the column."""
+
+    def setSpacing(self, spacing):
+        self._line_gap = spacing
+        super().setSpacing(spacing)
 
     def _minimums(self):
         return [item.minimumSize().width() for item in self._shown()]
