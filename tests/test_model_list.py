@@ -41,6 +41,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QGridLayout  # noqa: E402
 
@@ -1135,20 +1136,49 @@ class FoldRowInTheTable(ListCase):
         self.assertEqual(ends, sorted(ends))
         self.assertGreater(len(set(ends)), 5, ends)
 
-    def test_a_line_that_comes_late_on_the_page_ends_the_slide_with_the_group_open(self):
-        """The counts of the tokens arrive while it slides: the pictures show a page that is gone."""
-        table, row, budget = self.list.table, self.list.fold_row, self.window.token_budget
+    def counts_arrive(self, page):
+        """The counts of the tokens come from a worker, and the page gets longer below the list."""
+        high = page.height()
+        for note in self.window.token_budget.notes.values():
+            note.setText(note.text() + '\none\ntwo\nthree\nfour\nfive')
+            note.show()
+        assert_within(self, lambda: page.height() > high, 'a higher page')
+
+    def test_a_line_that_comes_late_below_the_list_does_not_end_the_slide(self):
+        """Until 0.4.1 it did (#328): the pictures show a page that is gone. But on a slow computer the rows
+        jumped then, and what is old in the pictures is only below the list, for the rest of the slide."""
+        table, row = self.list.table, self.list.fold_row
         table.open_group(row)
         slide = table.slide()
         slide.animation.pause()
         slide.animation.setCurrentTime(75)
-        page, high = slide.area.widget(), slide.area.widget().height()
-        for note in budget.notes.values():
-            note.setText('one\ntwo\nthree\nfour\nfive')
-            note.show()
-        assert_within(self, lambda: page.height() > high, 'a higher page')
+        self.counts_arrive(slide.area.widget())
+        slide.animation.setCurrentTime(100)
+        self.assertIs(table.slide(), slide)
+        self.assertEqual(self.list.fold_phase(), 'opening')
+        slide.animation.setCurrentTime(slide.animation.duration())
         self.assertIsNone(table.slide())
         self.assertEqual(self.list.fold_phase(), 'open')
+
+    def test_a_slide_that_was_ended_is_not_touched_by_what_comes_later(self):
+        """It dies with its animation; the counts, a new size and the next slide find nothing of it."""
+        table, row = self.list.table, self.list.fold_row
+        table.open_group(row)
+        slide = table.slide()
+        page, animation = slide.area.widget(), slide.animation
+        slide.animation.pause()
+        slide.animation.setCurrentTime(75)
+        self.list._row_changed('q8_0')              # a refresh ends it
+        self.assertIsNone(table.slide())
+        assert_within(self, lambda: not shiboken6.isValid(slide), 'the slide to be deleted')
+        assert_within(self, lambda: not shiboken6.isValid(animation), 'its animation to be deleted')
+        self.counts_arrive(page)
+        self.assertEqual(self.list.fold_phase(), 'open')
+        table.close_group(row)
+        self.assertIsNot(table.slide(), slide)
+        self.assertEqual(self.list.fold_phase(), 'closing')
+        table.end_slide()
+        self.assertEqual(self.list.fold_phase(), 'closed')
 
     def test_a_refresh_ends_the_slide_and_a_report_of_progress_does_not(self):
         table, row, key = self.list.table, self.list.fold_row, 'q8_0'
