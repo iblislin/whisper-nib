@@ -843,9 +843,9 @@ offered to the status page as the fact `last_api_timing`.
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
   `kind == 'replaced'` → `rec_indicator.show_notice(message, theme.GREEN,
-  icon='arrows-clockwise', waits=False)`, any other kind → `show_notice(message, theme.ORANGE,
-  icon='copy')`. `waits=False` (#433): during a take the label drops it; the others wait there until
-  the take is over.
+  icon='arrows-clockwise')`, `'failed'` → `show_notice(message, theme.RED, icon='warning-circle')`, any
+  other kind → `show_notice(message, theme.ORANGE, icon='copy')`.
+  During a take the label shows it beside itself (#434), with the short sentence of a `notice.Notice`.
 - `create_tray_icon()`: `tray = Tray(app, on_open_window=self.show_window,
   on_correct=self.open_correction_popup_from_tray, on_open_logs=self.open_log_folder,
   on_exit=self.exit_app, add_update_actions=<None when update_controller (missing → none) is
@@ -1220,11 +1220,13 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
   (made on first use; its `detailsRequested` is `show_error_details`, which opens the 診斷 page,
   `AppWindow.show_diagnostics()`); the open window re-reads its list (`refresh_recent_errors`);
   then the REC label: nothing for an entry with a `fallback` (the take went through; the toast
-  says so); `set_error_reason(error_log.category_label(category))` for a failure the recorder
+  says so), nor for one with `told`: `paste_correction` has shown what happened and what to do, as
+  `announce_paste('failed', …)` (#434); `set_error_reason(error_log.entry_label(entry))`, which is
+  `category_label(category)` and for a failed paste what to do, for a failure the recorder
   announces itself (the recorder's `'error'` status follows and uses the reason); for the stages
   in `error_log.STANDALONE_STAGES` (`'model_load'`, `'paste'`), which have no such status, the
-  reason AND `updateStatus('error')`, except while a recording thread runs (the REC label is not
-  taken away; the toast says it).
+  reason AND `updateStatus('error')`. While a recording thread runs the REC label is not taken away:
+  `show_notice(<the reason>, theme.RED, icon='warning-circle')` instead, which stands beside it (#434).
 - Reports made by main.py: a failed first engine load and a failed rebuild (stage `'model_load'`,
   beside the existing notice and tray state); the typing worker's `on_error` (stage `'paste'`).
 - `connect_window()` connects the window's `simulateErrorRequested` to `on_simulate_error(kind)`:

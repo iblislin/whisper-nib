@@ -13,6 +13,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import itertools
 import threading
 import unittest
 from unittest import mock
@@ -361,6 +362,31 @@ class KeyByKey(OnX11):
             self.rig.sim.typewrite(self.TEXT)
         self.assertEqual((self.typed[A], self.typed[B]), ('abcde', ''))
         self.assertEqual(self.not_pasted(caught.exception, self.TEXT), input_simulation.TYPING_STOPPED)
+
+    def test_no_key_may_be_sent_any_more(self):
+        """A locked screen, or a window of ours: a part is there only when a character has gone out."""
+        for reason, count in itertools.product((input_simulation.SCREEN_LOCKED, input_simulation.OWN_WINDOW), (0, 5)):
+            with self.subTest(reason=reason, typed=count):
+                self.typed[A], asked = '', []
+
+                def blocked():
+                    asked.append(self.typed[A])
+                    # (the first question comes before the loop)
+                    return reason if len(asked) > 1 and len(self.typed[A]) >= count else None
+                with mock.patch.object(input_simulation, 'blocked_reason', blocked), \
+                        self.assertRaises(PasteNotSent) as caught:
+                    self.rig.sim.typewrite(self.TEXT)
+                self.assertEqual(self.typed[A], self.TEXT[:count])
+                self.assertEqual(self.not_pasted(caught.exception, self.TEXT),
+                                 input_simulation.TYPING_STOPPED if count else reason)
+
+    def test_the_program_ends(self):
+        """No failure: nobody is there to be told, and no key follows (#405)."""
+        def on_char(typed):
+            self.rig.sim._ended = typed == 5
+        self.on_char = on_char
+        self.rig.sim.typewrite(self.TEXT)
+        self.assertEqual(self.typed[A], 'abcde')
 
     def test_nor_that_of_a_continuous_recording(self):
         self.leave_after(5)

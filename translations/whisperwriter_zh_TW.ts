@@ -2215,6 +2215,38 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
     </message>
     <message>
+        <source>the paste failed; the corrected text is in the correction window</source>
+        <translation>貼上失敗，修正後的文字在「修正」視窗裡</translation>
+    </message>
+    <message>
+        <source>not replaced; delete the old text by hand</source>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>check the text; the corrected one is on the clipboard</source>
+        <translation>請檢查那段文字，修正後的文字在剪貼簿裡</translation>
+    </message>
+    <message>
+        <source>stopped while deleting; check the text, then press Ctrl+V</source>
+        <translation>刪除時中斷了，請先看還剩多少，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; press Ctrl+V</source>
+        <translation>貼上失敗，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; the text is in the correction window</source>
+        <translation>貼上失敗，文字在「修正」視窗裡</translation>
+    </message>
+    <message>
+        <source>only a part was typed; delete it, then press Ctrl+V</source>
+        <translation>只打了一部分，請刪掉後按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>not replaced, only pasted</source>
+        <translation>沒有取代，只貼上修正後的文字</translation>
+    </message>
+    <message>
         <source>replace was not attempted</source>
         <translation>沒有嘗試取代</translation>
     </message>
@@ -3418,6 +3450,10 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
+        <source>The typing was stopped</source>
+        <translation>文字沒有打完</translation>
+    </message>
+    <message>
         <source>The replacement was interrupted</source>
         <translation>取代中斷了</translation>
     </message>
@@ -3554,6 +3590,10 @@ This cannot be undone.</source>
         <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>The typing was stopped, so only a part of the text was typed</source>
+        <translation>輸入中途停止，所以文字只打了一部分</translation>
+    </message>
+    <message>
         <source>A correction could not be saved. Its row in the list is marked</source>
         <translation>有修正沒有存下來，清單裡已經標出那一筆</translation>
     </message>
@@ -3592,10 +3632,6 @@ This cannot be undone.</source>
     <message>
         <source>The desktop does not answer, so the text is not pasted yet. It may still be pasted</source>
         <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
-    </message>
-    <message>
-        <source>Another window came to the front, so only a part of the text was typed</source>
-        <translation>另一個視窗跑到最前面，所以文字只打了一部分</translation>
     </message>
     <message>
         <source>WhisperNib does not know which window this recording was for, so the text was not pasted</source>
