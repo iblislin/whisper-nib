@@ -198,8 +198,21 @@ of #229 (below), and that was found only after `test` had been opened.
 - **The fifth condition of #229 is NOT met by the counted pairs with the trigram:** "of the errors that today's list puts right, no fewer are in the first five". Same sound, a click, first five:
   671 before and 666 after on `test`; −0.45 points [−0.96, −0.15] on `dev`. Rows 4 and 5 may hold a close word. Ordered by frequency nothing is lost. The rule of #406 did not have this
   condition: it was overlooked and found only after `test` had been opened. In places on `dev`, trigram, a click: both together lose 43 of 5,630, the narrow case alone 5.
-- **Time,** one process on one core of a busy test host, median and 95 % of the lists: a click 36 and 91 ms with the trigram (34 and 84 without close words), 27 and 74 ms
-  with the frequencies (26 and 66). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
+- **The tenth row on `dev`** (rule written before; 13,325 wrong places, 19,307 clicks and 12,865 selected words, and about 2,000 places where nothing is wrong), trigram:
+
+  | | narrow case only | both kinds | limit |
+  |---|---|---|---|
+  | lists whose nine rows or selection changed | 0 of 36,127 | 0 of 36,127 | 0 |
+  | the row on right text, a click / a selected word | 0.30 / 0.00 % | 1.22 / 0.76 % | 5 % |
+  | the row on a wrong place without the right word, a click / a selected word | 3.79 / 3.70 % | 10.81 / 11.78 % | 33.3 % |
+  | it holds the right word, when it is there (row 9: 0.40 %) | 5.48 % | 6.70 % | above row 9 |
+  | the ordinary tenth word would be right in the same lists | 0.55 % | 0.36 % | below |
+  | places that no row of the nine puts right | 54 | 147 | 5 |
+
+  So when the row is there, the right word is in it about once in 15 times. By word frequency it appears seldom (0.2 % of the clicks, 1.2 % of the selected words) and holds the
+  right word in 42 of 193 cases; the nine rows never changed. It is judged once on 200 recordings of FormosaSpeech that no model of ours had decoded.
+- **Time,** one process on one core of a busy test host (load 60), median and 95 % of the lists: a click 23.5 and 50.7 ms with the trigram (22.3 and 46.9 without close words), 19.7 and
+  62.6 ms with the frequencies (18.4 and 55.8). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
   thread of the window. The window goes on meanwhile: during 300 lists made one after the other, the longest stop of a timer of 2 ms was 10 ms in the median and 40 ms at most.
 
 ### (d) The table of confusion costs
@@ -472,18 +485,18 @@ the caret; a pick is one undo step.
 in 0.5.0, together with the small dictionary. The 4-gram stays the optional download (way 2). The order by frequency is only the way out for
 a missing or damaged file. Built after 0.4.0 is final and after the two verdicts of part (f).
 
-**How the two files get there (proposal):**
+**How the two files get there** (built on 2026-12-26; the 「關於」 page does not name them yet):
 
 | | Trigram, 49.6 MB | Dictionary, 2.4 MB |
 |---|---|---|
 | Place at run time | beside `char_ngram.py` in `src/whisperwriter/` (`.gitignore`d) | beside `lexicon.py` in `src/whisperwriter/` |
-| Comes from | an asset of a release of this repository; the address and the SHA-256 in `packaging/linux/pins.env` and in the Windows workflow, compared by a test, exactly as the voice-activity model today | git, as a plain file |
+| Comes from | an asset of a release of this repository; the address and the SHA-256 in `packaging/linux/pins.env`, which both builds read, as for the voice-activity model | git, as a plain file |
 | Why | a clone is 35 MB today: in git it would add 28 MB, and as much again for each new version. Git LFS keeps the clone small, but every CI checkout counts against the traffic of the account, and someone without LFS gets a pointer file that looks like the model | 1.3 MB in a clone, changes hardly ever, and someone who runs from source has it without a network |
 | From source | one command of `docs/dev-setup.md` fetches it by digest; without it the order by frequency | nothing to do |
 
 One commit brings: the dictionary and the pins, `NOTICE`, both languages of `LICENSING.md`, the 「關於」 page, a row in `docs/model-lineage.md`
 and the lines in `.claude/rules/repo-layout.md`, and a test: whenever a file is there, in the checkout or in a package, its notice is there.
-The asset has to be uploaded first.
+The asset is in the release `data-candidates-1` since 2026-12-26.
 
 **Way 1: the trigram ships with the program.** Everybody has the better order from the first minute, without a network and without a
 question.

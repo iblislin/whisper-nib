@@ -153,7 +153,8 @@ The underlying facts:
     - a worker is right for waiting (files, network) and for C code that gives the lock away;
     - for more than about 50 ms of Python: a form that needs no reading (the compact dictionary), another
       process, or pieces with rests: `lock_rests.with_rests(items)` in the loop and `with beside_a_window():`
-      in the worker's job. `tests/test_lock_rests.py` pins who rests;
+      in the worker's job. With the compact dictionary, reading the user's words went from 214 ms of waiting to 34
+      (median of 9), and the worker took 726 ms instead of 273. `tests/test_lock_rests.py` pins who rests;
     - measure the window's wait (the length of a standstill minus the thread's own computing), not the
       worker's time;
     - do not lower the switch interval for the whole program: it lessens the wait and does not end it. (This
