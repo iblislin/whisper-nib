@@ -515,11 +515,13 @@ class States(ListCase):
         self.assertEqual(self.state('f16'), 'absent')
 
     def test_the_newest_round_comes_first_under_its_own_title_and_the_older_one_below(self):
-        # #188: 「最新」 is a title row of the table; 「舊版」 is a collapsible title row of the
+        # #188: 「建議」 is a title row of the table; 「舊版」 is a collapsible title row of the
         # same table (#16 F8), and its rows follow it in that table
         table = self.list.table
-        # #293: r8.1 stands between them under a title of its own
-        self.assertEqual([table.cell(r, 0) for r in self.list.group_rows], ['最新', '另一種選擇'])
+        # #293: r8.1 stands between them under a title of its own, which says when to take it
+        recommended, beside = (table.cell(r, 0) for r in self.list.group_rows)
+        self.assertEqual(recommended, '建議')
+        self.assertEqual(beside.accessibleName(), '另一種選擇 詞庫裡的詞更準，但同音字較常選錯；沒有即時預覽')
         self.assertEqual(self.list.group_members[self.list.group_rows[1]],
                          ['r8.1-q8_0', 'r8.1-q6_k', 'r8.1-f16'])
         self.assertEqual(self.list.fold_title, '舊版')
@@ -576,6 +578,10 @@ class States(ListCase):
             self.assertEqual(table.cell_rect(r, 0).left(), first.left())
             self.assertEqual(table.cell_rect(r, 0).right(), last.right())
 
+    def test_every_round_offered_beside_says_when_to_take_it(self):
+        from whisperwriter.ui import model_list
+        self.assertEqual(set(model_list.BESIDE_NOTES), set(models.BESIDE))
+
     def test_a_long_group_title_wraps_and_never_widens_the_table(self):
         # a title wider than the table wraps in its row (a long translation); the table stays
         # as wide as it was and every button still has its room (#16 F8: in fomantic-qt a title
@@ -583,8 +589,7 @@ class States(ListCase):
         self.show_list()
         table = self.list.table
         width = table.width()
-        for r in self.list.group_rows:
-            table.set_text(r, 0, 'Wide ' * 80)
+        table.set_text(self.list.group_rows[0], 0, 'Wide ' * 80)
         self.list.refresh()
         lay = table.layout()
         widest = max(self.list.button(key).sizeHint().width() for key in self.list.keys())
@@ -909,7 +914,7 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its three models and their preview file, 「另一種選擇」 and its three
+        # one table: 「建議」, its three models and their preview file, 「另一種選擇」 and its three
         # (#293), 「舊版」, its six models and one
         self.assertEqual(table.row_count(), 1 + 4 + 1 + 3 + 1 + 7)
         self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
@@ -1086,7 +1091,7 @@ class FoldedOlder(ControllerCase):
 class FoldRowInTheTable(ListCase):
     """#188, maintainer 2026-12-20 on 0.3.5: the 「舊版」 fold is a row of the table (#16 F8: a
     collapsible row of the same fomantic-qt table, right under the newest rows, as tall as the
-    「最新」 row), and its slide never moves the rows above it nor anything above the table. In the
+    「建議」 row), and its slide never moves the rows above it nor anything above the table. In the
     settings window, whose page is several widgets deep in a scroll area: that depth is what made
     the rows above give way while the page caught up (0.3.5)."""
 
@@ -1114,7 +1119,7 @@ class FoldRowInTheTable(ListCase):
         self.assertEqual(lay.rows[row].top(), lay.rows[last].bottom(), 'no gap')
         self.assertEqual((lay.rows[row].left(), lay.rows[row].right()),
                          (lay.rows[last].left(), lay.rows[last].right()))
-        # as tall as the 「最新」 row (which, the first body row, has no top border of its own)
+        # as tall as the 「建議」 row (which, the first body row, has no top border of its own)
         top = self.list.group_rows[0]
         self.assertEqual(lay.rows[row].height() - lay.boxes[row][0].border[0],
                          lay.rows[top].height() - lay.boxes[top][0].border[0])

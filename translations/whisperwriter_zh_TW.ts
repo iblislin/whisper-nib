@@ -4506,12 +4506,16 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>無法從這裡下載模型</translation>
     </message>
     <message>
-        <source>Newest</source>
-        <translation>最新</translation>
+        <source>Recommended</source>
+        <translation>建議</translation>
     </message>
     <message>
         <source>Another choice</source>
         <translation>另一種選擇</translation>
+    </message>
+    <message>
+        <source>Better with the words of your dictionary, more often wrong with words that sound alike; no live preview</source>
+        <translation>詞庫裡的詞更準，但同音字較常選錯；沒有即時預覽</translation>
     </message>
     <message>
         <source>Older</source>
