@@ -43,8 +43,10 @@ The words 1 to 9 have the same sound or almost the same sound.
 
 Sometimes there is one more, with the number **0** and a line before it:
 
-- It sounds different, but it fits the sentence clearly better. Example: 卡出 is selected, and 0 is 卡住.
-- This word is not always there. A number that is not in the list closes the list.
+- Its sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
+- It is there only when the selected text is no word and this word fits the sentence clearly better.
+
+A number that is not in the list closes the list.
 
 The list never changes your text by itself.
 

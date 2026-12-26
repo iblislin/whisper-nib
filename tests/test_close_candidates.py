@@ -215,9 +215,18 @@ class List(unittest.TestCase):
                 self.assertEqual(sounds, ['homophone'] * min(same, 4))
                 self.assertEqual(len(likes.calls[-1]), 1 + min(same, 4) + close)
 
-    def test_the_app_offers_both_kinds(self):
-        app = hc.CandidateEngine(lexicon)
-        self.assertEqual((app.close, app.narrow), (cs.PRICES, cs.NARROW))
+    def test_the_app_offers_no_counted_exchange(self):
+        """They were judged on 2026-12-26 and did not pass; the narrow case did."""
+        with mock.patch('whisperwriter.personal_dictionary.default_dictionary'):
+            app = hc.default_engine()
+        self.assertEqual((app.close, app.narrow), ({}, cs.NARROW))
+        # ㄕ written, ㄔ said (c / s): 書 for 出, one of the counted exchanges
+        words = CEDICT + '書 书 [shu1] /book/\n看書 看书 [kan4 shu1] /to read/\n看 看 [kan4] /to look/\n'
+        likes = Likes(看出=30.0)
+        made = {name: hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(words.splitlines())), lambda: likes, **more)
+                for name, more in (('app', {}), ('counted', {'close': cs.PRICES}))}
+        found = {name: [s.text for s in e.suggest('他看書了', 2, 2) if s.sound == 'close'] for name, e in made.items()}
+        self.assertEqual(found, {'app': [], 'counted': ['看出']}, 'control: with the table it is there')
 
 
 class NoWordSelected(unittest.TestCase):
