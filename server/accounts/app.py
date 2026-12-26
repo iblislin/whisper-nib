@@ -376,7 +376,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     signer = _signer(settings)
     store = keys_mod.KeyStore(settings.key_db, clock=clock)
     # before anything acts on an owner: the re-check would take stored tokens to the new address
-    issuers_mod.check(store.path, providers)
+    issuers_mod.check(store.path, providers, record=False)
     ledger = accounting_mod.Accounting.from_settings(settings, clock=clock)
     admins = Admins(settings.key_db, clock=clock)
     policies = key_ends.PolicyStore(settings.key_db)
@@ -1277,6 +1277,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         revoke(_label(*user), record)
         return RedirectResponse('/admin', status_code=303)
 
+    issuers_mod.check(store.path, providers, record=True)       # nothing of the start can fail any more
     return app
 
 

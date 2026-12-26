@@ -227,7 +227,8 @@ until somebody revokes it.
 **Never give a provider `id` to another sign-in service.** Keys, admin rights and suspensions belong
 to the pair (`id`, `sub`), and another service's `sub` values are other people, or the same values
 for other people. Give a new service a new `id`. The key database remembers the `issuer_url` of each
-`id` (from the first start with this check) and the account service refuses to start when it differs.
+`id` (from the first start with this check that went well) and the account service refuses to start
+when it differs. It cannot know the address of an `id` that you removed before that first start.
 If the same service only moved to a new address, with the same ids, add
 `previous_issuer_url: <the old issuer_url>` to the provider and start it.
 
