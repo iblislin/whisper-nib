@@ -384,7 +384,7 @@ def check(root=REPO, tree=None, allowed=True):
     if not seen or f'src/{tree.package}' not in tree.folders:
         raise SystemExit(f'{root}: no package and no Python file there: nothing was checked')
     return sorted(f for f in dict.fromkeys(found)
-                  if not any(fnmatch.fnmatch(f.path, path) and f.name == name for path, name in known))
+                  if not any(fnmatch.fnmatch(f.path, path) and fnmatch.fnmatch(f.name, name) for path, name in known))
 
 
 def unseen(root=REPO, tree=None):

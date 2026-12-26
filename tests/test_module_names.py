@@ -79,7 +79,7 @@ class TheRepository(unittest.TestCase):
                  for entry in module_names.Names.load(REPO).data['leads_nowhere']]
 
         def is_known(finding, entry):
-            return fnmatch.fnmatch(finding.path, entry[0]) and finding.name == entry[1]
+            return fnmatch.fnmatch(finding.path, entry[0]) and fnmatch.fnmatch(finding.name, entry[1])
         self.assertEqual([str(f) for f in found if not any(is_known(f, k) for k in known)], [])
         self.assertEqual([k for k in known if not any(is_known(f, k) for f in found)], [],
                          'found no more: take the entry out of tools/old_names.toml')

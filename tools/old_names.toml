@@ -188,7 +188,7 @@ path = "src/whisperwriter.py"
 why = "`python -m whisperwriter`"
 
 # Names that tools/module_names.py finds and that are right as they are: they lead nowhere on purpose. An entry that
-# is found no more fails tests/test_module_names.py.
+# is found no more fails tests/test_module_names.py. `path` and `name` may hold * and ?.
 [[leads_nowhere]]
 path = "src/whisperwriter/app_logging.py"
 name = "{package}.audio"
@@ -251,8 +251,8 @@ why = "in a list of modules that must not be loaded; there is no such module, so
 
 [[leads_nowhere]]
 path = "tests/test_fomantic_theme.py"
-name = "{package}.semantic_qt"
-why = "the test holds that it is gone"
+name = "{package}.semantic?qt"
+why = "the test holds that it is gone, and written with its _ anywhere else (hence the ?)"
 
 [[leads_nowhere]]
 path = "tests/test_windows_ci.py"
