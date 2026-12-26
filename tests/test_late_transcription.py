@@ -32,6 +32,7 @@ from wait_support import assert_within  # noqa: E402
 from whisperwriter import (api_watch, audio_clip, engine_gate, late_transcription, line_files, main,  # noqa: E402
                            record_delete, result_thread, unfinished, update_blockers)
 from whisperwriter import transcription as tr  # noqa: E402
+from whisperwriter import utils  # noqa: E402
 from whisperwriter.late_transcription import DONE, FAILED, GONE, LEFT, SILENT  # noqa: E402
 
 SESSION = '20261225-101112-000'
@@ -343,6 +344,43 @@ class WhileItWorks(Late):
             self.late._thread.join(WAIT)
             self.assertEqual([name for name in os.listdir(self.dir) if wav in name], [])
             self.assertNotIn(wav, [row[0] for row in self.rows()])
+
+    def refuse(self, times):
+        """Windows, where another program has index.tsv open: it cannot be replaced, `times` times."""
+        real, self.refused = os.replace, 0
+
+        def replace(source, target):
+            if os.path.basename(target) == 'index.tsv' and self.refused < times:
+                self.refused += 1
+                raise PermissionError(13, 'Access is denied', target)
+            return real(source, target)
+        for target, name, value in ((os, 'replace', replace), (utils, 'WINDOWS', True),
+                                    (line_files, 'LOCKS', False)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_another_program_has_the_list_open_for_a_moment(self):
+        # review-050: a virus scanner, for example. The recognition was done, and its text was lost
+        self.dictate('one ')
+        wav = self.dictate(None)
+        self.refuse(2)
+        self.assertEqual(self.transcribe(wav), (wav, DONE))
+        self.assertEqual([row[2] for row in self.rows()], ['one ', 'the text '])
+        self.assertEqual((self.refused, unfinished.signs(self.dir)), (2, []))
+
+    def test_and_when_it_stays_open_the_user_is_told(self):
+        self.dictate('one ')
+        wav = self.dictate(None)
+        self.refuse(10 ** 6)
+        with mock.patch.object(late_transcription.error_log, 'report') as report, \
+                mock.patch.object(utils, 'RENAME_WAITS_S', (0.001, 0.001)):
+            self.assertEqual(self.transcribe(wav), (wav, FAILED))
+        self.assertIsInstance(report.call_args.args[0], PermissionError)
+        self.assertEqual([row[2] for row in self.rows()], ['one '])
+        self.assertTrue(unfinished.has(self.dir, wav), 'the button is still there')
+        self.assertIn(wav, self.clips())
+        self.assertEqual([name for name in os.listdir(self.dir) if name.endswith(record_delete.TMP_SUFFIX)], [])
 
     def test_the_engine_fails(self):
         wav, self.said = self.dictate(None, segment(2)), RuntimeError('out of memory')

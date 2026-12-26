@@ -48,7 +48,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
+from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished, utils
 
 WRITE_LOCK = threading.RLock()
 
@@ -126,7 +126,7 @@ def _rewrite(path, transform):
                 if _read_stat(path) != before:
                     os.unlink(tmp)
                     continue        # someone who takes no lock appended: read again
-                os.replace(tmp, path)
+                utils._rename(tmp, path)        # Windows: again, when somebody reads it just now (review-050)
             except BaseException:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
