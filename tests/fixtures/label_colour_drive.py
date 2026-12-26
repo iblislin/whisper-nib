@@ -148,6 +148,9 @@ class HandTimer:
     def isActive(self):  # noqa: N802
         return self.left is not None
 
+    def remainingTime(self):  # noqa: N802
+        return -1 if self.left is None else int(self.left)
+
     def move(self, ms):
         if self.left is None:
             return
