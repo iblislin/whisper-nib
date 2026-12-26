@@ -365,8 +365,8 @@ class WinHotkeyInput(QWidget):
         self.display = TextInput()
         self.display.setReadOnly(True)
         self.capture = KeyCaptureButton(source_provider, namer=win_hotkey_name)
+        self.display.set_action(self.capture)       # `ui action input`: one bar, no gap (#460)
         layout.addWidget(self.display, 1)
-        layout.addWidget(self.capture, 0)
         self._value = ''
         self.capture.live.connect(lambda name: self.display.setText(self._shown(name)))
         self.capture.captured.connect(lambda keys: self.set_text(win_hotkey_name(keys)))
