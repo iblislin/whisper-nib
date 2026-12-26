@@ -339,6 +339,24 @@ class ThePasteKey(OnAnXServer):
         self.assertIn(ord('v'), self.typed())
 
 
+class ThePasteKeyThatWasEnded(unittest.TestCase):
+    """The keys are lifted before the wait for the paste key is over: that is no paste (#405)."""
+
+    def press(self, *ends):
+        """What _press_with_xdotool('ctrl+v') says when its xdotools end so, one after the other."""
+        run = mock.Mock(side_effect=ends)
+        with mock.patch.object(input_simulation.subprocess, 'run', run), \
+                mock.patch.object(input_simulation._x11_clipboard, 'last', return_value=None):
+            pasted = input_simulation._press_with_xdotool('ctrl+v')
+        self.assertEqual(run.call_count, len(ends))
+        return pasted
+
+    def test_lifting_the_keys_is_no_paste(self):
+        done = subprocess.CompletedProcess([], 0)
+        self.assertIs(self.press(subprocess.TimeoutExpired('xdotool', 10), done), False)
+        self.assertIs(self.press(done), True, 'the control')
+
+
 class TypingAtTheEnd(unittest.TestCase):
     """The program ends while a text is typed key by key: the key that is down goes up first."""
 

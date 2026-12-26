@@ -1741,6 +1741,7 @@ class _XdotoolKey:
 
     def __init__(self, chord):
         self.code = self.ended_at = None
+        self.lifted = False                         # it was ended; `code` is that of the xdotool that lifts
         self.late, self.target = False, None        # was the user told so, and the window it was meant for
         self._thread = threading.Thread(target=self._press, args=(chord,), name='xdotool-key', daemon=True)
         self._thread.start()
@@ -1750,6 +1751,7 @@ class _XdotoolKey:
             self.code = subprocess.run(['xdotool', 'key', '--clearmodifiers', chord],
                                        timeout=_KEY_TIMEOUT_S).returncode
         except subprocess.TimeoutExpired:
+            self.lifted = True
             # (V first: without Ctrl it would be typed)
             up = [side for name in reversed(chord.split('+')) for side in self.SIDES.get(name, (name,))]
             try:
@@ -1798,7 +1800,7 @@ def _press_with_xdotool(chord):
     if not _xdotool_is_through(_KEY_TIMEOUT_S):
         return False
     key = _pressing = _XdotoolKey(chord)
-    return _xdotool_is_through(_KEY_TIMEOUT_S) and key.code == 0
+    return _xdotool_is_through(_KEY_TIMEOUT_S) and key.code == 0 and not key.lifted
 
 
 def _why_no_key(target=None):
