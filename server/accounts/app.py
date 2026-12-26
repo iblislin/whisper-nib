@@ -917,15 +917,21 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         try:
             key = store.issue(result.owner, (KEY_NAME_PREFIX + result.device_name)[:MAX_NAME],
                               expires=clock() + days * 86400,
-                              max_active=settings.max_keys_per_user)
+                              max_active=settings.max_keys_per_user,
+                              # one write: a crash in between left a key that nobody had seen
+                              attach=lambda key_id, db: codes.attach_key(result.code_hash, key_id, db))
         except keys_mod.KeyLimitError:
             log.info('app token result=key_limit')
             return invalid
+        except keys_mod.OwnerChangedError:
+            log.info('app token result=access_ended_or_reused')
+            return invalid
         record = store.lookup(key, include_suspended=True)
-        if record is None or not codes.attach_key(result.code_hash, record.id):
-            # the owner's access ended meanwhile, before or after the key was made, or the code
-            # was presented a second time. Nobody has seen the key: revoke it, also when the
-            # owner is only suspended
+        if record is None or record.status(clock()) != 'active' \
+                or not codes.attach_key(result.code_hash, record.id):
+            # the owner's access ended, or the code was presented a second time, right after the
+            # key was made. Nobody has seen the key: revoke it, also when the owner is only
+            # suspended
             log.info('app token result=access_ended_or_reused')
             if record is not None:
                 store.revoke(record.id)

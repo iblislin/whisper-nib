@@ -243,7 +243,7 @@ class KeyStore:
     # ---- writing ---------------------------------------------------------------------------
 
     def issue(self, owner, name, expires=None, allowed_models=None, role='user',
-              max_active=None, generation=None):
+              max_active=None, generation=None, attach=None):
         """Create a key and return its plaintext, the only time it exists outside the caller.
         `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
         `allowed_models` a list of model ids or None for every model.
@@ -255,7 +255,11 @@ class KeyStore:
 
         `generation`: raise OwnerChangedError, writing nothing, unless the owner's generation is
         still this one (same transaction): a request that was let in just before the owner's
-        access was cut must not leave a new key behind."""
+        access was cut must not leave a new key behind.
+
+        `attach`: called as attach(key id, open connection) in the same transaction. When it
+        returns False the key is not written and OwnerChangedError is raised, and a process that
+        ends in between leaves neither (#370)."""
         provider, subject = owner
         if not provider or not subject or not isinstance(provider, str) \
                 or not isinstance(subject, str):
@@ -284,12 +288,15 @@ class KeyStore:
                                   (provider, subject, now)).fetchone()[0]
                 if held >= max_active:
                     raise KeyLimitError('the owner already holds %d active keys' % held)
-            db.execute('INSERT INTO keys (prefix, hash, owner_provider, owner_subject, name, '
-                       'created, expires, revoked, allowed_models, role) '
-                       'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
-                       (key[len(KEY_PREFIX):len(KEY_PREFIX) + 8], _hash(key), provider, subject,
-                        name.strip(), now, None if expires is None else int(expires),
-                        allowed_models, role))
+            key_id = db.execute(
+                'INSERT INTO keys (prefix, hash, owner_provider, owner_subject, name, '
+                'created, expires, revoked, allowed_models, role) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)',
+                (key[len(KEY_PREFIX):len(KEY_PREFIX) + 8], _hash(key), provider, subject,
+                 name.strip(), now, None if expires is None else int(expires),
+                 allowed_models, role)).lastrowid
+            if attach is not None and not attach(key_id, db):
+                raise OwnerChangedError('what the key was made for is gone')
         return key
 
     def revoke(self, key_id):
