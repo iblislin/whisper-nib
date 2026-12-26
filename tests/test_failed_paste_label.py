@@ -163,9 +163,10 @@ class ADictation(Case):
                    if error_log.classify(sim_mod.PasteNotSent(code), 'paste') == (error_log.PASTE, code)}
         # the reasons that the simulator raises, also one that error_log does not know yet
         with open(sim_mod.__file__, encoding='utf-8') as source:
-            raised = {getattr(sim_mod, call.args[0].id) for call in ast.walk(ast.parse(source.read()))
+            raised = {getattr(sim_mod, name.id) for call in ast.walk(ast.parse(source.read()))
                       if isinstance(call, ast.Call) and getattr(call.func, 'id', '') == 'PasteNotSent'
-                      and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id.isupper()}
+                      for argument in call.args for name in ast.walk(argument)
+                      if isinstance(name, ast.Name) and name.id.isupper()}
         self.assertGreater(len(by_code), 12, 'control')
         self.assertIn(error_log.TYPING_STOPPED, raised, 'control')
         self.assertEqual((by_code - decided, raised - decided), (set(), set()))

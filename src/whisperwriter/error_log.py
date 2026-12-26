@@ -98,7 +98,7 @@ PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no k
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
-TYPING_STOPPED = 'typing-stopped'   # the same in the middle of a text that is typed key by key (#448)
+TYPING_STOPPED = 'typing-stopped'   # that, a locked screen or our own window in the middle of typing (#448)
 WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a correction is for (#399, #289)
 INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
@@ -193,7 +193,7 @@ _TITLES = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
-    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'The typing was stopped'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
@@ -257,7 +257,7 @@ _SUMMARIES = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
     TYPING_STOPPED: QT_TRANSLATE_NOOP(
-        'error_log', 'Another window came to the front, so only a part of the text was typed'),
+        'error_log', 'The typing was stopped, so only a part of the text was typed'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib does not know which window this recording was for, so the text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP(

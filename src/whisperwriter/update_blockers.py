@@ -38,8 +38,9 @@ class UnpastedText:
 
     def __init__(self, entry, clock=time.monotonic):
         self._clock = clock
-        # a locked screen: the time begins at the first look that finds it unlocked
-        self._until = None if entry.get('code') == error_log.SCREEN_LOCKED \
+        # a locked screen: the time begins at the first look that finds it unlocked (the lock may also be
+        # what stopped the typing half way, #448)
+        self._until = None if entry.get('code') in (error_log.SCREEN_LOCKED, error_log.TYPING_STOPPED) \
             else clock() + TIME_TO_PASTE_S
 
     def waits(self):

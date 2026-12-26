@@ -487,7 +487,7 @@ class TheLockedScreen(PasteCase):
         clock = iter(range(1000))       # a second per look
         with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)), \
                 mock.patch.object(sim_mod, 'X11_LOOK_S', 2):        # (one of them is not about typing)
-            self.refused('screen-locked', 'abcdef')
+            self.refused('typing-stopped', 'abcdef')        # (#448: 'a' is there, so not "screen-locked")
         self.assertEqual([c.args[0] for c in self.sim.keyboard.press.call_args_list], ['a'])
 
     def test_a_session_paste_is_covered(self):
@@ -748,6 +748,8 @@ class TheUserIsTold(PasteCase):
         self.assertNotIn(code, error_log.QUIET_CODES)
         self.assertIn('clipboard', error_log.code_hint(code))
         self.assertIn('only a part', error_log.code_summary(code))
+        # another window, a locked screen and a window of ours all stop it
+        self.assertNotIn('window', (error_log.code_title(code) + error_log.code_summary(code)).lower())
 
     def test_the_words_when_something_else_is_on_the_clipboard(self):
         # #301: they do not send the user to a clipboard that has not got the text
