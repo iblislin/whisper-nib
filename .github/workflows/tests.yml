@@ -5,7 +5,8 @@
 # tools/run_tests_parallel.py splits the suite: `--shard i/n` takes the i-th of n lists of modules,
 # balanced by the durations in tools/test-durations.json (committed, so every job computes the same
 # split), and runs it on the runner's four CPUs; `--shard timing` runs the few modules that assert
-# wall-clock timing, one at a time, in a job of their own. The last job fails unless every job
+# wall-clock timing, one at a time, in a job of their own, after the modules that need the README's
+# pictures. The last job fails unless every job
 # succeeded AND the modules they ran are exactly the module list, each once. A module that no job
 # runs is a failure here, never a silent gap.
 #
@@ -56,7 +57,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
 
       - name: Set up the job
         uses: ./.github/actions/test-env
@@ -77,6 +77,10 @@ jobs:
             test-run.txt
           retention-days: 14
 
+  # The only job with the README's pictures (Git LFS): the modules that read them run here too (#408).
+  # What a job fetches from LFS counts against the account's monthly traffic, and nine jobs fetched
+  # them on every push. The cache holds them by their list of ids, so a push that changes no picture
+  # fetches none. tests/test_ci_lfs.py keeps it at one job.
   timing:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -85,12 +89,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
+
+      - name: Name the pictures
+        id: pictures
+        run: |
+          set -o pipefail
+          git lfs ls-files --long | cut -d' ' -f1 | sort > "$RUNNER_TEMP/lfs-ids"
+          test -s "$RUNNER_TEMP/lfs-ids"
+          echo "ids=$(sha256sum "$RUNNER_TEMP/lfs-ids" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pictures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs/objects
+          key: lfs-pictures-v1-${{ steps.pictures.outputs.ids }}
+
+      - name: Put the pictures in place of their pointers
+        run: |
+          echo "from the cache: $(find .git/lfs/objects -type f 2>/dev/null | wc -l) of $(wc -l < "$RUNNER_TEMP/lfs-ids")"
+          git lfs install --local
+          git lfs pull
 
       - name: Set up the job
         uses: ./.github/actions/test-env
 
-      - name: Run the modules that measure time, one at a time
+      - name: Run the modules that read the pictures, then those that measure time, one at a time
         run: |
           set -o pipefail
           xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \

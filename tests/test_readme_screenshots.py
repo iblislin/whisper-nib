@@ -36,6 +36,8 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import readme_screenshots as shots  # noqa: E402
 
+NEEDS_LFS_PICTURES = True       # read by tools/run_tests_parallel.py: the job that has the pictures
+
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 IMAGES = os.path.join(REPO, 'docs', 'images')
 README = {'zh_TW': 'README.md', 'en': 'README.en.md'}
@@ -47,7 +49,8 @@ def png_size(path):
         head = f.read(max(24, len(LFS_POINTER_HEADER)))
     assert not head.startswith(LFS_POINTER_HEADER), (
         f'{os.path.relpath(path, REPO)} is a Git LFS pointer: run `git lfs install` once, '
-        'then `git lfs pull` (docs/dev-setup.md)')
+        'then `git lfs pull` (docs/dev-setup.md). On GitHub only the job `timing` of tests.yml has the '
+        'pictures; this module runs there')
     assert head[:8] == PNG_SIGNATURE, f'{path} is not a PNG'
     return struct.unpack('>II', head[16:24])
 

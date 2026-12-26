@@ -91,7 +91,13 @@ git lfs install
 git lfs pull          # 已經 clone 過的，補抓圖檔
 ```
 
-沒做的話，那些 PNG 會是指標檔（內容以 `version https://git-lfs.github.com/spec/v1` 開頭），`tests/test_readme_screenshots.py` 會明說是 LFS 指標、要執行 `git lfs pull`。重拍之後照常 `git add docs/images`，git 會自動換成指標並在 push 時上傳圖檔；沒裝 `git lfs install` 的 hook 時 push 不會上傳圖檔，要自己跑 `git lfs push origin <branch>`。CI 的三個 workflow 都不讀這些圖，所以 checkout 不用 `lfs: true`。
+沒做的話，那些 PNG 會是指標檔（內容以 `version https://git-lfs.github.com/spec/v1` 開頭），`tests/test_readme_screenshots.py` 會明說是 LFS 指標、要執行 `git lfs pull`。重拍之後照常 `git add docs/images`，git 會自動換成指標並在 push 時上傳圖檔；沒裝 `git lfs install` 的 hook 時 push 不會上傳圖檔，要自己跑 `git lfs push origin <branch>`。
+
+CI 只有 `tests.yml` 的 `timing` job 抓這些圖。每次下載都算進帳號每月 10 GiB 的 LFS 流量（#408）。
+
+- 讀 `docs/images/` 的測試模組，在最上層寫 `NEEDS_LFS_PICTURES = True`。它會在那個 job 跑。
+- 圖有快取。沒有改圖的 push 不會再下載。
+- `tests/test_ci_lfs.py` 檢查這兩件事：抓圖的 job 最多一個，讀圖的模組都有標記。
 
 ## 自己的 profile 放在 repo 外面
 
@@ -174,9 +180,9 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 
 ### 在 GitHub Actions 上跑（#239）
 
-每次 push 到任何分支，`.github/workflows/tests.yml` 把整套測試分給 8 個 Linux job（`--shard i/8 --jobs 4`），再加一個只跑 `PARALLEL_SAFE = False` 模組的 job（`--shard timing`），最後的 `verify` job 用 `--verify` 檢查：所有 job 都成功，而且它們跑過的模組恰好等於 `--list` 的完整清單、每個一次（少一個模組就失敗，不會悄悄漏掉）。每個 job 的 log 與結果 JSON 都上傳成 artifact（`test-logs-*`，保留 14 天）；`test-summary` artifact 有各 job 的測試數、略過數與各略過原因。
+每次 push 到任何分支，`.github/workflows/tests.yml` 把整套測試分給 8 個 Linux job（`--shard i/8 --jobs 4`），再加一個跑 `NEEDS_LFS_PICTURES = True` 與 `PARALLEL_SAFE = False` 模組的 job（`--shard timing`），最後的 `verify` job 用 `--verify` 檢查：所有 job 都成功，而且它們跑過的模組恰好等於 `--list` 的完整清單、每個一次（少一個模組就失敗，不會悄悄漏掉）。每個 job 的 log 與結果 JSON 都上傳成 artifact（`test-logs-*`，保留 14 天）；`test-summary` artifact 有各 job 的測試數、略過數與各略過原因。
 
-- `--shard i/n` 依 `tools/test-durations.json`（有 commit，所以每個 job 算出同一種分法；本機的 `.test-durations.json` 不影響它，分片的執行也不會改寫它）把「沒有 `PARALLEL_SAFE = False` 的模組」分成 n 份，跑第 i 份。新增的模組不在檔案裡時依檔案大小估計。
+- `--shard i/n` 依 `tools/test-durations.json`（有 commit，所以每個 job 算出同一種分法；本機的 `.test-durations.json` 不影響它，分片的執行也不會改寫它）把「沒有這兩種標記的模組」分成 n 份，跑第 i 份。新增的模組不在檔案裡時依檔案大小估計。
 - 更新耗時：測試變多或某個模組明顯變慢後，下載幾次綠燈 run 的 `test-summary` artifact，取每個模組耗時的中位數寫進 `tools/test-durations.json`（單一次的數字很不穩：`test_ratio_bar` 有一次 1 秒、下一次 158 秒，讓某一份多出 5 分鐘）。
 - 快取（每個 job 的 `Report the caches` 步驟與 job summary 印出命中與否）：Python 虛擬環境（key 含 `poetry.lock` 與 `pyproject.toml` 的雜湊、Python 與 Poetry 版本）、下載好的系統套件 `.deb`（key 含 runner 映像版本與 `.github/actions/test-env/action.yml` 的雜湊，套件清單就在那個檔案裡）；Python 本身來自 runner 的 tool cache；分片依據的耗時檔是 commit 進 repo 的，不用快取。要重做冷快取，把 `action.yml` 裡兩個 key 的 `v2` 改成下一版。
 - CI 沒有裝的東西：CUDA 執行階段（沒有測試需要 GPU）、OpenCC 命令列工具（發行版的版本與釘住的 Python 套件轉換結果不同，`test_windows_default_config` 比對兩者；那幾個測試在 CI 略過）、`server/requirements-dev.txt`（閘道與帳號服務的測試在 CI 略過；它們由 `server.yml` 的 `gateway-unit` 在自己的 venv 跑）。
