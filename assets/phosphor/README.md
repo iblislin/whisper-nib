@@ -62,7 +62,9 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `magnifying-glass` | 詞庫 page: the label before the search box (#224) |
 | `prohibit` | 詞庫 page: the 「封鎖」 button (#224) |
 | `plus` / `check` / `trash` / `arrow-counter-clockwise` (again) | 詞庫 page: 「加入」 and each suggested hotword / 「解除封鎖」 / 「移除」 / 「復原」 (#224) |
-| `record` / `play` / `stop` | evaluation tool: 「錄音」, 「播放」 / 「重播」 and 「停止」 (#450; `stop` is new with it) |
+| `stop` | evaluation tool: 「停止」 while it records; 「錄音」 has `record`, 「播放」 / 「重播」 `play` (#450) |
+| `x` (again) | model list: cancel a download that runs or waits (#450) |
+| `check` (again) | model list: use this model (#450) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)
