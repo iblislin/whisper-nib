@@ -53,6 +53,8 @@ KeyConfigError = keyauth.KeyConfigError
 log = logging.getLogger('whispernib.gateway')
 
 RETRY_AFTER_S = 5
+# A request that took longer than this from its key to its decode place has its key looked up again (#370)
+ASK_AGAIN_S = 2.0
 # The status that a request whose client hung up is booked and logged under (nginx's number for the
 # same thing). Nobody receives it.
 CLIENT_GONE = 499
@@ -524,9 +526,11 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                     waited = queue.must_wait
                     async with queue:    # only the decode holds a slot; post-processing does not
                         # Its turn has come. Until hold(), a hang-up still gives the slot back.
-                        # A key may have been revoked while the request waited: ask again, past
-                        # the cache. Nothing was forwarded yet, so the quota is refunded.
-                        if waited and await authenticate(request, fresh=True) is None:
+                        # A key may have been revoked while the request waited, or was sent slowly:
+                        # ask again, past the cache. Nothing was forwarded yet, so the quota is
+                        # refunded.
+                        if ((waited or time.monotonic() - started > ASK_AGAIN_S)
+                                and await authenticate(request, fresh=True) is None):
                             status = 401
                             return unauthorised()
                         if not getattr(backend, 'stops_on_hang_up', False):

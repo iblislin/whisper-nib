@@ -31,8 +31,10 @@ import socket
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import wave
+from unittest import mock
 
 from wait_support import assert_within, sleep_pump
 
@@ -411,6 +413,21 @@ class AccountingTest(HangUpCase):
         for i in range(room - 1):
             self.assertEqual(self.client(key=self.key).answer()[0], 200)
         self.assertEqual(self.client(key=self.key).answer()[0], 429)     # control: a quota is on
+
+    def test_a_key_that_is_revoked_during_a_slow_upload(self):
+        # #370: only a request that waited in the queue asked for its key again
+        with mock.patch.object(gateway_app, 'ASK_AGAIN_S', 0.05):
+            self.serve_with_a_key(StandIn(at_once=True))
+            self.assertEqual(self.client(key=self.key).answer()[0], 200)        # the key is in the cache now
+            whole = request_bytes(key=self.key)
+            with socket.create_connection(('127.0.0.1', self.port), timeout=WAIT) as slow:
+                slow.sendall(whole[:-1000])
+                time.sleep(0.2)
+                store = keys.KeyStore(self.db)          # another process: the service or keyctl
+                store.revoke(store.list()[0].id)
+                slow.sendall(whole[-1000:])
+                self.assertIn(b' 401 ', slow.recv(65536).split(b'\r\n')[0])
+        self.assertEqual(len(self.backend.decodes), 1, 'nothing was decoded for it')
 
 
 class RealBackendsTest(HangUpCase):
