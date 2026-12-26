@@ -949,6 +949,14 @@ class Wix(unittest.TestCase):
         self.assertIn('$(var.Variant)', package.get('Name'))
         self.assertIsNotNone(self.root.find('.//{*}MajorUpgrade[@AllowSameVersionUpgrades="yes"]'))
 
+    def test_lzx_without_a_speech_model_mszip_with_one(self):
+        # #429: the weights hardly compress and LZX made the model MSI's build 4 minutes longer
+        levels = re.search(r'<\?if \$\(var\.Variant\) = "app" \?>\s*<\?define CabinetLevel = "(\w+)" \?>\s*'
+                           r'<\?else\?>\s*<\?define CabinetLevel = "(\w+)" \?>\s*<\?endif\?>', self.text)
+        self.assertIsNotNone(levels)
+        self.assertEqual(levels.groups(), ('high', 'mszip'))
+        self.assertEqual(self.root.find('.//{*}MediaTemplate').get('CompressionLevel'), '$(var.CabinetLevel)')
+
     def local_app_data(self):
         return next(d for d in self.root.findall('.//{*}StandardDirectory')
                     if d.get('Id') == 'LocalAppDataFolder')
