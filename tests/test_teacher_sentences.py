@@ -5,7 +5,7 @@ The filters of tools/teacher_sentences.py (#223), which need no model: script an
 vocabulary, format, the N-character overlap index, exact and near dedup, the target-word check,
 the stage order, the prompt seeds and the diversity measure.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_teacher_sentences
+Run:  python -m unittest tests.test_teacher_sentences
 """
 import os
 import sys

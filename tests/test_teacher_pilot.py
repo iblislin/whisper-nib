@@ -4,7 +4,7 @@
 tools/teacher_pilot.py (#223): the 200 shared prompts, the per-team automatic checks, the choice
 of rating groups, the blind page and the scoring. No model and no real sentences are needed.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_teacher_pilot
+Run:  python -m unittest tests.test_teacher_pilot
 """
 import collections
 import json
