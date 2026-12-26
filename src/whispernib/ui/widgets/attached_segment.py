@@ -38,12 +38,15 @@ class AttachedSegment(Segment):
     """A bottom attached segment that takes the width its layout gives; put its contents into
     `content_layout`."""
 
+    # what paintEvent draws now: 'shadow', 'box', or None for both. Of the class, because the library's
+    # constructor asks for the style already (since 0.24.0)
+    _only = None
+
     def __init__(self, parent=None, spacing=None):
         super().__init__(width=None, attached='bottom', follows_attached=True, flush=True,
                          parent=parent)
         if spacing is not None:
             self.content_layout.setSpacing(spacing)
-        self._only = None       # what paintEvent draws now: 'shadow', 'box', or None for both
 
     def _short_height(self):
         return SHORT_MARGINS * self.content_layout.contentsMargins().bottom()
