@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Our own Wayland client (#49, whisperwriter/wayland: wire, data_control, virtual_keys, compositor)
+Our own Wayland client (#49, whispernib/wayland: wire, data_control, virtual_keys, compositor)
 against conversations recorded on real compositors and against tests/fake_compositor.py.
 
 tests/fixtures/wayland_talks.json holds what went over the wire while the program opened its
@@ -22,10 +22,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from fake_compositor import DATA_CONTROL, KEYMAP, FakeCompositor, Replay  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.wayland import compositor, data_control, wire  # noqa: E402
-from whisperwriter.wayland.compositor import Compositor, Unsupported  # noqa: E402
-from whisperwriter.wayland.data_control import text_content  # noqa: E402
-from whisperwriter.wayland.virtual_keys import KeyboardFailed  # noqa: E402
+from whispernib.wayland import compositor, data_control, wire  # noqa: E402
+from whispernib.wayland.compositor import Compositor, Unsupported  # noqa: E402
+from whispernib.wayland.data_control import text_content  # noqa: E402
+from whispernib.wayland.virtual_keys import KeyboardFailed  # noqa: E402
 
 
 class WaylandCase(unittest.TestCase):
@@ -447,7 +447,7 @@ class TheConnection(WaylandCase):
         self.assertEqual(done, ['next'])
 
     def test_no_module_of_the_package_needs_qt_or_a_display(self):
-        code = ('import sys; import whisperwriter.wayland.compositor; '
+        code = ('import sys; import whispernib.wayland.compositor; '
                 "print([m for m in sys.modules if m.split('.')[0] in ('PySide6', 'pynput', 'Xlib')])")
         done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
                               env={'PATH': '/usr/bin:/bin', 'PYTHONPATH': os.path.join(REPO, 'src')})

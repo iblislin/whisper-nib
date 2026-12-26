@@ -32,11 +32,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
+from whispernib import config_models  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 LINUX = ENVIRONMENTS['linux (all tools)']
@@ -157,7 +157,7 @@ class CorrectionTab(unittest.TestCase):
         setting = self.w.settings['misc.save_recordings']
         setting.set_value(12)
         with mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch('whisperwriter.ui.settings_window.credentials'):
+                mock.patch('whispernib.ui.settings_window.credentials'):
             level = self.w.apply_settings()
         self.assertEqual(level, 'live')
         self.assertEqual(ConfigManager.get_config_value('misc', 'save_recordings'), 12)

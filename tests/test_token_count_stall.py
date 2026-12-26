@@ -25,7 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_whispercpp_tokens import bundled_vocabulary, write_ggml  # noqa: E402
-from whisperwriter import (daily_stats, prompt_budget, token_table, transcription_timing,  # noqa: E402
+from whispernib import (daily_stats, prompt_budget, token_table, transcription_timing,  # noqa: E402
                            whispercpp_tokens)
 
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
@@ -136,7 +136,7 @@ class OnceAndWithoutThePackage(unittest.TestCase):
         """With every engine. The control: the package is there, and loading it is seen."""
         code = textwrap.dedent('''
             import sys
-            from whisperwriter import daily_stats, prompt_budget, transcription_timing
+            from whispernib import daily_stats, prompt_budget, transcription_timing
             for options in ({'local': {'backend': 'whispercpp'}}, {'use_api': True}):
                 transcription_timing.output_tokens('今天開會', options)
                 assert daily_stats.count_text('今天開會', daily_stats.tokenizer_source()())['whisper_tokens'] > 2

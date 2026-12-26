@@ -50,7 +50,7 @@ def install(case):
     """Make `case` (a unittest.TestCase) use a fresh FakeKeyring, a throwaway data folder for
     credentials.json and an empty credential cache; everything is undone by its cleanups.
     Returns the FakeKeyring. Sets case.tmp (the folder) and case.file (credentials.json)."""
-    from whisperwriter import credentials
+    from whispernib import credentials
     saved = keyring.get_keyring()
     case.addCleanup(keyring.set_keyring, saved)
     fake = FakeKeyring()

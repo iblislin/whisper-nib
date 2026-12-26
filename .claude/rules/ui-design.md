@@ -1,9 +1,9 @@
 ---
 paths:
-  - "src/whisperwriter/ui/**"
-  - "src/whisperwriter/main.py"
-  - "src/whisperwriter/update_ui.py"
-  - "src/whisperwriter/evalset/ui.py"
+  - "src/whispernib/ui/**"
+  - "src/whispernib/main.py"
+  - "src/whispernib/update_ui.py"
+  - "src/whispernib/evalset/ui.py"
   - "tests/test_theme.py"
   - "tests/test_settings*.py"
   - "tests/test_window_lifecycle.py"
@@ -13,7 +13,7 @@ paths:
 
 # UI design rules (WhisperNib, PySide6 / Qt 6)
 
-Every window follows **Semantic UI 2.5.0** through one theme: `src/whisperwriter/ui/theme.py` (tokens + QSS,
+Every window follows **Semantic UI 2.5.0** through one theme: `src/whispernib/ui/theme.py` (tokens + QSS,
 values and their sources in `docs/ui-theme.md`). Agreed with the user on 2026-12-05; extend this
 file when a new rule is agreed rather than deciding case by case.
 
@@ -94,7 +94,7 @@ extend this section rather than styling a page by hand.
 ## Look
 
 - **No hard-coded colours, radii, paddings or font sizes in widgets.** Use the tokens in
-  `src/whisperwriter/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
+  `src/whispernib/ui/theme.py` (e.g. `PRIMARY`, `BUTTON_BACKGROUND`, `SELECTION_BACKGROUND`) and the single
   base font `BASE_FONT_PT` (13 pt). A value Semantic UI defines is taken from its CSS, not invented;
   record any new token and its source in `docs/ui-theme.md`.
 - Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
@@ -281,8 +281,8 @@ editor, one captured chord per row.
 sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it; the button reads
 the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
 
-**List editors are ONE shared, reusable component** (`src/whisperwriter/ui/widgets/list_editor.py`, moved there from
-the in-repo Semantic UI package in #16 and #207 — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
+**List editors are ONE shared, reusable component** (`src/whispernib/ui/widgets/list_editor.py`, moved there from
+the in-repo Semantic UI package in #16 and #207 — app-specific composition such as key capture or the DSL lives in `src/whispernib/ui/`), configured per
 setting rather than copied: a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:

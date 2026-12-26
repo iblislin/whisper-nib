@@ -13,7 +13,7 @@ column at 2x, nearest-neighbour, for a close look) and prints the contrast ratio
 The idle rows show the plain 0.3.0 icon, `tray.logo_icon()`, the very QIcon the tray shows at
 rest (#124); they are kept (not dropped) so the sheet shows the three states side by side and one
 can judge that they tell apart. The recording and transcribing rows are drawn by
-`whisperwriter.tray_icon.render_image`, the function the tray itself uses, so the sheet shows
+`whispernib.tray_icon.render_image`, the function the tray itself uses, so the sheet shows
 exactly what ships (white line art on a solid rounded square, no outer border; see that module
 for where each colour, the radius and the artwork come from). It began as the sketch sheet that
 the shape was chosen from (rounded square or circle; the rounded square won).
@@ -57,7 +57,7 @@ STATES = ('idle', 'recording', 'transcribing')
 def state_image(state, px):
     """The picture the tray shows for `state` at `px` device pixels: idle is the logo's .ico (what
     0.3.0 showed), the others are drawn by tray_icon."""
-    from whisperwriter import tray, tray_icon
+    from whispernib import tray, tray_icon
     if state == 'idle':
         return tray.logo_icon().pixmap(px, px).toImage()
     return tray_icon.render_image(state, px)
@@ -85,7 +85,7 @@ def render_sheet(logical_sizes, zoom=1):
     device pixel becomes a zoom x zoom block); the labels stay their size."""
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-    from whisperwriter import tray_icon
+    from whispernib import tray_icon
     cell = CELL * zoom
     columns = [(s, sc) for s in logical_sizes for sc in SCALES]
     states = STATES
@@ -138,7 +138,7 @@ def print_contrast():
     3:1 is the bar for a graphical object, 4.5:1 for small text). `transcribing-was` is #77's
     LOGO_FLOOR square, for comparison with the PRIMARY one that replaced it (#124)."""
     from PySide6.QtGui import QColor
-    from whisperwriter import icons, tray_icon
+    from whispernib import icons, tray_icon
     white = tray_icon.line_colour()
     print('contrast ratios (WCAG; 3:1 is the bar for a graphical object)')
     squares = [(state, tray_icon.state_colour(state)) for state in tray_icon.ACTIVE_STATES]

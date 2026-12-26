@@ -39,8 +39,8 @@ from fomantic_qt.popup import Popup  # noqa: E402
 
 from test_theme import dispose, themed  # noqa: E402
 from wait_support import assert_within, wait_for, wait_out_timers  # noqa: E402
-from whisperwriter.ui.widgets.tooltip_popup import controller  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+from whispernib.ui.widgets.tooltip_popup import controller  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 # How long a popup may take to go once it was dismissed: the hide delay (70 ms) and the fade out
 # (200 ms) with room for a stall. The limit of a wait for "hidden" must stay far BELOW the popup's
@@ -319,7 +319,7 @@ class Fallbacks(Base):
         self.assertEqual(shown(view.window()), [])
 
     def test_removing_the_helpers_gives_back_qtooltip(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         button = self.button()
         self.show_window()
         theme.remove_theme_helpers(APP)
@@ -356,7 +356,7 @@ class CustomHovers(Base):
     popup through `show_tip`, anchored at the part under the pointer."""
 
     def test_show_tip_anchors_at_the_given_rect(self):
-        from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
+        from whispernib.ui.widgets.tooltip_popup import hide_tip, show_tip
         host = QWidget(self.window)
         host.setGeometry(100, 150, 300, 100)
         self.show_window()
@@ -371,8 +371,8 @@ class CustomHovers(Base):
         self.assertEqual(shown(self.window), [])
 
     def test_show_tip_without_the_theme_falls_back_to_qtooltip(self):
-        from whisperwriter.ui import theme
-        from whisperwriter.ui.widgets.tooltip_popup import show_tip
+        from whispernib.ui import theme
+        from whispernib.ui.widgets.tooltip_popup import show_tip
         host = QWidget(self.window)
         host.setGeometry(100, 150, 300, 100)
         self.show_window()
@@ -389,7 +389,7 @@ class HeatmapAndChart(Base):
         import datetime
         from test_activity_heatmap import DAY, TODAY, counters, isolate_state
         from test_settings_widgets import patched_config
-        from whisperwriter.ui import activity_heatmap as ah
+        from whispernib.ui import activity_heatmap as ah
         patched_config(self)
         isolate_state(self)
         heatmap = ah.ActivityHeatmap(self.window)
@@ -419,7 +419,7 @@ class HeatmapAndChart(Base):
         del datetime
 
     def test_the_chart_point_tooltip_is_a_popup_at_the_point(self):
-        from whisperwriter.ui import token_rate_chart as trc
+        from whispernib.ui import token_rate_chart as trc
         canvas = trc.TokenRateCanvas(self.window)
         canvas.setGeometry(20, 150, 400, 200)
         canvas.set_rates([20.0, 30.0, 25.0], 100)
@@ -472,7 +472,7 @@ class NeverStuck(Base):
             self.assertLessEqual(len(shown(self.window)), 1)
 
     def chart(self):
-        from whisperwriter.ui import token_rate_chart as trc
+        from whispernib.ui import token_rate_chart as trc
         canvas = trc.TokenRateCanvas(self.window)
         canvas.setGeometry(20, 150, 400, 200)
         canvas.set_rates([20.0, 30.0, 25.0, 10.0], 100)
@@ -596,7 +596,7 @@ class NeverStuck(Base):
     def test_heatmap_leaving_after_moving_between_cells_leaves_no_popup(self):
         from test_activity_heatmap import DAY, TODAY, counters, isolate_state
         from test_settings_widgets import patched_config
-        from whisperwriter.ui import activity_heatmap as ah
+        from whispernib.ui import activity_heatmap as ah
         patched_config(self)
         isolate_state(self)
         heatmap = ah.ActivityHeatmap(self.window)
@@ -620,7 +620,7 @@ class NeverStuck(Base):
 
 class Form(Base):
     def test_a_setting_description_is_plain_text_so_the_popup_can_show_it(self):
-        from whisperwriter.ui.widgets.form import Field
+        from whispernib.ui.widgets.form import Field
         edit = QLineEdit(self.window)
         field = Field('Label', edit, 'what it does')
         self.addCleanup(field.deleteLater)

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #176: mixed error rate, per-script breakdown, term-level metrics and the paired bootstrap of
-src/whisperwriter/evalset/mixed_errors.py. Made-up sentences only.
+src/whispernib/evalset/mixed_errors.py. Made-up sentences only.
 
 Every guard below names the mutation that breaks it (``MUTATION:``), and
 tests/test_mixed_errors.py::MutationsAreCaught re-applies each one to the module source and
@@ -22,10 +22,10 @@ import unittest  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.evalset import metrics, mixed_errors as me  # noqa: E402
+from whispernib.evalset import metrics, mixed_errors as me  # noqa: E402
 
 HAVE_OPENCC = importlib.util.find_spec('opencc') is not None
-MODULE = os.path.join(REPO, 'src', 'whisperwriter', 'evalset', 'mixed_errors.py')
+MODULE = os.path.join(REPO, 'src', 'whispernib', 'evalset', 'mixed_errors.py')
 
 
 def lev(a, b):
@@ -289,7 +289,7 @@ class Terms(unittest.TestCase):
         # loader returns nothing for them and the packaged key-term list supplies the terms
         cfgs = [os.path.join(REPO, 'config.zh-TW.yaml'), os.path.join(REPO, 'config.zh-TW.windows.yaml')]
         self.assertTrue(all(os.path.isfile(c) for c in cfgs))
-        terms = os.path.join(REPO, 'src', 'whisperwriter', 'evalset', 'terms.txt')
+        terms = os.path.join(REPO, 'src', 'whispernib', 'evalset', 'terms.txt')
         got = me.load_terms(cfgs, [terms])
         self.assertIn('merge request', got)
         self.assertGreater(len(got), 10)
@@ -421,7 +421,7 @@ class MerReportTool(unittest.TestCase):
         import contextlib
         import io
         import json
-        from whisperwriter.evalset import store
+        from whispernib.evalset import store
         with tempfile.TemporaryDirectory() as root:
             d = store.ensure_dir(root)
             recs = [dict(id='free-001', kind='free', wav='free-001.wav', source_wav='a.wav', duration=3.0,
@@ -569,7 +569,7 @@ class MutationsAreCaught(unittest.TestCase):
                     'import importlib.util, sys, unittest\n'
                     f'sys.path.insert(0, {os.path.join(REPO, "src")!r})\n'
                     f'sys.path.insert(0, {os.path.join(REPO, "tests")!r})\n'
-                    'name = "whisperwriter.evalset.mixed_errors"\n'
+                    'name = "whispernib.evalset.mixed_errors"\n'
                     f'spec = importlib.util.spec_from_file_location(name, {mutated!r})\n'
                     'mod = importlib.util.module_from_spec(spec)\n'
                     'sys.modules[name] = mod\n'

@@ -28,7 +28,7 @@ PROGRAM = textwrap.dedent('''
     from unittest import mock
     import numpy as np
     from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-    from whisperwriter import main, result_thread, sigterm, transcription
+    from whispernib import main, result_thread, sigterm, transcription
     state, way, root = sys.argv[1:]
     said = lambda *words: print(*words, flush=True)
     transcribing = threading.Event()

@@ -22,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import win_hotkey as wh  # noqa: E402
+from whispernib import win_hotkey as wh  # noqa: E402
 
 
 class Parse(unittest.TestCase):
@@ -120,8 +120,8 @@ class PunctuationKeys(unittest.TestCase):
         self.assertEqual(controller.win_letter(), 'M')
 
     def test_the_recorder_output_for_every_punctuation_key_parses(self):
-        from whisperwriter.key_capture import win_hotkey_name
-        from whisperwriter.key_listener import KeyCode
+        from whispernib.key_capture import win_hotkey_name
+        from whispernib.key_listener import KeyCode
         for name in US_PUNCTUATION_VK:
             with self.subTest(name=name):
                 spec = win_hotkey_name({KeyCode.CTRL_RIGHT, KeyCode[name.upper()]})
@@ -129,7 +129,7 @@ class PunctuationKeys(unittest.TestCase):
                 self.assertEqual(wh.parse_hotkey(spec)[1], US_PUNCTUATION_VK[name])
 
     def test_the_characters_are_the_ones_key_capture_shows(self):
-        from whisperwriter.key_capture import _PUNCTUATION_NAMES
+        from whispernib.key_capture import _PUNCTUATION_NAMES
         self.assertEqual(wh.PUNCTUATION_KEYS, _PUNCTUATION_NAMES)
 
 

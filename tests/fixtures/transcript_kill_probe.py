@@ -25,7 +25,7 @@ import sandboxed  # noqa: E402,F401
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter.transcripts import store  # noqa: E402
+from whispernib.transcripts import store  # noqa: E402
 
 KILLED = 9
 REAL_OPEN, REAL_REPLACE = builtins.open, os.replace

@@ -22,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import process_priority as priority  # noqa: E402
+from whispernib import process_priority as priority  # noqa: E402
 
 NORMAL = 0x00000020
 HIGH = 0x00000080
@@ -131,7 +131,7 @@ class Wiring(unittest.TestCase):
     after prepare_frozen_environment() has opened the log (a windowed build has no stdout)."""
 
     def test_the_order_in_main_py(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             source = f.read()
         claim = source.index('if _CLAIM in (single_instance.WOKE, single_instance.WAITING):')
         guard = source.index('raise_startup_priority()')

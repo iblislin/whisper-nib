@@ -31,9 +31,9 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from recording_support import write_before_returning  # noqa: E402
-from whisperwriter import decode_log  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import decode_log  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(16000, dtype=np.int16)
 HOTWORDS = ['Kafka', '甲骨文', 'WhisperWriter']
@@ -75,14 +75,14 @@ def fake_whispercpp_module(model_path):
 
 
 def install_whispercpp(module):
-    """Make `module` the whisper.cpp backend for the code under test. #18: `from whisperwriter
+    """Make `module` the whisper.cpp backend for the code under test. #18: `from whispernib
     import whispercpp_backend` takes the package's attribute before sys.modules, so a fake has
     to replace both, and both are put back afterwards."""
     import contextlib
-    import whisperwriter
+    import whispernib
     stack = contextlib.ExitStack()
-    stack.enter_context(mock.patch.dict(sys.modules, {'whisperwriter.whispercpp_backend': module}))
-    stack.enter_context(mock.patch.object(whisperwriter, 'whispercpp_backend', module, create=True))
+    stack.enter_context(mock.patch.dict(sys.modules, {'whispernib.whispercpp_backend': module}))
+    stack.enter_context(mock.patch.object(whispernib, 'whispercpp_backend', module, create=True))
     return stack
 
 

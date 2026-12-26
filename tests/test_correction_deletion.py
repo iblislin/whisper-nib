@@ -22,8 +22,8 @@ from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 
 from theme_support import apply_theme_fresh  # noqa: E402
-from whisperwriter.ui import theme, tokens  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402
+from whispernib.ui import theme, tokens  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402
 
 COUNT = 200
 
@@ -237,7 +237,7 @@ class TheMenuEntry(Scrolled):
                          menu.actionGeometry(panel.exclude_action).height())
 
     def test_the_confirmations_delete_button_is_red(self):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         panel = self.shown()
         del panel.ask_delete
         seen = []

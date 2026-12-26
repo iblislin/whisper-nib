@@ -41,7 +41,7 @@ os.environ['APPDATA'] = tempfile.mkdtemp(prefix='wwlastref-probe')   # never a r
 from PySide6.QtCore import QEvent, QObject, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from whisperwriter.ui.widgets.widget_lists import set_style  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style  # noqa: E402
 
 COUNT = 10
 app = QApplication([])
@@ -67,12 +67,12 @@ def reader(started):
 
 
 def build_label_stats(read):
-    from whisperwriter.ui import label_stats
+    from whispernib.ui import label_stats
     return label_stats.LabelStats(State(), read=read, debounce_ms=0)
 
 
 def build_heatmap(read):
-    from whisperwriter.ui import activity_heatmap
+    from whispernib.ui import activity_heatmap
     heatmap = activity_heatmap.ActivityHeatmap()
     heatmap.set_source(read)
     heatmap.show()                  # showEvent -> refresh -> the worker reads
@@ -110,9 +110,9 @@ class Talker(QWidget):
 
 if arm != 'app':
     if site == 'label_stats':
-        from whisperwriter.ui.label_stats import LabelStats as Site
+        from whispernib.ui.label_stats import LabelStats as Site
     else:
-        from whisperwriter.ui.activity_heatmap import ActivityHeatmap as Site
+        from whispernib.ui.activity_heatmap import ActivityHeatmap as Site
     bind(Site)
 
 gc.disable()                        # the collector plays no part in this one, in any arm

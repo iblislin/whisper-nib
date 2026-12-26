@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for src/whisperwriter/whispercpp_tokens.py (#49): the prompt token count whisper.cpp would report,
+Tests for src/whispernib/whispercpp_tokens.py (#49): the prompt token count whisper.cpp would report,
 computed from the ggml model file instead of by a whisper-server request.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_tokens
@@ -27,7 +27,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import whispercpp_tokens as wt  # noqa: E402
+from whispernib import whispercpp_tokens as wt  # noqa: E402
 
 FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_counts.json')
 IDS = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
@@ -92,7 +92,7 @@ class GoldenCounts(unittest.TestCase):
             from tokenizers import Tokenizer
         except ImportError:
             self.skipTest('tokenizers is not installed')
-        from whisperwriter import prompt_budget
+        from whispernib import prompt_budget
         hf = Tokenizer.from_file(BUNDLED)
         differing = [p for p, n in self.cases
                      if p.strip() and prompt_budget.count_tokens(p, hf) != n]
@@ -131,7 +131,7 @@ class TheModelsCutting(unittest.TestCase):
             from tokenizers import Tokenizer
         except ImportError:
             self.skipTest('tokenizers is not installed')
-        from whisperwriter import prompt_budget
+        from whispernib import prompt_budget
         hf = Tokenizer.from_file(BUNDLED)
         self.assertFalse(prompt_budget.leading_space(False, 'whispercpp'))
         self.assertTrue(prompt_budget.leading_space(False, 'faster_whisper'))

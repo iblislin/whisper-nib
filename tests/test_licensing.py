@@ -31,7 +31,7 @@ SOURCE_FOLDERS = ('bin/', 'libexec/')
 UNTAGGED_SOURCE = ()
 
 # The eval set's sentence script and term list: the user's own text data, not source.
-EVAL_SET_DATA = ('src/whisperwriter/evalset/read_script.txt', 'src/whisperwriter/evalset/terms.txt')
+EVAL_SET_DATA = ('src/whispernib/evalset/read_script.txt', 'src/whispernib/evalset/terms.txt')
 
 APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 
@@ -86,7 +86,7 @@ class Headers(unittest.TestCase):
                    and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
                         or rel.startswith(SOURCE_FOLDERS))]
         self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
-        for rel in ('src/whisperwriter/main.py', 'src/whisperwriter/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
+        for rel in ('src/whispernib/main.py', 'src/whispernib/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
             self.assertIn(rel, sources, 'control: ' + rel)
         untagged = []
         for rel in sources:
@@ -99,16 +99,16 @@ class Headers(unittest.TestCase):
         self.assertEqual(UNTAGGED_SOURCE, ())
 
     def test_new_source_files_are_tagged(self):
-        for rel in ('src/whisperwriter/updater.py', 'src/whisperwriter/whispercpp_backend.py', 'packaging/windows/ci.py',
+        for rel in ('src/whispernib/updater.py', 'src/whispernib/whispercpp_backend.py', 'packaging/windows/ci.py',
                     '.github/workflows/windows-msi.yml', 'packaging/windows/WhisperWriter.wxs',
                     'tools/replay.py', 'tools/gpu-train/launch_r4.sh', 'bin/whisper-correct',
                     # rc.4 wave E: written from scratch in place of upstream's windows
-                    'src/whisperwriter/ui/window_base.py', 'src/whisperwriter/ui/app_window.py', 'src/whisperwriter/app_info.py',
-                    'src/whisperwriter/diagnostics.py', 'packaging/windows/notices.py',
+                    'src/whispernib/ui/window_base.py', 'src/whispernib/ui/app_window.py', 'src/whispernib/app_info.py',
+                    'src/whispernib/diagnostics.py', 'packaging/windows/notices.py',
                     # rc.5 item 15: the tray menu, rewritten clean-room out of main.py
-                    'src/whisperwriter/tray.py',
+                    'src/whispernib/tray.py',
                     # rc.8: rewritten clean-room from the behavioural specifications
-                    'src/whisperwriter/main.py',
+                    'src/whispernib/main.py',
                     # #17: the dependency manifest that replaced requirements.txt
                     'pyproject.toml',
                     'tools/export_ios_settings.py',

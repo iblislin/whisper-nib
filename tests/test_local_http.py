@@ -28,11 +28,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 
 import httpx  # noqa: E402
 
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import local_http  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter import whispercpp_backend  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import local_http  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib import whispercpp_backend  # noqa: E402
 
 
 class _Health(http.server.BaseHTTPRequestHandler):

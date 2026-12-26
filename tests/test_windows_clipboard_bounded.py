@@ -27,11 +27,11 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 from fake_windows_clipboard import MANAGER, RDPCLIP, SERVICE, WORD, FakeWindows  # noqa: E402
-from whisperwriter import error_log, input_simulation, simulate, win_clipboard  # noqa: E402
-from whisperwriter.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
+from whispernib import error_log, input_simulation, simulate, win_clipboard  # noqa: E402
+from whispernib.input_simulation import (ClipboardBusy, InputSimulator, PasteNotRead,  # noqa: E402
                                             PasteNotSent, TargetWindowGone, WindowsRoute)
-from whisperwriter.last_paste import LastPaste  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.last_paste import LastPaste  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
 
 RETURNS_WITHIN_S = 20   # a call that waits forever never gets here; a stalled one may take longer
 

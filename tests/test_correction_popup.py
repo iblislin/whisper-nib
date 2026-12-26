@@ -38,8 +38,8 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
-from whisperwriter.ui import correction_popup as cp
-from whisperwriter.audio_player import AudioPlayer
+from whispernib.ui import correction_popup as cp
+from whispernib.audio_player import AudioPlayer
 from label_writes import workers_done
 from wait_support import assert_within, wait_out_timers
 
@@ -477,7 +477,7 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(quits, [])
 
     def test_title_matches_the_awesome_float_rule_and_not_always_on_top(self):
-        from whisperwriter.ui.correction_popup import WINDOW_TITLE
+        from whispernib.ui.correction_popup import WINDOW_TITLE
         self.assertEqual(self.popup.windowTitle(), WINDOW_TITLE)
         self.assertEqual(WINDOW_TITLE, 'WhisperNib correction')  # rc.lua matches this
         self.assertFalse(self.popup.windowFlags() & Qt.WindowStaysOnTopHint)
@@ -671,7 +671,7 @@ class PopupCase(unittest.TestCase):
         # propagated key) and only a 0.4 s debounce, measured from the start of the first call,
         # kept the second out. A label write that takes longer (a loaded disk) let it through:
         # two weak labels and two pastes. Here the write blocks the GUI thread past the debounce.
-        from whisperwriter.ui import correction_panel as panel_module
+        from whispernib.ui import correction_panel as panel_module
         # (Since #373 the write is on a worker, so the hand-over stands in for what holds the thread.)
         real = panel_module.CorrectionState._hand_over
 
@@ -889,7 +889,7 @@ class PopupCase(unittest.TestCase):
             self.assertEqual(plus.styleSheet(), '')
 
     def test_shortcut_table_shows_the_configured_hotkey(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         with mock.patch.object(ConfigManager, 'get_config_value', return_value='ctrl+alt+f9'):
             self.popup.open_popup()
         self.assertEqual(self.popup.shortcuts.rows()[-1][0], ['Ctrl', 'Alt', 'F9'])
@@ -956,7 +956,7 @@ class PopupCase(unittest.TestCase):
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])
-        from whisperwriter.ui import tokens
+        from whispernib.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 
@@ -994,7 +994,7 @@ class IpcCase(unittest.TestCase):
     """The real server handlers from main.py against the real bin/whisper-correct."""
 
     def setUp(self):
-        from whisperwriter import main
+        from whispernib import main
         self.name = f'wwtest-{os.getpid()}'
         os.environ['WHISPERWRITER_IPC_NAME'] = self.name
         W = main.WhisperWriterApp

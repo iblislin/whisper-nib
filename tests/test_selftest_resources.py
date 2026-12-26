@@ -19,8 +19,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import resources  # noqa: E402
-from whisperwriter import selftest  # noqa: E402
+from whispernib import resources  # noqa: E402
+from whispernib import selftest  # noqa: E402
 
 MB = 2 ** 20
 

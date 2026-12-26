@@ -38,8 +38,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.button import Button as FomanticButton  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
 from fomantic_qt.button import EXTRA_TOKENS  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.buttons import (  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.buttons import (  # noqa: E402
     Button, ButtonGroup, Buttons, LabeledButtonGroup, is_loading, set_loading,
 )
 
@@ -575,7 +575,7 @@ class TheAppFont(unittest.TestCase):
     PROBE = '''
         {setup}
         from PySide6.QtGui import QFontMetricsF
-        from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, LabeledButtonGroup
+        from whispernib.ui.widgets.buttons import Button, ButtonGroup, LabeledButtonGroup
         text = {text!r}
         button = Button(text, 'primary')
         group = ButtonGroup([('a', text), ('b', text)], 'a')
@@ -589,7 +589,7 @@ class TheAppFont(unittest.TestCase):
     '''
 
     def probe(self, themed, text):
-        setup = 'from whisperwriter.ui import theme; theme.apply_theme(app)' if themed else ''
+        setup = 'from whispernib.ui import theme; theme.apply_theme(app)' if themed else ''
         out = run_probe(self.PROBE.format(setup=setup, text=text))
         return [float(v) for v in out[-1].split()]
 
@@ -667,7 +667,7 @@ class PublicApiOnly(unittest.TestCase):
     """The adapter reads no private name of fomantic-qt (an underscore name of its modules or of a
     button): a release of the library may rename any of them."""
 
-    PATH = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'buttons.py')
+    PATH = os.path.join(REPO, 'src', 'whispernib', 'ui', 'widgets', 'buttons.py')
 
     @staticmethod
     def private_names(source):
@@ -730,7 +730,7 @@ class FomanticFeatures(unittest.TestCase):
 
 class AppIcons(unittest.TestCase):
     def test_an_app_icon_name_is_accepted_by_a_fomantic_button(self):
-        from whisperwriter.ui.widgets.buttons import app_icon
+        from whispernib.ui.widgets.buttons import app_icon
         name = app_icon('download-simple')
         self.assertEqual(app_icon('download-simple'), name, 'registering twice is harmless')
         button = Button('下載', icon='download-simple')
@@ -740,7 +740,7 @@ class AppIcons(unittest.TestCase):
     def test_an_app_icon_reads_its_files_once(self):
         from unittest import mock
         from fomantic_qt import icon as fomantic_icon
-        from whisperwriter.ui.widgets import buttons
+        from whispernib.ui.widgets import buttons
         with mock.patch.dict(buttons._registered_from, clear=True), \
                 mock.patch.object(fomantic_icon, 'register',
                                   side_effect=fomantic_icon.register) as register:

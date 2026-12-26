@@ -20,7 +20,7 @@ import threading
 
 from PySide6.QtCore import QCoreApplication, QEvent
 
-from whisperwriter.updater import Worker
+from whispernib.updater import Worker
 
 JOIN_S = 20
 

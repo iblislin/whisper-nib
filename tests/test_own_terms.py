@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275: the list of candidates reads the personal dictionary (whisperwriter.own_terms and the engine).
+#275: the list of candidates reads the personal dictionary (whispernib.own_terms and the engine).
 Every word, name and sentence is made up.
 
 Run: python -m unittest tests.test_own_terms
@@ -16,9 +16,9 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import lexicon as lx, own_terms, personal_dictionary  # noqa: E402
-from whisperwriter.terms import Term, TermSource  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import lexicon as lx, own_terms, personal_dictionary  # noqa: E402
+from whispernib.terms import Term, TermSource  # noqa: E402
 
 LINES = """\
 問題 问题 [wen4 ti2] /question/

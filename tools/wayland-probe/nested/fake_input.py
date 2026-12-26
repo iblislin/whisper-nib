@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'src'))
-from whisperwriter.wayland.wire import Client, string, uint  # noqa: E402
+from whispernib.wayland.wire import Client, string, uint  # noqa: E402
 
 KWIN = 'org_kde_kwin_fake_input'
 KEYBOARDS = 'zwp_virtual_keyboard_manager_v1'

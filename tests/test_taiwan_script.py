@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #303: the conversion into the characters of Taiwan leaves Traditional text alone
-(src/whisperwriter/taiwan_script.py, called by postprocess.convert_keeping; the rules are in
+(src/whispernib/taiwan_script.py, called by postprocess.convert_keeping; the rules are in
 docs/rewrite-specs/transcription.md 5.3.1).
 
 Real OpenCC, in this process. Skipped without the package.
@@ -23,8 +23,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import opencc_tables  # noqa: E402
-from whisperwriter import postprocess, taiwan_script  # noqa: E402
-from whisperwriter.preview_text import PreviewText  # noqa: E402
+from whispernib import postprocess, taiwan_script  # noqa: E402
+from whispernib.preview_text import PreviewText  # noqa: E402
 
 try:
     import opencc
@@ -302,8 +302,8 @@ class Tables(Case):
         self.assertIn("'opencc_tables.json'", read('packaging', 'windows', 'whisperwriter.spec'))
         gateway = os.path.join('deploy', 'images', 'gateway')
         for name in ('taiwan_script.py', 'opencc_tables.json'):
-            self.assertIn(f'src/whisperwriter/{name}', read(gateway, 'Dockerfile'))
-            self.assertIn(f'!src/whisperwriter/{name}',
+            self.assertIn(f'src/whispernib/{name}', read(gateway, 'Dockerfile'))
+            self.assertIn(f'!src/whispernib/{name}',
                           read(gateway, 'Dockerfile.dockerignore').splitlines())
 
 

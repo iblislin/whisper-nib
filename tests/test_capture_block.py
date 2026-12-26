@@ -26,11 +26,11 @@ from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter.transcripts import live_session as ls  # noqa: E402
-from whisperwriter.transcripts.program_recording import Room  # noqa: E402
-from whisperwriter.ui import block_glide, capture_block, motion, transcripts_view  # noqa: E402
-from whisperwriter.ui.stylesheet import NOTE_LEVEL  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib.transcripts import live_session as ls  # noqa: E402
+from whispernib.transcripts.program_recording import Room  # noqa: E402
+from whispernib.ui import block_glide, capture_block, motion, transcripts_view  # noqa: E402
+from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 
 E = ls.CaptureEvents
 MEETING = ls.AudioSource('m', 'Islet Meeting', True)
@@ -408,7 +408,7 @@ class OnThePage(PageCase):
         self.assertIsNotNone(view)
 
     def test_showing_the_page_again_builds_nothing(self):
-        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        from whispernib.ui.widgets.widget_lists import all_widgets
         self.page()
         self.choose()
         QApplication.processEvents()

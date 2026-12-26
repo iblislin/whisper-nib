@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#33: the AppImage replaces itself (src/whisperwriter/appimage_update.py, appimage_update_ui.py).
+#33: the AppImage replaces itself (src/whispernib/appimage_update.py, appimage_update_ui.py).
 
 The files are real and so are the processes: a "version" is a shell script that answers --version
 as AppRun does and reports, fails or hangs as the real program would. The whole step with two real
@@ -39,10 +39,10 @@ from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 APP = QApplication.instance() or QApplication([])
 
 from updater_support import FullDisk  # noqa: E402
-from whisperwriter import appimage  # noqa: E402
-from whisperwriter import appimage_update as au  # noqa: E402
-from whisperwriter import appimage_update_ui as ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import appimage  # noqa: E402
+from whispernib import appimage_update as au  # noqa: E402
+from whispernib import appimage_update_ui as ui  # noqa: E402
+from whispernib import updater  # noqa: E402
 
 OLD, NEW = '0.3.3', '0.3.4'
 SUMS = updater.APPIMAGE_SUMS_NAME
@@ -452,7 +452,7 @@ class Controller(Files):
         upd = FakeUpdater({})
         upd.channel = 'stable'
         ctl = self.make(upd=upd, auto_check=False)
-        with mock.patch('whisperwriter.updater.Worker'):
+        with mock.patch('whispernib.updater.Worker'):
             ctl.start()
             self.assertIsNone(ctl.timer)
             ctl.apply_settings(True, 'beta')

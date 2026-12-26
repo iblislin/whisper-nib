@@ -33,10 +33,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.label_scale import label_scale  # noqa: E402
-from whisperwriter.ui.rec_indicator import WAVE_PEAKS, RecIndicator  # noqa: E402
-from whisperwriter.ui.theme import LABEL_PADDING_EM, SESSION_TEXT_MAX_LINES  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.label_scale import label_scale  # noqa: E402
+from whispernib.ui.rec_indicator import WAVE_PEAKS, RecIndicator  # noqa: E402
+from whispernib.ui.theme import LABEL_PADDING_EM, SESSION_TEXT_MAX_LINES  # noqa: E402
 
 TASKBAR = 48
 RATIOS = (1.0, 1.25, 1.5)

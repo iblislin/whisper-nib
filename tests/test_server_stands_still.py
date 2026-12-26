@@ -18,8 +18,8 @@ from unittest import mock
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
 
 SHORT_S = 1.0       # (the stand-in needs some tenths of a second to start)
 GPU = ['whisper_backend_init_gpu: using Vulkan0 backend']

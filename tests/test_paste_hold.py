@@ -29,10 +29,10 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import config_models, input_simulation as sim_mod  # noqa: E402
-from whisperwriter.key_listener import KeyCode  # noqa: E402
-from whisperwriter.last_paste import LastPaste, SUPPRESS_MARGIN  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models, input_simulation as sim_mod  # noqa: E402
+from whispernib.key_listener import KeyCode  # noqa: E402
+from whispernib.last_paste import LastPaste, SUPPRESS_MARGIN  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 Key = sim_mod.Key
 

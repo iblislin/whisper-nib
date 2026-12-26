@@ -33,28 +33,28 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
-from whisperwriter import sound_devices  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
-from whisperwriter.key_listener import (  # noqa: E402
+from whispernib import sound_devices  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.key_capture import ChordRecorder, ListenerCaptureSource, chord_name, win_hotkey_name  # noqa: E402
+from whispernib.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
-from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
-from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
-from whisperwriter.whisper_languages import language_options  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whispernib.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui.style_cards import StyleCards  # noqa: E402
+from whispernib.ui.place_button import PlaceButton  # noqa: E402
+from whispernib.ui import settings_widgets as widgets  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
+from whispernib.whisper_languages import language_options  # noqa: E402
 
 DEVICES = (['Built-in Mic', 'USB Mic', 'Headset'], 'Built-in Mic')
 
@@ -143,7 +143,7 @@ class WidgetByRule(unittest.TestCase):
             'place': PlaceButton,         # #254
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
-        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whispernib.ui.widgets.chip_editor import ChipEditor
         for path, s in w.settings.items():
             self.assertEqual(s.kind == 'style_cards', path == 'misc.status_style')
             want = expected[s.kind]
@@ -498,7 +498,7 @@ class KeyCapture(unittest.TestCase):
 
     def test_a_sided_chord_reads_like_the_keycaps(self):
         """The live line while recording shows readable names, not config names (#7)."""
-        from whisperwriter.key_capture import chord_text
+        from whispernib.key_capture import chord_text
         self.assertEqual(chord_text('ctrl_right+slash', 'linux'), '右 Ctrl ＋ /')
         self.assertEqual(chord_text('ctrl_left+shift_left+space', 'linux'), '左 Ctrl ＋ 左 Shift ＋ Space')
         self.assertEqual(chord_text('f13', 'linux'), 'F13')
@@ -635,8 +635,8 @@ class KeyCapture(unittest.TestCase):
         field.capture.click()
 
     def test_the_setting_says_left_and_right_modifiers_are_not_told_apart(self):
-        from whisperwriter import config_models
-        from whisperwriter.i18n import translate
+        from whispernib import config_models
+        from whispernib.i18n import translate
         text = config_models.CorrectionPopup.model_fields['hotkey'].description
         self.assertIn('Left and right Ctrl, Alt, Shift and Win cannot be told apart', text)
         self.assertIn('punctuation', text)
@@ -830,7 +830,7 @@ class SoundDevice(unittest.TestCase):
 class PopupRows(unittest.TestCase):
     def test_exactly_visible_rows_no_partial_eleventh(self):
         import tempfile
-        from whisperwriter.ui import correction_popup as cp
+        from whispernib.ui import correction_popup as cp
         tmp = tempfile.mkdtemp()
         with open(os.path.join(tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
             for i in range(12):

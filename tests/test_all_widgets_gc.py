@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'all_widgets_gc_probe.py')
 # Where the GC pass is scheduled, in allocations after the current young-generation count.

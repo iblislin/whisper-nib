@@ -14,13 +14,13 @@
 | 位置 | 內容 |
 |---|---|
 | `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` | PyInstaller 的執行檔（視窗程式，沒有主控台） |
-| `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/whisperwriter/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
+| `…\_internal\` | Python、PySide6（Qt 6）、pydantic／pydantic-core（設定的 schema，`src/whispernib/config_models.py`）、assets、`default-config.yaml`、OpenCC 字典 |
 | `…\_internal\PySide6\plugins\` | 只留 `platforms`（`qwindows.dll`）、`styles`、`imageformats`、`iconengines` 等 Widgets 用得到的；`whisperwriter.spec` 依 `packaging/windows/bundle_prune.py` 刪掉 `opengl32sw.dll`（約 20 MB）、Qt Quick／Qml／Pdf、`platforminputcontexts` 與 `tls`（#15，見下方「bundle 瘦身」）。Windows 的中文輸入法（IME）由 `qwindows.dll` 本身處理，不需要任何 input-context plugin |
-| `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whisperwriter/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器讀這個檔案。套件只給格式不同的檔案用（#381）；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
+| `…\_internal\assets\whisper-tokenizer.json`、`…\_internal\tokenizers\` | 0.2.0-rc.6 起：設定視窗的 token 計數器（初始提示詞、自訂詞彙；`src/whispernib/prompt_budget.py`）用的多語系 Whisper tokenizer（MIT，取自 openai/whisper-large-v3-turbo）與 Hugging Face `tokenizers` 套件（Apache-2.0）。Windows 安裝版沒有 Hugging Face 模型快取，所以計數器讀這個檔案。套件只給格式不同的檔案用（#381）；`huggingface_hub` 仍不放進 bundle（`tokenizers` 只在 `from_pretrained` 才用到它），但鎖定檔為了 `pip check` 還是列了它和它的相依套件。凍結後的 `--selftest` 會數 `TOKEN_PROBE`（`Claude Code, glab snippet, MCP`）並回報 token 數，CI 與 `smoke-expect.json` 的 `token_probe_count`（11）比對 |
 | `…\_internal\keyring-*.dist-info\`、`…\_internal\keyring\`、`…\_internal\win32ctypes\` | 0.3.0 起（#48）：API 金鑰存在 Windows 認證管理員，靠 `keyring`（MIT）與 `pywin32-ctypes`（BSD-3-Clause）。keyring 用自己 dist-info 裡的 entry point 找後端；打包時漏掉這份 metadata，程式不會出錯，而是靜靜地退回 0600 檔案，所以 `whisperwriter.spec` 用 `copy_metadata('keyring')` 收進來，凍結後的 `--selftest` 回報 `keyring_backend`（`keyring.get_keyring()` 的類別名稱）與 `keyring_roundtrip`（寫入、讀回、刪除一個暫時項目 `WhisperNib-selftest`），CI 與 `smoke-expect.json` 比對（`WinVaultKeyring`、`true`）。Linux 專用的 SecretStorage、jeepney、cryptography 不進 MSI |
-| `comtypes`（在執行檔裡，磁碟上沒有資料夾） | #85：精準取代修正文字用的 UI Automation，靠 `comtypes`（MIT），只鎖在 Windows。一般的用法 `comtypes.client.GetModule()` 會在自己的資料夾產生 Python 模組，在這裡就是寫進安裝資料夾；程式改在 `src/whisperwriter/accessibility/uia_com.py` 直接宣告需要的介面，`whisperwriter.spec` 也排除 `comtypes.client`。凍結後的 `--selftest` 回報 `accessibility`（後端起得來、沒有產生任何東西），CI 會檢查（`ci.check_accessibility`） |
+| `comtypes`（在執行檔裡，磁碟上沒有資料夾） | #85：精準取代修正文字用的 UI Automation，靠 `comtypes`（MIT），只鎖在 Windows。一般的用法 `comtypes.client.GetModule()` 會在自己的資料夾產生 Python 模組，在這裡就是寫進安裝資料夾；程式改在 `src/whispernib/accessibility/uia_com.py` 直接宣告需要的介面，`whisperwriter.spec` 也排除 `comtypes.client`。凍結後的 `--selftest` 回報 `accessibility`（後端起得來、沒有產生任何東西），CI 會檢查（`ci.check_accessibility`） |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（CPU 指令集變體 `ggml-cpu-*.dll` 七個：x64、sse42、sandybridge、haswell、skylakex、icelake、alderlake，#15 起不帶 cannonlake 與 cascadelake；`ggml-vulkan.dll`）、MSVC runtime DLL |
-| `…\ffmpeg\` | 0.3.0 起（#14，「逐字稿」視窗）：只能解碼的 LGPL FFmpeg：`ffmpeg.exe`、`avcodec-*.dll`、`avformat-*.dll`、`avutil-*.dll`、`swresample-*.dll`、`avfilter-*.dll`（動態連結，可自行替換），以及 `CONFIGURE.txt`（configure 參數）、`SOURCE.txt`（版本、原始碼 tarball 的網址與 SHA-256）、`COPYING.LGPLv2.1`。程式只在這裡找（`src/whisperwriter/transcripts/media.py` 的 `BUNDLED_FFMPEG`）。見下方「FFmpeg（#14）」 |
+| `…\ffmpeg\` | 0.3.0 起（#14，「逐字稿」視窗）：只能解碼的 LGPL FFmpeg：`ffmpeg.exe`、`avcodec-*.dll`、`avformat-*.dll`、`avutil-*.dll`、`swresample-*.dll`、`avfilter-*.dll`（動態連結，可自行替換），以及 `CONFIGURE.txt`（configure 參數）、`SOURCE.txt`（版本、原始碼 tarball 的網址與 SHA-256）、`COPYING.LGPLv2.1`。程式只在這裡找（`src/whispernib/transcripts/media.py` 的 `BUNDLED_FFMPEG`）。見下方「FFmpeg（#14）」 |
 | `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r7.1-q8_0.bin`（#177 起內附的是 r7.1，#152 到 #177 是 r6，#78 到 #152 是 r4，更早是 `ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`；f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
 | `%LOCALAPPDATA%\WhisperNib\models\whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | #208：`q8_0` 完整版另外內附即時預覽的 encoder adapter（47,217,472 bytes，Apache-2.0，見 [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md)），做法和模型相同：裝在模型資料夾、**永久元件**，所以純程式版的更新與解除安裝都不動它。f16 MSI 與 `-app.msi` 沒有。檔名來自 `models.ADAPTER_ASSETS`；它自己的 release tag 與 SHA-256 釘在 `packaging/windows/ci.py`（`ADAPTER_PINS`），換最新一輪模型時沒有釘上就建置失敗。`fetch-models` 對 release 的 `SHA256SUMS.txt` 與釘住的值各核對一次；`install-test` 在完整版安裝後、純程式版裝上去後、`uninstall-test` 在解除安裝後，都核對它還在而且 SHA-256 相同；`smoke-stream` 用 staged 的 server、模型與 adapter 在 CPU 上送一次 `/stream` 請求 |
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
@@ -37,7 +37,7 @@
 
 **資料夾的名稱（#44）**：上表與本文其他地方寫的 `%APPDATA%\WhisperNib`、`%LOCALAPPDATA%\WhisperNib` 是全新安裝的名稱；已經有資料的電腦沿用 `%APPDATA%\WhisperWriter`、`%LOCALAPPDATA%\WhisperWriter`（`app_paths.app_dir_candidates()`，不搬移、不複製），所以讀成「實際使用的那一個」。從舊版升級時，舊的 `%LOCALAPPDATA%\Programs\WhisperWriter-zhTW\WhisperWriter.exe` 是一個轉接程式（`packaging/windows/shim/LegacyPathShim.cs`），只啟動新 exe。設計與決定見 `docs/project-rename-design.md`。
 
-路徑解析集中在 `src/whisperwriter/app_paths.py`：開發環境（Linux 與從原始碼跑的 Windows）**完全照舊**，設定仍是相對路徑 `src/config.yaml`；只有 `sys.frozen` 時才改用 `%APPDATA%`。`model_options.whispercpp` 的三個路徑若是相對路徑，一律相對於安裝目錄（開發時是 repo 根目錄）。
+路徑解析集中在 `src/whispernib/app_paths.py`：開發環境（Linux 與從原始碼跑的 Windows）**完全照舊**，設定仍是相對路徑 `src/config.yaml`；只有 `sys.frozen` 時才改用 `%APPDATA%`。`model_options.whispercpp` 的三個路徑若是相對路徑，一律相對於安裝目錄（開發時是 repo 根目錄）。
 
 ### 預設設定怎麼來的
 
@@ -77,12 +77,12 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ## 修正視窗的快捷鍵（Windows）
 
-- 設定鍵 `correction_popup.hotkey`，預設 `win+q`。註冊失敗（Windows 搜尋佔著 Win+Q 是常態）就自動改用 **Ctrl+Alt+Q**，並用系統匣通知說出目前的快捷鍵。邏輯是 `src/whisperwriter/win_hotkey.py` 的 `choose_hotkey()`。
+- 設定鍵 `correction_popup.hotkey`，預設 `win+q`。註冊失敗（Windows 搜尋佔著 Win+Q 是常態）就自動改用 **Ctrl+Alt+Q**，並用系統匣通知說出目前的快捷鍵。邏輯是 `src/whispernib/win_hotkey.py` 的 `choose_hotkey()`。
 - 系統匣選單「**啟用 Win+Q**」：說明 Windows 搜尋會改用 Win+S → 把 `Q` **合併**進 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` 的 `DisabledHotkeys`（REG_SZ；原有字母保留；值不是字串時拒絕改動）→ 問要不要重新載入檔案總管（對話框明講「不是重新開機」、工作列和桌面圖示會消失一兩秒、只有檔案總管資料夾視窗會被關閉）→ 同意就 `taskkill explorer.exe` 再啟動，3 秒後重新註冊 Win+Q。不需要系統管理員權限；MSI 本身不碰登錄檔。
 
 ## whisper-server 跟著 app 一起結束
 
-`src/whisperwriter/win_job.py` 建一個 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object，`WhisperCppServer.start()` 啟動 server 後立刻把它放進去。job 的 handle 只有 app 持有、不可繼承、永不關閉，所以 app 不論怎麼結束（含當機、工作管理員「結束工作」），核心關掉 handle 時就會殺掉 server。CI 的 `smoke-kill` 以 `TerminateProcess` 結束 app，確認 server 的 PID 隨之消失。綁定失敗只會記錄警告，server 照常使用。
+`src/whispernib/win_job.py` 建一個 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的 Job Object，`WhisperCppServer.start()` 啟動 server 後立刻把它放進去。job 的 handle 只有 app 持有、不可繼承、永不關閉，所以 app 不論怎麼結束（含當機、工作管理員「結束工作」），核心關掉 handle 時就會殺掉 server。CI 的 `smoke-kill` 以 `TerminateProcess` 結束 app，確認 server 的 PID 隨之消失。綁定失敗只會記錄警告，server 照常使用。
 
 ## 視窗與關閉行為（0.1.1）
 
@@ -188,7 +188,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 **誰佔著檔案**：程式自己，而且從啟動到結束都佔著。PyInstaller 替 `setuptools` 附的啟動步驟（`pyi_rth_setuptools`）在 `main.py` 之前就向 `importlib.metadata` 查 setuptools 的版本，`importlib.metadata` 會打開 `sys.path` 上的每個 zip 找 `*.dist-info`，並留在快取裡不關。使用中的 DLL 與 EXE，Windows Installer 可以先搬開再放新的；以一般方式開啟（沒有 `FILE_SHARE_DELETE`）的檔案不行，只能等重新開機。整個安裝資料夾裡只有 `base_library.zip` 是這樣被佔著的。程式內更新不會碰到（程式在 msiexec 檢查檔案前幾秒就結束了，實測沒有排隊），手動執行 MSI 而程式還開著就會。
 
-**0.3.1 起的做法**（`src/whisperwriter/install_files.py`）：
+**0.3.1 起的做法**（`src/whispernib/install_files.py`）：
 
 - **程式不再佔著 `base_library.zip`**（`leave_library_closed()`，由 PyInstaller 的啟動步驟 `packaging/windows/rth_library_closed.py` 呼叫，排在 PyInstaller 自己的步驟之前；放在 `main.py` 太晚，0.3.1-rc.3 的第一次建置就是因此被 CI 擋下）。實測：同樣是程式開著時裝新版，msiexec 回傳 0，安裝資料夾沒有任何排隊動作（只剩 `C:\Config.Msi\*.rbf` 的清理，無害）。凍結後的 `--selftest` 回報 `library_held`，CI 要求它是 `false`。
 - **程式內更新**：下載前先看安裝資料夾有沒有排隊中的動作，有就請使用者先重新開機；啟動 msiexec 前等其他程式放開安裝資料夾的檔案（Restart Manager 查詢，最多 15 秒；先在程式還開著時查一次，`cleanup()` 之後再查一次並確認 whisper-server 已結束），還有人佔著就列出名稱並停止更新，不讓 msiexec 去排隊。
@@ -284,7 +284,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
 | Python | 3.14.11（`PYTHON_VERSION`，由 `actions/setup-python` 安裝；`packaging/windows/notices.py` 的 `TARGET_ENVIRONMENT` 要跟著改）；`pip install --require-hashes --no-deps -r packaging/windows/requirements.txt`（由 `poetry.lock` 用 `poetry export --only main,windows,build` 匯出，#17；每一行帶環境 marker，pip 只裝在 Windows 成立的那些） |
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台；自建的 bootloader（#148）以「版本 ＋ patch 的雜湊（`ci.py bootloader-patch-digest`）」快取 |
-| 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/whisperwriter/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
+| 模型 | `ci.py fetch-models`：`gh release download`，release 名稱與檔名取自 `src/whispernib/models.py`（CI 與程式共用的常數），對 `SHA256SUMS.txt` 核對 |
 | 組裝 | `packaging/windows/ci.py stage`：app ＋ `whisper.cpp\` ＋ `models\` ＋ `ffmpeg\`（`--ffmpeg`，三個 stage 都有，所以兩種 MSI 與兩個免安裝版 zip 都有；`portable-zip` 缺 `ffmpeg\ffmpeg.exe` 就失敗）＋ `licenses\`；`--variant app` 不放 ggml 模型 |
 | 煙霧測試 | `ci.py smoke-server --health-only`（`-ng`，模型載得起來、`/health` 回 200）、`smoke-selftest --load-only`（`WhisperNib.exe --selftest --load-only`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill --load-only`；整個流程只有「安裝 q8_0 MSI」那一步真的轉寫 jfk.wav 並檢查文字含 "country"（見下方「CI 時間」）；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB；WiX 以版本快取 |
@@ -419,7 +419,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
    - workflow 建立的 release 一律是 pre-release，正式版也是。
    - 檢查完第 6 點，執行 `gh release edit vX.Y.Z --prerelease=false --latest`。
    - rc 版不做這一步。
-8. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whisperwriter/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
+8. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whispernib/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 9. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
 
 **正式版還要改 README 的下載連結**（#312）。`README.md` 和 `README.en.md` 直接連到安裝檔和 AppImage，連結裡有版本號。

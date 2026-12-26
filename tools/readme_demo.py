@@ -101,8 +101,8 @@ def frame_ends(count):
 def make_label(typing_ms, clock):
     """The bar label of the default settings, on a virtual screen as wide as the picture."""
     from PySide6.QtCore import QPoint, QRect
-    from whisperwriter.ui.label_style import BAR
-    from whisperwriter.ui.rec_indicator import RecIndicator
+    from whispernib.ui.label_style import BAR
+    from whispernib.ui.rec_indicator import RecIndicator
     import preview_replay
     import readme_screenshots
     badge = RecIndicator(platform_name='offscreen', compositor_probe=lambda: True,
@@ -205,7 +205,7 @@ class Scene:
         from PySide6.QtCore import QPointF, QRectF, Qt
         from PySide6.QtGui import QColor, QFont, QFontMetricsF
         from PySide6.QtWidgets import QApplication
-        from whisperwriter.ui.transcript_box import wrap_lines
+        from whispernib.ui.transcript_box import wrap_lines
         rect = QRectF(*WINDOW_RECT)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(WINDOW_BAR))

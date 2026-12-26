@@ -30,12 +30,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.ui.widgets.number_input import NumberInput  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.ui.widgets.number_input import NumberInput  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 PATH = 'misc.save_recordings'
 KEYS = ('misc', 'save_recordings')
@@ -219,7 +219,7 @@ class Toggle_(unittest.TestCase):
         self.assertTrue(self.w.has_unsaved_changes())
         self.assertEqual(self.w.changed_paths(), [PATH])
         with mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch('whisperwriter.ui.settings_window.credentials'):
+                mock.patch('whispernib.ui.settings_window.credentials'):
             self.assertIsNotNone(self.w.apply_settings())
         self.assertEqual(ConfigManager.get_config_value(*KEYS), -1)
 
@@ -242,7 +242,7 @@ class Toggle_(unittest.TestCase):
 
     def test_the_window_does_not_name_the_setting(self):
         import inspect
-        from whisperwriter.ui import settings_window
+        from whispernib.ui import settings_window
         self.assertNotIn('save_recordings', inspect.getsource(settings_window))
 
     def test_english_wording(self):

@@ -29,8 +29,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.header import Header  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 
 ZH = '本機模型與辨識設定的進階選項'
 
@@ -107,7 +107,7 @@ class DividingHeaderGrowsWithTheAppFont(unittest.TestCase):
     PROBE = '''
         import fomantic_qt
         fomantic_qt.configure(em_px={em})
-        from whisperwriter.ui.widgets.header import DividingHeader
+        from whispernib.ui.widgets.header import DividingHeader
         header = DividingHeader({text!r})
         print(header.sizeHint().width(), header.sizeHint().height())
     '''

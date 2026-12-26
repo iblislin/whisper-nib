@@ -26,8 +26,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import settings_widgets as widgets  # noqa: E402
 
 
 def editor(test):

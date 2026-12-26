@@ -26,10 +26,10 @@ import numpy as np
 
 from test_transcript_store import REPO, StoreCase, TranscriptCue, store
 from wait_support import LIMIT_S, assert_within
-from whisperwriter import audio_clip, gui_thread
-from whisperwriter.transcripts import folders
-from whisperwriter.transcripts import recording_files as rf
-from whisperwriter.transcripts import session_audio as sa
+from whispernib import audio_clip, gui_thread
+from whispernib.transcripts import folders
+from whispernib.transcripts import recording_files as rf
+from whispernib.transcripts import session_audio as sa
 
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
 sys.path.insert(0, FIXTURES)

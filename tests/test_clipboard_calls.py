@@ -33,10 +33,10 @@ from PySide6.QtWidgets import (  # noqa: E402
     QPlainTextEdit, QTextEdit,
 )
 
-from whisperwriter import input_simulation, ui  # noqa: E402
-from whisperwriter.evalset import ui as evalset_ui  # noqa: E402
-from whisperwriter.ui import correction_panel  # noqa: E402
-from whisperwriter.ui.widgets import clipboard_calls  # noqa: E402
+from whispernib import input_simulation, ui  # noqa: E402
+from whispernib.evalset import ui as evalset_ui  # noqa: E402
+from whispernib.ui import correction_panel  # noqa: E402
+from whispernib.ui.widgets import clipboard_calls  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 CHANGED = (APP.clipboard(), 'dataChanged()')
@@ -141,7 +141,7 @@ class ACopyButton(unittest.TestCase):
         done = subprocess.run([sys.executable, '-c', (
             'from PySide6.QtWidgets import QApplication\n'
             'app = QApplication([])\n'
-            'from whisperwriter.ui.widgets.clipboard_calls import copy_text\n'
+            'from whispernib.ui.widgets.clipboard_calls import copy_text\n'
             'copy_text("synthetic")\n'
             'print(app.clipboard().text())')], cwd=os.path.join(ROOT, 'src'), capture_output=True, text=True,
             timeout=120)
@@ -211,7 +211,7 @@ class NoRawCall(unittest.TestCase):
     }
 
     def test_in_the_source(self):
-        found, top = {}, os.path.join(ROOT, 'src', 'whisperwriter')
+        found, top = {}, os.path.join(ROOT, 'src', 'whispernib')
         for folder, _, files in os.walk(top):
             for name in files:
                 if name.endswith('.py'):
@@ -248,7 +248,7 @@ class NoRawCall(unittest.TestCase):
             widget = todo.pop()
             todo += widget.__subclasses__()
             for base in widget.__mro__:
-                if base.__module__.split('.')[0] not in ('whisperwriter', 'fomantic_qt'):
+                if base.__module__.split('.')[0] not in ('whispernib', 'fomantic_qt'):
                     continue
                 for name in self.HANDLERS:
                     if name in vars(base):

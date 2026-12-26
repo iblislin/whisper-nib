@@ -27,9 +27,9 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui.widgets.tip_body import LIST, PARAGRAPH, parse_tip  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui.widgets.tip_body import LIST, PARAGRAPH, parse_tip  # noqa: E402
 
 # A paragraph is at most this many characters: about five lines of the `wide` popup (350 px) in
 # English, six in zh-TW (22 characters a line). The longest before the audit were 563 and 509.

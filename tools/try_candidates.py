@@ -87,7 +87,7 @@ def installed_recordings():
     """The recordings folder of the installed app: misc.recordings_dir of its config.yaml when set
     (nothing else of the file is used), else `recordings` in its data folder."""
     import yaml
-    from whisperwriter import app_paths
+    from whispernib import app_paths
     data = app_paths.user_data_dir()
     chosen = None
     try:
@@ -121,8 +121,8 @@ def build(folder, cedict=None, lm=None, clips=None):
     """The correction view over `folder`, with its own engine; the clips are looked for in
     `folder`, then in `clips`. The view counts what the user does (`counts()`)."""
     from PySide6.QtCore import QEvent, Qt
-    from whisperwriter import homophone_candidates as hc, learned_corrections
-    from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
+    from whispernib import homophone_candidates as hc, learned_corrections
+    from whispernib.ui.correction_panel import CorrectionPanel, CorrectionState
 
     class State(CorrectionState):
         def load_audio(self, key, done):
@@ -250,7 +250,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     kept_out.check(a)
     if a.lm:
-        from whisperwriter import char_ngram
+        from whispernib import char_ngram
         if not char_ngram.is_char_ngram(a.lm):
             import kenlm    # noqa: F401  (say it now, not in the first list)
     source = installed_recordings() if a.recordings == 'installed' else a.recordings
@@ -258,8 +258,8 @@ def main(argv=None):
         parser.error('no dictations found in the recordings folder')
     from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
     app = QApplication(sys.argv[:1])
-    from whisperwriter import i18n
-    from whisperwriter.ui.theme import apply_theme
+    from whispernib import i18n
+    from whispernib.ui.theme import apply_theme
     apply_theme(app)
     i18n.install(a.language, app, [os.path.join(REPO, 'translations')])
     with tempfile.TemporaryDirectory(prefix='try-candidates-') as folder:      # mode 700

@@ -20,9 +20,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import error_log, load_progress, simulate, whispercpp_backend  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import error_log, load_progress, simulate, whispercpp_backend  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7
 
@@ -89,7 +89,7 @@ class TheEngine(Base):
 
 class APaste(Base):
     def test_for_a_text_and_not_for_a_blank_one(self):
-        from whisperwriter.input_simulation import InputSimulator
+        from whispernib.input_simulation import InputSimulator
         simulator = InputSimulator.__new__(InputSimulator)
         simulate.arm('paste')
         self.assertFalse(simulator._typewrite('   ', None).pasted)

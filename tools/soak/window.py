@@ -39,7 +39,7 @@ class Program:
         self.scenes = semantic_gap.Scenes()
         for patch in self.scenes.patches():
             patch.start()
-        from whisperwriter import sound_devices     # (theirs is a Mock, which keeps every call)
+        from whispernib import sound_devices     # (theirs is a Mock, which keeps every call)
         mock.patch.object(sound_devices, 'list_input_devices',
                           lambda *_a, **_k: (['Built-in Mic', 'USB Mic'], 'Built-in Mic')).start()
         self.scenes.recordings()
@@ -62,7 +62,7 @@ class Program:
     def window(self):
         """The main window, every page full."""
         if self._window is None:
-            from whisperwriter import app_paths
+            from whispernib import app_paths
             self.probe.place_errors('synthetic', app_paths.error_log_path())
             self._window = self.probe.build_window(self.app, self.scenes)
             folder = os.path.join(self.root, 'full')
@@ -86,7 +86,7 @@ class Program:
         stand-in for what types, listens to the keys, plays, and shows the tray icon."""
         if self._host is None:
             from PySide6.QtCore import QObject
-            from whisperwriter import app_paths, audio_stats, main
+            from whispernib import app_paths, audio_stats, main
             app_paths.configure(recordings_dir=os.path.join(self.scenes.tmp.name, 'rec'),
                                 log_dir=os.path.join(self.root, 'logs'))
             config = main.ConfigManager._instance.config
@@ -195,7 +195,7 @@ def build_window(program):
     program.window      # noqa: B018 - the first one is the program's
 
     def once(_i):
-        from whisperwriter.ui.app_window import AppWindow
+        from whispernib.ui.app_window import AppWindow
         window = AppWindow()
         window.show()
         program.loop(20)
@@ -219,7 +219,7 @@ def scrolled(program, view):
 
 @action('correction page: scroll the list')
 def scroll_corrections(program):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     window = program.window
     window.tabs.setCurrentIndex(tab_named(window, app_window.CORRECTION_TAB))
     program.loop(200)
@@ -228,7 +228,7 @@ def scroll_corrections(program):
 
 @action('correction page: select rows')
 def select_corrections(program):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     window = program.window
     window.tabs.setCurrentIndex(tab_named(window, app_window.CORRECTION_TAB))
     program.loop(200)
@@ -242,11 +242,11 @@ def select_corrections(program):
 
 @action('transcripts page: open a transcript', repeats=10)
 def open_transcript(program):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     window, view = program.window, program.transcripts_view
     window.tabs.setCurrentIndex(tab_named(window, app_window.TRANSCRIPTS_TAB))
     program.loop(200)
-    from whisperwriter.transcripts import store as tstore
+    from whispernib.transcripts import store as tstore
     done = [t.id for t in program._full[0].list() if t.status == tstore.DONE]
 
     def once(i):
@@ -258,7 +258,7 @@ def open_transcript(program):
 
 @action('transcripts page: progress of the running file')
 def transcript_progress(program):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     window = program.window
     window.tabs.setCurrentIndex(tab_named(window, app_window.TRANSCRIPTS_TAB))
     program.loop(200)
@@ -272,7 +272,7 @@ def transcript_progress(program):
 
 @action('transcripts page: the lists are read again', repeats=5)
 def transcript_lists(program):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     window, view = program.window, program.transcripts_view
     window.tabs.setCurrentIndex(tab_named(window, app_window.TRANSCRIPTS_TAB))
     program.loop(200)
@@ -284,7 +284,7 @@ def transcript_lists(program):
 
 
 def tab_named(window, title):
-    from whisperwriter.ui import app_window
+    from whispernib.ui import app_window
     names = [window.tabs.tabText(i) for i in range(window.tabs.count())]
     return names.index(app_window.tr(title))
 
@@ -327,7 +327,7 @@ def rebuild_engine(program):
 
 @action('tooltip: show and hide')
 def tooltip(program):
-    from whisperwriter.ui.widgets import tooltip_popup
+    from whispernib.ui.widgets import tooltip_popup
     window = program.window
 
     def once(i):
@@ -341,7 +341,7 @@ def tooltip(program):
 @action('dropdown: open and close')
 def dropdown(program):
     from PySide6.QtWidgets import QVBoxLayout, QWidget
-    from whisperwriter.ui.widgets.inputs import Dropdown
+    from whispernib.ui.widgets.inputs import Dropdown
     page = QWidget()
     program.page = page
     page.resize(500, 500)
@@ -360,7 +360,7 @@ def dropdown(program):
 
 def modal_action(on_window):
     def make(program):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         parent = program.window if on_window else None
 
         def once(_i):
@@ -382,7 +382,7 @@ ACTIONS['modal: over the main window'] = (modal_action(True), 5)
 
 @action('toast: a failure is shown', repeats=10)
 def toast(program):
-    from whisperwriter import error_log
+    from whispernib import error_log
     host = program.host
 
     def once(i):
@@ -396,8 +396,8 @@ def toast(program):
 
 @action('label: change its style and its place')
 def label_style(program):
-    from whisperwriter.ui import label_style as styles
-    from whisperwriter.ui.setting_actions import StatusPreview
+    from whispernib.ui import label_style as styles
+    from whispernib.ui.setting_actions import StatusPreview
     preview = StatusPreview(duration_ms=60_000)
     program.preview = preview
     kinds = [styles.BAR] + [s for s in vars(styles).values()
@@ -466,7 +466,7 @@ def candidates(program):
 def dictation_action(mode):
     def make(program):
         import numpy as np
-        from whisperwriter import main, replay_input, result_thread
+        from whispernib import main, replay_input, result_thread
         host = program.host
         main.ConfigManager._instance.config['recording_options'].update(
             recording_mode=mode, silence_duration=200, min_duration=60, max_duration=0)
@@ -513,7 +513,7 @@ ACTIONS['dictation: continuous'] = (dictation_action('continuous'), 10)
 def download(program):
     sys.path.insert(0, os.path.join(REPO, 'tests'))
     import test_model_list as fakes
-    from whisperwriter import models, update_ui, updater
+    from whispernib import models, update_ui, updater
     folder = os.path.join(program.root, 'models')
     mock.patch.object(models, 'model_dirs', lambda environ=None: [folder]).start()
     release = fakes.FakeModelsRelease()
@@ -543,7 +543,7 @@ def download(program):
 
 @action('update: check and progress')
 def update_check(program):
-    from whisperwriter import update_ui, updater
+    from whispernib import update_ui, updater
     update = updater.Update('9.9.9', 'v9.9.9', 'https://example.invalid/v9', {'size': 100}, {})
     client = types.SimpleNamespace(installed='0.3.3', check=lambda: (update, None))
     controller = update_ui.UpdateController(nothing, lambda: None, upd=client,
@@ -569,7 +569,7 @@ def update_check(program):
 
 @action('language: install the other one', repeats=10)
 def language(program):
-    from whisperwriter import i18n
+    from whispernib import i18n
     program.app.setProperty('soak', True)
 
     def once(i):

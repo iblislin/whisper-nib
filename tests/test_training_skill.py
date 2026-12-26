@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import selftest, skill_export, skill_install  # noqa: E402
+from whispernib import selftest, skill_export, skill_install  # noqa: E402
 
 TOP = 'whisper-personal-training'
 REPO_SKILL = os.path.join(REPO, 'tools', 'gpu-train', 'skill', TOP)

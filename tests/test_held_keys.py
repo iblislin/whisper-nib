@@ -23,10 +23,10 @@ import test_correction_panel as panel_tests  # noqa: E402
 import test_evalset_ui as evalset_tests  # noqa: E402
 import test_widgets_table as table_tests  # noqa: E402
 from rewrite_specs import test_settings_window_spec as spec  # noqa: E402
-from whisperwriter.ui.error_list import ErrorListView  # noqa: E402
-from whisperwriter.ui.transcripts_view import QueueItem  # noqa: E402
-from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whispernib.ui.error_list import ErrorListView  # noqa: E402
+from whispernib.ui.transcripts_view import QueueItem  # noqa: E402
+from whispernib.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whispernib.ui.widgets.list_editor import ListEditor  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 NONE, SHIFT, CTRL, ALT = (Qt.NoModifier, Qt.ShiftModifier, Qt.ControlModifier, Qt.AltModifier)

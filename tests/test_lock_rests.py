@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#373: a worker that computes in Python beside a window rests now and then (whisperwriter.lock_rests), and every
+#373: a worker that computes in Python beside a window rests now and then (whispernib.lock_rests), and every
 reading of the user's own words and corrections for the list of candidates does so.
 
 The clock and the sleep are the test's own: how long a window waits is measured, not tested. Every text here is
@@ -23,13 +23,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections as lc  # noqa: E402
-from whisperwriter import lock_rests  # noqa: E402
-from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter.lock_rests import CALM, URGENT, beside_a_window, with_rests  # noqa: E402
-from whisperwriter.own_terms import OwnTerms  # noqa: E402
-from whisperwriter.terms import Term  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections as lc  # noqa: E402
+from whispernib import lock_rests  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
+from whispernib.lock_rests import CALM, URGENT, beside_a_window, with_rests  # noqa: E402
+from whispernib.own_terms import OwnTerms  # noqa: E402
+from whispernib.terms import Term  # noqa: E402
 
 ROWS = 300
 
@@ -157,7 +157,7 @@ class TheWorkersUseIt(Case):
 
     def setUp(self):
         super().setUp()
-        from whisperwriter.ui import correction_panel
+        from whispernib.ui import correction_panel
         self.panel = correction_panel
         self.addCleanup(self.panel._LISTS_WAITED_FOR.clear)
 
@@ -208,7 +208,7 @@ class TheWorkersUseIt(Case):
         self.assertEqual(self.seen, ['calm'])
 
     def test_the_dictionary_page(self):
-        from whisperwriter.ui.dictionary_page import DictionaryPage
+        from whispernib.ui.dictionary_page import DictionaryPage
         seen, outer = [], self
 
         class Dictionary:

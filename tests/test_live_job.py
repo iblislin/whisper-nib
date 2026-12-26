@@ -27,9 +27,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import engine_gate, transcripts  # noqa: E402
-from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import live_job  # noqa: E402
+from whispernib import engine_gate, transcripts  # noqa: E402
+from whispernib.transcription import TimedText  # noqa: E402
+from whispernib.transcripts import live_job  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
@@ -144,7 +144,7 @@ class FirstPass(LiveCase):
             made.append(start_at)
             return support.ScriptedSegmenter(THREE, start_at)
         fake = types.SimpleNamespace(LiveSegmenter=make)
-        with mock.patch.dict(sys.modules, {'whisperwriter.transcripts.live_segmenter': fake}), \
+        with mock.patch.dict(sys.modules, {'whispernib.transcripts.live_segmenter': fake}), \
                 mock.patch.object(transcripts, 'live_segmenter', fake, create=True):
             self.assert_done(self.run_job(world, segmenter=None, resume_after_s=6.0))
         self.assertEqual(made, [6 * RATE])
@@ -315,7 +315,7 @@ class SecondPass(LiveCase):
             accept=lambda first, aligned: {i: new for i, (old, new) in
                                            enumerate(zip(first, aligned)) if new and new != old})
         for patcher in (
-                mock.patch.dict(sys.modules, {'whisperwriter.transcripts.second_pass': fake}),
+                mock.patch.dict(sys.modules, {'whispernib.transcripts.second_pass': fake}),
                 mock.patch.object(transcripts, 'second_pass', fake, create=True)):
             patcher.start()
             self.addCleanup(patcher.stop)

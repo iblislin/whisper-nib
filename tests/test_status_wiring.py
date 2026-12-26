@@ -29,9 +29,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main  # noqa: E402
+from whispernib import main  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 def pump(until, limit=300):
@@ -94,8 +94,8 @@ class Facts(unittest.TestCase):
         self.host.local_model = None
         self.assertEqual(self.host.status_facts()['model'], 'ggml-small.bin')
         os.remove(path)     # rc.5 item 22: a configured model that is gone is no model
-        with mock.patch('whisperwriter.models.downloaded_models', return_value=[]), \
-                mock.patch('whisperwriter.models.bundled_model_paths', return_value=[os.path.join(tmp.name, 'x')]):
+        with mock.patch('whispernib.models.downloaded_models', return_value=[]), \
+                mock.patch('whispernib.models.bundled_model_paths', return_value=[os.path.join(tmp.name, 'x')]):
             facts = self.host.status_facts()
         self.assertIsNone(facts['model'])
         self.assertTrue(facts['model_missing'])
@@ -159,7 +159,7 @@ class TokenRateWiring(unittest.TestCase):
     def test_a_test_host_never_owns_a_real_store(self):
         # build_app() once left token_rate.default() unpatched, so every test that fed the host a
         # timing appended a synthetic rate to the user's real token-rate.bin
-        from whisperwriter import token_rate
+        from whispernib import token_rate
         host = build_app(self)
         self.assertNotIsInstance(host.token_rates, token_rate.TokenRateStore)
 
@@ -170,7 +170,7 @@ class TokenRateWiring(unittest.TestCase):
 
     def test_the_store_skips_a_take_without_tokens_so_the_ring_is_unchanged(self):
         import tempfile
-        from whisperwriter import token_rate
+        from whispernib import token_rate
         folder = tempfile.mkdtemp(prefix='wwwiring')
         self.addCleanup(__import__('shutil').rmtree, folder, True)
         real = token_rate.TokenRateStore(os.path.join(folder, 'token-rate.bin'))

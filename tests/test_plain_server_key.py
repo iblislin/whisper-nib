@@ -48,16 +48,16 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 import fake_keyring  # noqa: E402
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter import key_health  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.ui import setting_actions  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib import key_health  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.ui import setting_actions  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 OWN = 'http://192.168.80.1:18080/v1'
 OPENAI = 'https://api.openai.com/v1'

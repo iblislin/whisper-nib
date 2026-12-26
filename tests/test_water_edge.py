@@ -35,11 +35,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import motion, tokens, water_edge  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.theme import LABEL_BACKGROUND, RED  # noqa: E402
-from whisperwriter.ui.water_edge import Geometry, WaterEdge, alpha_at, band_rect, wave  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.ui import motion, tokens, water_edge  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.theme import LABEL_BACKGROUND, RED  # noqa: E402
+from whispernib.ui.water_edge import Geometry, WaterEdge, alpha_at, band_rect, wave  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 
 BOX = QColor(224, 225, 226, 204)
 LABEL = QColor(219, 40, 40, 204)

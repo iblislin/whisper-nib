@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci       # noqa: E402
 import msi_ui   # noqa: E402
 from ci import fail, ok      # noqa: E402
-from whisperwriter import install_files      # noqa: E402  (ci put src/ on the path)
+from whispernib import install_files      # noqa: E402  (ci put src/ on the path)
 
 # WhisperWriter.wxs: the HKCU mark that says the installer made the shortcut, the public property.
 DESKTOP_MARKER_VALUE = 'DesktopShortcut'

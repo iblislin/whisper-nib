@@ -59,9 +59,9 @@ os.unlink(handle.name)
 
 from fomantic_qt import frames  # noqa: E402
 from work_counter import FrameClock  # noqa: E402
-from whisperwriter import streaming_partials  # noqa: E402
-from whisperwriter.ui import motion, rec_indicator, round_label  # noqa: E402
-from whisperwriter.ui.label_style import SPECTRUM_BANDS, STYLES, LabelStyle  # noqa: E402
+from whispernib import streaming_partials  # noqa: E402
+from whispernib.ui import motion, rec_indicator, round_label  # noqa: E402
+from whispernib.ui.label_style import SPECTRUM_BANDS, STYLES, LabelStyle  # noqa: E402
 
 RED, GREY, GREEN = (219, 40, 40), (232, 232, 232), (33, 186, 69)
 FILLS = {'recording': RED, 'transcribing': GREY, 'error': RED, 'notice': GREEN}

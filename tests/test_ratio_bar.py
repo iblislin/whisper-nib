@@ -29,10 +29,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import label_stats as ls  # noqa: E402
-from whisperwriter.ui import ratio_bar as rb  # noqa: E402
-from whisperwriter.ui import theme, tokens  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import label_stats as ls  # noqa: E402
+from whispernib.ui import ratio_bar as rb  # noqa: E402
+from whispernib.ui import theme, tokens  # noqa: E402
 from test_correction_label_stats import Lengths, Recordings, apply_real_theme, settle  # noqa: E402
 
 

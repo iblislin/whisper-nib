@@ -38,13 +38,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import streaming_partials as sp  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.theme import PARTIAL_MAX_CHARS  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import streaming_partials as sp  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib.ui.theme import PARTIAL_MAX_CHARS  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from rewrite_specs.test_result_thread_spec import AudioScript  # noqa: E402
 
 FRAME = 480

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  #
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.table import Table, group  # noqa: E402
+from whispernib.ui.widgets.table import Table, group  # noqa: E402
 from test_theme import themed  # noqa: E402
 
 PATH = 'C:\\Users\\someone\\AppData\\Roaming\\WhisperNib\\profiles\\config.yaml'
@@ -162,7 +162,7 @@ class Tooltips(Case):
         self.assertEqual(t.tooltip(1, 1), PATH)
 
     def test_the_tooltip_shows_over_the_cell_under_the_pointer(self):
-        from whisperwriter.ui.widgets import table as module
+        from whispernib.ui.widgets import table as module
         t = self.make()
         centre = t.cell_rect(2, 1).center().toPoint()
         with mock.patch.object(module.tooltip_popup, 'show_tip', return_value=True) as show:

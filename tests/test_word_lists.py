@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #224: a change of one hotword or replacement on the 「詞庫」 page is stored at once and touches nothing
-else (whisperwriter.word_lists over ConfigManager.change_list): not the unsaved changes of other
+else (whispernib.word_lists over ConfigManager.change_list): not the unsaved changes of other
 settings, not what someone else wrote into the file, not a profile's list.
 
 Run: python -m unittest tests.test_word_lists
@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
 from test_model_overrides import HOTWORDS, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from whisperwriter import config_models, utils, word_lists as wl  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models, utils, word_lists as wl  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 RULES = wl.REPLACEMENTS
 

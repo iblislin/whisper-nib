@@ -42,10 +42,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import simulate  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder, NoAudioError, ResultThread  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import simulate  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder, NoAudioError, ResultThread  # noqa: E402
 from rewrite_specs.test_result_thread_spec import Base as TakeBase  # noqa: E402
 from rewrite_specs.test_result_thread_spec import block  # noqa: E402
 from test_continuous_recording import FakeVadModule  # noqa: E402

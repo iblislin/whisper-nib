@@ -25,7 +25,7 @@ from PySide6.QtCore import QByteArray, Qt  # noqa: E402
 from PySide6.QtGui import QCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
-from whisperwriter import win_cursor as wc  # noqa: E402
+from whispernib import win_cursor as wc  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -227,7 +227,7 @@ class Install(unittest.TestCase):
             window.deleteLater()
 
     def test_the_main_window_gets_one(self):
-        from whisperwriter import main
+        from whispernib import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(host)
         host.settings_window = None

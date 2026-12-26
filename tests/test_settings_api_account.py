@@ -44,15 +44,15 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 import fake_keyring  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
-from whisperwriter import app_sign_in  # noqa: E402
-from whisperwriter import credentials  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import sign_in_loopback  # noqa: E402
-from whisperwriter.ui import api_account  # noqa: E402
+from whispernib import app_sign_in  # noqa: E402
+from whispernib import credentials  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import sign_in_loopback  # noqa: E402
+from whispernib.ui import api_account  # noqa: E402
 
 BASE = 'https://whisper.example.com/v1'
 ACCOUNTS = {'url': 'https://whisper.example.com', 'app_sign_in': True}
@@ -645,8 +645,8 @@ class InTheSettingsWindowTest(PanelCase):
 
     def window(self):
         from test_settings_widgets import patched_config
-        from whisperwriter.ui import settings_window as sw
-        from whisperwriter.utils import ConfigManager
+        from whispernib.ui import settings_window as sw
+        from whispernib.utils import ConfigManager
         patched_config(self)
         patch = mock.patch.object(ConfigManager, 'save_config')
         patch.start()

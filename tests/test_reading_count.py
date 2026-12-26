@@ -30,8 +30,8 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 import build_char_ngram  # noqa: E402
 import kept_out  # noqa: E402
 import reading_count as rc  # noqa: E402
-from whisperwriter import lexicon as lx  # noqa: E402
-from whisperwriter.evalset import store  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
+from whispernib.evalset import store  # noqa: E402
 from test_char_ngram import ARPA, DUMP  # noqa: E402
 
 WORDS = """\

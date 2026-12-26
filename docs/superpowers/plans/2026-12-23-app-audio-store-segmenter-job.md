@@ -47,7 +47,7 @@ T1 to T5 run at the same time, each in its own worktree. T6 starts on their merg
 
 ### T1: Recording file (#216)
 
-**Interfaces, produced** (`whisperwriter/transcripts/session_audio.py`, no Qt):
+**Interfaces, produced** (`whispernib/transcripts/session_audio.py`, no Qt):
 
 ```python
 SYNC_EVERY_S = 5.0
@@ -128,7 +128,7 @@ store.delete_audio(tid) -> bool
 
 ### T3: Live segmenter (#217)
 
-**Interfaces, produced** (`whisperwriter/transcripts/live_segmenter.py`, numpy only):
+**Interfaces, produced** (`whispernib/transcripts/live_segmenter.py`, numpy only):
 
 ```python
 FLOOR_WINDOW_S = 60.0                 # provisional: the noise floor comes from this much recent sound

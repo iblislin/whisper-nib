@@ -25,8 +25,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import psutil  # noqa: E402
 
-from whisperwriter import device_check  # noqa: E402
-from whisperwriter import whispercpp_backend as backend  # noqa: E402
+from whispernib import device_check  # noqa: E402
+from whispernib import whispercpp_backend as backend  # noqa: E402
 
 PASSES = 6
 

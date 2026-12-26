@@ -675,10 +675,10 @@ class ChangeDetectionTests(unittest.TestCase):
     def test_the_server_counts_and_the_app_does_not(self):
         for path, expected in (('server/gateway/app.py', 'true'),
                                ('deploy/images/cuda/Dockerfile', 'true'),
-                               ('src/whisperwriter/postprocess.py', 'true'),
-                               ('src/whisperwriter/taiwan_script.py', 'true'),
-                               ('src/whisperwriter/opencc_tables.json', 'true'),
-                               ('src/whisperwriter/main.py', 'false'),
+                               ('src/whispernib/postprocess.py', 'true'),
+                               ('src/whispernib/taiwan_script.py', 'true'),
+                               ('src/whispernib/opencc_tables.json', 'true'),
+                               ('src/whispernib/main.py', 'false'),
                                ('tests/test_tray.py', 'false')):
             with self.subTest(path=path):
                 before = self.git('rev-parse', 'HEAD')

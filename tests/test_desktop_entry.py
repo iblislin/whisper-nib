@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The program's own .desktop file (#49 step 8, whisperwriter/desktop_entry.py): written once, only by
+The program's own .desktop file (#49 step 8, whispernib/desktop_entry.py): written once, only by
 install(); somebody else's is left alone; ours follows a program that was moved.
 """
 import os
@@ -16,7 +16,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import desktop_entry  # noqa: E402
+from whispernib import desktop_entry  # noqa: E402
 
 
 class DesktopEntry(unittest.TestCase):

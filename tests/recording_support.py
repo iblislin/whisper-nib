@@ -9,7 +9,7 @@ has its own tests (test_kept_recordings.py). A test of the CONTENT of the files 
 import functools
 from unittest import mock
 
-from whisperwriter import transcription
+from whispernib import transcription
 
 WRITE_LIMIT_S = 20
 

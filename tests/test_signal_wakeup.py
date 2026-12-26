@@ -37,7 +37,7 @@ def measure(installed):
     Python handler, while a QEventLoop waits with nothing of Python's to run."""
     from PySide6.QtCore import QEventLoop, QObject, QTimer
     from PySide6.QtWidgets import QApplication
-    from whisperwriter import signal_wakeup
+    from whispernib import signal_wakeup
     app = QApplication(sys.argv[:1])  # noqa: F841 (held while the loop runs)
     owner = QObject()
     notifier = signal_wakeup.install(owner) if installed else None

@@ -29,11 +29,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log, simulate  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter.i18n import translate  # noqa: E402
-from whisperwriter.notice import TEXT_IN_THE_WINDOW  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
+from whispernib import error_log, simulate  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.i18n import translate  # noqa: E402
+from whispernib.notice import TEXT_IN_THE_WINDOW  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
 OOM = 'CUDA failed with error out of memory'
@@ -130,7 +130,7 @@ class Reporting(Scene):
         self.indicator.updateStatus.assert_not_called()
 
     def test_a_refused_replace_is_listed_without_a_second_toast_or_an_error_label(self):
-        from whisperwriter.correction_paste import ReplaceRefused
+        from whispernib.correction_paste import ReplaceRefused
         self.log.report(ReplaceRefused('disarmed (a key was pressed after the paste)'),
                         stage='replace')
         pump(lambda: self.window.refresh_recent_errors.called)

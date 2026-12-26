@@ -29,11 +29,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import models  # noqa: E402
-from whisperwriter import packed_model  # noqa: E402
-from whisperwriter import resumable  # noqa: E402
-from whisperwriter import updater  # noqa: E402
-from whisperwriter.ui import model_list  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import packed_model  # noqa: E402
+from whispernib import resumable  # noqa: E402
+from whispernib import updater  # noqa: E402
+from whispernib.ui import model_list  # noqa: E402
 from test_model_list import ControllerCase  # noqa: E402
 from test_models import F16, Q8  # noqa: E402
 from test_packed_model import f16  # noqa: E402

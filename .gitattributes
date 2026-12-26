@@ -15,7 +15,7 @@ docs/images/**/*.png filter=lfs diff=lfs merge=lfs -text
 docs/images/**/*.webp filter=lfs diff=lfs merge=lfs -text
 
 # The pronunciation dictionary (#373): no line end of it may be touched, on any system.
-src/whisperwriter/lexicon-1.bin binary
+src/whispernib/lexicon-1.bin binary
 
 # The server setup skill is packaged into the Windows app and written out for Linux (#126): its
 # .sh scripts run there, and SKILL.md must start with `---\n`. The Windows runner's checkout
@@ -31,7 +31,7 @@ tools/gpu-train/skill/** text eol=lf
 # core.autocrlf) would make every hunk fail, so the checkout stays LF everywhere.
 packaging/whisper.cpp/patches/*.patch text eol=lf
 
-# The table of Whisper's tokens stands for this very file, by its digest (#381, src/whisperwriter/token_table.py).
+# The table of Whisper's tokens stands for this very file, by its digest (#381, src/whispernib/token_table.py).
 # A CRLF checkout would have another one, and the program would read the file the slow way.
 assets/whisper-tokenizer.json text eol=lf
 assets/whisper-tokens.bin binary

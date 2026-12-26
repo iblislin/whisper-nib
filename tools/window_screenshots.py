@@ -142,13 +142,13 @@ def _render(scale, out, scenes, language='zh_TW'):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
-    from whisperwriter import i18n
-    from whisperwriter.ui import theme
+    from whispernib import i18n
+    from whispernib.ui import theme
     import semantic_gap as gap
 
     loaded = i18n.install(language, app, [os.path.join(REPO, 'translations')])
-    if 'whisperwriter' not in loaded:
-        raise RuntimeError(f'translations/whisperwriter_{language}.qm did not load')
+    if 'whispernib' not in loaded:
+        raise RuntimeError(f'translations/whispernib_{language}.qm did not load')
     theme.apply_theme(app)
 
     wanted = None if scenes is None else {slug(name) for name in scenes}

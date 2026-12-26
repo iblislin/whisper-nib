@@ -31,7 +31,7 @@ NO_LIMIT_NEEDED = {
             'accounts/app.py:_templates': 'the templates in the package times the languages',
             'gateway/telemetry.py:_ACTIVE': 'the telemetry objects alive: one in the server',
         }),
-        ('src/whisperwriter/', {
+        ('src/whispernib/', {
             'api_watch.py:_asking': 'the addresses being asked now; the ping takes its own out',
             'api_watch.py:_quick': 'one for each server address that a dictation was sent to',
             'api_watch.py:_unanswered': 'one for each server address that a dictation was sent to',
@@ -271,8 +271,8 @@ class CacheScanTest(unittest.TestCase):
     def test_each_store_has_a_limit_or_a_reason(self):
         found = program()
         # (controls: stores that are known to be there)
-        self.assertIn('src/whisperwriter/lexicon.py:fuse', found)
-        self.assertIn('src/whisperwriter/credentials.py:_cache', found)
+        self.assertIn('src/whispernib/lexicon.py:fuse', found)
+        self.assertIn('src/whispernib/credentials.py:_cache', found)
         without = {name for name, limited in found.items() if not limited}
         self.assertEqual(sorted(without - set(NO_LIMIT_NEEDED)), [],
                          'give it a limit, or say here what bounds it')

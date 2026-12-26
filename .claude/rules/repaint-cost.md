@@ -1,9 +1,9 @@
 ---
 paths:
-  - "src/whisperwriter/ui/**"
-  - "src/whisperwriter/main.py"
-  - "src/whisperwriter/update_ui.py"
-  - "src/whisperwriter/ct2_controller.py"
+  - "src/whispernib/ui/**"
+  - "src/whispernib/main.py"
+  - "src/whispernib/update_ui.py"
+  - "src/whispernib/ct2_controller.py"
 ---
 
 # Repaint and refresh cost (agreed with the maintainer 2026-12-22)

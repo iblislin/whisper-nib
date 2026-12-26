@@ -41,12 +41,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import whisper_stream as ws  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import streaming_partials as sp  # noqa: E402
-from whisperwriter import whisper_stream_wcpp  # noqa: E402
-from whisperwriter.result_thread import ResultThread  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import streaming_partials as sp  # noqa: E402
+from whispernib import whisper_stream_wcpp  # noqa: E402
+from whispernib.result_thread import ResultThread  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from rewrite_specs.test_result_thread_spec import AudioScript  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 
@@ -400,7 +400,7 @@ class PreviewInTheBox(unittest.TestCase):
 
     def setUp(self):
         from test_transcript_box import FakeScreen
-        from whisperwriter.ui.rec_indicator import RecIndicator
+        from whispernib.ui.rec_indicator import RecIndicator
         self.screen = QRect(0, 0, 1600, 900)
         self.badge = RecIndicator(compositor_probe=lambda: False, position_source=lambda: 'top',
                                   playful_source=lambda: False,

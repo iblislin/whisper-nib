@@ -25,8 +25,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
 from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
 

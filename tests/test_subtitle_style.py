@@ -19,8 +19,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.transcripts import subtitles  # noqa: E402
-from whisperwriter.transcripts.subtitles import Cue, Style  # noqa: E402
+from whispernib.transcripts import subtitles  # noqa: E402
+from whispernib.transcripts.subtitles import Cue, Style  # noqa: E402
 
 CUES = [Cue(1.0, 2.5, '第一句'),
         Cue(3.0, 5.0, '這是一個很長很長很長的句子，所以它會被折成兩行來顯示在畫面上')]

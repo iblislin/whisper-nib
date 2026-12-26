@@ -18,7 +18,7 @@ import unittest
 import numpy as np
 
 import test_live_session as base
-from whisperwriter.transcripts import live_session as ls
+from whispernib.transcripts import live_session as ls
 
 
 class LateSound(base.Case):

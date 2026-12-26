@@ -35,10 +35,10 @@ from fomantic_qt.config import css_px  # noqa: E402
 
 from test_theme import themed  # noqa: E402
 from wait_support import wait_for  # noqa: E402
-from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
+from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal  # noqa: E402
+from whispernib.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
 
-MODAL_PY = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'modal.py')
+MODAL_PY = os.path.join(REPO, 'src', 'whispernib', 'ui', 'widgets', 'modal.py')
 
 
 def dispose(widget):
@@ -573,7 +573,7 @@ class Animation(Base):
         self.assertEqual([a.duration() for a in m.animations()], [500, 500])
 
     def test_with_motion_reduced_it_appears_and_goes_at_once(self):
-        with mock.patch('whisperwriter.ui.widgets.modal.motion.motion_reduced', return_value=True):
+        with mock.patch('whispernib.ui.widgets.modal.motion.motion_reduced', return_value=True):
             m = self.modal('t', 'x', self.window())
         self.assertEqual([a.duration() for a in m.animations()], [0, 0])
 

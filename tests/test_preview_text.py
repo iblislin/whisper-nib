@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #238: the live preview's text goes through the same post-processing as the pasted text
-(src/whisperwriter/preview_text.py; the table is in docs/rewrite-specs/transcription.md 5.6.1).
+(src/whispernib/preview_text.py; the table is in docs/rewrite-specs/transcription.md 5.6.1).
 
 Run:  QT_QPA_PLATFORM=offscreen python -m unittest tests.test_preview_text
 """
@@ -20,11 +20,11 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import preview_text_bench as bench  # noqa: E402
-from whisperwriter import postprocess, preview_text, transcription  # noqa: E402
-from whisperwriter import result_thread, streaming_partials  # noqa: E402
-from whisperwriter import whisper_stream_wcpp, whispercpp_preview  # noqa: E402
-from whisperwriter.preview_text import PreviewText  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import postprocess, preview_text, transcription  # noqa: E402
+from whispernib import result_thread, streaming_partials  # noqa: E402
+from whispernib import whisper_stream_wcpp, whispercpp_preview  # noqa: E402
+from whispernib.preview_text import PreviewText  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 OPTIONS = bench.OPTIONS
 

@@ -42,13 +42,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import audio_stats  # noqa: E402
-from whisperwriter import diagnostics  # noqa: E402
-from whisperwriter import main  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import audio_stats  # noqa: E402
+from whispernib import diagnostics  # noqa: E402
+from whispernib import main  # noqa: E402
 import stall_probe  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 class OrderedWorkerTests(unittest.TestCase):
@@ -231,7 +231,7 @@ class ProbeRuns(unittest.TestCase):
     def test_the_probe_never_opens_the_users_token_rate_ring(self):
         # the probe's host once came up with token_rate.default(): its synthetic timings
         # (tens of thousands of tokens/s) went into the real token-rate.bin
-        from whisperwriter import token_rate
+        from whispernib import token_rate
         with mock.patch.object(token_rate, '_default', None):
             stall_probe.run_probe(latency=0.0, chars=10, typing='worker', bursts=1,
                                   ring_ms=600_000, app=APP)

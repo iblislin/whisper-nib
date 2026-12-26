@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#224: the personal dictionary (whisperwriter.personal_dictionary): which words enter it from which
+#224: the personal dictionary (whispernib.personal_dictionary): which words enter it from which
 source, what age does, what the user's own hand does, and that its file loses nothing.
 
 Every sentence is synthetic.
@@ -24,10 +24,10 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import learned_corrections as lc  # noqa: E402
-from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter import training_exclusion  # noqa: E402
-from whisperwriter.terms import TermSource  # noqa: E402
+from whispernib import learned_corrections as lc  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
+from whispernib import training_exclusion  # noqa: E402
+from whispernib.terms import TermSource  # noqa: E402
 
 DAY = 86400.0
 NOW = lc.timestamp('2026-12-01T00:00:00+00:00')
@@ -278,7 +278,7 @@ class File(unittest.TestCase):
 
     def test_two_programs_lose_no_word(self):
         writer = ('import sys; sys.path.insert(0, sys.argv[1])\n'
-                  'from whisperwriter.personal_dictionary import HandFile\n'
+                  'from whispernib.personal_dictionary import HandFile\n'
                   'f = HandFile(sys.argv[2])\n'
                   'f.LOCK_MS = 50000\n'      # a loaded machine: not what is tested here
                   'for i in range(25): f.change(f"{sys.argv[3]}{i}", "added")\n')
@@ -396,7 +396,7 @@ class FromTheFolders(unittest.TestCase):
                                  (pd.Hand('Claude', state, ('klod',), NOW),))
 
     def test_the_terms_for_a_reader(self):
-        """The interface of whisperwriter.terms, as #264 reads it."""
+        """The interface of whispernib.terms, as #264 reads it."""
         self.rows(('a.wav', 'edit', '用cloud寫', '用Claude寫'))
         self.vocabulary = ['Kafka', 'Nginx']        # the strongest origin is the one given
         self.dictionary.add('Nginx', ('engine x',))

@@ -22,7 +22,7 @@ if [ "${1:-}" = --record ]; then
         toggle|start|stop) ;;
         *) echo 'WhisperNib: --record toggle|start|stop' >&2; exit 2 ;;
     esac
-    # The socket's place as src/whisperwriter/correction_ipc.py computes it
+    # The socket's place as src/whispernib/correction_ipc.py computes it
     # (tests/test_linux_packaging.py compares the two).
     export LC_ALL=C
     uid=$(id -u)

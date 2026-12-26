@@ -24,9 +24,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 REPLACEMENTS = ('post_processing', 'replacements')
 

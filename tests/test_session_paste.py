@@ -34,14 +34,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
-from whisperwriter import continuous_session  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter import input_simulation as sim_mod  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, TargetWindowGone  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import continuous_session  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib import input_simulation as sim_mod  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.continuous_session import SessionBuffer  # noqa: E402
+from whispernib.input_simulation import InputSimulator, TargetWindowGone  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 WAIT = 5.0
 
@@ -157,7 +157,7 @@ class C_The_one_paste(unittest.TestCase):
 
     def test_the_dev_switch_makes_a_live_window_count_as_gone_once(self):
         # --simulate-error target-gone: the fallback can be shown without closing a real window
-        from whisperwriter import simulate
+        from whispernib import simulate
         self.addCleanup(simulate.disarm)
         simulate.arm('target-gone')
         with mock.patch.object(sim_mod, 'window_exists', return_value=True), \
@@ -268,7 +268,7 @@ class E_Main(unittest.TestCase):
             mock.patch.object(ConfigManager, 'console_print', lambda m: None),
             mock.patch.object(ConfigManager, 'get_config_value', self.config_value),
             # the typing worker prints the traceback of the paste that raised (the fallback tests)
-            mock.patch('whisperwriter.typing_worker.traceback.print_exc'),
+            mock.patch('whispernib.typing_worker.traceback.print_exc'),
         ]
         for patcher in patches:
             patcher.start()

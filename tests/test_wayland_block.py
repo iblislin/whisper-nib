@@ -25,12 +25,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import desktop_entry  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import wayland_block  # noqa: E402
-from whisperwriter.ui.wayland_block import WaylandBlock  # noqa: E402
-from whisperwriter.wayland import remote_keys, session, shortcut  # noqa: E402
-from whisperwriter.wayland.shortcut import Status  # noqa: E402
+from whispernib import desktop_entry  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import wayland_block  # noqa: E402
+from whispernib.ui.wayland_block import WaylandBlock  # noqa: E402
+from whispernib.wayland import remote_keys, session, shortcut  # noqa: E402
+from whispernib.wayland.shortcut import Status  # noqa: E402
 
 
 class FakeRemote:

@@ -25,9 +25,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import icons, seasonal, simulate  # noqa: E402
-from whisperwriter.ui import rec_indicator  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import icons, seasonal, simulate  # noqa: E402
+from whispernib.ui import rec_indicator  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
 DAY = datetime.date
 
@@ -234,7 +234,7 @@ class PreviewSwitch(unittest.TestCase):
         self.assertEqual(simulate.armed(), [])
 
     def test_the_app_refuses_a_bad_date_at_start_like_a_bad_error_kind(self):
-        from whisperwriter import main
+        from whispernib import main
         with self.assertRaises(SystemExit) as stop:
             main._arm_simulated_errors(['--simulate-date', 'xmas'], {})
         self.assertEqual(stop.exception.code, 2)

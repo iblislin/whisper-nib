@@ -132,7 +132,7 @@ def rows(clipboard, win_clipboard, app, keys, hook, rounds):
     from PySide6.QtGui import QContextMenuEvent, QKeyEvent
     from PySide6.QtWidgets import QPlainTextEdit
     try:
-        from whisperwriter.ui.widgets import clipboard_calls
+        from whispernib.ui.widgets import clipboard_calls
     except ImportError:
         clipboard_calls = None              # a source from before the repair
 
@@ -379,7 +379,7 @@ def main():
     import PySide6
     from PySide6.QtWidgets import QApplication
 
-    from whisperwriter import win_clipboard
+    from whispernib import win_clipboard
     build = sys.getwindowsversion().build
     print(f'Python {sys.version.split()[0]}, PySide {PySide6.__version__}, Windows build {build}, '
           f'module {"with" if hasattr(win_clipboard.Clipboard, "let_it_be_read") else "WITHOUT"} the repair of #278')

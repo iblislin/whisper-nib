@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#33: what the app does differently inside the Linux AppImage (src/whisperwriter/appimage.py), and
+#33: what the app does differently inside the Linux AppImage (src/whispernib/appimage.py), and
 that the source install and the frozen Windows build do not change.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_appimage
@@ -22,10 +22,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter import appimage  # noqa: E402
-from whisperwriter import input_simulation  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib import appimage  # noqa: E402
+from whispernib import input_simulation  # noqa: E402
+from whispernib import updater  # noqa: E402
 
 BUNDLE = '/tmp/.mount_WhispA/usr/lib/whispernib/_internal'
 
@@ -206,7 +206,7 @@ class ApartFromASourceInstall(unittest.TestCase):
             os.environ.pop(name, None)
 
     def folders(self):
-        from whisperwriter import credentials, daily_stats, models
+        from whispernib import credentials, daily_stats, models
         return {
             'config': app_paths.user_config_path(), 'recordings': app_paths.recordings_dir(None),
             'logs': app_paths.log_dir(configured=None), 'statistics': app_paths.daily_stats_path(),
@@ -237,7 +237,7 @@ class ApartFromASourceInstall(unittest.TestCase):
 
     def test_the_lock_and_the_socket_are_shared(self):
         """Two programs on one hotkey type every dictation twice: whichever kind, only one runs."""
-        from whisperwriter import correction_ipc, single_instance
+        from whispernib import correction_ipc, single_instance
         source = single_instance.lock_path({}), correction_ipc.ipc_name({})
         with bundle():
             self.assertEqual((single_instance.lock_path({}), correction_ipc.ipc_name({})), source)
@@ -283,7 +283,7 @@ class ASourceInstallIsRunning(unittest.TestCase):
     def claim(self, frozen=True, own=False, woken=False):
         """claim() as the AppImage makes it; `own`: the holder is an AppImage too. The waker, the
         waiting and the notification are stand-ins, the clock runs 10 s per look."""
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         now = [0.0]
 
         def sleep(seconds):
@@ -302,7 +302,7 @@ class ASourceInstallIsRunning(unittest.TestCase):
                 waiter_lock=single_instance.PosixLock(self.lock + '.wait', phases=False))
 
     def assert_told_at_once(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.assertEqual(self.claim(), single_instance.OTHER_INSTALL)
         self.assertEqual((self.slept, self.notices), ([], []))          # no wait, no "it opens by itself"
         self.assertFalse(os.path.exists(self.lock + '.wait'))
@@ -320,25 +320,25 @@ class ASourceInstallIsRunning(unittest.TestCase):
         self.assert_told_at_once()
 
     def test_an_appimage_that_is_still_starting_is_waited_for_and_woken(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.hold()
         self.assertEqual(self.claim(own=True, woken=True), single_instance.WOKE)
         self.assertEqual(self.notices, [1])
 
     def test_a_source_install_waits_for_whatever_starts(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.hold()
         self.assertEqual(self.claim(frozen=False, woken=True), single_instance.WOKE)
         self.assertEqual(self.notices, [1])
 
     def test_a_kind_that_cannot_be_told_keeps_the_usual_order(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.hold('')
         self.assertEqual(self.claim(), single_instance.NOT_RESPONDING)
         self.assertTrue(self.slept)
 
     def test_a_pid_that_does_not_hold_the_lock_names_nobody(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         lock = single_instance.PosixLock(self.lock)
         self.hold(f'{os.getpid()}\nstarting\n')         # alive, but left by an earlier holder
         self.assertIsNone(lock.holder_executable())
@@ -348,7 +348,7 @@ class ASourceInstallIsRunning(unittest.TestCase):
             self.assertIsNone(lock.holder_executable())
 
     def test_the_kernel_names_the_holder_and_the_listener(self):
-        from whisperwriter import single_instance
+        from whispernib import single_instance
         self.assertIsNone(single_instance.primary_executable(self.socket))
         self.assertIsNone(single_instance.PosixLock(self.lock).holder_executable())
         self.hold(listen=True)
@@ -361,7 +361,7 @@ class StartingNotification(unittest.TestCase):
     """#138 inside the AppImage: the claim runs before main.py cleans the environment."""
 
     def spawned(self, frozen):
-        from whisperwriter import early_notice
+        from whispernib import early_notice
         popen = mock.Mock()
         patches = [mock.patch.dict(os.environ, {
             'LD_LIBRARY_PATH': BUNDLE + ':/opt/lib', 'LD_LIBRARY_PATH_ORIG': '/opt/lib',
@@ -397,7 +397,7 @@ class WaylandNotice(unittest.TestCase):
         return {'XDG_CONFIG_HOME': self.home, 'APPDATA': self.home, **session}
 
     def test_only_in_a_wayland_session(self):
-        from whisperwriter import wayland_notice
+        from whispernib import wayland_notice
         for session, expected in (
                 ({'XDG_SESSION_TYPE': 'wayland', 'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}, True),
                 ({'WAYLAND_DISPLAY': 'wayland-1'}, True),
@@ -407,7 +407,7 @@ class WaylandNotice(unittest.TestCase):
             self.assertIs(wayland_notice.pending(self.environ(**session)), expected, session)
 
     def test_once(self):
-        from whisperwriter import model_notice, wayland_notice
+        from whispernib import model_notice, wayland_notice
         environ = self.environ(XDG_SESSION_TYPE='wayland')
         model_notice.dismiss('r4', environ)
         wayland_notice.dismiss(environ)
@@ -416,7 +416,7 @@ class WaylandNotice(unittest.TestCase):
 
     def test_shown_by_the_appimage_only_and_not_twice(self):
         from types import SimpleNamespace
-        from whisperwriter import main, wayland_notice
+        from whispernib import main, wayland_notice
         shown = []
         with mock.patch.dict(os.environ, self.environ(XDG_SESSION_TYPE='wayland')), \
                 mock.patch.object(wayland_notice, 'modal', lambda: SimpleNamespace(
@@ -431,7 +431,7 @@ class WaylandNotice(unittest.TestCase):
     def test_the_whole_text_is_visible_in_both_languages(self):
         from PySide6.QtWidgets import QApplication, QLabel
         app = QApplication.instance() or QApplication([])
-        from whisperwriter import i18n, wayland_notice
+        from whispernib import i18n, wayland_notice
         from theme_support import apply_theme_fresh
         apply_theme_fresh(app)
         self.addCleanup(i18n.apply, 'en', app)

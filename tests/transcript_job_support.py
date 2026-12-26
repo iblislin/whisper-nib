@@ -88,7 +88,7 @@ class FakeTranscribe:
     call index). `calls` holds (audio length, model, context) per call."""
 
     def __init__(self, answer=None):
-        from whisperwriter.transcription import TimedText
+        from whispernib.transcription import TimedText
         self._timed = TimedText
         self.answer = answer
         self.calls = []
@@ -184,7 +184,7 @@ class ScriptedSegmenter:
     PAUSE = SAMPLE_RATE // 2
 
     def __init__(self, sentences, start_at=0):
-        from whisperwriter.transcripts.segmenter import Span
+        from whispernib.transcripts.segmenter import Span
         self._left = [Span(round(a * SAMPLE_RATE), round(b * SAMPLE_RATE)) for a, b in sentences]
         self._left = [span for span in self._left if span.end > start_at]
         self.position = 0

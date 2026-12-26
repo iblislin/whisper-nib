@@ -31,7 +31,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.input import Input  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.stat_input import StatInput  # noqa: E402
+from whispernib.ui.widgets.stat_input import StatInput  # noqa: E402
 
 
 def _delete_now(widget):
@@ -107,7 +107,7 @@ class ReviewFocus(unittest.TestCase):
                 font.setPixelSize({em})
                 app.setFont(font)
                 from PySide6.QtGui import QIcon
-                from whisperwriter.ui.widgets.stat_input import StatInput
+                from whispernib.ui.widgets.stat_input import StatInput
                 s = StatInput('min', QIcon())
                 print(s.sizeHint().width(), s.sizeHint().height(), s.number_floor(40))
             ''')

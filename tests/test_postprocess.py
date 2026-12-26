@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Tests for src/whisperwriter/postprocess.py: the content steps of the post-processing pipeline,
+Tests for src/whispernib/postprocess.py: the content steps of the post-processing pipeline,
 shared by the app and by a server that post-processes for its clients (#19).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_postprocess
@@ -9,7 +9,7 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest te
 The module must stay importable on its own: no Qt, no ConfigManager, no pydantic. The
 behaviour of the passes themselves is pinned by tests/test_replacements_dsl.py,
 tests/test_exclamation_context.py, tests/test_opencc_cache.py and the transcription spec
-tests, which call them through whisperwriter.transcription (the names are re-exported).
+tests, which call them through whispernib.transcription (the names are re-exported).
 """
 import os
 import sys
@@ -28,15 +28,15 @@ SRC = os.path.join(REPO, 'src')
 sys.path.insert(0, SRC)
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import postprocess  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import postprocess  # noqa: E402
+from whispernib import transcription  # noqa: E402
 
 with open(os.path.join(REPO, 'tests', 'replacements_dsl_cases.json'), encoding='utf-8') as f:
     CASES = json.load(f)
 
 
-BUILTIN_KEEP_FILE = os.path.join(SRC, 'whisperwriter', 'opencc_builtin_keep.json')
+BUILTIN_KEEP_FILE = os.path.join(SRC, 'whispernib', 'opencc_builtin_keep.json')
 with open(os.path.join(REPO, 'tests', 'postprocess_rules_cases.json'), encoding='utf-8') as f:
     RULES_CASES = json.load(f)
 
@@ -155,9 +155,9 @@ class BuiltinOpenccKeep(unittest.TestCase):
                 return f.read()
         self.assertIn("'opencc_builtin_keep.json'", read('packaging', 'windows', 'whisperwriter.spec'))
         gateway = os.path.join('deploy', 'images', 'gateway')
-        self.assertIn('src/whisperwriter/opencc_builtin_keep.json',
+        self.assertIn('src/whispernib/opencc_builtin_keep.json',
                       read(gateway, 'Dockerfile').replace('\\\n', ' '))
-        self.assertIn('!src/whisperwriter/opencc_builtin_keep.json',
+        self.assertIn('!src/whispernib/opencc_builtin_keep.json',
                       read(gateway, 'Dockerfile.dockerignore'))
 
     def test_the_builtin_list_is_not_part_of_the_stored_settings(self):
@@ -303,9 +303,9 @@ class Isolation(unittest.TestCase):
         probe = (
             'import sys\n'
             f'sys.path.insert(0, {SRC!r})\n'
-            'import whisperwriter.postprocess\n'
-            "banned = ('PySide6', 'pydantic', 'whisperwriter.utils',\n"
-            "          'whisperwriter.config_models', 'whisperwriter.i18n')\n"
+            'import whispernib.postprocess\n'
+            "banned = ('PySide6', 'pydantic', 'whispernib.utils',\n"
+            "          'whispernib.config_models', 'whispernib.i18n')\n"
             'print(sorted(m for m in sys.modules if m in banned or m.startswith(banned)))\n')
         done = subprocess.run([sys.executable, '-c', probe], capture_output=True, text=True,
                               timeout=60, check=True, env={**os.environ, 'PYTHONPATH': ''})

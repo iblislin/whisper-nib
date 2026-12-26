@@ -4,7 +4,7 @@
 rc.5 item 22, the packaging side: the app-only MSI next to the full q8_0 one.
 
 - ci.py stages the app-only package (no ggml model, VAD and variant.txt 'app' stay) and the full
-  one as before; its file names come from src/whisperwriter/models.py;
+  one as before; its file names come from src/whispernib/models.py;
 - `fetch-models` asks the models release for exactly the files the constant names, and verifies;
 - the no-model selftest report is judged by `check_no_model_report`, the model-present one by
   `check_selftest_report(model_source=...)`;
@@ -50,7 +50,7 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
-from whisperwriter import models  # noqa: E402
+from whispernib import models  # noqa: E402
 
 # #78: the full MSI bundles the NEWEST round of the model (r7.1, #177); r6, r4 and r3.2 are still
 # listed in the app but no package carries them, so the files CI fetches and installs are r7.1's
@@ -134,13 +134,13 @@ class Staging(unittest.TestCase):
 
     def test_the_package_layout_matches_what_the_app_reads(self):
         # variant.txt is what updater.installed_variant and selftest read
-        from whisperwriter import updater
+        from whispernib import updater
         out = self.stage('app')
         self.assertEqual(updater.installed_variant(out), 'app')
 
 
 class FetchModels(unittest.TestCase):
-    """The models release, its tag and its file names are src/whisperwriter/models.py's, nobody else's."""
+    """The models release, its tag and its file names are src/whispernib/models.py's, nobody else's."""
 
     def setUp(self):
         from unittest import mock
@@ -800,7 +800,7 @@ class Workflow(unittest.TestCase):
                         self.index('Install the full MSI over the app-only one'))
 
     def test_the_full_msis_are_built_with_the_name_their_model_gets_in_the_models_folder(self):
-        # the file name comes from src/whisperwriter/models.py through ci.py, never spelled in the workflow
+        # the file name comes from src/whispernib/models.py through ci.py, never spelled in the workflow
         for prefix, variant in (('Build the q8_0 MSI', 'q8_0'), ('Stage and build the f16 MSI', 'f16')):
             run = self.run_of(prefix)
             with self.subTest(step=prefix):
@@ -858,7 +858,7 @@ class Workflow(unittest.TestCase):
         self.assertIn('--model "models/$model"', run)
 
     def test_no_model_file_name_is_spelled_out_in_the_yaml(self):
-        # #42 (design note A7): every model file name comes from ci.py / src/whisperwriter/models.py
+        # #42 (design note A7): every model file name comes from ci.py / src/whispernib/models.py
         for name in [a.file for a in models.MODEL_ASSETS] + [models.BUNDLED_FILE] + \
                 [a.file for a in models.ADAPTER_ASSETS] + ci.legacy_model_names():
             self.assertNotIn(name, self.text)
@@ -1053,13 +1053,13 @@ class Wix(unittest.TestCase):
 class Spec(unittest.TestCase):
     def test_the_models_module_is_in_the_bundle(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
-            self.assertIn("'whisperwriter.models'", f.read())
+            self.assertIn("'whispernib.models'", f.read())
 
     def test_the_update_controller_and_models_import_in_a_bare_interpreter(self):
         # ci.py imports models before Qt exists: it must need nothing but the standard library
         import subprocess
-        code = ("import sys; sys.path.insert(0, 'src'); from whisperwriter import models; "
-                "sys.exit(0 if not any(m.startswith(('PySide6', 'whisperwriter.i18n')) for m in sys.modules) else 1)")
+        code = ("import sys; sys.path.insert(0, 'src'); from whispernib import models; "
+                "sys.exit(0 if not any(m.startswith(('PySide6', 'whispernib.i18n')) for m in sys.modules) else 1)")
         r = subprocess.run([sys.executable, '-I', '-c', code], cwd=REPO, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 

@@ -30,12 +30,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import test_capture_label as small  # noqa: E402
 from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
-from whisperwriter import correction_paste, error_log, main, server_version  # noqa: E402
-from whisperwriter.i18n import translate  # noqa: E402
-from whisperwriter.ui import rec_indicator, tokens  # noqa: E402
-from whisperwriter.ui.label_place import PLACES  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib import correction_paste, error_log, main, server_version  # noqa: E402
+from whispernib.i18n import translate  # noqa: E402
+from whispernib.ui import rec_indicator, tokens  # noqa: E402
+from whispernib.ui.label_place import PLACES  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAID = '今天天氣很好我們一起去公園散步。'
@@ -95,7 +95,7 @@ class Case(small.Case):
         self.assertEqual(self.message.shape(), self.whole(), 'and none of it is cut out')
 
     def whole(self):
-        from whisperwriter.ui.joined_shape import rounded_region
+        from whispernib.ui.joined_shape import rounded_region
         return rounded_region(self.message.rect(), self.message.corner_radius())
 
 
@@ -381,7 +381,7 @@ class TheWindow(Case):
                 'from PySide6.QtCore import QTimer\n'
                 'from PySide6.QtWidgets import QApplication\n'
                 'app = QApplication([])\n'
-                'from whisperwriter.ui.rec_indicator import RecIndicator\n'
+                'from whispernib.ui.rec_indicator import RecIndicator\n'
                 'label = RecIndicator()\n'
                 'label.show_notice("a", "#21BA45", 40)\n'
                 'label.updateStatus("recording")\n'
@@ -537,7 +537,7 @@ class TheRule(unittest.TestCase):
     def beside(self, room, place='top', above=False, taken=None, size=None):
         from collections import namedtuple
 
-        from whisperwriter.ui.label_place import beside
+        from whispernib.ui.label_place import beside
         size = size or self.SIZE
         found, corner = beside(
             self.AREA, 10, PLACES[place], room, room.center(), above,
@@ -566,7 +566,7 @@ class TheRule(unittest.TestCase):
 
 class BothUseIt(Case):
     def test_the_same_part(self):
-        from whisperwriter.ui import capture_label, message_label
+        from whispernib.ui import capture_label, message_label
         with mock.patch.object(capture_label, 'beside', wraps=capture_label.beside) as first, \
                 mock.patch.object(message_label, 'beside', wraps=message_label.beside) as second:
             self.recording.begin()

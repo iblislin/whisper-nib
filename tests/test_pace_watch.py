@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The line in the log when a movement was not smooth (#407, src/whisperwriter/pace_watch.py).
+The line in the log when a movement was not smooth (#407, src/whispernib/pace_watch.py).
 
 The clocks are the test's: the time of a paint is what it says, never how long this computer took. One
 test runs a real bar in a real event loop, and says nothing about the times it got.
@@ -29,8 +29,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from frame_time import on_screen  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import app_logging, main, pace_watch  # noqa: E402
-from whisperwriter.ui.widgets.live_animation import live_animation  # noqa: E402
+from whispernib import app_logging, main, pace_watch  # noqa: E402
+from whispernib.ui.widgets.live_animation import live_animation  # noqa: E402
 
 
 class Lines(logging.Handler):
@@ -182,7 +182,7 @@ class Following(Case):
 class InTheProgram(unittest.TestCase):
     def test_the_update_bar_is_followed_from_its_start_to_its_end(self):
         """A real bar in the real event loop."""
-        from whisperwriter.ui.update_steps import UpdateSteps
+        from whispernib.ui.update_steps import UpdateSteps
         watch = pace_watch.PaceWatch()
         judged = []
         watch.judge = lambda name, gaps, *rest: judged.append((name, sum(gaps)))

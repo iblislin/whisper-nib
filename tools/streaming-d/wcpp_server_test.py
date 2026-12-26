@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 import tiny_model  # noqa: E402
 from wcpp_server import FIELDS, SAMPLE_RATE, Server, multipart, read_audio, tokens_of, wav_bytes  # noqa: E402
 
-from whisperwriter import whispercpp_tokens  # noqa: E402
+from whispernib import whispercpp_tokens  # noqa: E402
 
 # the texts of the "tokens" case with the ids of the model's tokenizer, and that tokenizer
 TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')

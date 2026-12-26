@@ -34,7 +34,7 @@ class T3TitlesInTheWindow(unittest.TestCase):
         self.assertEqual(w.settings['model_options.api.base_url'].field.label_text(), 'API 網址')
         self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD 過濾')
         self.assertEqual(w.settings['model_options.whispercpp.device'].field.label_text(), '運算裝置')
-        from whisperwriter.i18n import uninstall
+        from whispernib.i18n import uninstall
         from i18n_support import use_language
         uninstall()
         self.addCleanup(use_language, 'zh_TW')
@@ -51,10 +51,10 @@ class S1NoSampleRate(unittest.TestCase):
         self.assertNotIn('recording_options.sample_rate', w.settings)
 
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
 
 
 def env_window(testcase, environment, **overrides):
@@ -66,7 +66,7 @@ def env_window(testcase, environment, **overrides):
 
 def tab_visible(w, title):
     """`title` is the tab's English source title (shown translated, rc.4 wave F)."""
-    from whisperwriter.i18n import translate
+    from whispernib.i18n import translate
     titles = [w.tabs.tabText(i) for i in range(w.tabs.count())]
     return w.tabs.isTabVisible(titles.index(translate('config:tabs', title)))
 
@@ -120,8 +120,8 @@ class F3F4F5Folders(unittest.TestCase):
     def test_every_path_setting_is_a_path_field_that_cannot_be_typed_in(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
-        from whisperwriter.ui.widgets.path_field import PathField
-        from whisperwriter.ui import settings_widgets
+        from whispernib.ui.widgets.path_field import PathField
+        from whispernib.ui import settings_widgets
         self.assertFalse(hasattr(settings_widgets, 'PathInput'))
         w = env_window(self, WIN)
         paths = [p for p, s in w.settings.items() if s.kind == 'path']
@@ -138,7 +138,7 @@ class F3F4F5Folders(unittest.TestCase):
         self.assertEqual(w.settings['model_options.whispercpp.model_path'].widget.mode, 'file')
 
     def test_null_shows_the_resolved_default(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         from unittest import mock
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop('WHISPER_RECORDINGS_DIR', None)
@@ -172,7 +172,7 @@ class F3F4F5Folders(unittest.TestCase):
 
 class C1C2C5ChipEditors(unittest.TestCase):
     def test_opencc_keep_is_a_three_column_chip_editor(self):      # the hotwords left with #224
-        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whispernib.ui.widgets.chip_editor import ChipEditor
         w = env_window(self, LIN, **{'post_processing.opencc_keep': '文件, 參數'})
         editor = w.settings['post_processing.opencc_keep'].widget
         self.assertIsInstance(editor, ChipEditor)
@@ -181,7 +181,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
         self.assertEqual(w.settings['post_processing.opencc_keep'].value(), ['文件', '參數'])
 
     def test_activation_keys_are_keycap_chips_added_by_recording(self):
-        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whispernib.ui.widgets.chip_editor import ChipEditor
         w = env_window(self, LIN, **{'recording_options.activation_key': 'f13, ctrl+shift+space'})
         hotkeys = w.settings['recording_options.activation_key'].widget
         self.assertIsInstance(hotkeys.editor, ChipEditor)
@@ -194,7 +194,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
 
 class C3KeycapsPerKey(unittest.TestCase):
     def test_friendly_names(self):
-        from whisperwriter.key_capture import chord_labels, key_label
+        from whispernib.key_capture import chord_labels, key_label
         self.assertEqual(chord_labels('ctrl+shift+space', 'linux'), ['Ctrl', 'Shift', 'Space'])
         self.assertEqual(key_label('ctrl_right', 'linux'), '右 Ctrl')
         self.assertEqual(key_label('shift_left', 'linux'), '左 Shift')
@@ -228,7 +228,7 @@ class C3KeycapsPerKey(unittest.TestCase):
 
 class C4UnitFields(unittest.TestCase):
     def test_unit_fields_are_right_labeled_inputs(self):
-        from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput
+        from whispernib.ui.widgets.number_input import DecimalInput, NumberInput
         w = env_window(self, LIN)
         units = {p: s.widget.unit() for p, s in w.settings.items()
                  if isinstance(s.widget, (NumberInput, DecimalInput)) and s.widget.unit()}

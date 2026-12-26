@@ -3,7 +3,7 @@
 """
 rc.5 item 12: continuous recording without gaps.
 
-`ContinuousRecorder` (src/whisperwriter/result_thread.py) keeps ONE input stream open for the whole session,
+`ContinuousRecorder` (src/whispernib/result_thread.py) keeps ONE input stream open for the whole session,
 cuts it into segments at pauses in speech, and hands every segment to a transcription worker
 while the next one is already being recorded. Faked: sounddevice (a feeder thread pushing
 scripted blocks through the stream callback), webrtcvad, transcribe() and the device resolver.
@@ -42,12 +42,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import api_timing, record_delete  # noqa: E402
-from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter import transcription_timing  # noqa: E402
-from whisperwriter.result_thread import ContinuousRecorder  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import api_timing, record_delete  # noqa: E402
+from whispernib import result_thread as rt_mod  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib import transcription_timing  # noqa: E402
+from whispernib.result_thread import ContinuousRecorder  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 FRAME = 480            # 30 ms at 16 kHz
 SILENCE_FRAMES = 3     # silence_duration 100 ms: the 4th silent frame ends a segment
@@ -787,7 +787,7 @@ class G_The_setting(unittest.TestCase):
     def test_it_is_a_bool_that_defaults_to_on(self):
         # rc.5 (user, 2026-12-06): on by default, so continuous mode reads like one take
         # recorded with press_to_toggle / hold_to_record.
-        from whisperwriter import config_models
+        from whispernib import config_models
         info = config_models.RecordingOptions.model_fields['use_previous_context']
         self.assertIs(info.annotation, bool)
         self.assertIs(info.default, True)
@@ -795,7 +795,7 @@ class G_The_setting(unittest.TestCase):
         self.assertIn('repeat', info.description)
 
     def test_it_applies_only_in_continuous_mode(self):
-        from whisperwriter import config_models
+        from whispernib import config_models
         defaults = {'recording_options': {'recording_mode': 'continuous'}}
         self.assertTrue(config_models.applicability(self.PATH, defaults).applies)
         for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
@@ -807,7 +807,7 @@ class G_The_setting(unittest.TestCase):
 
     def test_zh_tw_translation_exists_for_title_and_tooltip(self):
         import xml.etree.ElementTree as ET
-        tree = ET.parse(os.path.join(REPO, 'translations', 'whisperwriter_zh_TW.ts'))
+        tree = ET.parse(os.path.join(REPO, 'translations', 'whispernib_zh_TW.ts'))
         context = next(c for c in tree.getroot().iter('context')
                        if c.findtext('name') == 'config:recording_options.use_previous_context')
         by_source = {m.findtext('source'): m.find('translation') for m in context.iter('message')}
@@ -822,7 +822,7 @@ class G_The_setting(unittest.TestCase):
 # transcription.py: the context reaches the engines
 # --------------------------------------------------------------------------------------------
 
-from whisperwriter import transcription as tr  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
 
 
 class H_Context_in_the_prompt(unittest.TestCase):
@@ -880,7 +880,7 @@ class I_Context_per_engine(EngineCase):
             self.assertEqual(record['prompt'], '提示')
 
     def test_whispercpp_gets_it_after_the_hotwords_and_the_options_return_afterwards(self):
-        from whisperwriter import whispercpp_backend as wcpp
+        from whispernib import whispercpp_backend as wcpp
         mo = self.cm.config['model_options']
         mo['local']['backend'] = 'whispercpp'
         mo['whispercpp'].update(server_path='/opt/whisper-server', model_path='/m/q8.bin')
@@ -912,8 +912,8 @@ class I_Context_per_engine(EngineCase):
 # main.py: which thread class, and what the key does
 # --------------------------------------------------------------------------------------------
 
-from whisperwriter import main  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
 
 
 class K_Every_segment_reports_its_own_timing(Base):

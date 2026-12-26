@@ -34,9 +34,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from tests.contract.openapi_contract import load_spec, validate_request  # noqa: E402
-from whisperwriter import server_version  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import server_version  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 PATH = '/v1/audio/transcriptions'
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7   # 0.2 s of int16 samples

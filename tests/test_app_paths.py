@@ -22,8 +22,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import app_paths  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 class Resolution(unittest.TestCase):
@@ -295,7 +295,7 @@ class FolderRule(unittest.TestCase):
     def test_the_single_instance_names_do_not_follow_the_folder_rule(self):
         """A15 (#44, Q10): the lock, the socket and the mutex / pipe name are how a new program
         finds a running old one, so they never move, whichever folder the rule picked."""
-        from whisperwriter import correction_ipc
+        from whispernib import correction_ipc
         uid, home, tag = 1000, '/home/u', correction_ipc.host_tag('machine-1')
         want_base = f'/home/u/.config/WhisperWriter/whisperwriter-{uid}-{tag}'
         env = {'APPDATA': self.base}

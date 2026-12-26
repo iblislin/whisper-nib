@@ -33,7 +33,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import reference_bezier  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.ui import motion, tokens  # noqa: E402
+from whispernib.ui import motion, tokens  # noqa: E402
 
 MS = tokens.SCROLL_GLIDE_MS
 

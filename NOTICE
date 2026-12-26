@@ -42,11 +42,11 @@ upstream notices are kept in the font's name table, and assets/fonts/OFL.txt (th
 and copyright notices, plus one line for the renaming) travels with it, also in the Windows
 installer's THIRD_PARTY_NOTICES.txt. tools/subset_label_font.py makes it from the Light font.
 
-OpenCC tables. src/whisperwriter/opencc_tables.json is made by tools/opencc_tables.py from the
+OpenCC tables. src/whispernib/opencc_tables.json is made by tools/opencc_tables.py from the
 dictionaries of OpenCC (Apache-2.0, https://github.com/BYVoid/OpenCC): two sets of characters and
 the entries that write for Taiwan, in another file format.
 
-Pronunciation dictionary. src/whisperwriter/lexicon-1.bin is made by tools/build_lexicon.py from
+Pronunciation dictionary. src/whispernib/lexicon-1.bin is made by tools/build_lexicon.py from
 CC-CEDICT of 2026-12-21 ((c) its contributors, published by MDBG, https://cc-cedict.org), with
 word frequencies counted in Chinese Wikipedia (dump of 2026-12-01, (c) its contributors,
 https://zh.wikipedia.org) and in sentences of Common Voice zh-TW (CC0 1.0). It is a data file of

@@ -26,9 +26,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from test_api_watch import HEALTH, OLD_GATEWAY, OURS, SILENCE, WAIT, Server, WatchCase, reply
-from whisperwriter import api_watch, error_log, main, result_thread, server_version
-from whisperwriter import transcription as tr
-from whisperwriter.utils import ConfigManager
+from whispernib import api_watch, error_log, main, result_thread, server_version
+from whispernib import transcription as tr
+from whispernib.utils import ConfigManager
 
 APP = QApplication.instance() or QApplication(sys.argv)
 LIMIT = 1.0                 # the app's own limit for an answer in these tests
@@ -399,8 +399,8 @@ class TheHotkeyTest(unittest.TestCase):
 
     def test_the_notices_name_the_page_and_the_button_as_the_windows_do(self):
         from i18n_support import use_language
-        from whisperwriter.i18n import translate
-        from whisperwriter.ui import app_window, waiting_note
+        from whispernib.i18n import translate
+        from whispernib.ui import app_window, waiting_note
         self.addCleanup(use_language, 'en')
         for language in ('zh_TW', 'en'):
             use_language(language)

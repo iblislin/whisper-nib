@@ -18,7 +18,7 @@ os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Signal  # noqa: E402
 
-from whisperwriter.transcripts import recording_files  # noqa: E402
+from whispernib.transcripts import recording_files  # noqa: E402
 
 app = QCoreApplication([])
 converted = threading.Event()

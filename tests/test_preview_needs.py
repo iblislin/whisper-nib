@@ -39,11 +39,11 @@ import test_whispercpp_preview as twp  # noqa: E402
 from test_whispercpp_preview import (  # noqa: E402
     ADAPTER, F16, OLD_ADAPTER, Q6, Q8, R4_Q8, R6_ADAPTER, R6_Q8, VULKAN)
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import (  # noqa: E402
+from whispernib import (  # noqa: E402
     main, models, result_thread, streaming_partials, transcription, updater)
-from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
-from whisperwriter import whispercpp_preview as wp  # noqa: E402
-from whisperwriter.ui import preview_needs  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_preview as wp  # noqa: E402
+from whispernib.ui import preview_needs  # noqa: E402
 
 R71_TAG = models.ADAPTER_ASSETS[0].tag
 PATH = 'model_options.whispercpp.model_path'
@@ -84,7 +84,7 @@ class TheNeed(twp.Files):
 
     def test_a_fresh_install_of_a_full_package_is_missing_nothing(self):
         # #208: the shipped default model path, and only what each full package brings
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         program = os.path.join(self.tmp.name, 'program')
         packaged = os.path.join(program, 'models')
         os.makedirs(packaged)
@@ -584,7 +584,7 @@ class TheListsRow(MessageCase):
 
     def test_the_one_the_portable_package_brought_is_already_there(self):
         # #208: the full portable zip keeps it in <install>\models, not in the models folder
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         program = tempfile.TemporaryDirectory()
         self.addCleanup(program.cleanup)
         os.makedirs(os.path.join(program.name, 'models'))

@@ -29,12 +29,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter.transcripts import live_session as ls  # noqa: E402
-from whisperwriter.ui import capture_label, motion, tokens  # noqa: E402
-from whisperwriter.ui.label_place import PLACES, Place, spot  # noqa: E402
-from whisperwriter.ui.label_style import STYLES  # noqa: E402
-from whisperwriter.ui.rec_indicator import LABEL_FONT_FAMILY, RecIndicator, plain_label_font  # noqa: E402
-from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whispernib.transcripts import live_session as ls  # noqa: E402
+from whispernib.ui import capture_label, motion, tokens  # noqa: E402
+from whispernib.ui.label_place import PLACES, Place, spot  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
+from whispernib.ui.rec_indicator import LABEL_FONT_FAMILY, RecIndicator, plain_label_font  # noqa: E402
+from whispernib.ui.widgets.colour import qcolor  # noqa: E402
 
 SCREEN = QRect(0, 0, 1920, 1080)
 RIGHT_SCREEN = QRect(1920, 0, 1920, 1080)

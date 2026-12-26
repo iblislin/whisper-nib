@@ -37,27 +37,27 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
+from whispernib import config_models  # noqa: E402
+from whispernib import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
-from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
-from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
-from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
-from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whispernib.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whispernib.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whispernib.ui.widgets.path_field import PathField  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui import settings_widgets  # noqa: E402
-from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
-from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui import settings_widgets  # noqa: E402
+from whispernib.ui.style_cards import StyleCards  # noqa: E402
+from whispernib.ui.place_button import PlaceButton  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
 
 ENVIRONMENTS = {
     'win32': config_models.Environment('win32', frozenset({'updater', 'placed_windows'})),
@@ -132,7 +132,7 @@ def width_of(labels):
 
 def nearest_segment(widget):
     """The innermost mode segment (ui.widgets.attached_segment.AttachedSegment) holding `widget`, or None."""
-    from whisperwriter.ui.widgets.attached_segment import AttachedSegment
+    from whispernib.ui.widgets.attached_segment import AttachedSegment
     parent = widget.parentWidget()
     while parent is not None and not isinstance(parent, AttachedSegment):
         parent = parent.parentWidget()
@@ -382,13 +382,13 @@ class NoHardCodedLiterals(unittest.TestCase):
         'resizeSection', 'setHorizontalSpacing', 'setVerticalSpacing',
     }
     COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
-    FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
-        'whisperwriter/ui/widgets/stat_input.py',
+    FILES = ['whispernib/ui/settings_window.py', 'whispernib/ui/settings_widgets.py'] + [
+        'whispernib/ui/widgets/stat_input.py',
     ] + [
-        'whisperwriter/ui/stylesheet.py', 'whisperwriter/ui/motion.py',
+        'whispernib/ui/stylesheet.py', 'whispernib/ui/motion.py',
     ] + [
-        f'whisperwriter/ui/widgets/{name}'
-        for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'ui', 'widgets')))
+        f'whispernib/ui/widgets/{name}'
+        for name in sorted(os.listdir(os.path.join(SRC, 'whispernib', 'ui', 'widgets')))
         if name.endswith('.py')]
 
     @staticmethod

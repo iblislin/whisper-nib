@@ -28,8 +28,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import win_hotkey as wh  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import win_hotkey as wh  # noqa: E402
 from test_win_hotkey import FakeWinreg  # noqa: E402
 
 WIN = config_models.Environment('win32', frozenset({'updater'}))
@@ -118,7 +118,7 @@ class Controller(unittest.TestCase):
 
 def settings(testcase, environment, c=None, **overrides):
     from test_settings_widgets import patched_config
-    from whisperwriter.ui import settings_window as sw
+    from whispernib.ui import settings_window as sw
     patched_config(testcase, **overrides)
     w = sw.SettingsWindow(environment=environment)
     testcase.addCleanup(w.deleteLater)
@@ -155,7 +155,7 @@ class Panel(unittest.TestCase):
         self.assertTrue(panel.free_button.isHidden())
 
     def test_the_button_confirms_with_a_modal_then_frees_and_re_registers(self):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         c, reg, restart, later = controller()
         panel = settings(self, WIN, c).win_hotkey_panel
         with mock.patch.object(Modal, 'confirm', return_value=False) as ask:
@@ -174,7 +174,7 @@ class Panel(unittest.TestCase):
         self.assertFalse(panel.restore_button.isHidden())   # Q is in DisabledHotkeys now
 
     def test_restore(self):
-        from whisperwriter.ui.widgets.modal import Modal
+        from whispernib.ui.widgets.modal import Modal
         c, reg, restart, later = controller(taken=(), registry=FakeWinreg(value='Q'))
         panel = settings(self, WIN, c).win_hotkey_panel
         self.assertFalse(panel.restore_button.isHidden())
@@ -200,14 +200,14 @@ class Panel(unittest.TestCase):
 
 class TrayAndPopup(unittest.TestCase):
     def test_the_tray_no_longer_has_the_action(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
             source = f.read()
         self.assertIn('create_tray_icon', source)          # control
         self.assertNotIn('enable_win_q_action', source)
         self.assertNotIn("QAction('啟用 Win+Q'", source)
 
     def test_the_popup_table_shows_the_registered_hotkey(self):
-        from whisperwriter.ui import correction_popup as cp
+        from whispernib.ui import correction_popup as cp
         self.addCleanup(cp.set_active_hotkey, None)
         cp.set_active_hotkey('ctrl+alt+q')
         self.assertEqual(cp.popup_hotkey_keys(), ['Ctrl', 'Alt', 'Q'])

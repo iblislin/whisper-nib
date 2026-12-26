@@ -37,7 +37,7 @@ import unittest
 from typing import NamedTuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = 'src/whisperwriter'
+SRC = 'src/whispernib'
 
 HOLDS, EMITS, BOUND_EMIT, PARENTED, DELETE = (
     'holds', 'emits', 'bound-emit', 'parented', 'deleteLater')
@@ -69,7 +69,7 @@ HANDOFFS = {
     'ServerPreviewWorker': Handoff(),           # whisper_stream_wcpp (#208)
     'start_for_take': Handoff(),                # streaming_partials, whisper_stream_wcpp
     'report_async': Handoff(),                  # transcription_timing
-    'Progress': Handoff(None, 'whisperwriter.transcribe_progress'),
+    'Progress': Handoff(None, 'whispernib.transcribe_progress'),
     'LoadProgress': Handoff(),                  # the engine loader and whisper-server's log reader
     'AudioExportJob': Handoff((0, 'work')),
     '_start': Handoff((1,), 'ui/api_account.py'),
@@ -512,8 +512,8 @@ import functools
 import threading
 from PySide6.QtCore import QObject, QRunnable, QThread, Signal
 from PySide6.QtWidgets import QWidget
-from whisperwriter import updater
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whispernib import updater
+from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 '''
 

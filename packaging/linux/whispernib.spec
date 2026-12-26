@@ -30,7 +30,7 @@ WINDOWS_ONLY = ('pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.w
                 'keyring.backends.Windows', 'win32ctypes.pywin32.pywintypes',
                 'win32ctypes.pywin32.win32cred')
 LINUX_ONLY = (
-    'whisperwriter.appimage', 'whisperwriter.pdeathsig',
+    'whispernib.appimage', 'whispernib.pdeathsig',
     'pynput.keyboard._xorg', 'pynput.mouse._xorg', 'pynput._util.xorg',
     # key_listener's Wayland backend and input_simulation import these inside functions
     'evdev', 'Xlib', 'Xlib.display', 'Xlib.keysymdef',
@@ -49,7 +49,7 @@ excludes = [m for m in _shared['excludes'] if m not in ('evdev', 'Xlib')]
 binaries = _shared['binaries'] + [(os.environ['WW_PORTAUDIO'], '.')]
 
 a = Analysis(
-    [os.path.join(SRC, 'whisperwriter', 'main.py')],
+    [os.path.join(SRC, 'whispernib', 'main.py')],
     pathex=[SRC],
     binaries=binaries,
     datas=_shared['datas'],

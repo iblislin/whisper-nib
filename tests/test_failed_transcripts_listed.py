@@ -29,9 +29,9 @@ import test_error_wiring as wiring  # noqa: E402
 import test_live_session as live  # noqa: E402
 import test_transcript_queue as tq  # noqa: E402
 import transcript_job_support as support  # noqa: E402
-from whisperwriter import error_log  # noqa: E402
-from whisperwriter.transcripts import failure, live_session, recording_files  # noqa: E402
-from whisperwriter.ui import error_list, failure_words, recent_errors  # noqa: E402
+from whispernib import error_log  # noqa: E402
+from whispernib.transcripts import failure, live_session, recording_files  # noqa: E402
+from whispernib.ui import error_list, failure_words, recent_errors  # noqa: E402
 
 RATE = support.SAMPLE_RATE
 

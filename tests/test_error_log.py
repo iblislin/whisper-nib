@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from whisperwriter import error_log, simulate  # noqa: E402
+from whispernib import error_log, simulate  # noqa: E402
 
 REAL_OOM = 'CUDA failed with error out of memory'
 REAL_ORDINAL = 'parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal'

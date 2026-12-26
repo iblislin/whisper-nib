@@ -31,7 +31,7 @@ import traceback
 import unittest
 
 REAL_LIMIT_S = 60       # far above what a test needs to answer; the runner ends a shard after 300 s
-MODAL_MODULE = 'whisperwriter.ui.widgets.modal'
+MODAL_MODULE = 'whispernib.ui.widgets.modal'
 QT_MODULE = 'PySide6.QtWidgets'
 FILE_DIALOGS = {'getOpenFileName': ('', ''), 'getOpenFileNames': ([], ''),
                 'getSaveFileName': ('', ''), 'getExistingDirectory': ''}

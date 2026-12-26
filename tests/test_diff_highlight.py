@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit  # noqa: E402
+from whispernib.ui.widgets.diff_highlight import DiffPlainTextEdit  # noqa: E402
 
 RED = QColor('#FF0000')
 TEXT = '今天天氣很好我要吃蘋果然後去公園玩'

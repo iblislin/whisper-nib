@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from PySide6.QtCore import QPoint, QRect, QSize  # noqa: E402
 
-from whisperwriter.ui import label_place  # noqa: E402
+from whispernib.ui import label_place  # noqa: E402
 
 FIXED = ('top', 'bottom', 'left', 'right')
 MARGIN = 9
@@ -263,7 +263,7 @@ class OnlyOneFormula(unittest.TestCase):
     def test_nobody_else_computes_a_place(self):
         found = []
         for name in SOURCES:
-            path = os.path.join(REPO, 'src', 'whisperwriter', 'ui', name)
+            path = os.path.join(REPO, 'src', 'whispernib', 'ui', name)
             with open(path, encoding='utf-8') as f:
                 found += [(name, number, line.strip()) for number, line in enumerate(f, 1)
                           if BY_HAND.search(line)]

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Measure the post-processing of the live preview (#238, src/whisperwriter/preview_text.py).
+Measure the post-processing of the live preview (#238, src/whispernib/preview_text.py).
 
     python tools/preview_text_bench.py stability   # synthetic takes: does settled text ever change?
     python tools/preview_text_bench.py replay      # tests/fixtures/preview_emits in the real box
@@ -29,8 +29,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import postprocess, transcription  # noqa: E402
-from whisperwriter.preview_text import PreviewText  # noqa: E402
+from whispernib import postprocess, transcription  # noqa: E402
+from whispernib.preview_text import PreviewText  # noqa: E402
 
 OPTIONS = {
     'opencc_config': 's2twp', 'opencc_keep': ['控制台', '台中'], 'numerals_to_digits': True,
@@ -76,7 +76,7 @@ WAYS = {'raw': raw_shown, 'naive': naive_shown, 'new': new_shown}
 def sentences():
     import json
     found = []
-    script = os.path.join(REPO, 'src', 'whisperwriter', 'evalset', 'read_script.txt')
+    script = os.path.join(REPO, 'src', 'whispernib', 'evalset', 'read_script.txt')
     with open(script, encoding='utf-8') as f:
         found += [line.strip() for line in f if line.strip() and not line.startswith('#')]
     for path in glob.glob(os.path.join(REPO, 'tests', 'fixtures', 'preview_emits', '*.json')):

@@ -14,7 +14,7 @@ from unittest import mock
 
 def reference_label_size():
     """Every label shown by the calling module has a factor of 1, until the module is done."""
-    from whisperwriter.ui import rec_indicator
+    from whispernib.ui import rec_indicator
     patcher = mock.patch.object(rec_indicator, 'label_scale', lambda _geometry: 1.0)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)

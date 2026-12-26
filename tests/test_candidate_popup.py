@@ -35,14 +35,14 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import homophone_candidates as hc  # noqa: E402
-from whisperwriter import learned_corrections  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
-from whisperwriter.terms import Term, TermSource  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
-from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
-from whisperwriter.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import learned_corrections  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.terms import Term, TermSource  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whispernib.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
+from whispernib.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_correction_popup import FakeStream, read_jsonl, write_wav  # noqa: E402

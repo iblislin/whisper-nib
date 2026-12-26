@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #67: the server setup skill (`server/skill/whisper-server-setup/`) saved as a zip from the app,
-without network access (src/whisperwriter/skill_export.py, the pure half; the button is
+without network access (src/whispernib/skill_export.py, the pure half; the button is
 tests/test_settings_skill_download.py).
 
 What is pinned here: the zip holds exactly the skill folder's files under one top folder
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
-from whisperwriter import app_paths, selftest, skill_export  # noqa: E402
+from whispernib import app_paths, selftest, skill_export  # noqa: E402
 
 TOP = 'whisper-server-setup'
 REPO_SKILL = os.path.join(REPO, 'server', 'skill', TOP)
@@ -253,7 +253,7 @@ class FromACrlfCheckout(unittest.TestCase):
             self.assertNotIn(b'\r', data, name)
 
     def test_the_rule_is_one_for_the_zip_and_the_install(self):
-        from whisperwriter import skill_install
+        from whispernib import skill_install
         skill_export.write_zip(self.zip_lf, '0.3.1')
         dest = os.path.join(self.tmp.name, 'installed')
         skill_install.install('0.3.1', dest, root=self.crlf)
@@ -324,10 +324,10 @@ class TheVersion(unittest.TestCase):
         self.assertEqual(skill_export.default_name(None), 'whisper-server-setup-dev.zip')
 
     def test_the_apps_version_comes_from_the_build_info(self):
-        with mock.patch('whisperwriter.app_info.current_build',
+        with mock.patch('whispernib.app_info.current_build',
                         return_value={'version': 'win-v0.3.0-rc.11'}):
             self.assertEqual(skill_export.app_version(), '0.3.0-rc.11')
-        with mock.patch('whisperwriter.app_info.current_build', side_effect=OSError('no git')):
+        with mock.patch('whispernib.app_info.current_build', side_effect=OSError('no git')):
             self.assertIsNone(skill_export.app_version())
 
 

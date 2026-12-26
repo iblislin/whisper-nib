@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/whisperwriter/key_listener.py (clean-room rewrite, issue #2).
+Characterization tests for src/whispernib/key_listener.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/key_listener.md through the public
 interface. No real input device is read:
@@ -36,12 +36,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import key_listener as kl  # noqa: E402
-from whisperwriter.key_listener import (  # noqa: E402
+from whispernib import key_listener as kl  # noqa: E402
+from whispernib.key_listener import (  # noqa: E402
     GENERIC_MODIFIERS, AnyKeyChord, InputBackend, InputEvent, KeyChord, KeyCode, KeyListener,
     parse_key_names,
 )
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 K = KeyCode
 PRESS, RELEASE = InputEvent.KEY_PRESS, InputEvent.KEY_RELEASE
@@ -159,7 +159,7 @@ class DataModelSpec(unittest.TestCase):
     def test_importing_the_module_does_not_import_backends(self):
         # A fresh interpreter: importing key_listener must not pull in evdev or pynput.
         import subprocess
-        code = ('import sys; sys.path.insert(0, %r); from whisperwriter import key_listener; '
+        code = ('import sys; sys.path.insert(0, %r); from whispernib import key_listener; '
                 'print("evdev" in sys.modules, "pynput" in sys.modules)') % os.path.join(REPO, 'src')
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.stdout.split(), ['False', 'False'], out.stderr)
@@ -1082,7 +1082,7 @@ class PynputWindowsVkFallbackSpec(unittest.TestCase):
         self.assertEqual(state, [False, True, False])
 
     def test_capture_of_ctrl_slash_round_trips_to_the_config_string(self):
-        from whisperwriter.key_capture import ChordRecorder, chord_name
+        from whispernib.key_capture import ChordRecorder, chord_name
         recorder = ChordRecorder()
         self.backend.on_input_event = lambda ev: (recorder.press(ev[0]) if ev[1] == PRESS
                                                   else recorder.release(ev[0]))

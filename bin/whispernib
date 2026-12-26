@@ -26,7 +26,7 @@ fi
 # running program, without the rest of this file and without Qt.
 if [ "${1:-}" = --record ]; then
     shift
-    exec "$VENV/bin/python" -I "$REPO/src/whisperwriter/record_command.py" "$@"
+    exec "$VENV/bin/python" -I "$REPO/src/whispernib/record_command.py" "$@"
 fi
 
 # File pickers (import/export, 「瀏覽」) are meant to be the desktop's own dialog. Without a
@@ -72,9 +72,9 @@ if [ "${QT_IM_MODULE:-}" = fcitx ]; then
     export PATH
 fi
 
-# The program is the package src/whisperwriter (#18), started as `python -m whisperwriter`
+# The program is the package src/whispernib (#18), started as `python -m whispernib`
 # with src/ on PYTHONPATH. The variable is exported on purpose: a restart from the settings
-# window starts `python -m whisperwriter` again and finds the package through it.
+# window starts `python -m whispernib` again and finds the package through it.
 PYTHONPATH="$REPO/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
 
@@ -82,4 +82,4 @@ export PYTHONPATH
 # removed in #18, started the app through subprocess.run(); a signal sent to such a wrapper
 # kills the wrapper and leaves the app orphaned under init, still holding the GPU and the
 # hotkey.) exec keeps it to one signal-addressable process.
-exec "$VENV/bin/python" -m whisperwriter "$@"
+exec "$VENV/bin/python" -m whispernib "$@"

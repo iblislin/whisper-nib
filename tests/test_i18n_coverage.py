@@ -12,8 +12,8 @@ fail when no longer needed (so the list cannot go stale):
   QT_TRANSLATE_NOOP();
 - B2 Han literals: any string literal holding a Han character outside a translate() /
   QT_TRANSLATE_NOOP() call, a docstring, or a config model's Field(title=, description=)
-  (those are marked for lupdate through src/whisperwriter/i18n_config_strings.py). The zh-TW wording lives in
-  translations/whisperwriter_zh_TW.ts now, so a Han literal left in the code is almost always
+  (those are marked for lupdate through src/whispernib/i18n_config_strings.py). The zh-TW wording lives in
+  translations/whispernib_zh_TW.ts now, so a Han literal left in the code is almost always
   a string that was missed.
 
 Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_i18n_coverage
@@ -31,10 +31,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 sys.path.insert(0, SRC)
 
-from whisperwriter.config_upgrade import SHIPPED_INITIAL_PROMPTS  # noqa: E402
+from whispernib.config_upgrade import SHIPPED_INITIAL_PROMPTS  # noqa: E402
 
 # the application package (#18): what is walked and what paths are relative to
-PACKAGE = os.path.join(SRC, 'whisperwriter')
+PACKAGE = os.path.join(SRC, 'whispernib')
 
 # Whole files left out of both scans.
 SKIPPED_FILES = {
@@ -276,7 +276,7 @@ class B2HanLiterals(unittest.TestCase):
         unexpected = [f for f in han_findings() if (f[0], f[2]) not in ALLOWED_HAN]
         self.assertEqual(unexpected, [],
                          'a zh-TW literal in the code: make it an English source text and put '
-                         'the Chinese into translations/whisperwriter_zh_TW.ts')
+                         'the Chinese into translations/whispernib_zh_TW.ts')
 
     def test_every_allowed_han_literal_is_still_used(self):
         used = {(f[0], f[2]) for f in han_findings()}

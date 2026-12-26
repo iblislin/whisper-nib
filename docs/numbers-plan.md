@@ -37,7 +37,7 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
 
 **Rollout for verdict 2 or 3: a configuration upgrade step, never a blind overwrite.**
 - It is a change of a default's CONTENT, not of the file's shape, but it uses the same
-  versioned chain (`src/whisperwriter/config_upgrade.py`, a new schema version and one new step): the chain
+  versioned chain (`src/whispernib/config_upgrade.py`, a new schema version and one new step): the chain
   is what runs exactly once per file and records that it ran.
 - The step changes `model_options.common.initial_prompt` ONLY when the stored value is,
   character for character (leading/trailing whitespace ignored), one of the prompts this fork
@@ -80,7 +80,7 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
 
 - The maintainer decided eight rules on 2026-12-18 (issue #5, last comment) from an inventory of
   13,132 dictated lines, and chose our own whitelist rules over `cn2an`. They are implemented in
-  `src/whisperwriter/numerals.py`, run by `postprocess.numerals_to_digits` as the setting
+  `src/whispernib/numerals.py`, run by `postprocess.numerals_to_digits` as the setting
   `post_processing.numerals_to_digits` (default on, Text adjustments); the rules as implemented are
   in `docs/rewrite-specs/transcription.md` §5.5.
 - Order, decided by test: after OpenCC (the rules are written in Traditional characters, so

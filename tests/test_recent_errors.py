@@ -31,8 +31,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log, simulate  # noqa: E402
-from whisperwriter.ui import app_window, error_list, recent_errors  # noqa: E402
+from whispernib import error_log, simulate  # noqa: E402
+from whispernib.ui import app_window, error_list, recent_errors  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal  # noqa: E402
 
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
+from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
 
 
 class Owner(QObject):

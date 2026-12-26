@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#274: the reader of packed model files (src/whisperwriter/packed_model.py, docs/packed-models.md).
+#274: the reader of packed model files (src/whispernib/packed_model.py, docs/packed-models.md).
 What it gives out is right or it says that the file is at fault; never another error, more than the
 plain size, a hang, or memory without a limit, whatever the bytes are.
 
@@ -26,8 +26,8 @@ import numpy
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import packed_model  # noqa: E402
-from whisperwriter.packed_model import CHUNK, CHUNK_LIMIT, PREFIX, Head, PackedError, Reader  # noqa: E402
+from whispernib import packed_model  # noqa: E402
+from whispernib.packed_model import CHUNK, CHUNK_LIMIT, PREFIX, Head, PackedError, Reader  # noqa: E402
 
 NAME = 'ggml-test.bin'
 MIB = 1024 * 1024
@@ -375,7 +375,7 @@ class TheModule(unittest.TestCase):
                 self.assertFalse(packed_model.available())
 
     def test_the_import_needs_the_standard_library_only(self):
-        code = ('import sys; sys.path.insert(0, sys.argv[1]); import whisperwriter.packed_model\n'
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); import whispernib.packed_model\n'
                 'print([m for m in ("numpy", "_zstd", "PySide6", "yaml") if m in sys.modules])')
         out = subprocess.run([sys.executable, '-c', code, os.path.join(REPO, 'src')],
                              capture_output=True, text=True, timeout=60)

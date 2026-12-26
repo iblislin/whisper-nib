@@ -25,9 +25,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_whispercpp_tokens import BUNDLED, bundled_vocabulary, write_ggml  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import prompt_budget, whispercpp_tokens  # noqa: E402
-from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import prompt_budget, whispercpp_tokens  # noqa: E402
+from whispernib import transcription as tr  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 AUDIO = np.zeros(1600, dtype=np.int16)
 CAP = 223

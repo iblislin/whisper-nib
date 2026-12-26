@@ -36,10 +36,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import updater  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
 
@@ -138,10 +138,10 @@ class BeforeTheUpgrade(unittest.TestCase):
         return ctl
 
     def run_update(self, ctl):
-        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
-                mock.patch('whisperwriter.updater.launch_installer', side_effect=lambda *a, **k: (
+        with mock.patch('whispernib.updater.installer_present', return_value=True), \
+                mock.patch('whispernib.updater.launch_installer', side_effect=lambda *a, **k: (
                     self.order.append('helper') or SimpleNamespace(pid=1))), \
-                mock.patch('whisperwriter.app_paths.log_dir', return_value=ctl.updates_dir), \
+                mock.patch('whispernib.app_paths.log_dir', return_value=ctl.updates_dir), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
             ctl.confirm()
@@ -194,7 +194,7 @@ class BeforeTheUpgrade(unittest.TestCase):
         patched_config(self)
         host = build_app(self)
         with mock.patch.object(main.app_paths, 'is_frozen', return_value=True), \
-                mock.patch('whisperwriter.updater.from_environment', return_value=(None, 'update token absent')):
+                mock.patch('whispernib.updater.from_environment', return_value=(None, 'update token absent')):
             host.setup_updater()
         self.assertEqual(host.update_controller.before_install, host.preserve_model)
 

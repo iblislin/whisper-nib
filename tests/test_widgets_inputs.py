@@ -37,8 +37,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt import dropdown as fomantic_dropdown  # noqa: E402
 from fomantic_qt import input as fomantic_input  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
-from whisperwriter.ui.widgets.inputs import (  # noqa: E402
+from whispernib.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
+from whispernib.ui.widgets.inputs import (  # noqa: E402
     MAX_MENU_ITEMS, Dropdown, EditableDropdown, TextInput,
 )
 
@@ -638,7 +638,7 @@ class Editable(unittest.TestCase):
         self.assertTrue(d.box.error)
 
     def test_the_words_fomantic_qt_shows_are_translated(self):
-        from whisperwriter import i18n
+        from whispernib import i18n
         self.assertEqual(i18n.translate_in('zh_TW', 'inputs', 'Add '), '新增 ')
         self.assertEqual(i18n.translate_in('zh_TW', 'inputs', 'No results found.'), '找不到符合的項目。')
 
@@ -665,7 +665,7 @@ class TextInputShape(unittest.TestCase):
     def test_the_application_stylesheet_does_not_draw_a_second_box_in_the_editor(self):
         """The stylesheet gives every QLineEdit a border, a background and padding: inside the
         input that was a rounded box in the box (seen in the first picture of #200)."""
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         t = TextInput()                 # nothing typed, no placeholder: no ink but the box's own
         host = shown(self, t, width=400)
         host.window().setStyleSheet(theme.build_stylesheet(17))
@@ -792,7 +792,7 @@ class ReviewFocus(unittest.TestCase):
                 font = app.font()
                 font.setPixelSize({em})
                 app.setFont(font)
-                from whisperwriter.ui.widgets.inputs import Dropdown, TextInput
+                from whispernib.ui.widgets.inputs import Dropdown, TextInput
                 d = Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a')
                 t = TextInput('x')
                 print(d.sizeHint().width(), d.sizeHint().height(), d.minimumSizeHint().width(),

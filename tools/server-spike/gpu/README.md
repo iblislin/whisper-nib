@@ -18,7 +18,7 @@ same client. The results and the recommendation are in
 On the GPU host, `$SPIKE_DIR`:
 
 ```
-code/      this folder's files; code/tools/server_bench.py; code/src/whisperwriter/{__init__,evalset/__init__,evalset/metrics}.py;
+code/      this folder's files; code/tools/server_bench.py; code/src/whispernib/{__init__,evalset/__init__,evalset/metrics}.py;
            server/server.py and server/keyauth.py (the baseline)
 clips/     made by prepare_clips.py
 models/ct2/    the CTranslate2 files of the model round

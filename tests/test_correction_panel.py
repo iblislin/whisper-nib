@@ -33,12 +33,12 @@ from PySide6.QtWidgets import QApplication, QFrame, QScrollArea  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import training_exclusion  # noqa: E402
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whispernib import training_exclusion  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.app_window import CorrectionPage  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
 from test_correction_popup import (  # noqa: E402
@@ -344,12 +344,12 @@ os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtGui import QColor, QFont, QFontInfo
 from PySide6.QtWidgets import QApplication
 app = QApplication(sys.argv[:1])
-from whisperwriter.ui import theme
+from whispernib.ui import theme
 theme.apply_theme(app)
 if sys.argv[2] == 'platform-list-font':
     app.setFont(QFont(app.font().family(), 9), 'QAbstractItemView')
-from whisperwriter.ui import correction_panel as cpn, correction_popup as cp
-from whisperwriter.audio_player import AudioPlayer
+from whispernib.ui import correction_panel as cpn, correction_popup as cp
+from whispernib.audio_player import AudioPlayer
 from test_correction_popup import FakeStream, make_recordings
 tmp = tempfile.mkdtemp()
 os.environ[cpn.RECORDINGS_DIR_ENV] = tmp

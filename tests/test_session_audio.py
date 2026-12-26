@@ -29,9 +29,9 @@ import soundfile as sf
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import audio_clip as ac
-from whisperwriter.transcripts import media
-from whisperwriter.transcripts import session_audio as sa
+from whispernib import audio_clip as ac
+from whispernib.transcripts import media
+from whispernib.transcripts import session_audio as sa
 
 HEADER = 44
 Usage = collections.namedtuple('Usage', 'total used free')

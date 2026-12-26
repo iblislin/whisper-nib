@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-whisperwriter/wayland/portal.py (#49 step 6) against a fake session-bus connection that answers with
+whispernib/wayland/portal.py (#49 step 6) against a fake session-bus connection that answers with
 real jeepney messages: Register that may be missing, properties, requests and their Response, a
 Response that arrives before the call that made it has returned, and errors.
 """
@@ -18,8 +18,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from jeepney import DBusAddress, HeaderFields, new_error, new_method_return, new_signal  # noqa: E402
-from whisperwriter.wayland import portal  # noqa: E402
-from whisperwriter.wayland.portal import Portal, PortalError, Refused  # noqa: E402
+from whispernib.wayland import portal  # noqa: E402
+from whispernib.wayland.portal import Portal, PortalError, Refused  # noqa: E402
 
 REQUEST = 'org.freedesktop.portal.Request'
 

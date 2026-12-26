@@ -38,7 +38,7 @@ if QT_TRANSLATIONS is None:
 default_config = os.environ['WW_DEFAULT_CONFIG']
 if os.path.basename(default_config) != 'default-config.yaml':
     raise SystemExit('WW_DEFAULT_CONFIG must point at a file named default-config.yaml')
-# The version the updater compares against (src/whisperwriter/updater.py), written by ci.py build-info.
+# The version the updater compares against (src/whispernib/updater.py), written by ci.py build-info.
 build_info = os.environ['WW_BUILD_INFO']
 if os.path.basename(build_info) != 'build-info.json':
     raise SystemExit('WW_BUILD_INFO must point at a file named build-info.json')
@@ -50,19 +50,19 @@ if not candidate_model.endswith('.ngram') or not os.path.isfile(candidate_model)
     raise SystemExit('WW_CANDIDATE_MODEL must point at the .ngram file of packaging/linux/pins.env')
 
 datas = [
-    # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/whisperwriter/config_models.py, code)
+    # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/whispernib/config_models.py, code)
     (default_config, '.'),
     (build_info, '.'),
     # the models' recommended settings (0.2.1 #13): model_recommendations.FILE is read next to
-    # the module, which is <bundle>/whisperwriter in a frozen build (#18)
-    (os.path.join(SRC, 'whisperwriter', 'model_recommendations.yaml'), 'whisperwriter'),
+    # the module, which is <bundle>/whispernib in a frozen build (#18)
+    (os.path.join(SRC, 'whispernib', 'model_recommendations.yaml'), 'whispernib'),
     # the words OpenCC mis-converts, read by postprocess.py when it is imported (next to the module)
-    (os.path.join(SRC, 'whisperwriter', 'opencc_builtin_keep.json'), 'whisperwriter'),
+    (os.path.join(SRC, 'whispernib', 'opencc_builtin_keep.json'), 'whispernib'),
     # which characters are Simplified or Traditional only (#303), read by taiwan_script.py likewise
-    (os.path.join(SRC, 'whisperwriter', 'opencc_tables.json'), 'whisperwriter'),
+    (os.path.join(SRC, 'whispernib', 'opencc_tables.json'), 'whispernib'),
     # the pronunciation dictionary of the list of candidates (#373, CC BY-SA 4.0: notices.py has its text)
-    (os.path.join(SRC, 'whisperwriter', 'lexicon-1.bin'), 'whisperwriter'),
-    (candidate_model, 'whisperwriter'),
+    (os.path.join(SRC, 'whispernib', 'lexicon-1.bin'), 'whispernib'),
+    (candidate_model, 'whispernib'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
     (os.path.join(ASSETS, 'chime.wav'), 'assets'),
@@ -73,7 +73,7 @@ datas = [
     # token_table.shipped
     (os.path.join(ASSETS, 'whisper-tokens.bin'), 'assets'),
     (os.path.join(ASSETS, 'whispernib-logo.ico'), 'assets'),
-    # Phosphor Icons (MIT): the SVGs src/whisperwriter/icons.py and the correction popup render at run time,
+    # Phosphor Icons (MIT): the SVGs src/whispernib/icons.py and the correction popup render at run time,
     # plus the licence notice.
     (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
     (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
@@ -92,10 +92,10 @@ datas = [
     # time. The OFL.txt (upstream notice + the renaming's line) must ship with it.
     (os.path.join(ASSETS, 'fonts', 'WhisperNibLabel-Light.ttf'), os.path.join('assets', 'fonts')),
     (os.path.join(ASSETS, 'fonts', 'OFL.txt'), os.path.join('assets', 'fonts')),
-    # The interface translation (rc.4 wave F, src/whisperwriter/i18n.py loads <bundle>/translations): our
+    # The interface translation (rc.4 wave F, src/whispernib/i18n.py loads <bundle>/translations): our
     # catalogues, compiled by tools/update_translations.py --release in the workflow, and Qt's
     # zh_TW catalogue for its standard texts.
-    (os.path.join(TRANSLATIONS, 'whisperwriter_*.qm'), 'translations'),
+    (os.path.join(TRANSLATIONS, 'whispernib_*.qm'), 'translations'),
     (os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm'), 'translations'),
 ]
 # The server setup skill (#67): Settings > API saves it as a zip WITHOUT network access
@@ -118,7 +118,7 @@ for _relative in SKILL_FOLDERS:
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')
-# The config models (src/whisperwriter/config_models.py) run on pydantic, whose validator core is the
+# The config models (src/whispernib/config_models.py) run on pydantic, whose validator core is the
 # compiled pydantic_core extension: collect it whole rather than trust import discovery.
 # The selftest imports it and CI fails the build if it is missing.
 _pc_datas, _pc_binaries, _pc_hidden = collect_all('pydantic_core')
@@ -138,71 +138,71 @@ datas += copy_metadata('keyring')
 
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
-    'whisperwriter.app_paths', 'whisperwriter.selftest', 'whisperwriter.whispercpp_backend',
-    'whisperwriter.win_hotkey', 'whisperwriter.win_job', 'whisperwriter.updater',
+    'whispernib.app_paths', 'whispernib.selftest', 'whispernib.whispercpp_backend',
+    'whispernib.win_hotkey', 'whispernib.win_job', 'whispernib.updater',
     # #130: who uses the install folder's files, and what is queued for the next restart
-    'whisperwriter.install_files',
+    'whispernib.install_files',
     # rc.8 item 7: the --replay debug flag's microphone stand-in (debug_trace imports it lazily)
-    'whisperwriter.replay_input',
+    'whispernib.replay_input',
     # #120: the --trace-cursor flag (main.py imports the trace inside a function); stdlib ctypes only
-    'whisperwriter.cursor_trace',
-    # 0.2.0: HTTPS verified by the OS (src/whisperwriter/tls.py imports truststore inside a function)
-    'whisperwriter.tls', 'truststore',
-    # 0.2.1: one WhisperWriter per user (src/whisperwriter/single_instance.py, used from the __main__ path)
-    'whisperwriter.single_instance',
+    'whispernib.cursor_trace',
+    # 0.2.0: HTTPS verified by the OS (src/whispernib/tls.py imports truststore inside a function)
+    'whispernib.tls', 'truststore',
+    # 0.2.1: one WhisperWriter per user (src/whispernib/single_instance.py, used from the __main__ path)
+    'whispernib.single_instance',
     # 0.2.2 #44: the GPU preferences of the old exe paths (imported in the __main__ path)
-    'whisperwriter.legacy_install',
+    'whispernib.legacy_install',
     # rc.5 item 22: the model folder, resolution and download (imported inside functions)
-    'whisperwriter.models', 'whisperwriter.resumable',
-    'whisperwriter.update_ui', 'whisperwriter.key_capture', 'whisperwriter.sound_devices',
-    'whisperwriter.whisper_languages', 'whisperwriter.config_models',
+    'whispernib.models', 'whispernib.resumable',
+    'whispernib.update_ui', 'whispernib.key_capture', 'whispernib.sound_devices',
+    'whispernib.whisper_languages', 'whispernib.config_models',
     'pydantic', *_pc_hidden,
     # #274: packed model files; zstd (standard library) and its C part are imported inside functions.
     # The selftest packs and unpacks with them and fails without (selftest.add_packed_model).
-    'whisperwriter.packed_model', 'compression.zstd', '_zstd',
+    'whispernib.packed_model', 'compression.zstd', '_zstd',
     # the 「關於」 / 「診斷」 sections of the app window (rc.4 wave E)
-    'whisperwriter.app_info', 'whisperwriter.diagnostics',
+    'whispernib.app_info', 'whispernib.diagnostics',
     # the interface language and translators (rc.4 wave F)
-    'whisperwriter.i18n',
+    'whispernib.i18n',
     # rc.4 wave E: ui.app_window and ui.window_base replace the removed ui.main_window and
     # ui.base_window
-    'whisperwriter.ui.app_window', 'whisperwriter.ui.window_base',
-    'whisperwriter.ui.correction_popup', 'whisperwriter.ui.rec_indicator',
-    'whisperwriter.ui.settings_window', 'whisperwriter.ui.settings_widgets',
-    'whisperwriter.ui.theme',
-    'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
+    'whispernib.ui.app_window', 'whispernib.ui.window_base',
+    'whispernib.ui.correction_popup', 'whispernib.ui.rec_indicator',
+    'whispernib.ui.settings_window', 'whispernib.ui.settings_widgets',
+    'whispernib.ui.theme',
+    'whispernib.ui.widgets.table',      # #205: the app's table over fomantic-qt's
     # #16 A2, #207: the app-owned widgets and helpers
-    'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
-    'whisperwriter.ui.widgets', 'whisperwriter.ui.widgets.colour',
-    'whisperwriter.ui.widgets.fonts', 'whisperwriter.ui.widgets.theme_helpers',
-    'whisperwriter.ui.widgets.scrollbar', 'whisperwriter.ui.widgets.icons',
-    'whisperwriter.ui.widgets.flow_layout', 'whisperwriter.ui.widgets.waveform',
-    'whisperwriter.ui.widgets.list_editor', 'whisperwriter.ui.widgets.chip_editor',
-    'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
-    'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
-    'whisperwriter.ui.widgets.slider',
-    'whisperwriter.ui.widgets.detach', 'whisperwriter.ui.widgets.text_area',
-    'whisperwriter.ui.widgets.number_input', 'whisperwriter.ui.widgets.stat_input',
-    'whisperwriter.ui.widgets.attached_segment',
+    'whispernib.ui.tokens', 'whispernib.ui.stylesheet', 'whispernib.ui.motion',
+    'whispernib.ui.widgets', 'whispernib.ui.widgets.colour',
+    'whispernib.ui.widgets.fonts', 'whispernib.ui.widgets.theme_helpers',
+    'whispernib.ui.widgets.scrollbar', 'whispernib.ui.widgets.icons',
+    'whispernib.ui.widgets.flow_layout', 'whispernib.ui.widgets.waveform',
+    'whispernib.ui.widgets.list_editor', 'whispernib.ui.widgets.chip_editor',
+    'whispernib.ui.widgets.path_field', 'whispernib.ui.widgets.header',
+    'whispernib.ui.widgets.vertical_tabs', 'whispernib.ui.widgets.toggle',
+    'whispernib.ui.widgets.slider',
+    'whispernib.ui.widgets.detach', 'whispernib.ui.widgets.text_area',
+    'whispernib.ui.widgets.number_input', 'whispernib.ui.widgets.stat_input',
+    'whispernib.ui.widgets.attached_segment',
     # #16 F4: the form states of the stylesheet inputs and the row of side-by-side fields
-    'whisperwriter.ui.widgets.form', 'whisperwriter.ui.widgets.form_state',
-    'whisperwriter.ui.widgets.field_row',
+    'whispernib.ui.widgets.form', 'whispernib.ui.widgets.form_state',
+    'whispernib.ui.widgets.field_row',
     # #16 F3: the dropdown and the text input (fomantic-qt's Dropdown and Input)
-    'whisperwriter.ui.widgets.inputs',
+    'whispernib.ui.widgets.inputs',
     # #16 F2: the buttons, the button groups and the loading button over fomantic-qt's Button
-    'whisperwriter.ui.widgets.buttons',
+    'whispernib.ui.widgets.buttons',
     # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
-    'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
+    'whispernib.ui.widgets.modal', 'whispernib.ui.widgets.choice_modal',
     # #16 F5 (#202): the progress bars, the reload overlay's dimmer and loader
-    'whisperwriter.ui.widgets.tiny_progress', 'whisperwriter.ui.widgets.labelled_progress',
-    'whisperwriter.ui.widgets.dimmer', 'whisperwriter.ui.widgets.loader',
-    'whisperwriter.ui.widgets.message',
+    'whispernib.ui.widgets.tiny_progress', 'whispernib.ui.widgets.labelled_progress',
+    'whispernib.ui.widgets.dimmer', 'whispernib.ui.widgets.loader',
+    'whispernib.ui.widgets.message',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
-    'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
+    'whispernib.ui.status_page', 'whispernib.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function
-    'whisperwriter.prompt_budget', 'tokenizers',
+    'whispernib.prompt_budget', 'tokenizers',
     # icons (QtSvg) and the sounddevice wav player for the correction popup
-    'whisperwriter.icons', 'whisperwriter.audio_player', 'PySide6.QtSvg',
+    'whispernib.icons', 'whispernib.audio_player', 'PySide6.QtSvg',
     # pynput picks its backend by platform at run time
     'pynput.keyboard._win32', 'pynput.mouse._win32', 'pynput._util.win32',
     'opencc',
@@ -211,13 +211,13 @@ hiddenimports = [
     # #48: sign-in and the credential store. The app's modules are imported inside functions; the
     # Windows backend of keyring is loaded by entry point, and it reaches the Credential Manager
     # through pywin32-ctypes (win32ctypes), neither of which the analysis sees by itself.
-    'whisperwriter.credentials', 'whisperwriter.app_sign_in', 'whisperwriter.sign_in_loopback',
-    'whisperwriter.key_health', 'whisperwriter.ui.api_account',
+    'whispernib.credentials', 'whispernib.app_sign_in', 'whispernib.sign_in_loopback',
+    'whispernib.key_health', 'whispernib.ui.api_account',
     'keyring.backends.Windows', 'win32ctypes.pywin32.pywintypes', 'win32ctypes.pywin32.win32cred',
     'jaraco.classes', 'jaraco.functools', 'jaraco.context', 'more_itertools',
     # #85: the exact replacement of a correction, imported inside functions while the setting is on
-    'whisperwriter.accessibility.replacer', 'whisperwriter.accessibility.uia',
-    'whisperwriter.accessibility.uia_com', 'comtypes',
+    'whispernib.accessibility.replacer', 'whispernib.accessibility.uia',
+    'whispernib.accessibility.uia_com', 'comtypes',
 ]
 
 excludes = [
@@ -243,12 +243,12 @@ excludes = [
 ]
 
 a = Analysis(
-    # The script is whisperwriter/main.py itself, run as __main__ exactly as main.py was when it
-    # sat at the top of src/ before #18 (sys.argv[0] stays the executable). From source `python -m whisperwriter` runs
-    # the same module as __main__ through whisperwriter/__main__.py; the frozen build does not
-    # go through runpy. main.py imports only the absolute `whisperwriter.*` names, which the
+    # The script is whispernib/main.py itself, run as __main__ exactly as main.py was when it
+    # sat at the top of src/ before #18 (sys.argv[0] stays the executable). From source `python -m whispernib` runs
+    # the same module as __main__ through whispernib/__main__.py; the frozen build does not
+    # go through runpy. main.py imports only the absolute `whispernib.*` names, which the
     # analysis finds through pathex=[SRC].
-    [os.path.join(SRC, 'whisperwriter', 'main.py')],
+    [os.path.join(SRC, 'whispernib', 'main.py')],
     pathex=[SRC],
     binaries=binaries,
     datas=datas,

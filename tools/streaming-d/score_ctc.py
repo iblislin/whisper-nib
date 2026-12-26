@@ -35,7 +35,7 @@ import ctc_common as cc  # noqa: E402
 
 # the shared MER / per-script / term metrics (#176), pure stdlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
-from whisperwriter.evalset import mixed_errors  # noqa: E402
+from whispernib.evalset import mixed_errors  # noqa: E402
 
 
 def q(values, p):

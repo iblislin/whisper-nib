@@ -38,13 +38,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import correction_panel as cpn  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whispernib.ui import correction_panel as cpn  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.audio_player import AudioPlayer  # noqa: E402
 from test_correction_popup import FakeStream, WAV_NAMES, make_recordings  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
 
 SID_A = '20261023-101400-100'      # three segments: WAV_NAMES[5], [6], [7]
 SID_B = '20261023-100900-000'      # two segments: WAV_NAMES[1], [2]

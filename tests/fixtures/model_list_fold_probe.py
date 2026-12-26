@@ -35,9 +35,9 @@ from fomantic_qt import table as fomantic_table  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter import app_paths, i18n, models, prompt_budget, update_ui  # noqa: E402
-from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import app_paths, i18n, models, prompt_budget, update_ui  # noqa: E402
+from whispernib.ui.theme import apply_theme  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
@@ -51,9 +51,9 @@ for patcher in (mock.patch.object(models, 'model_dirs', lambda environ=None: [fo
     patcher.start()
 os.chdir(repo)
 ConfigManager.initialize()
-from whisperwriter.ui import model_list, motion  # noqa: E402
-from whisperwriter.ui.app_window import AppWindow  # noqa: E402
-from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whispernib.ui import model_list, motion  # noqa: E402
+from whispernib.ui.app_window import AppWindow  # noqa: E402
+from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 
 controller = update_ui.ModelController(
     lambda: (None, 'none'), lambda t, m: None, lambda p: None, models_dir=lambda: folder,

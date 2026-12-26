@@ -24,9 +24,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import audio_clip, capture, config_models, result_thread as rt, sound_devices
-from whisperwriter import transcription
-from whisperwriter.utils import ConfigManager
+from whispernib import audio_clip, capture, config_models, result_thread as rt, sound_devices
+from whispernib import transcription
+from whispernib.utils import ConfigManager
 
 APP = QApplication.instance() or QApplication(sys.argv)
 FRAME = 480

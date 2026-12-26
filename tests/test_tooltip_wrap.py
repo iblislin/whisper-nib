@@ -128,7 +128,7 @@ class FitText(unittest.TestCase):
     def setUp(self):
         from test_theme import themed
         themed(self)
-        from whisperwriter.ui.widgets.tooltip_popup import fit_text
+        from whispernib.ui.widgets.tooltip_popup import fit_text
         self.fit = fit_text
 
     def test_a_text_without_a_wide_word_is_returned_as_it_is(self):

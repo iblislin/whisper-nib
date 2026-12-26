@@ -22,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 EXPECT = os.path.join(REPO, 'packaging', 'windows', 'smoke-expect.json')
 SKILL = os.path.join(REPO, 'server', 'skill', 'whisper-server-setup')
 TRAINING_SKILL = os.path.join(REPO, 'tools', 'gpu-train', 'skill', 'whisper-personal-training')  # #68
-DICTIONARY = os.path.join(REPO, 'src', 'whisperwriter', 'lexicon-1.bin')     # #373
+DICTIONARY = os.path.join(REPO, 'src', 'whispernib', 'lexicon-1.bin')     # #373
 PINS = os.path.join(REPO, 'packaging', 'linux', 'pins.env')
 WORD = 'country'        # of whisper.cpp's samples/jfk.wav
 

@@ -76,8 +76,8 @@ def _child(page_name, arm, errors, root, probe):
     accounts = Accounts() if arm == 'kinds' else None
     app = accounts.application() if accounts else QApplication(sys.argv[:1])
     app.setCursorFlashTime(0)
-    from whisperwriter import app_paths, i18n
-    from whisperwriter.ui import app_window, theme
+    from whispernib import app_paths, i18n
+    from whispernib.ui import app_window, theme
     import semantic_gap
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
     theme.apply_theme(app)
@@ -250,8 +250,8 @@ class Accounts:
         import builtins
         import threading
         from fomantic_qt import _box, icon as fomantic_icon
-        from whisperwriter import icons
-        from whisperwriter.ui import (activity_heatmap, app_window, correction_panel, dictionary_page,
+        from whispernib import icons
+        from whispernib.ui import (activity_heatmap, app_window, correction_panel, dictionary_page,
                                       model_list, recent_errors, settings_window, status_page,
                                       transcripts_view)
         gui = threading.get_ident()

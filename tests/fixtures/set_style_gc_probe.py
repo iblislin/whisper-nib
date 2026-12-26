@@ -42,7 +42,7 @@ sys.path.insert(0, os.path.join(repo, 'src'))
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
+from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 FIRST_SHEET = 'QWidget { color: #010203; }'
 

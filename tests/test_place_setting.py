@@ -35,11 +35,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import config_models, config_upgrade, i18n  # noqa: E402
-from whisperwriter.ui import setting_actions, theme  # noqa: E402
-from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
-from whisperwriter.wayland import session as wayland_session  # noqa: E402
+from whispernib import config_models, config_upgrade, i18n  # noqa: E402
+from whispernib.ui import setting_actions, theme  # noqa: E402
+from whispernib.ui.place_button import PlaceButton  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
+from whispernib.wayland import session as wayland_session  # noqa: E402
 from test_settings_conformance import env_window, themed  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 
@@ -82,7 +82,7 @@ class AFile(unittest.TestCase):
     """A whole configuration file read by the program's own loader."""
 
     def load(self, misc):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         folder = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__('shutil').rmtree(folder, ignore_errors=True))
         path = os.path.join(folder, 'config.yaml')
@@ -402,8 +402,8 @@ class Preview(unittest.TestCase):
 
 class Transfer(unittest.TestCase):
     def test_export_and_import_carry_the_three_values(self):
-        from whisperwriter import config_review, config_transfer
-        from whisperwriter.ui import review_dialog
+        from whispernib import config_review, config_transfer
+        from whispernib.ui import review_dialog
         manager = patched_config(self, **{PATH: 'custom', PLACE: {'x': 0.31, 'y': 0.77},
                                           'misc.transcript_box_width': 40})
         data = config_transfer.export_data(manager)
@@ -436,7 +436,7 @@ class WhenTheEnvironmentIsRead(unittest.TestCase):
         self.assertTrue(wayland_session.can_place_windows({}))      # Windows
 
     def test_main_chooses_xwayland_first_and_nothing_reads_the_environment_on_import(self):
-        source = os.path.join(REPO, 'src', 'whisperwriter')
+        source = os.path.join(REPO, 'src', 'whispernib')
         with open(os.path.join(source, 'main.py'), encoding='utf-8') as f:
             tree = ast.parse(f.read())
         block = next(node for node in tree.body if isinstance(node, ast.If)

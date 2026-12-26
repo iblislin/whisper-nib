@@ -100,4 +100,4 @@
 3. `tops=` 在第一份逐字稿完成後有沒有多出一個可見的頂層視窗（大小很小或位置在視窗邊緣的特別可疑）；
 4. `override=` 與 `capture=` 有沒有不是 `-` / `none`。
 
-指令列旗標是 `--trace-cursor`；實作在 `src/whisperwriter/cursor_trace.py`，開關在 `src/whisperwriter/ui/cursor_trace_block.py`，測試在 `tests/test_cursor_trace.py`。
+指令列旗標是 `--trace-cursor`；實作在 `src/whispernib/cursor_trace.py`，開關在 `src/whispernib/ui/cursor_trace_block.py`，測試在 `tests/test_cursor_trace.py`。

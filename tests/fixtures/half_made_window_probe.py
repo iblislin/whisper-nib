@@ -29,8 +29,8 @@ from PySide6.QtGui import QResizeEvent  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 import test_window_in_pieces as t  # noqa: E402
-from whisperwriter import i18n, server_details  # noqa: E402
-from whisperwriter.ui import app_window, theme  # noqa: E402
+from whispernib import i18n, server_details  # noqa: E402
+from whispernib.ui import app_window, theme  # noqa: E402
 
 EVENTS = [getattr(QEvent.Type, name) for name in (
     'PaletteChange', 'ApplicationPaletteChange', 'FontChange', 'ApplicationFontChange', 'StyleChange',

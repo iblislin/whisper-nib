@@ -15,7 +15,7 @@ and records, per concurrency level:
 - throughput (audio seconds decoded per wall second) and the number of 503 answers; any other
   failure is counted as an error;
 - with `--refs`, CER per clip and over the whole set (edits / reference characters, both texts
-  normalised the way the eval set scores them: src/whisperwriter/evalset/metrics.py);
+  normalised the way the eval set scores them: src/whispernib/evalset/metrics.py);
 - with `--gpu-mem-cmd`, the peak of the numbers that command printed, sampled every second.
 
 PRIVACY: the clips and reference texts are private recordings. The report, stdout and stderr hold
@@ -56,7 +56,7 @@ from concurrent.futures import ThreadPoolExecutor
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter.evalset import metrics   # noqa: E402  (pure stdlib, no side effects)
+from whispernib.evalset import metrics   # noqa: E402  (pure stdlib, no side effects)
 
 BUCKETS = ('<=5s', '5-15s', '>15s')
 _NUMBER = re.compile(r'\d+(?:\.\d+)?')

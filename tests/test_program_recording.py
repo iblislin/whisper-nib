@@ -26,9 +26,9 @@ import shiboken6
 
 import test_live_session as tls
 from wait_support import assert_within, wait_out_timers
-from whisperwriter.transcripts import live_session as ls
-from whisperwriter.transcripts import recording_files, session_audio, store
-from whisperwriter.transcripts.program_recording import ProgramRecording
+from whispernib.transcripts import live_session as ls
+from whispernib.transcripts import recording_files, session_audio, store
+from whispernib.transcripts.program_recording import ProgramRecording
 
 E = ls.CaptureEvents
 SOURCE = ls.AudioSource('key', 'Finch Player', True)
@@ -311,8 +311,8 @@ KILLED = textwrap.dedent('''
     sys.path[:0] = [{tests!r}, {src!r}]
     import test_live_session as tls             # (it makes the application)
     from wait_support import wait_for
-    from whisperwriter.transcripts import live_session as ls, queue, store
-    from whisperwriter.transcripts.program_recording import ProgramRecording
+    from whispernib.transcripts import live_session as ls, queue, store
+    from whispernib.transcripts.program_recording import ProgramRecording
     transcripts = store.TranscriptStore({root!r})
     waiting = queue.TranscriptQueue(transcripts, ffmpeg=lambda: None, engine=lambda: None,
                                     unavailable=lambda: 'no_model')

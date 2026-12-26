@@ -26,9 +26,9 @@ SOURCE = REPO / 'src'
 sys.path.insert(0, str(SOURCE))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import app_paths, model_notice  # noqa: E402
-from whisperwriter.transcripts import audio_export, subtitles  # noqa: E402
-from whisperwriter.ui import activity_heatmap, capture_block, export_toolbox, token_rate_chart  # noqa: E402
+from whispernib import app_paths, model_notice  # noqa: E402
+from whispernib.transcripts import audio_export, subtitles  # noqa: E402
+from whispernib.ui import activity_heatmap, capture_block, export_toolbox, token_rate_chart  # noqa: E402
 
 OLD = b'{"somebody_elses_key": "kept", "model_notice_dismissed": ["r3.2"]}'
 
@@ -122,12 +122,12 @@ def names_the_file(source):
 
 class OnlyTheHelperOpensIt(unittest.TestCase):
     def test_a_planted_use_is_found(self):
-        for planted in ('open(app_paths.ui_state_path())', 'from whisperwriter.app_paths import ui_state_path'):
+        for planted in ('open(app_paths.ui_state_path())', 'from whispernib.app_paths import ui_state_path'):
             with self.subTest(planted):
                 self.assertTrue(names_the_file(planted))
 
     def test_nobody_else_asks_for_the_path(self):
-        users = {path.relative_to(SOURCE / 'whisperwriter').as_posix()
+        users = {path.relative_to(SOURCE / 'whispernib').as_posix()
                  for path in SOURCE.rglob('*.py') if names_the_file(path.read_text(encoding='utf-8'))}
         # (app_paths.py defines it, and its `def` is none of the nodes looked for)
         self.assertEqual(users, {'ui_state.py'})

@@ -6,7 +6,7 @@
 Icons **drawn by this project** (Apache-2.0, see `LICENSE`), not taken from Phosphor (those are
 unmodified in `../phosphor/`). They follow Phosphor's specification so that they sit beside the
 Phosphor icons: a 256 grid, round caps and joins, stroke 16 (Regular) and 8 (Thin), and the same
-weight rule (Thin at 24 physical px and above, Regular below; `src/whisperwriter/icons.py`).
+weight rule (Thin at 24 physical px and above, Regular below; `src/whispernib/icons.py`).
 They are hand-written SVG and the source: edit the files, not a generated copy.
 
 | icon | used by |

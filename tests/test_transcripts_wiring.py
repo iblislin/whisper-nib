@@ -39,14 +39,14 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_app_window import dispose  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui.app_window import AppWindow  # noqa: E402
-from whisperwriter.ui.export_toolbox import ExportToolbox  # noqa: E402
+from whispernib.ui.app_window import AppWindow  # noqa: E402
+from whispernib.ui.export_toolbox import ExportToolbox  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
-from whisperwriter import main  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
-from whisperwriter.transcripts import store as tstore  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
+from whispernib.transcripts import store as tstore  # noqa: E402
 from wait_support import assert_within, picture_at_rest  # noqa: E402
 
 
@@ -115,11 +115,11 @@ PROBE = textwrap.dedent('''
 
     def transcript_modules():
         return sorted(m for m in sys.modules
-                      if m.startswith('whisperwriter.transcripts')
-                      or m in ('whisperwriter.ui.transcripts_view',
-                               'whisperwriter.ui.transcript_source',
-                               'whisperwriter.ui.export_toolbox',
-                               'whisperwriter.ui.drop_zone'))
+                      if m.startswith('whispernib.transcripts')
+                      or m in ('whispernib.ui.transcripts_view',
+                               'whispernib.ui.transcript_source',
+                               'whispernib.ui.export_toolbox',
+                               'whispernib.ui.drop_zone'))
 
     class Probe(t.Base):
         def test_probe(self):
@@ -128,7 +128,7 @@ PROBE = textwrap.dedent('''
             at_init = transcript_modules()
             t.pump(lambda: not host._engine_loading)
             t.pump(lambda: host.correction_popup is not None)
-            t.pump(lambda: 'whisperwriter.transcripts.priority' in sys.modules)   # media's own import (#79)
+            t.pump(lambda: 'whispernib.transcripts.priority' in sys.modules)   # media's own import (#79)
             print('PROBE ' + json.dumps({{'at_init': at_init, 'settled': transcript_modules()}}))
 
     import unittest
@@ -159,9 +159,9 @@ class Lazy(unittest.TestCase):
         # the sweep of leftover temp PCM files needs `media` (which imports the stdlib-only
         # `priority`, #79), and nothing else of the package
         self.assertIsNotNone(self.report, self.output)
-        self.assertEqual(self.report['settled'], ['whisperwriter.transcripts',
-                                                  'whisperwriter.transcripts.media',
-                                                  'whisperwriter.transcripts.priority'])
+        self.assertEqual(self.report['settled'], ['whispernib.transcripts',
+                                                  'whispernib.transcripts.media',
+                                                  'whispernib.transcripts.priority'])
 
 
 class Building(HostCase):
@@ -583,7 +583,7 @@ class WhileItRecords(HostCase):
     def setUp(self):
         super().setUp()
         capture = mock.Mock(list_sources=lambda: [])
-        patch = mock.patch('whisperwriter.app_capture.backend', return_value=capture)
+        patch = mock.patch('whispernib.app_capture.backend', return_value=capture)
         patch.start()
         self.addCleanup(patch.stop)
         self.host.rec_indicator = None
@@ -1009,7 +1009,7 @@ class ExitUnsaved(HostCase):
 
 class TempSweep(HostCase):
     def test_the_stale_temp_files_are_swept_once_the_first_engine_is_ready(self):
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         done = threading.Event()
         calls = []
 
@@ -1073,7 +1073,7 @@ class TempSweep(HostCase):
                 self.assertEqual(window.correction_state.reload.call_count, int(ours))
 
     def test_a_failing_sweep_never_reaches_the_user(self):
-        from whisperwriter.transcripts import media
+        from whispernib.transcripts import media
         with mock.patch.object(media, 'sweep_stale_temp', side_effect=OSError('denied')):
             main._sweep_transcript_temp()      # logged, not raised
 

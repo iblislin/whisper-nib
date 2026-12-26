@@ -24,7 +24,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
-PACKAGE = os.path.join(SRC, 'whisperwriter')
+PACKAGE = os.path.join(SRC, 'whispernib')
 sys.path.insert(0, SRC)
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -50,7 +50,7 @@ def run_probe(code):
 class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
     def test_apply_theme_configures_fomantic_at_the_app_font(self):
         out = run_probe('''
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
             from fomantic_qt.button import Button
             button = Button('確定')
@@ -69,7 +69,7 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         still be accepted until the first widget is built, so apply_theme must have set it
         already (root_px is the app's pixel size) without building a widget itself."""
         out = run_probe('''
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             import fomantic_qt.config as cfg
             theme.apply_theme(app)
             print(cfg._frozen)
@@ -91,7 +91,7 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         each of those events the root em is already the app's and the configuration is open."""
         out = run_probe('''
             from PySide6.QtCore import QEvent, QObject
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             import fomantic_qt.config as cfg
             seen = []
             watched = (QEvent.Type.ApplicationFontChange, QEvent.Type.ApplicationPaletteChange,
@@ -119,7 +119,7 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         first, or the theme fails with "must be called before the first widget" (#16 F7, seen in
         tests/test_settings_rc4d.py after a settings window with dividing headers)."""
         out = run_probe('''
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             order = []
             for name in ('configure_fomantic', 'set_style'):
                 real = getattr(theme, name)
@@ -136,7 +136,7 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
 
     def test_configure_fomantic_is_a_function_of_the_application(self):
         out = run_probe('''
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             import fomantic_qt.config as cfg
             app_font = app.font()
             app_font.setPixelSize(21)
@@ -180,7 +180,7 @@ class SemanticQtIsGone(unittest.TestCase):
 
     def test_no_semantic_qt_left(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('whisperwriter.semantic_qt'))
+        self.assertIsNone(importlib.util.find_spec('whispernib.semantic_qt'))
         self.assertFalse(os.path.exists(os.path.join(PACKAGE, 'semantic_qt')))
         self.assertEqual(self.mentions('semantic_qt'), [])
 
@@ -189,12 +189,12 @@ class SemanticQtIsGone(unittest.TestCase):
         for module in ('theme_helpers', 'fonts', 'colour', 'scrollbar', 'list_editor',
                        'chip_editor', 'flow_layout', 'path_field', 'waveform', 'icons',
                        'detach', 'text_area', 'number_input', 'stat_input', 'attached_segment'):
-            importlib.import_module(f'whisperwriter.ui.widgets.{module}')
+            importlib.import_module(f'whispernib.ui.widgets.{module}')
         for module in ('motion', 'tokens', 'stylesheet'):
-            importlib.import_module(f'whisperwriter.ui.{module}')
-        from whisperwriter.ui.widgets import list_editor, waveform
-        self.assertTrue(list_editor.ListEditor.__module__.startswith('whisperwriter.ui.widgets'))
-        self.assertTrue(waveform.AudioTimeline.__module__.startswith('whisperwriter.ui.widgets'))
+            importlib.import_module(f'whispernib.ui.{module}')
+        from whispernib.ui.widgets import list_editor, waveform
+        self.assertTrue(list_editor.ListEditor.__module__.startswith('whispernib.ui.widgets'))
+        self.assertTrue(waveform.AudioTimeline.__module__.startswith('whispernib.ui.widgets'))
 
 
 if __name__ == '__main__':

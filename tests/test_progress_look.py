@@ -30,11 +30,11 @@ class RegularWeight(unittest.TestCase):
     def facts(self):
         out = run_probe('''
             import json
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
             from fomantic_qt import progress
             from fomantic_qt.contrib.download import DownloadRow
-            from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+            from whispernib.ui.widgets.labelled_progress import LabelledProgress
             style = progress.resolve()
             row = DownloadRow(percent_position='center')
             compact = DownloadRow(compact=True)
@@ -77,11 +77,11 @@ class TinyBar(unittest.TestCase):
         font to 15 px first gave 7.5 -> 8."""
         out = run_probe('''
             import json
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
             from fomantic_qt import progress
             from fomantic_qt.config import root_px
-            from whisperwriter.ui.widgets.tiny_progress import TinyProgress
+            from whispernib.ui.widgets.tiny_progress import TinyProgress
             ours = TinyProgress()
             print(json.dumps({'em': root_px(), 'ours': ours.sizeHint().height(),
                               'fqt': progress.resolve(size='tiny').bar_height,
@@ -99,9 +99,9 @@ class LabelledBar(unittest.TestCase):
         out = run_probe('''
             import json
             from PySide6.QtGui import QColor
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
-            from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+            from whispernib.ui.widgets.labelled_progress import LabelledProgress
 
             def ink(widget, rows):
                 """x centre of the dark pixels (text) of the rows, or None."""
@@ -158,11 +158,11 @@ class WhoUsesIt(unittest.TestCase):
     def test_the_queue_and_the_audio_export_use_the_labelled_bar(self):
         out = run_probe('''
             import json
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
-            from whisperwriter.ui.transcripts_view import QueueItem
-            from whisperwriter.ui.export_toolbox import ExportToolbox
-            from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+            from whispernib.ui.transcripts_view import QueueItem
+            from whispernib.ui.export_toolbox import ExportToolbox
+            from whispernib.ui.widgets.labelled_progress import LabelledProgress
             item = QueueItem('t', 'a.mp4', '/x/a.mp4')
             box = ExportToolbox()
             print(json.dumps([isinstance(item.progress, LabelledProgress),
@@ -175,11 +175,11 @@ class CancelButtons(unittest.TestCase):
     def test_every_cancel_beside_a_bar_is_the_default_grey_button(self):
         out = run_probe('''
             import json
-            from whisperwriter.ui import theme
+            from whispernib.ui import theme
             theme.apply_theme(app)
             from fomantic_qt.contrib.download import DownloadRow
-            from whisperwriter.ui.transcripts_view import QueueItem
-            from whisperwriter.ui.export_toolbox import ExportToolbox
+            from whispernib.ui.transcripts_view import QueueItem
+            from whispernib.ui.export_toolbox import ExportToolbox
             
             def side(button):
                 button.show()

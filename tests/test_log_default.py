@@ -29,10 +29,10 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 import make_linux_default_config  # noqa: E402
 import make_windows_default_config  # noqa: E402
-from whisperwriter import input_simulation  # noqa: E402
-from whisperwriter import result_thread as rt  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import input_simulation  # noqa: E402
+from whispernib import result_thread as rt  # noqa: E402
+from whispernib import transcription  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 SENTENCE = 'purple walrus reads the timetable'
 

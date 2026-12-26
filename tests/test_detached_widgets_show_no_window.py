@@ -12,7 +12,7 @@ dimmer that is removed) inside a shown window, with the `ShownWindows` recorder 
 requires that no top-level widget is shown.
 
 The last test is a scan: `src/` has no bare `setParent(None)`; it goes through
-`whisperwriter.ui.widgets.detach.detach`, which hides first.
+`whispernib.ui.widgets.detach.detach`, which hides first.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_detached_widgets_show_no_window.py
 """
@@ -40,15 +40,15 @@ from shown_windows_support import ShownWindows  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from test_status_page import FACTS  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import resources  # noqa: E402
-from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui import app_window, correction_panel  # noqa: E402
-from whisperwriter.ui import status_page as sp  # noqa: E402
-from whisperwriter.ui.widgets.buttons import Button, is_loading, set_loading  # noqa: E402
-from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
+from whispernib import resources  # noqa: E402
+from whispernib.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui import app_window, correction_panel  # noqa: E402
+from whispernib.ui import status_page as sp  # noqa: E402
+from whispernib.ui.widgets.buttons import Button, is_loading, set_loading  # noqa: E402
+from whispernib.ui.widgets.dimmer import Dimmer  # noqa: E402
 
-SRC = os.path.join(REPO, 'src', 'whisperwriter')
+SRC = os.path.join(REPO, 'src', 'whispernib')
 MB = 2 ** 20
 
 
@@ -264,7 +264,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
                         if pattern.search(line.split('#', 1)[0]):
                             found.append(f'{relative}:{n}')
         self.assertGreater(scanned, 50, 'the scan read almost nothing')
-        self.assertEqual(found, [], 'use whisperwriter.ui.widgets.detach.detach(widget): ' + ', '.join(found))
+        self.assertEqual(found, [], 'use whispernib.ui.widgets.detach.detach(widget): ' + ', '.join(found))
 
     def test_the_scan_finds_a_bare_call_when_there_is_one(self):
         """The control of the scan: the helper itself holds the call, so a scan that did not

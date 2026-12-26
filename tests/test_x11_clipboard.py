@@ -24,8 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import x11_user  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
-from whisperwriter.clipboard_types import LOST, worth_keeping  # noqa: E402
+from whispernib import x11_clipboard, x11_loan  # noqa: E402
+from whispernib.clipboard_types import LOST, worth_keeping  # noqa: E402
 
 LONG_S = 20
 PICTURE = os.urandom(1 << 20) * 3       # goes in pieces
@@ -70,7 +70,7 @@ class TheMarkIsNoText(unittest.TestCase):
 
     def test_the_source_tells_it_by_identity_only(self):
         comparison = re.compile(r'(?:==|!=)\s*LOST\b|\bLOST\s*(?:==|!=)|\bin\s*\([^()]*\bLOST\b')
-        top = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'whisperwriter')
+        top = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'whispernib')
         found, identities = [], 0
         for folder, _, files in os.walk(top):
             for name in files:
@@ -316,7 +316,7 @@ class OnAnXServer(unittest.TestCase):
     def test_the_end_of_our_program_does_not_end_the_owner_either(self):
         owner = self.stopped(data=b'x')
         subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); '
-                        'from whisperwriter import x11_clipboard; x11_clipboard.read(0.2)',
+                        'from whispernib import x11_clipboard; x11_clipboard.read(0.2)',
                         os.path.dirname(os.path.dirname(x11_clipboard.__file__))], check=True, timeout=LONG_S)
         self.another_client()
         os.kill(owner, signal.SIGCONT)

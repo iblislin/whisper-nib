@@ -25,10 +25,10 @@ import threading
 import time
 import types
 
-package = types.ModuleType('whisperwriter')         # without the program's own imports
-package.__path__ = [sys.argv[1] + '/whisperwriter']
-sys.modules['whisperwriter'] = package
-from whisperwriter import win_clipboard  # noqa: E402
+package = types.ModuleType('whispernib')         # without the program's own imports
+package.__path__ = [sys.argv[1] + '/whispernib']
+sys.modules['whispernib'] = package
+from whispernib import win_clipboard  # noqa: E402
 
 FREE, KEPT = ctypes.WinDLL('user32'), ctypes.PyDLL('user32')
 for library in (FREE, KEPT):

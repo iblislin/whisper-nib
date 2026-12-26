@@ -16,9 +16,9 @@ import numpy as np
 
 import test_transcript_queue as tq
 from wait_support import assert_within
-from whisperwriter import app_capture, audio_clip, config_models
-from whisperwriter.app_capture import fake
-from whisperwriter.transcripts import live_session as ls
+from whispernib import app_capture, audio_clip, config_models
+from whispernib.app_capture import fake
+from whispernib.transcripts import live_session as ls
 
 
 class WhichOne(unittest.TestCase):

@@ -65,7 +65,7 @@ class Launcher(unittest.TestCase):
             done = self.run_launcher(WHISPERNIB_VENV=folder, **given)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(self.lines(done), {'PYTHON': python, 'LD': seen,
-                                                'EXEC': '-m whisperwriter --probe'})
+                                                'EXEC': '-m whispernib --probe'})
 
     def test_a_relative_venv_is_refused(self):      # the launcher changes the directory before the start
         make_venv(os.path.join(self.home.name, 'v'))

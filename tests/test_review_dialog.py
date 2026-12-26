@@ -34,15 +34,15 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import MODEL_PATH, R3_FILE, R32_FILE, as_configured  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import config_review  # noqa: E402
-from whisperwriter import sound_devices  # noqa: E402
-from whisperwriter.config_review import Row  # noqa: E402
-from whisperwriter.ui.widgets.table import Table  # noqa: E402
-from whisperwriter.ui import review_dialog  # noqa: E402
-from whisperwriter.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
-from whisperwriter.ui.status_page import StatusPage  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import config_review  # noqa: E402
+from whispernib import sound_devices  # noqa: E402
+from whispernib.config_review import Row  # noqa: E402
+from whispernib.ui.widgets.table import Table  # noqa: E402
+from whispernib.ui import review_dialog  # noqa: E402
+from whispernib.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
+from whispernib.ui.status_page import StatusPage  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 R32 = 'whisper-turbo-zhtw-r3.2'
 PROMPT = ('model_options', 'common', 'initial_prompt')
@@ -241,16 +241,16 @@ class TheSettingsWindow(unittest.TestCase):
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
         for patcher in (mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured)),
-                        mock.patch('whisperwriter.app_paths.user_config_path', return_value=self.path),
+                        mock.patch('whispernib.app_paths.user_config_path', return_value=self.path),
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}),
                         mock.patch.object(sound_devices, 'list_input_devices',
                                           return_value=(['Mic'], 'Mic')),
-                        mock.patch('whisperwriter.ui.settings_window.credentials')):
+                        mock.patch('whispernib.ui.settings_window.credentials')):
             patcher.start()
             self.addCleanup(patcher.stop)
         with mock.patch('sys.stdout'):
             cm.load_user_config(self.path)
-        from whisperwriter.ui import settings_window as sw
+        from whispernib.ui import settings_window as sw
         self.sw = sw
         self.w = sw.SettingsWindow()
         self.addCleanup(self.w.deleteLater)
@@ -281,7 +281,7 @@ class TheSettingsWindow(unittest.TestCase):
     def test_the_toggle_and_the_revert_button_do_not_touch(self):
         """#8: a standard gap (the form's field margin, in em) sits between the toggle's label
         and the button, in every row that carries the pair."""
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         self.w.show()
         APP.processEvents()
         base = max(1, self.w.fontInfo().pixelSize())
@@ -332,11 +332,11 @@ class TheSettingsWindow(unittest.TestCase):
         """#237: 「設定檔」 is the title of ONE field whose control is a `ui buttons` group of
         匯出 and 匯入 with Phosphor tray icons; no dividing header, no hint line, and the hint is
         the tooltip of the title and of both buttons."""
-        from whisperwriter.ui.widgets.buttons import Buttons
-        from whisperwriter.ui.widgets.form import Field
-        from whisperwriter.ui.widgets.header import DividingHeader
-        from whisperwriter.ui.settings_window import TRANSFER_HINT, TRANSFER_TITLE
-        from whisperwriter.i18n import translate
+        from whispernib.ui.widgets.buttons import Buttons
+        from whispernib.ui.widgets.form import Field
+        from whispernib.ui.widgets.header import DividingHeader
+        from whispernib.ui.settings_window import TRANSFER_HINT, TRANSFER_TITLE
+        from whispernib.i18n import translate
         page = self.w.tab_pages['misc'].widget()
         field = page.findChild(Field, 'transfer_block')
         self.assertIs(field, self.w.transfer_field)
@@ -402,7 +402,7 @@ class TheSettingsWindow(unittest.TestCase):
         assert_within(self, lambda: not self.w.findChildren(ReviewDialog), 'the three dialogs to go')
 
     def test_an_identical_file_says_so_without_a_review(self):
-        from whisperwriter import config_transfer
+        from whispernib import config_transfer
         same = os.path.join(self.tmp, 'same.yaml')
         config_transfer.export_to(self.cm, same)
         with mock.patch.object(ReviewDialog, 'exec') as review, \
@@ -463,7 +463,7 @@ class TheAppWiring(TheSettingsWindow):
 
     def app(self, window):
         import types
-        from whisperwriter import main
+        from whispernib import main
         fake = types.SimpleNamespace(settings_window=window)
         for name in ('model_review_rows', 'refresh_model_review', 'open_model_review'):
             setattr(fake, name, types.MethodType(getattr(main.WhisperWriterApp, name), fake))
@@ -493,7 +493,7 @@ class TheAppWiring(TheSettingsWindow):
         window.set_model_review = mock.Mock()
         self.cm.read_only = True
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
-                mock.patch('whisperwriter.ui.widgets.modal.Modal.message') as message:
+                mock.patch('whispernib.ui.widgets.modal.Modal.message') as message:
             self.app(window).open_model_review()
         review.assert_not_called()
         message.assert_called_once()

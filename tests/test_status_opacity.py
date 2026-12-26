@@ -36,11 +36,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
-from whisperwriter.ui import rec_indicator, setting_actions  # noqa: E402
-from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whispernib.ui import rec_indicator, setting_actions  # noqa: E402
+from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 
@@ -93,7 +93,7 @@ class TheSetting(unittest.TestCase):
 
     def test_an_old_configuration_without_the_key_loads_eighty(self):
         # a new key with a default needs no schema step (like status_position and #70's key)
-        from whisperwriter import config_upgrade
+        from whispernib import config_upgrade
         config = {'schema_version': 5, 'misc': {'status_position': 'left'}}
         config_upgrade.upgrade(config)
         self.assertNotIn('status_opacity', config['misc'])
@@ -224,7 +224,7 @@ class TheLabel(unittest.TestCase):
 
     def test_the_default_reads_the_setting(self):
         from test_settings_widgets import patched_config
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         patched_config(self, **{PATH: 55})
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
@@ -234,7 +234,7 @@ class TheLabel(unittest.TestCase):
         self.assertAlmostEqual(badge.background_opacity(), 0.30)
 
     def test_without_a_loaded_configuration_it_is_eighty(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         with mock.patch.object(ConfigManager, '_instance', None):
             self.assertAlmostEqual(RecIndicator().background_opacity(), 0.8)
 
@@ -331,7 +331,7 @@ class Preview(unittest.TestCase):
     def test_the_model_declares_the_action_and_the_window_never_names_the_setting(self):
         self.assertEqual(config_models.Misc.model_fields['status_opacity'].json_schema_extra['action'],
                          'preview_status_opacity')
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('status_opacity', f.read())
 
     def test_dragging_the_slider_shows_nothing(self):
@@ -356,7 +356,7 @@ class Preview(unittest.TestCase):
             self.assertAlmostEqual(self.preview().indicator.background_opacity(), 0.45)
 
     def test_the_stored_value_is_not_touched(self):
-        from whisperwriter.utils import ConfigManager
+        from whispernib.utils import ConfigManager
         self.setting.widget.setValue(10)
         self.button.click()
         self.assertEqual(ConfigManager.get_config_value('misc', 'status_opacity'), 80)

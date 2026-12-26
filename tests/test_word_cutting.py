@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#275: cutting a text into dictionary words (whisperwriter.word_cutting), and what a double click selects
+#275: cutting a text into dictionary words (whispernib.word_cutting), and what a double click selects
 in a correct text (#242; the maintainer, 2026-12-23: as a browser).
 
 Every sentence is synthetic; the dictionary is the one of tests/test_homophone_candidates.py.
@@ -20,8 +20,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import lexicon as lx  # noqa: E402
-from whisperwriter import word_cutting as wc  # noqa: E402
+from whispernib import lexicon as lx  # noqa: E402
+from whispernib import word_cutting as wc  # noqa: E402
 from test_homophone_candidates import words_lexicon  # noqa: E402
 
 
@@ -101,12 +101,12 @@ class TheCompactDictionary(unittest.TestCase):
 
 class TheModule(unittest.TestCase):
     def test_it_brings_in_nothing_else_of_the_program(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); import whisperwriter; "
-                "before = set(sys.modules); import whisperwriter.word_cutting; "
-                "print(sorted(m for m in set(sys.modules) - before if m.startswith('whisperwriter')))")
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import whispernib; "
+                "before = set(sys.modules); import whispernib.word_cutting; "
+                "print(sorted(m for m in set(sys.modules) - before if m.startswith('whispernib')))")
         done = subprocess.run([sys.executable, '-c', code, os.path.join(REPO, 'src')],
                               capture_output=True, text=True, check=True)
-        self.assertEqual(done.stdout.strip(), "['whisperwriter.word_cutting']")
+        self.assertEqual(done.stdout.strip(), "['whispernib.word_cutting']")
 
 
 if __name__ == '__main__':

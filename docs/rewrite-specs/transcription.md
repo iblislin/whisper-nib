@@ -1,7 +1,7 @@
-# Behavioural specification: `src/whisperwriter/transcription.py`
+# Behavioural specification: `src/whispernib/transcription.py`
 
-Module names in this document are relative to the `whisperwriter` package since #18 (the
-module `x` is `whisperwriter.x`, and tests patch `whisperwriter.x.<name>`).
+Module names in this document are relative to the `whispernib` package since #18 (the
+module `x` is `whispernib.x`, and tests patch `whispernib.x.<name>`).
 
 Status: written 2026-12-06 for the clean-room rewrite (GitHub issue #2). This document describes
 what the module must do, in our own words, so that a new implementation can be written without
@@ -142,7 +142,7 @@ OpenCC with a list of words that must come out exactly as written.
 - **[QUIRK]** private-use characters U+E000.. that were already in the text are indistinguishable
   from placeholders and are replaced by kept words.
 
-#### 5.3.1 Into the characters of Taiwan (2026-12-24, #303, `src/whisperwriter/taiwan_script.py`)
+#### 5.3.1 Into the characters of Taiwan (2026-12-24, #303, `src/whispernib/taiwan_script.py`)
 
 OpenCC takes its input for Simplified, and to it some Traditional characters are the Simplified form
 of another one: `里長`, `岳飛`, `游先生`, `丑時` became `裡長`, `嶽飛`, `遊先生`, `醜時`. So the step from
@@ -258,7 +258,7 @@ removed (a newline stays). A comma with no CJK neighbour on either side stays: `
 `然後,Docker` is `然後，Docker`; `好,,然` is `好，，然` (collapse then reduces the run).
 
 `numerals_to_digits(text, keep_spec)` (new 2026-12-18, #5 layer 3, setting
-`post_processing.numerals_to_digits`, default on; the rules live in `whisperwriter.numerals`) —
+`post_processing.numerals_to_digits`, default on; the rules live in `whispernib.numerals`) —
 writes Chinese numerals as Arabic digits by the maintainer's eight rules of 2026-12-18 (issue #5).
 A numeral is a maximal run of `零〇一二兩三四五六七八九十百千萬億`; a run that is not exactly one
 well-formed number (`兩三`, `三四十`, `十兩`) is left alone. Spaces are not added: `cjk_latin_spacing`
@@ -353,7 +353,7 @@ off when missing.
 - **[QUIRK]** a replacement that produces leading/trailing whitespace keeps it (step 1 has
   already run).
 - **Built-in OpenCC keep list** (2026-12-10): in step 2, when `opencc_config` starts with `s2`
-  (a conversion into Traditional), the words of `src/whisperwriter/opencc_builtin_keep.json` are
+  (a conversion into Traditional), the words of `src/whispernib/opencc_builtin_keep.json` are
   shielded exactly like the user's `opencc_keep` words, listed after them, with placeholders
   U+F000 and up (the user's start at U+E000). The list is data shipped with the program, never
   part of the stored settings. It holds words OpenCC damages although they are right (`是只有` is
@@ -362,7 +362,7 @@ off when missing.
   installed OpenCC. Known price: a Simplified measure word directly followed by a listed word
   (`一只有趣的猫`) keeps its `只`.
 
-#### 5.6.1 The same steps on the live preview (#238, `src/whisperwriter/preview_text.py`)
+#### 5.6.1 The same steps on the live preview (#238, `src/whispernib/preview_text.py`)
 
 The preview of a take goes through the same steps before it is shown, so that it looks like the
 text that will be pasted. `result_thread.start_preview` is the one place that does it, for both
@@ -626,7 +626,7 @@ logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A W
 sessions.tsv is a single take.
 
 **Added in 0.2.1 (issue #46)**: `recordings/decode.jsonl` and `recordings/prompts.jsonl`
-(`src/whisperwriter/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
+(`src/whispernib/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
 
 - `decode.jsonl`: one JSON object per saved WAV, UTF-8, `\n` endings, appended open-append-close.
   Keys: `v` (1), `wav`, `backend` (`whispercpp` | `api`; `ctranslate2` in rows written before 0.5.0), `model` (the model
@@ -659,7 +659,7 @@ sessions.tsv is a single take.
   the file rewritten through `decode.jsonl.tmp` and an atomic replace, and prompts.jsonl loses the
   texts no row refers to (before the rows go, so that a run cut short is repeated, #354). Nothing is created or touched when there is no decode.jsonl.
 - index.tsv and sessions.tsv are unchanged. Why a new file and not an index.tsv column: see the
-  `src/whisperwriter/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
+  `src/whispernib/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
 
 ### 5.10 `transcribe(audio_data, local_model=None) -> str` — the entry point
 
@@ -706,18 +706,18 @@ visible to the user.
 
 ## 9. Dependents (call sites, 2026-12-06)
 
-- `src/whisperwriter/result_thread.py`: `transcribe(audio, local_model)`.
-- `src/whisperwriter/main.py`: `create_local_model()` at start-up (and on restart).
-- `src/whisperwriter/selftest.py`: `local_backend`, `create_local_model`, `transcribe_local`,
+- `src/whispernib/result_thread.py`: `transcribe(audio, local_model)`.
+- `src/whispernib/main.py`: `create_local_model()` at start-up (and on restart).
+- `src/whispernib/selftest.py`: `local_backend`, `create_local_model`, `transcribe_local`,
   `post_process_transcription` (including the OpenCC probe text).
-- `src/whisperwriter/evalset/score.py`: `create_local_model`, `transcribe_local`, `post_process_transcription`
+- `src/whispernib/evalset/score.py`: `create_local_model`, `transcribe_local`, `post_process_transcription`
   (deliberately never `transcribe`, which would save recordings and append to `index.tsv`).
-- `src/whisperwriter/evalset/store.py`: reads `index.tsv` column 1 (the wav name).
-- `src/whisperwriter/ui/correction_popup.py`: reads `index.tsv` and the recordings folder (same
+- `src/whispernib/evalset/store.py`: reads `index.tsv` column 1 (the wav name).
+- `src/whispernib/ui/correction_popup.py`: reads `index.tsv` and the recordings folder (same
   `WHISPER_RECORDINGS_DIR`).
-- `src/whisperwriter/config_models.py`: `parse_replacement_rules`, `REPLACEMENT_LOOSE_NON_ASCII` (validation).
-- `src/whisperwriter/ui/settings_widgets.py`: lazy `from whisperwriter import transcription` for the replacements rule editor.
-- `src/whisperwriter/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
+- `src/whispernib/config_models.py`: `parse_replacement_rules`, `REPLACEMENT_LOOSE_NON_ASCII` (validation).
+- `src/whispernib/ui/settings_widgets.py`: lazy `from whispernib import transcription` for the replacements rule editor.
+- `src/whispernib/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
 - `tools/make_drafts.py`: mirrors the post-processing pipeline (a copy, must be kept in step).
 - Tests: `test_replacements_dsl.py`, `test_windows_default_config.py`, `test_whispercpp_backend.py`,
   `test_config_rc4d.py`, `test_settings_widgets.py`,

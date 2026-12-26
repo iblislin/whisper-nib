@@ -12,8 +12,8 @@ from fomantic_qt.progress import Progress
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QListView, QWidget
 
-from whisperwriter import utils
-from whisperwriter.transcription import NO_SUCH_NAME  # noqa: F401  # PLANTED reportAttributeAccessIssue
+from whispernib import utils
+from whispernib.transcription import NO_SUCH_NAME  # noqa: F401  # PLANTED reportAttributeAccessIssue
 
 
 class Sheen(Progress):

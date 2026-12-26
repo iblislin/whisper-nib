@@ -32,16 +32,16 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import config_models, engine_gate, input_simulation, main  # noqa: E402
-from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
-from whisperwriter.ui.capture_label import CaptureLabel  # noqa: E402
-from whisperwriter.ui.label_sample import Sample  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
-from whisperwriter.ui import correction_popup as cp  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import config_models, engine_gate, input_simulation, main  # noqa: E402
+from whispernib.continuous_session import SessionBuffer  # noqa: E402
+from whispernib.input_simulation import InputSimulator  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import motion  # noqa: E402
+from whispernib.ui.capture_label import CaptureLabel  # noqa: E402
+from whispernib.ui.label_sample import Sample  # noqa: E402
+from whispernib.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
+from whispernib.ui import correction_popup as cp  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 from test_capture_label import Recording  # noqa: E402
 from test_correction_popup import make_recordings  # noqa: E402
 from test_settings_conformance import env_window  # noqa: E402

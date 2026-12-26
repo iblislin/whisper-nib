@@ -7,7 +7,7 @@
      (#4A8CC8), at its own size. assets/logo/make_logo.py enlarges the glyph 1.10 about the
      square's centre and applies the rc.5 engraving (C2-high: carved in, lit from above, raster
      maths on this glyph's mask) for whispernib-logo.png and the ICO entries of 24 px and up; the
-     Transcribing badge (src/whisperwriter/icons.py) tints this glyph as it is, cropped to its bounds. Paths
+     Transcribing badge (src/whispernib/icons.py) tints this glyph as it is, cropped to its bounds. Paths
      only: no text, no fonts. Source of truth. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <path id="background" fill="#DFF0FF"
@@ -20,7 +20,7 @@
     <!-- stem -->
     <path d="M128,168V180"/>
     <!-- nib group (no attributes, so it draws exactly as the bare paths did): the status page
-         logo spins it about its own bounding-box centre, src/whisperwriter/icons.py -->
+         logo spins it about its own bounding-box centre, src/whispernib/icons.py -->
     <g id="nib">
       <!-- nib: shoulders, then curved flanks meeting at the tip -->
       <path d="M112,180H144L156,198Q151,213 128,234Q105,213 100,198Z"/>

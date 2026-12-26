@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The repaint counter of the 診斷 page (#331: src/whisperwriter/event_counter.py and
+The repaint counter of the 診斷 page (#331: src/whispernib/event_counter.py and
 ui/event_counter_block.py).
 
 - off: no event filter on the application and no timer, before the start and after every kind of
@@ -31,8 +31,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import event_counter, i18n  # noqa: E402
-from whisperwriter.ui import app_window, event_counter_block  # noqa: E402
+from whispernib import event_counter, i18n  # noqa: E402
+from whispernib.ui import app_window, event_counter_block  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 from wait_support import assert_within  # noqa: E402

@@ -31,7 +31,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 # the application package (#18): what is walked and what paths are relative to
-PACKAGE = os.path.join(SRC, 'whisperwriter')
+PACKAGE = os.path.join(SRC, 'whispernib')
 sys.path.insert(0, SRC)
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -44,8 +44,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
 
 # Containers with no look of their own: they show the page / window background.
 CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea', 'QSplitter'}
@@ -270,14 +270,14 @@ class Live(unittest.TestCase):
 
     @classmethod
     def build_windows(cls):
-        from whisperwriter.ui.widgets.number_input import number_with_unit
-        from whisperwriter.ui.widgets.chip_editor import ChipEditor
-        from whisperwriter.ui.widgets.path_field import PathField
+        from whispernib.ui.widgets.number_input import number_with_unit
+        from whispernib.ui.widgets.chip_editor import ChipEditor
+        from whispernib.ui.widgets.path_field import PathField
         from PySide6.QtWidgets import QVBoxLayout
-        from whisperwriter.ui import correction_popup as cp
-        from whisperwriter.evalset import ui as eval_ui
-        from whisperwriter.ui.app_window import AppWindow
-        from whisperwriter.ui.settings_window import SettingsWindow
+        from whispernib.ui import correction_popup as cp
+        from whispernib.evalset import ui as eval_ui
+        from whispernib.ui.app_window import AppWindow
+        from whispernib.ui.settings_window import SettingsWindow
         rec_dir = tempfile.mkdtemp(prefix='ww-coverage-')
         script = os.path.join(rec_dir, 'script.txt')
         with open(script, 'w', encoding='utf-8') as f:
@@ -318,8 +318,8 @@ class Live(unittest.TestCase):
         # stand-ins with the modules of the real classes (a real fomantic_qt widget would freeze
         # the process-wide fomantic-qt configuration); #198: the toggle is a QAbstractButton
         base = type('Checkbox', (QtWidgets.QAbstractButton,), {'__module__': 'fomantic_qt.checkbox'})
-        adapter = type('Toggle', (base,), {'__module__': 'whisperwriter.ui.widgets.toggle'})
-        plain = type('Custom', (QtWidgets.QAbstractButton,), {'__module__': 'whisperwriter.x'})
+        adapter = type('Toggle', (base,), {'__module__': 'whispernib.ui.widgets.toggle'})
+        plain = type('Custom', (QtWidgets.QAbstractButton,), {'__module__': 'whispernib.x'})
         host = QWidget()
         self.addCleanup(host.deleteLater)
         adapter(host), plain(host)

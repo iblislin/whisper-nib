@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui import stylesheet, tokens  # noqa: E402
+from whispernib.ui import stylesheet, tokens  # noqa: E402
 
 
 def read(*parts):

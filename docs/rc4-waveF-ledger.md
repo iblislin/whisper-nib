@@ -8,7 +8,7 @@ the implementation; green = the module, then the full suite
 
 ## Decisions taken in this wave
 
-- **Mechanism**: `src/whisperwriter/i18n.py` — `translate(context, text, disambiguation, n)` is
+- **Mechanism**: `src/whispernib/i18n.py` — `translate(context, text, disambiguation, n)` is
   `QCoreApplication.translate`; `QT_TRANSLATE_NOOP(context, text)` marks a text defined before a
   translator exists (module constants, the config models' reasons) and the caller translates it
   where it is shown. pyside6-lupdate finds both by name; measured on PySide6 6.12.1 that it reads
@@ -19,7 +19,7 @@ the implementation; green = the module, then the full suite
 - **Contexts**: one per module (`app_window`, `settings_window`, `semantic_qt`, ...); the config
   models' titles and descriptions one per field, `config:<dotted path>`, tabs `config:tabs`. Those
   live in pydantic `Field(...)`, which lupdate cannot read, so `tools/update_translations.py`
-  generates `src/whisperwriter/i18n_config_strings.py` (NOOP marks, never imported) from the models.
+  generates `src/whispernib/i18n_config_strings.py` (NOOP marks, never imported) from the models.
 - **semantic_qt** stays self-contained: it calls `QCoreApplication.translate('semantic_qt', ...)`
   directly instead of importing `i18n`.
 - **Language choice**: the setting when it is `zh_TW` / `en`; under `auto` the FIRST entry of
@@ -27,7 +27,7 @@ the implementation; green = the module, then the full suite
   gives zh_TW, anything else (zh-CN, zh-Hans-*, bare zh, en-US, ...) English. Only the first
   entry, so `['en-US', 'zh-Hant-TW']` (English preferred) is English.
 - **Plurals**: `translate(ctx, '%n word(s)', '', n)`; zh_TW has one form (「共 %n 個詞」); English
-  gets `whisperwriter_en.ts` made with `lupdate -pluralonly` (1 word / 2 words). Without any
+  gets `whispernib_en.ts` made with `lupdate -pluralonly` (1 word / 2 words). Without any
   catalogue Qt still substitutes `%n` ("3 word(s)").
 - **Applied once at start** (`main.py`, right after the config loads, before any window or
   menu exists); saving the settings already restarts the app, so a change applies then.
@@ -37,7 +37,7 @@ the implementation; green = the module, then the full suite
 - **Tests that pin zh-TW wording** run under the zh_TW catalogue (`tests/i18n_support.py`,
   `zh_tw_module(globals())`, installed per module and removed after it), so they keep checking
   what a zh_TW user sees; English-only behaviour is pinned under no catalogue (the default).
-- **Out of scan**: `src/whisperwriter/evalset/ui.py` (the Linux-only eval-set labelling tool, run from
+- **Out of scan**: `src/whispernib/evalset/ui.py` (the Linux-only eval-set labelling tool, run from
   `bin/whisper-evalset`, not in the MSI) stays zh-TW only; allow-listed with its reason.
 
 ## Test list
@@ -56,11 +56,11 @@ the implementation; green = the module, then the full suite
   (test_config_models / test_settings_models parity lists: 53 settings + the unknown key)
 
 ### A — the catalogue (tests/test_i18n.py A_Catalogue)
-- A1 no unfinished / vanished / empty translation in whisperwriter_zh_TW.ts
-- A2 English plural forms complete (whisperwriter_en.ts)
+- A1 no unfinished / vanished / empty translation in whispernib_zh_TW.ts
+- A2 English plural forms complete (whispernib_en.ts)
 - A3 every translation keeps the source's placeholders ({name}, %n)
 - A4 the committed .qm equals lrelease of the committed .ts
-- A5 src/whisperwriter/i18n_config_strings.py is current with the models
+- A5 src/whispernib/i18n_config_strings.py is current with the models
 - A6 every config field shown in the window has its own context in the catalogue
 
 ### B — no untranslated text (tests/test_i18n_coverage.py)
@@ -83,7 +83,7 @@ the implementation; green = the module, then the full suite
 - E4 a list editor's count label in both languages
 
 ### P — packaging
-- P1 the spec bundles whisperwriter_*.qm and qtbase_zh_TW.qm into translations/, and i18n
+- P1 the spec bundles whispernib_*.qm and qtbase_zh_TW.qm into translations/, and i18n
 - P2 the workflow compiles the translations after the locked install, before PyInstaller
 
 ## Ledger

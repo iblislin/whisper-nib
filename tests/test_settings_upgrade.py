@@ -26,15 +26,15 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter.config_upgrade import Option, Question  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
-from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib.config_upgrade import Option, Question  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whispernib.ui.widgets.modal import Modal  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 SPEED = Question(id='v5.speed', title='Speed', explanation='Where does the old speed go?',
                  options=(Option('fast', 'Fast'), Option('slow', 'Slow')), default='slow')

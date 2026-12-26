@@ -22,8 +22,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon  # noqa: E402
 
-from whisperwriter import tray as tray_mod  # noqa: E402
-from whisperwriter import win_tray_select as wts  # noqa: E402
+from whispernib import tray as tray_mod  # noqa: E402
+from whispernib import win_tray_select as wts  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -132,7 +132,7 @@ class Install(unittest.TestCase):
     def test_a_failure_never_stops_the_tray(self):
         system = mock.Mock()
         system.find_tray_windows.side_effect = OSError('no')
-        with self.assertLogs('whisperwriter.win_tray_select', 'WARNING'):
+        with self.assertLogs('whispernib.win_tray_select', 'WARNING'):
             self.assertIsNone(wts.install(platform='win32', system=system, pid=1))
 
 
@@ -194,7 +194,7 @@ class TrayUsesTheGuard(unittest.TestCase):
     def test_every_activation_is_logged_with_its_reason(self):
         opened = []
         tray = self.make_tray(opened)
-        with self.assertLogs('whisperwriter.tray', 'INFO') as logs:
+        with self.assertLogs('whispernib.tray', 'INFO') as logs:
             tray._activated(QSystemTrayIcon.Trigger)
             tray._activated(QSystemTrayIcon.Context)
         self.assertEqual(len(opened), 1)
@@ -208,7 +208,7 @@ class ShowWindowSaysWhatItDid(unittest.TestCase):
 
     def host(self):
         from PySide6.QtCore import QObject
-        from whisperwriter import main
+        from whispernib import main
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         QObject.__init__(host)
         host.settings_window = None

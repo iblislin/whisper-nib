@@ -21,10 +21,10 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import model_details  # noqa: E402
-from whisperwriter import models  # noqa: E402
-from whisperwriter import prompt_budget  # noqa: E402
-from whisperwriter import transcription  # noqa: E402
+from whispernib import model_details  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import prompt_budget  # noqa: E402
+from whispernib import transcription  # noqa: E402
 
 
 class FakeTokenizer:

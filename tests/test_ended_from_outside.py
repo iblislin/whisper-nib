@@ -46,9 +46,9 @@ PROGRAM = textwrap.dedent('''
     import os, signal, sys, threading, time
     from unittest import mock
     from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt, QTimer
-    from whisperwriter import key_listener, main, sigterm, transcription
-    from whisperwriter.transcripts import store as transcript_store
-    from whisperwriter.ui import transcript_source
+    from whispernib import key_listener, main, sigterm, transcription
+    from whispernib.transcripts import store as transcript_store
+    from whispernib.ui import transcript_source
     way, root = sys.argv[1:]
     said = lambda *words: print(*words, flush=True)
     said('process', os.getpid())
@@ -268,7 +268,7 @@ class TheWindowThatHearsTheEnd(unittest.TestCase):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication
-        from whisperwriter import main
+        from whispernib import main
         self.app, self.main = QApplication.instance() or QApplication(sys.argv), main
 
     def make(self):
@@ -289,7 +289,7 @@ class TheWindowThatHearsTheEnd(unittest.TestCase):
 
     def test_it_is_neither_shown_nor_focused_nor_a_widget(self):
         from PySide6.QtCore import Qt
-        from whisperwriter.ui.widgets.widget_lists import top_level_widgets
+        from whispernib.ui.widgets.widget_lists import top_level_widgets
         widgets = len(top_level_widgets(self.app))
         window = self.make()
         self.assertFalse(window.isVisible())

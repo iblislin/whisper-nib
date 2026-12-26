@@ -19,7 +19,7 @@
 # - Shared libraries (dynamic linking, LGPL section 6): the avcodec / avformat / avutil /
 #   swresample / avfilter DLLs sit beside ffmpeg.exe and can be replaced by the user.
 # - Decode first: demuxers and decoders for the audio of common recordings. What it writes is
-#   only what src/whisperwriter/transcripts/media.py asks for: raw s16le (the transcriber's
+#   only what src/whispernib/transcripts/media.py asks for: raw s16le (the transcriber's
 #   decode), and, for the audio of each transcript segment (#123), 16-bit WAV (muxer wav, encoder
 #   pcm_s16le) and FLAC (muxer and encoder flac), both at the source's own sample rate and channel
 #   count, which the aresample / aformat filters already enabled below convert to 16-bit when the

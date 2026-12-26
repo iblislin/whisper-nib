@@ -41,7 +41,7 @@ read = threading.Event()
 
 
 def build_label_stats():
-    from whisperwriter.ui import label_stats
+    from whispernib.ui import label_stats
 
     class State(QObject):
         labelChanged = Signal(str)
@@ -61,7 +61,7 @@ def build_label_stats():
 
 
 def build_resource_sampler():
-    from whisperwriter.ui import status_page
+    from whispernib.ui import status_page
 
     class Meter:
         def sample(self):
@@ -81,7 +81,7 @@ def build_skill_buttons():
     """#128: the button group of 「安裝到 Claude Code」 reads the installed skill on a thread of its
     own (ui/skill_buttons.py, SkillButtons._work); its `refresh()` starts a plain thread, which the
     stand-in executor below joins."""
-    from whisperwriter.ui import skill_buttons
+    from whispernib.ui import skill_buttons
 
     def reader():
         read.set()
@@ -116,8 +116,8 @@ def build_token_budget():
     """#134: ui/token_budget.py, whose worker counts tokens. Its owner is the settings window, so
     the window is what is deleted here."""
     from PySide6.QtWidgets import QWidget
-    from whisperwriter import prompt_budget
-    from whisperwriter.ui import token_budget
+    from whispernib import prompt_budget
+    from whispernib.ui import token_budget
 
     class Window(QWidget):
         settings = {}
@@ -142,8 +142,8 @@ def build_token_budget():
 
 def build_api_account():
     """#134: ui/api_account.py, whose worker waits for the sign-in or signs out."""
-    from whisperwriter import credentials
-    from whisperwriter.ui import api_account
+    from whispernib import credentials
+    from whispernib.ui import api_account
     credentials.peek = lambda _base_url: (None, None)       # no probe thread of its own
     panel = api_account.ApiAccountPanel()
     panel._start('sign_out', read.set)
@@ -152,7 +152,7 @@ def build_api_account():
 
 def build_update_check():
     """#134: update_ui.UpdateController, whose worker asks GitHub for a newer version."""
-    from whisperwriter import update_ui
+    from whispernib import update_ui
 
     class Updater:
         installed = '0.0.1'
@@ -168,7 +168,7 @@ def build_update_check():
 
 def build_update_download():
     """The same controller's download, which reports progress and then the end."""
-    from whisperwriter import update_ui, updater
+    from whispernib import update_ui, updater
     from types import SimpleNamespace
 
     class Updater:
@@ -190,7 +190,7 @@ def build_update_download():
 def build_model_list():
     """#134: update_ui.ModelController, whose worker reads the models release."""
     from types import SimpleNamespace
-    from whisperwriter import models, update_ui
+    from whispernib import models, update_ui
 
     def listing(_client, _cache=None):
         read.set()
@@ -204,7 +204,7 @@ def build_model_list():
 
 def build_audio_export():
     """#134: ui/audio_export_job.py, whose worker runs FFmpeg."""
-    from whisperwriter.ui import audio_export_job
+    from whispernib.ui import audio_export_job
 
     def work(on_progress, _cancelled):
         read.set()
@@ -216,7 +216,7 @@ def build_audio_export():
 
 def build_evalset_listen():
     """#134: evalset/ui.py, whose worker reads the header of every recording."""
-    from whisperwriter.evalset import store, ui
+    from whispernib.evalset import store, ui
 
     def queue(_rec_dir):
         read.set()
@@ -229,7 +229,7 @@ def build_evalset_listen():
 def build_transcript_queue():
     """#134: transcripts/queue.py, whose worker transcribes a file and reports on JobEvents."""
     from types import SimpleNamespace
-    from whisperwriter.transcripts import queue
+    from whispernib.transcripts import queue
 
     class Store:
         listChanged = mock.Mock()           # nothing is deleted here
@@ -254,7 +254,7 @@ def build_transcript_queue():
 def build_recorder_timing():
     """#134: result_thread.ResultThread hands `timingSignal` to the worker that counts a take's
     tokens, which may still count when the app replaces the recorder for the next take."""
-    from whisperwriter import result_thread, transcription_timing
+    from whispernib import result_thread, transcription_timing
 
     finished = threading.Event()
 

@@ -19,8 +19,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import main  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib import main  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 
 class Host:

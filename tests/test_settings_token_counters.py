@@ -32,12 +32,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import model_details  # noqa: E402
-from whisperwriter import prompt_budget  # noqa: E402
-from whisperwriter import server_details  # noqa: E402
-from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
-from whisperwriter.ui.token_budget import token_note  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import model_details  # noqa: E402
+from whispernib import prompt_budget  # noqa: E402
+from whispernib import server_details  # noqa: E402
+from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui.token_budget import token_note  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 
 PROMPT = 'model_options.common.initial_prompt'
@@ -103,7 +103,7 @@ class WhichFieldsGetACounter(CounterCase):
 
     def test_the_window_picks_them_by_the_metadata_not_the_name(self):
         import inspect
-        from whisperwriter.ui import settings_window
+        from whispernib.ui import settings_window
         source = inspect.getsource(settings_window)
         self.assertNotIn('initial_prompt', source)
         self.assertNotIn('hotwords', source)
@@ -163,7 +163,7 @@ class Colours(CounterCase):
         self.assertEqual(self.level_of(PROMPT), 'normal')
 
     def test_the_levels_have_colours_in_the_stylesheet(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         sheet = theme.build_stylesheet(17)
         for level in ('warning', 'error'):
             self.assertRegex(

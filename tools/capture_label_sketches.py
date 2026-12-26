@@ -44,9 +44,9 @@ class Stage:
         import tab_switch_probe as probe
         from PySide6.QtCore import QPoint, QRect
 
-        from whisperwriter.ui.capture_label import CaptureLabel
-        from whisperwriter.ui.label_style import STYLES
-        from whisperwriter.ui.rec_indicator import RecIndicator
+        from whispernib.ui.capture_label import CaptureLabel
+        from whispernib.ui.label_style import STYLES
+        from whispernib.ui.rec_indicator import RecIndicator
 
         class Screen:
             def geometry(self):
@@ -75,8 +75,8 @@ class Stage:
         self.recording.changed.emit()
 
     def dictate(self):
-        from whisperwriter.ui.preview_wave import stressed_speech_stream
-        from whisperwriter.ui.style_cards import SPEECH_SEED
+        from whispernib.ui.preview_wave import stressed_speech_stream
+        from whispernib.ui.style_cards import SPEECH_SEED
         self.status.updateStatus('recording')
         for level, _ in zip(stressed_speech_stream(SPEECH_SEED), range(200)):
             self.status.push_level(level)
@@ -129,8 +129,8 @@ def draw_places(path):
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QColor, QPainter
 
-    from whisperwriter.ui.label_style import STYLES
-    from whisperwriter.ui.rec_indicator import POSITIONS
+    from whispernib.ui.label_style import STYLES
+    from whispernib.ui.rec_indicator import POSITIONS
     wide, high, gap = SCREEN[0] * SHOWN, SCREEN[1] * SHOWN, 12
     image = picture((wide + gap) * len(STYLES), (high + gap) * len(POSITIONS), '#FFFFFF')
     painter = QPainter(image)
@@ -169,8 +169,8 @@ def main(argv=None):
         sys.path.insert(0, os.path.join(REPO, 'src'))
         from PySide6.QtWidgets import QApplication
 
-        from whisperwriter import i18n
-        from whisperwriter.ui import motion, theme
+        from whispernib import i18n
+        from whispernib.ui import motion, theme
         app = QApplication.instance() or QApplication(sys.argv)
         i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
         theme.apply_theme(app)

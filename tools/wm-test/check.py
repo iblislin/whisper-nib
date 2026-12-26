@@ -86,9 +86,9 @@ def main():
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QWidget
     app = QApplication([])
-    from whisperwriter import i18n
-    from whisperwriter.ui import correction_popup as cp
-    from whisperwriter.ui.theme import apply_theme
+    from whispernib import i18n
+    from whispernib.ui import correction_popup as cp
+    from whispernib.ui.theme import apply_theme
     apply_theme(app)
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
     with open(os.path.join(data, 'index.tsv'), 'w', encoding='utf-8') as f:

@@ -33,9 +33,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fold_page import FoldPage, difference  # noqa: E402
 from subpixel_text import environment  # noqa: E402
-from whisperwriter.ui import motion  # noqa: E402
-from whisperwriter.ui.widgets import fold_slide  # noqa: E402
-from whisperwriter.ui.widgets import table as our_table  # noqa: E402
+from whispernib.ui import motion  # noqa: E402
+from whispernib.ui.widgets import fold_slide  # noqa: E402
+from whispernib.ui.widgets import table as our_table  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 

@@ -37,10 +37,10 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import models  # noqa: E402
-from whisperwriter import update_ui  # noqa: E402
-from whisperwriter import updater  # noqa: E402
-from whisperwriter.ui.model_list import ModelList  # noqa: E402
+from whispernib import models  # noqa: E402
+from whispernib import update_ui  # noqa: E402
+from whispernib import updater  # noqa: E402
+from whispernib.ui.model_list import ModelList  # noqa: E402
 from test_model_list import APP, ControllerCase, Temp, pump  # noqa: E402,F401
 from test_models import Q8, F16, SENTINEL, FakeModelsRelease  # noqa: E402
 from wait_support import assert_within  # noqa: E402
@@ -169,7 +169,7 @@ class PersistentDigests(Folder):
         self.assertEqual(len(hasher.calls), 2)
 
     def test_the_app_wide_store_is_in_the_user_data_dir(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.assertEqual(models._default_digest_store(), app_paths.model_digests_path())
         self.assertEqual(os.path.dirname(app_paths.model_digests_path()),
                          app_paths.user_data_dir())

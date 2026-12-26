@@ -35,12 +35,12 @@ from PySide6.QtCore import QCoreApplication, QEvent
 import test_transcript_queue as tq
 import transcript_job_support as support
 from wait_support import assert_within, wait_out_timers
-from whisperwriter import audio_clip, engine_gate, transcription
-from whisperwriter.transcription import TimedText
-from whisperwriter.transcripts import live_session as ls
-from whisperwriter.transcripts import recording_files, session_audio, store
-from whisperwriter.transcripts.context_window import ContextWindowError
-from whisperwriter.ui.widgets import worker_relay
+from whispernib import audio_clip, engine_gate, transcription
+from whispernib.transcription import TimedText
+from whispernib.transcripts import live_session as ls
+from whispernib.transcripts import recording_files, session_audio, store
+from whispernib.transcripts.context_window import ContextWindowError
+from whispernib.ui.widgets import worker_relay
 
 RATE, CHANNELS = 48000, 2
 FORMAT = ls.AudioFormat(RATE, CHANNELS)
@@ -921,7 +921,7 @@ class ContinuedByTheQueue(Case):
     def setUp(self):
         super().setUp()
         self.lines = []
-        patcher = mock.patch('whisperwriter.utils.ConfigManager.console_print', self.lines.append)
+        patcher = mock.patch('whispernib.utils.ConfigManager.console_print', self.lines.append)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.windows = 0
@@ -1112,7 +1112,7 @@ class Privacy(Case):
             raise ValueError(self.TEXT)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
-                mock.patch('whisperwriter.utils.ConfigManager.console_print', print):
+                mock.patch('whispernib.utils.ConfigManager.console_print', print):
             for text in (answer, broken):
                 del self.ended[:]
                 self.record(self.live(transcribe=support.FakeTranscribe(text), log=None),

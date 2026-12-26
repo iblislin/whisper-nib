@@ -137,7 +137,7 @@ class Verdicts(unittest.TestCase):
 class Scoring(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        from whisperwriter.evalset import metrics
+        from whispernib.evalset import metrics
         self.metric = metrics.cer
 
     def counts(self, pairs):

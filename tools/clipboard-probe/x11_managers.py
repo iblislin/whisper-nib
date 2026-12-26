@@ -70,7 +70,7 @@ def png(seed, side=200):
 
 
 def content_of(kind, tag):
-    from whisperwriter.x11_loan import text_content
+    from whispernib.x11_loan import text_content
     text = f'{tag} 使用者的內容'
     if kind == 'picture':
         return {'image/png': ('image/png', 8, png(tag))}
@@ -99,7 +99,7 @@ def content_of(kind, tag):
 
 def offer_of(kind, tag):
     """What x11_clipboard.read() has to find of it when nobody has touched it."""
-    from whisperwriter.clipboard_types import LOST, TEXT, worth_keeping
+    from whispernib.clipboard_types import LOST, TEXT, worth_keeping
     if kind == 'refuses':
         return None                     # it gives nobody anything, so there is nothing to keep
     if kind == 'too-large':
@@ -148,7 +148,7 @@ def judge_notice(cell, pasted, back, notices):
 def play_owner(kind, tag):
     """The program the user copies in. It takes the clipboard at a line on its standard input."""
     sys.path.insert(0, SRC)
-    from whisperwriter import x11_loan
+    from whispernib import x11_loan
     content = content_of(kind, tag)
 
     def asked(target, process):
@@ -168,7 +168,7 @@ def play_owner(kind, tag):
 def play_bad(what):
     """The planted managers: what the probe has to find, or (`sleeper`, `reader`) must not find."""
     sys.path.insert(0, SRC)
-    from whisperwriter import x11_clipboard, x11_loan
+    from whispernib import x11_clipboard, x11_loan
     held, changed = [None], [None]
     x = x11_loan.X11(lambda target, _process: (held[0] or {}).get(target), lambda: None)
     print('ready', flush=True)
@@ -485,7 +485,7 @@ class Changes(threading.Thread):
 
     def __init__(self):
         super().__init__(daemon=True)
-        from whisperwriter import x11_loan
+        from whispernib import x11_loan
         self.seen, self._x = [], x11_loan.X11(lambda *_: None, lambda: None)
 
     def run(self):
@@ -519,8 +519,8 @@ class Probe:
 
     def start(self, here=False):
         """`here`: the target is on our own display, although a remote desktop runs."""
-        from whisperwriter import input_simulation as sim, x11_clipboard, x11_loan
-        from whisperwriter.utils import ConfigManager
+        from whispernib import input_simulation as sim, x11_clipboard, x11_loan
+        from whispernib.utils import ConfigManager
         self.sim, self.reading, self.loans = sim, x11_clipboard, x11_loan
         self.lines, self.reported = [], []
         ConfigManager.get_config_value = classmethod(

@@ -29,8 +29,8 @@ sys.path.insert(0, os.path.join(repo, 'src'))
 
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
-from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whispernib.ui.transcript_source import TranscriptSource  # noqa: E402
 
 
 class RawRelay:

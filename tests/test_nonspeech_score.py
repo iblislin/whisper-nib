@@ -98,7 +98,7 @@ class AppArm(unittest.TestCase):
                                      device='cpu', threads=2)
 
     def test_the_app_arm_sends_vad_to_the_server_and_the_no_vad_arm_does_not(self):
-        from whisperwriter import whispercpp_backend
+        from whispernib import whispercpp_backend
         with tempfile.NamedTemporaryFile(suffix='.bin') as vad, \
                 mock.patch.object(whispercpp_backend, 'WhisperCppBackend', FakeBackend):
             on = sc.app_decoder(self.args(vad.name), vad=True)
@@ -111,7 +111,7 @@ class AppArm(unittest.TestCase):
         self.assertNotIn('vad_threshold', off.describe['fields'])
 
     def test_the_shipped_options_are_the_ones_the_arm_decodes_with(self):
-        from whisperwriter import whispercpp_backend
+        from whispernib import whispercpp_backend
         with tempfile.NamedTemporaryFile(suffix='.bin') as vad, \
                 mock.patch.object(whispercpp_backend, 'WhisperCppBackend', FakeBackend):
             sc.app_decoder(self.args(vad.name), vad=True)
@@ -121,7 +121,7 @@ class AppArm(unittest.TestCase):
         self.assertFalse(opts['condition_on_previous_text'])    # #325
 
     def test_a_missing_vad_model_stops_the_app_arm_instead_of_running_without_vad(self):
-        from whisperwriter import whispercpp_backend
+        from whispernib import whispercpp_backend
         with mock.patch.object(whispercpp_backend, 'WhisperCppBackend', FakeBackend):
             with contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(SystemExit):

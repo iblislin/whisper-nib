@@ -32,9 +32,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whisperwriter import audio_clip, engine_gate  # noqa: E402
-from whisperwriter.transcription import TimedText  # noqa: E402
-from whisperwriter.transcripts import job, segmenter, session_audio, subtitles  # noqa: E402
+from whispernib import audio_clip, engine_gate  # noqa: E402
+from whispernib.transcription import TimedText  # noqa: E402
+from whispernib.transcripts import job, segmenter, session_audio, subtitles  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 
@@ -180,7 +180,7 @@ class EngineLoss(JobCase):
         self.assertEqual(len(rec.cues()), 3, 'the sentence that waited was retried, not skipped')
 
     def test_a_missing_model_in_the_call_is_a_pause_too(self):
-        from whisperwriter import models
+        from whispernib import models
         attempts = []
 
         def transcribe(audio, model, context=None):

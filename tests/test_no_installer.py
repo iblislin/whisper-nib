@@ -31,7 +31,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import no_installer  # noqa: E402
 from updater_support import JOIN_S, end_controller, worker_ends  # noqa: E402
 from wait_support import wait_for, wait_out_timers  # noqa: E402
-from whisperwriter import run_as_admin, update_ui, updater  # noqa: E402
+from whispernib import run_as_admin, update_ui, updater  # noqa: E402
 
 MSIEXEC = r'C:\Windows\System32\msiexec.exe'
 ARGV = [MSIEXEC, '/i', 'a.msi']
@@ -86,12 +86,12 @@ class TheRealStart(unittest.TestCase):
 
     def test_a_second_import_of_the_shell_module_is_refused_too(self):
         with mock.patch.dict(sys.modules):
-            del sys.modules['whisperwriter.run_as_admin']
-            again = importlib.import_module('whisperwriter.run_as_admin')
+            del sys.modules['whispernib.run_as_admin']
+            again = importlib.import_module('whispernib.run_as_admin')
             self.assertIsNot(again, run_as_admin)
             self.refused(object.__new__(again._Win32).shell_execute, MSIEXEC)
         # import_module also set the attribute of the package
-        sys.modules['whisperwriter'].run_as_admin = run_as_admin
+        sys.modules['whispernib'].run_as_admin = run_as_admin
 
     def test_installing_it_twice_wraps_once(self):
         before = subprocess.Popen.__init__, run_as_admin._Win32._shell_execute, list(sys.meta_path)
@@ -125,7 +125,7 @@ class TheControllerEndsWithItsTest(unittest.TestCase):
             patch = mock.patch.object(updater, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        patch = mock.patch('whisperwriter.app_paths.log_dir', return_value=self.folder)
+        patch = mock.patch('whispernib.app_paths.log_dir', return_value=self.folder)
         patch.start()
         self.addCleanup(patch.stop)
         with contextlib.redirect_stdout(io.StringIO()):

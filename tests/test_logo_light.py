@@ -34,9 +34,9 @@ from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget  #
 
 APP = QApplication.instance() or QApplication([])
 
-from whisperwriter import icons  # noqa: E402
-from whisperwriter.ui import app_window as aw, logo_light, motion, tokens  # noqa: E402
-from whisperwriter.ui.logo_light import MOST, STEP, light_angle  # noqa: E402
+from whispernib import icons  # noqa: E402
+from whispernib.ui import app_window as aw, logo_light, motion, tokens  # noqa: E402
+from whispernib.ui.logo_light import MOST, STEP, light_angle  # noqa: E402
 import try_logo_light  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
 
@@ -848,8 +848,8 @@ sys.path[:0] = [sys.argv[1] + '/src', sys.argv[1] + '/tools']
 from PySide6.QtWidgets import QApplication
 app = QApplication([])
 import try_logo_light
-from whisperwriter import icons
-from whisperwriter.ui import motion
+from whispernib import icons
+from whispernib.ui import motion
 motion.client_animations_enabled = lambda: True
 window = try_logo_light.build(try_logo_light.TEXTS['en'])
 window.show()

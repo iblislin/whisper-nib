@@ -23,8 +23,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whisperwriter import engine_gate  # noqa: E402
-from whisperwriter.engine_gate import EngineGate  # noqa: E402
+from whispernib import engine_gate  # noqa: E402
+from whispernib.engine_gate import EngineGate  # noqa: E402
 
 TIMEOUT = 5.0
 NEGATIVE_S = 0.2

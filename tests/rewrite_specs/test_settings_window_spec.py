@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Characterization tests for src/whisperwriter/ui/settings_window.py (clean-room rewrite, issue #2).
+Characterization tests for src/whispernib/ui/settings_window.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/settings_window.md through the module's
 public names: the helper functions and constants, `SettingsWindow` (constructor, signals, the
@@ -50,30 +50,30 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
-from whisperwriter import config_models  # noqa: E402
-from whisperwriter import credentials as credentials_module  # noqa: E402
-from whisperwriter import i18n  # noqa: E402
-from whisperwriter import sound_devices  # noqa: E402
+from whispernib import config_models  # noqa: E402
+from whispernib import credentials as credentials_module  # noqa: E402
+from whispernib import i18n  # noqa: E402
+from whispernib import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
-from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
-from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
-from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
-from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
-from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
-from whisperwriter.ui.widgets.message import Message  # noqa: E402
-from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
-from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
-from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whispernib.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whispernib.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
+from whispernib.ui.widgets.form import Field  # noqa: E402
+from whispernib.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whispernib.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
+from whispernib.ui.widgets.message import Message  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader
+from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
+from whispernib.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
+from whispernib.ui import settings_widgets as widgets  # noqa: E402
+from whispernib.ui import settings_window as sw  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.utils import ConfigManager  # noqa: E402
 
 LINUX = LINUX_NOTHING = config_models.Environment('linux', frozenset())
 LINUX_TOOLS = config_models.Environment('linux', frozenset({'ydotool', 'dotool'}))
@@ -360,7 +360,7 @@ class TextHelpers(unittest.TestCase):
         self.assertFalse(image('gauge') == image('misc'))
 
     def test_options_from_the_language_provider(self):
-        from whisperwriter.whisper_languages import language_options
+        from whispernib.whisper_languages import language_options
         self.assertEqual(sw.options_from('whisper_languages'), language_options())
 
     def test_options_from_an_unknown_provider_raises(self):
@@ -368,7 +368,7 @@ class TextHelpers(unittest.TestCase):
             sw.options_from('nothing_of_the_kind')
 
     def test_path_default_follows_default_from(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         self.assertEqual(sw.path_default({'default_from': 'recordings_dir'})(),
                          app_paths.default_recordings_dir())
         self.assertEqual(sw.path_default({'default_from': 'log_dir'})(), app_paths.default_log_dir())
@@ -644,7 +644,7 @@ class SettingKinds(Case):
         self.assertIs(w.settings[POPUP].field.error_targets[0], w.settings[POPUP].widget.display)
 
     def test_a_path_setting_is_built_with_its_default_unset_text_and_environment_variable(self):
-        from whisperwriter import app_paths
+        from whispernib import app_paths
         os.environ['WHISPER_RECORDINGS_DIR'] = '/some/override'
         w = self.make()
         log, recordings = w.settings['misc.log_dir'], w.settings['misc.recordings_dir']
@@ -2735,7 +2735,7 @@ class Contexts(Case):
 
     def test_no_setting_is_named_in_the_window_code(self):
         # the window is driven by the models' metadata, never by a setting's name
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period',
                      'recording_mode', 'input_method'):

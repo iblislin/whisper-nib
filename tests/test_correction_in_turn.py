@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
-from whisperwriter import error_log, gui_thread, input_simulation, main, win_clipboard  # noqa: E402
-from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
-from whisperwriter.ui.correction_panel import Submission  # noqa: E402
+from whispernib import error_log, gui_thread, input_simulation, main, win_clipboard  # noqa: E402
+from whispernib.typing_worker import OrderedWorker  # noqa: E402
+from whispernib.ui.correction_panel import Submission  # noqa: E402
 
 Key = input_simulation.Key
 
@@ -208,7 +208,7 @@ class TheUserIsTold(Case):
         self.reported.clear()
         self.windows.opened = MANAGER
         with mock.patch.object(win_clipboard, 'OPEN_S', 0.05), \
-                mock.patch('whisperwriter.typing_worker.traceback.print_exc'):
+                mock.patch('whispernib.typing_worker.traceback.print_exc'):
             self.correct('again')
             self.done()
         self.windows.opened = None

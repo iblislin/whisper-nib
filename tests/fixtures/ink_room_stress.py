@@ -49,9 +49,9 @@ from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter.ui import theme  # noqa: E402
-from whisperwriter.ui.widgets import form, toggle as toggle_module  # noqa: E402
-from whisperwriter.ui.widgets.action_row import ActionRowLayout  # noqa: E402
+from whispernib.ui import theme  # noqa: E402
+from whispernib.ui.widgets import form, toggle as toggle_module  # noqa: E402
+from whispernib.ui.widgets.action_row import ActionRowLayout  # noqa: E402
 import semantic_gap as gap  # noqa: E402
 
 theme.apply_theme(app)
@@ -115,9 +115,9 @@ def scope_line():
 
 
 def containers():
-    from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
-    from whisperwriter.ui.export_toolbox import ExportToolbox
-    from whisperwriter.ui.run_as_admin_block import RunAsAdminBlock
+    from whispernib.ui.cursor_trace_block import CursorTraceBlock
+    from whispernib.ui.export_toolbox import ExportToolbox
+    from whispernib.ui.run_as_admin_block import RunAsAdminBlock
     page = QWidget()
     column = QVBoxLayout(page)
     fields = [form.Field(None, toggle_module.Toggle('a toggle'), stretch_control=False)
@@ -142,7 +142,7 @@ def containers():
 
 
 def main_window():
-    from whisperwriter.ui.app_window import AppWindow
+    from whispernib.ui.app_window import AppWindow
     window = AppWindow()
     window.show()
     turn()

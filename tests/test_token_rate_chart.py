@@ -33,9 +33,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter import token_rate  # noqa: E402
-from whisperwriter.ui import status_page as sp  # noqa: E402
-from whisperwriter.ui import token_rate_chart as trc  # noqa: E402
+from whispernib import token_rate  # noqa: E402
+from whispernib.ui import status_page as sp  # noqa: E402
+from whispernib.ui import token_rate_chart as trc  # noqa: E402
 
 
 def isolate_state(testcase):
@@ -226,7 +226,7 @@ class MedianLine(unittest.TestCase):
         self.paint(canvas)
 
     def test_the_median_line_is_fomantic_grey_dashed_and_the_trend_is_gone(self):
-        from whisperwriter.ui import theme
+        from whispernib.ui import theme
         self.assertEqual(theme.CHART_MEDIAN, theme.GREY)
         self.assertEqual(theme.CHART_MEDIAN.upper(), '#767676')
         self.assertTrue(theme.CHART_MEDIAN_DASH)

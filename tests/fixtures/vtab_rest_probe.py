@@ -23,11 +23,11 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 
 app = QApplication(sys.argv)
 
-from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.widgets import vertical_tabs  # noqa: E402
-from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
-from whisperwriter.ui import motion, theme  # noqa: E402
-from whisperwriter.ui.settings_window import tab_icon  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
+from whispernib.ui.widgets import vertical_tabs  # noqa: E402
+from whispernib.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
+from whispernib.ui import motion, theme  # noqa: E402
+from whispernib.ui.settings_window import tab_icon  # noqa: E402
 
 motion.motion_reduced = lambda: True        # only the rest is looked at here
 theme.apply_theme(app)
