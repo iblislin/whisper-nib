@@ -30,7 +30,6 @@ original video; a range export is named `<stem>_HHMMSS-HHMMSS.<ext>` after its f
 The toolbox is built once with the page and fed by `set_source()`: it asks its two providers for
 the cues when it needs them, so a transcript still being made exports what is there now.
 """
-import json
 import os
 import sys
 
@@ -43,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons
-from whisperwriter import app_paths
+from whisperwriter import ui_state
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.modal import Modal
@@ -205,9 +204,8 @@ def load_style():
     object, no such key). Each field that is not valid, or a colour the palettes do not offer,
     is the default's alone."""
     try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            style = Style.from_mapping(json.load(f)[STATE_KEY])
-    except (OSError, ValueError, KeyError, TypeError):
+        style = Style.from_mapping(ui_state.read()[STATE_KEY])
+    except (ValueError, KeyError, TypeError):
         return subtitles.DEFAULT_STYLE
     if style.text_colour not in dict(TEXT_COLOURS):
         style = style._replace(text_colour=subtitles.DEFAULT_STYLE.text_colour)
@@ -219,21 +217,9 @@ def load_style():
 def _remember(key, value, what):
     """Write `value` under `key` of ui-state.json, keeping the other keys. Best effort: failing
     to write must never break the page."""
-    try:
-        path = app_paths.ui_state_path()
-        try:
-            with open(path, encoding='utf-8') as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
-        state[key] = value
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(state, f)
-    except (OSError, ValueError) as e:
-        print(f'transcripts: export: could not remember the {what}: {e}')
+    error = ui_state.remember(key, value)
+    if error is not None:
+        print(f'transcripts: export: could not remember the {what}: {error}')
 
 
 def save_style(style):
@@ -244,12 +230,7 @@ def save_style(style):
 def load_advanced():
     """Whether the style controls are shown; off when there is no file, it is unreadable or the
     value is not a boolean."""
-    try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            value = json.load(f)[ADVANCED_KEY]
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-    return value is True
+    return ui_state.read().get(ADVANCED_KEY) is True
 
 
 def save_advanced(shown):
@@ -260,11 +241,7 @@ def save_advanced(shown):
 def load_audio_format():
     """The remembered audio format; WAV when there is none (no file, unreadable, or a value that
     is not one of audio_export.FORMATS)."""
-    try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            value = json.load(f)[AUDIO_FORMAT_KEY]
-    except (OSError, ValueError, KeyError, TypeError):
-        return audio_export.DEFAULT_FORMAT
+    value = ui_state.read().get(AUDIO_FORMAT_KEY)
     return value if value in audio_export.FORMATS else audio_export.DEFAULT_FORMAT
 
 

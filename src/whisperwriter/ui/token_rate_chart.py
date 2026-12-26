@@ -28,17 +28,15 @@ the lines.
 The geometry (`axis_for`, `x_ticks`, `y_ticks`, `plot_points`, `smooth_segments`, `value_y`,
 `median_line`, `legend_rows`) is plain functions, so the tests need no pixels.
 """
-import json
 import math
-import os
 from collections import namedtuple
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
-from whisperwriter import app_paths
 from whisperwriter import token_rate
+from whisperwriter import ui_state
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.action_row import ActionRowLayout
 from whisperwriter.ui.widgets.buttons import ButtonGroup
@@ -67,18 +65,14 @@ def tr(text):
 
 
 # -- the remembered choice ---------------------------------------------------------------------
-# Kept the way the heatmap keeps its metric: a key in the small JSON `app_paths.ui_state_path()`.
+# Kept the way the heatmap keeps its metric: a key in ui-state.json (ui_state.py).
 STATE_KEY = 'token_rate_length'
 
 
 def load_length():
     """The remembered length; DEFAULT_LENGTH when there is none (no file, unreadable, not a JSON
     object, or a value that is not one of LENGTHS)."""
-    try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            value = json.load(f)[STATE_KEY]
-    except (OSError, ValueError, KeyError, TypeError):
-        return DEFAULT_LENGTH
+    value = ui_state.read().get(STATE_KEY)
     if isinstance(value, int) and not isinstance(value, bool) and value in LENGTHS:
         return value
     return DEFAULT_LENGTH
@@ -87,21 +81,9 @@ def load_length():
 def save_length(length):
     """Remember `length`, keeping the other keys of the file. Best effort: failing to write must
     never break the page."""
-    path = app_paths.ui_state_path()
-    try:
-        try:
-            with open(path, encoding='utf-8') as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
-        state[STATE_KEY] = length
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(state, f)
-    except OSError as e:
-        print(f'token rate chart: could not save the chosen length: {e}')
+    error = ui_state.remember(STATE_KEY, length)
+    if error is not None:
+        print(f'token rate chart: could not save the chosen length: {error}')
 
 
 # -- pure geometry -----------------------------------------------------------------------------

@@ -22,9 +22,7 @@ status page's memory rows; the GUI thread only paints. The geometry and the leve
 functions (`geometry`, `thresholds`, `level_of`, ...) so the tests need no pixels.
 """
 import datetime
-import json
 import math
-import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,7 +30,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
-from whisperwriter import app_paths
+from whisperwriter import ui_state
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.buttons import LabeledButtonGroup
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
@@ -84,41 +82,25 @@ def tr(text):
 
 # -- the remembered choice ---------------------------------------------------------------------
 # The chosen metric survives a restart (#73, user 2026-12-08). It is UI state, not a setting, so
-# it is kept the way the correction popup keeps its position: a key in the small JSON
-# `app_paths.ui_state_path()`, never in config.yaml (no schema bump, not shown in the settings
-# window, not exported).
+# it is kept the way the correction popup keeps its position: a key in the small ui-state.json
+# (ui_state.py), never in config.yaml (no schema bump, not shown in the settings window, not
+# exported).
 STATE_KEY = 'heatmap_metric'
 
 
 def load_metric():
     """The remembered metric; DEFAULT_METRIC when there is none (no file, unreadable, not a
     JSON object, or a value that is not one of METRICS)."""
-    try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            value = json.load(f)[STATE_KEY]
-    except (OSError, ValueError, KeyError, TypeError):
-        return DEFAULT_METRIC
+    value = ui_state.read().get(STATE_KEY)
     return value if isinstance(value, str) and value in dict(METRICS) else DEFAULT_METRIC
 
 
 def save_metric(metric):
     """Remember `metric`, keeping the other keys of the file. Best effort: failing to write
     must never break the page."""
-    path = app_paths.ui_state_path()
-    try:
-        try:
-            with open(path, encoding='utf-8') as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
-        state[STATE_KEY] = metric
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(state, f)
-    except OSError as e:
-        print(f'activity heatmap: could not save the chosen metric: {e}')
+    error = ui_state.remember(STATE_KEY, metric)
+    if error is not None:
+        print(f'activity heatmap: could not save the chosen metric: {error}')
 
 
 # -- pure logic ------------------------------------------------------------------------------
