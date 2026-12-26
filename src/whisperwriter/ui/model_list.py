@@ -176,6 +176,8 @@ WHY_IN_USE = QT_TRANSLATE_NOOP(
     'model_list', 'The program is using this model. Switch to another one first.')
 WHY_PREVIEW = QT_TRANSLATE_NOOP(
     'model_list', 'The live preview is using this file. Turn the live preview off and apply first.')
+WHY_STANDBY = QT_TRANSLATE_NOOP(
+    'model_list', 'The live preview switches to this file when it cannot start.')
 WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
 WHY_PROFILE_PREVIEW = QT_TRANSLATE_NOOP('model_list', 'The live preview of the profile {name} uses this file.')
 WHY_BELOW_PROFILE = QT_TRANSLATE_NOOP('model_list', 'Without a profile, your settings use this file.')
@@ -774,6 +776,8 @@ class ModelList(QWidget):
                 tip = tr(WHY_IN_USE)
             elif reason == model_delete.PREVIEW:
                 tip = tr(WHY_PREVIEW)
+            elif reason == model_delete.STANDBY:
+                tip = tr(WHY_STANDBY)
             elif reason == model_delete.BELOW_PROFILE:
                 tip = tr(WHY_BELOW_PROFILE)
             elif reason:

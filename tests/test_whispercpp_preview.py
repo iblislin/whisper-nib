@@ -151,8 +151,8 @@ class Plan(Files):
             (Q6, 'q8_0'): {
                 'none': (Q6, None, None, wp.ADAPTER_MISSING, None),
                 'old': (Q8, old, None, None, wp.ADAPTER_OLD),
-                'new': (Q6, new, Q8, None, None),
-                'both': (Q6, new, Q8, None, None),
+                'new': (Q6, new, None, None, None),     # q8_0 is larger: no help (#464)
+                'both': (Q6, new, None, None, None),
             },
             **{(selected, 'f16'): {
                 'none': (selected, None, None, wp.ADAPTER_MISSING, None),
@@ -357,21 +357,45 @@ class Start(Files):
         self.assertIsNone(b.preview)
         self.assertNotIn('stream_adapter', b.opts)
 
-    def test_q6_k_that_cannot_be_allocated_goes_on_as_q8_0(self):
-        self.put(Q6)
-        b = self.start(Q6, precision='q8_0', stream={Q6: {'fail': [-4, 'buffers']}})
-        self.assertEqual(self.started(), [(Q6, ADAPTER), (Q8, ADAPTER)])
-        self.assertEqual((b.preview.ready, b.preview.precision, b.preview.earlier.precision),
-                         (True, 'q8_0', 'q6_k'))
-        self.assertIn('instead of q6_k', wp.text(b.preview))
-        self.assertDictates(b)
-
     def test_q6_k_that_fails_without_q8_0_dictates_without_a_preview(self):
         os.remove(self.path(Q8))
         self.put(Q6)
         b = self.start(Q6, precision='q8_0', stream={'*': {'fail': [-4, 'stream']}})
         self.assertEqual(self.started(), [(Q6, ADAPTER)])
         self.assertEqual((b.preview.ready, b.preview.reason), (False, wp.OUT_OF_MEMORY))
+        self.assertDictates(b)
+
+    def test_q6_k_that_does_not_fit_is_not_followed_by_the_larger_q8_0(self):
+        """#464"""
+        self.put(Q6)
+        b = self.start(Q6, precision='q8_0', stream={'*': {'die_at': 'stream'}})
+        self.assertEqual(self.started(), [(Q6, ADAPTER), (Q6, None)])
+        self.assertEqual((b.preview.reason, b.running_model), (wp.CRASHED, self.path(Q6)))
+        self.assertDictates(b)
+
+    def test_a_stand_in_that_does_not_fit_gives_way_to_the_selected_q6_k(self):
+        """#464: q8_0 stands in for the old preview file only, and it is larger than q6_k."""
+        os.remove(self.path(ADAPTER))
+        self.put(Q6, OLD_ADAPTER)
+        b = self.start(Q6, precision='q8_0', stream={'*': {'die_at': 'stream'}})
+        self.assertEqual(self.started(), [(Q8, OLD_ADAPTER), (Q6, None)])
+        self.assertDictates(b)
+        held = model_delete.in_use(self.cm.config['model_options'], True, b)
+        self.assertEqual(held.get(model_delete._norm(self.path(Q6))), model_delete.IN_USE)
+        self.assertNotIn(model_delete._norm(self.path(Q8)), held)
+
+    def test_a_second_file_that_was_deleted_is_not_looked_for(self):
+        """#464"""
+        launch = None
+
+        def delete_then_launch(backend, model, adapter, *args):
+            if os.path.basename(model) == F16 and os.path.exists(self.path(Q8)):
+                os.remove(self.path(Q8))
+            return launch(backend, model, adapter, *args)
+        launch = wcpp.WhisperCppBackend._launch
+        with mock.patch.object(wcpp.WhisperCppBackend, '_launch', delete_then_launch):
+            b = self.start(F16, precision='f16', stream={F16: {'die_at': 'stream'}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (F16, None)])
         self.assertDictates(b)
 
     def test_f16_that_cannot_be_allocated_goes_on_as_q8_0(self):

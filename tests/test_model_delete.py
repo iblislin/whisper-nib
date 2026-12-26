@@ -40,6 +40,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models, error_log, model_delete, models, simulate, update_ui  # noqa: E402
+from whisperwriter import whispercpp_preview  # noqa: E402
 from whisperwriter.ui import model_list  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -196,6 +197,12 @@ class Held(Folders):
         held = model_delete.in_use(self.options(other), True, engine)
         self.assertEqual([self.why(s, held) for s in (R6_Q8, R6_F16, R7_Q8, R6_PREVIEW)],
                          ['in_use', 'in_use', 'in_use', 'preview'])
+        # #464: the second file of an f16 preview that fits is held, for its own reason
+        engine = SimpleNamespace(opts={'model_path': f16, 'selected_model': f16,
+                                       'stream_fallback': q8, 'stream_adapter': adapter},
+                                 running_model=f16)
+        held = model_delete.in_use(self.options(f16), True, engine)
+        self.assertEqual([self.why(s, held) for s in (R6_Q8, R6_F16)], ['standby', 'in_use'])
         # the preview off: the engine has no adapter, so the file may go
         engine = SimpleNamespace(opts={'model_path': other}, running_model=None)
         held = model_delete.in_use(self.options(other), False, engine)
@@ -463,6 +470,44 @@ class PreviewState(ListCase):
         with mock.patch.object(self.ctl, 'check', return_value='verifying'):
             self.ctl.rowChanged.emit('r6-preview')
             self.assertEqual(panel.row_state('r6-preview'), 'verifying')
+
+
+class BesideQ6K(ListCase):
+    """#464: with q6_k in use and the live preview on, the larger q8_0 is no part of what runs."""
+
+    def test_the_q8_0_that_is_not_chosen_can_be_deleted(self):
+        r7_q6, preview = (models.asset_by_key(k) for k in ('r7.1-q6_k', 'r7.1-preview'))
+        self.configured, q8 = self.put(r7_q6.file), self.put(R7_Q8.file)
+        self.put(preview.file)
+        plan = whispercpp_preview.plan(self.configured)
+        self.assertEqual(plan.model, self.configured)                   # control: the preview runs
+        self.assertIsNotNone(plan.adapter)
+        engine = SimpleNamespace(
+            opts={'model_path': plan.model, 'selected_model': self.configured,
+                  'stream_adapter': plan.adapter, 'stream_fallback': plan.fallback},
+            running_model=plan.model)
+        self.ctl.held = lambda: model_delete.in_use(
+            {'whispercpp': {'model_path': self.configured},
+             'local': {'backend': 'whispercpp'}, 'common': {}}, True, engine)
+        panel = self.list()
+        self.answer(panel)
+        self.assertFalse(panel.delete_button('r7.1-q6_k').isEnabled())  # control: in use
+        trash = panel.delete_button('r7.1-q8_0')
+        self.assertTrue(trash.isEnabled(), trash.toolTip())
+        trash.click()
+        self.assertFalse(os.path.exists(q8))
+
+    def test_the_second_file_of_f16_is_held_and_says_why(self):
+        self.configured = self.put(R6_F16.file)
+        q8 = self.put(R6_Q8.file)
+        self.put(R6_PREVIEW.file)
+        self.ctl.held = lambda: model_delete.in_use(
+            {'whispercpp': {'model_path': self.configured, 'stream_precision': 'f16'},
+             'local': {'backend': 'whispercpp'}, 'common': {}}, True)
+        trash = self.list().delete_button('r6-q8_0')
+        self.assertFalse(trash.isEnabled())
+        self.assertEqual(trash.toolTip(), '即時預覽無法啟動時會改用這個檔案。')
+        self.assertTrue(os.path.exists(q8))
 
 
 class Flow(ListCase):

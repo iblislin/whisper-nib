@@ -1237,8 +1237,8 @@ class WhisperCpp(Section):
             '• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU '
             'memory.\n'
             '• f16: needs about 0.7 GB more GPU memory.\n\n'
-            'When f16 or q6_k cannot start, the program uses another small file that is here and '
-            'says so on the Status page.\n\n'
+            'When f16 cannot start, the program uses a small file that is here and says so on the '
+            'Status page.\n\n'
             'Applying the settings restarts the server, which applies it.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',

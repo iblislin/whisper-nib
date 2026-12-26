@@ -56,8 +56,8 @@ has no CPU fallback of its own after device init.
 The live preview (#208, whispercpp_preview): with opts['stream_adapter'] our fork's server is started
 with --stream-adapter and makes the preview's stream before it opens its port. It may report a
 failure (and serve dictation all the same) or die. Each configuration is started once, in the order
-f16 or q6_k with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
-there is no crash loop, and `preview` has the reason. The old process has always ended before the next
+the model with the adapter, a smaller file after f16, no adapter; the first that holds is kept
+(`_settled`), so there is no crash loop, and `preview` has the reason. The old process has always ended before the next
 one starts: two loaded models at once do not fit on a small card. A server that dies later, in use, is
 restarted on the GPU without the adapter first and on the CPU only when it dies again.
 
@@ -1459,7 +1459,8 @@ class WhisperCppBackend:
         A server whose stream failed (it said so, or it died while making it) is followed by at
         most two more starts: the q8_0 model with the adapter, when the failed one was f16, then no
         adapter. One that only reported the failure still transcribes and is kept when no other
-        model is left to try. The outcome is kept for these options, so a later restart (after a
+        model is left to try. A q8_0 that stood in for a q6_k (#308) gives way to the selected file
+        when it dies (#464). The outcome is kept for these options, so a later restart (after a
         crash in a request) does not go through the failures again. When the last start, without the
         adapter, fails too, the file the user selected is started if it is another one (#208): the
         preview's q8_0 file may be damaged beside a good f16. Not when these options have run before:
@@ -1525,13 +1526,16 @@ class WhisperCppBackend:
             self._event(f'no live preview with {os.path.basename(model)}: {state.reason} '
                         f'(step {state.step}, code {state.code})')
             fallback = self.opts.get('stream_fallback')
-            if state.reason in whispercpp_preview.MEMORY_REASONS and fallback and model != fallback:
+            if (state.reason in whispercpp_preview.MEMORY_REASONS and fallback and model != fallback
+                    and os.path.isfile(fallback)):      # not deleted meanwhile (#464)
                 model = fallback
             else:
                 adapter = None
                 if alive:
                     break       # it goes on without the stream
-                if state.reason in whispercpp_preview.NEVER_POSSIBLE:
+                # A q8_0 that stood in for the preview (#308) is larger than what was asked (#464).
+                if (state.reason in whispercpp_preview.NEVER_POSSIBLE
+                        or self.opts.get('stream_earlier') is not None):
                     model = self.opts.get('selected_model') or model
             self.restarts += 1
             self._event(f'restarting whisper-server with {os.path.basename(model)}'

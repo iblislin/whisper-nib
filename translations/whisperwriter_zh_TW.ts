@@ -1417,7 +1417,7 @@ Applying the settings restarts the server, which applies it.</source>
 • Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU memory.
 • f16: needs about 0.7 GB more GPU memory.
 
-When f16 or q6_k cannot start, the program uses another small file that is here and says so on the Status page.
+When f16 cannot start, the program uses a small file that is here and says so on the Status page.
 
 Applying the settings restarts the server, which applies it.</source>
         <translation>開啟即時預覽時，使用所選模型的哪一個檔案。
@@ -1425,7 +1425,7 @@ Applying the settings restarts the server, which applies it.</source>
 • 小檔：選了 q6_k 檔就用 q6_k，否則用 8 位元的檔案。占用的 GPU 記憶體較少。
 • f16：大約多用 0.7 GB 的 GPU 記憶體。
 
-f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「狀態」頁說明。
+f16 啟動不了時，程式改用現有的小檔，並在「狀態」頁說明。
 
 套用設定時會重新啟動 server。</translation>
     </message>
@@ -4683,6 +4683,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The live preview is using this file. Turn the live preview off and apply first.</source>
         <translation>即時預覽正在使用這個檔案，請先關閉即時預覽並套用。</translation>
+    </message>
+    <message>
+        <source>The live preview switches to this file when it cannot start.</source>
+        <translation>即時預覽無法啟動時會改用這個檔案。</translation>
     </message>
     <message>
         <source>The profile {name} uses this model.</source>
