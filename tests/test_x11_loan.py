@@ -1509,6 +1509,31 @@ class AnAnswerThatComesTooLate(Case):
                 self.copy(NEW)
                 self.assertEqual(self.correct(between, seconds=1), wanted)
 
+    def test_a_program_that_gives_our_text_and_is_gone(self):
+        """It answered, so what was read is our own text; nobody is there any more who could be looked at."""
+        def ends(owner):
+            os.kill(owner, signal.SIGKILL)
+        for route, wanted in ((self.typist.route.read_selections, OLD),
+                              (lambda: sim_mod._read_through_xwayland('clipboard'), sim_mod._from_x11(OLD))):
+            for name, goes, left in (('ended', ends, wanted), ('emptied', lambda _owner: self.empty(), None)):
+                # (both ways ask the one clipboard of this test)
+                with self.subTest(name, wanted=wanted), mock.patch.object(
+                        sim_mod, '_xwayland_clipboards', {'clipboard': sim_mod._x11_clipboard}):
+                    self.copy(NEW)
+                    owner, real, gave = x11_user.owner_of(), x11_clipboard.read, []
+                    os.kill(owner, signal.SIGSTOP)      # the first look gives up
+
+                    def read(*arguments, owner=owner, real=real, gave=gave, goes=goes):
+                        os.kill(owner, signal.SIGCONT)
+                        gave.append(real(*arguments))
+                        goes(owner)
+                        self.within(lambda: x11_user.owner_of() is None, 'its end')
+                        return gave[0]
+                    with mock.patch.object(x11_clipboard, 'read', read):
+                        found = route()
+                    self.assertEqual(gave, [NEW], 'control: it gave our text')
+                    self.assertEqual(found, left)
+
     def test_a_program_that_ended_before_or_long_after_the_paste_had_the_users_text(self):
         for name, before, echo_s in (('before', True, x11_loan.ECHO_S), ('long after', False, 0)):
             with self.subTest(name), mock.patch.object(x11_loan, 'ECHO_S', echo_s):

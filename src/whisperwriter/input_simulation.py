@@ -412,6 +412,20 @@ def _got_no_answer(content):
     return content is None or content is LOST and x11_clipboard.lost_because.startswith(x11_clipboard.NO_ANSWER)
 
 
+def _without_our_text(clipboard, last, content, had_ended):
+    """(`content`, whether what the paste `last` kept is still what the user had): `content` was just read after the
+    first look had found no echo. It can be one all the same: one that needed longer than that look, or one that
+    has ended since. An echo that is gone leaves None. `had_ended`: nobody had the clipboard before the look."""
+    if last is None:
+        return content, False
+    if isinstance(content, str):
+        if clipboard.echo(last, found=content) is not None:
+            return content, True
+        if clipboard.is_gone(last, content):
+            content = None
+    return content, not had_ended and _got_no_answer(content) and clipboard.echo_ended(last)
+
+
 def _say_how_it_was_asked():
     """A line of its own when x11_clipboard.read() had to ask again: an owner that is still fetching may be
     taken for empty, and that must be found in the log later."""
@@ -744,10 +758,7 @@ class X11Route:
             last.ours() or _x11_clipboard.echo(last, _first_look_s()) is not None)
         if not ours:
             self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
-            # an echo that needed longer than that first look at it, or that has ended
-            ours = (last is not None and isinstance(self._saved, str)
-                    and _x11_clipboard.echo(last, found=self._saved) is not None
-                    or not had_ended and _got_no_answer(self._saved) and _x11_clipboard.echo_ended(last))
+            self._saved, ours = _without_our_text(_x11_clipboard, last, self._saved, had_ended)
         if ours:
             self._saved, self._why = last.saved, last.why
             if last.told:           # it is gone, and the user knows
@@ -1726,17 +1737,14 @@ def _read_through_xwayland(which):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
     _say_how_it_was_asked()
-    if not had_ended and _got_no_answer(content) and clipboard.echo_ended(last):    # (as in X11Route)
-        return None if last.told else _from_x11(last.saved)
-    if content == {}:       # an owner that gives nothing
-        return None
-    if content is None:
-        content = _read_x11_selection(which)
-        if content is None and not clipboard.is_empty():
+    content, ours = _without_our_text(clipboard, last, content, had_ended)
+    if content is None and not ours:
+        content, ours = _without_our_text(clipboard, last, _read_x11_selection(which), had_ended)
+        if content is None and not ours and not clipboard.is_empty():
             return LOST
-    if last is not None and isinstance(content, str) and clipboard.echo(last, found=content) is not None:
-        return None if last.told else _from_x11(last.saved)     # (it needed longer than that first look)
-    return _from_x11(content)
+    if ours:
+        return None if last.told else _from_x11(last.saved)
+    return None if content == {} else _from_x11(content)        # ({}: an owner that gives nothing)
 
 
 def _from_x11(content):

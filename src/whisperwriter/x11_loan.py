@@ -383,6 +383,12 @@ class Clipboard:
         may have offered the text of it: then what that paste kept is still what the user had (#386)."""
         return loan is self._loan and self._in_echo_time(loan) and self.owner_ended()
 
+    def is_gone(self, loan, found):
+        """`found` was just read, it is the text of `loan`, the last one, and by now nobody has the clipboard. Then
+        echo() finds nobody to look at, but it was an echo all the same (#386)."""
+        return (loan is self._loan and self._in_echo_time(loan) and _same_text(found, loan.dictated)
+                and self.is_empty())
+
     @staticmethod
     def _in_echo_time(loan):
         return time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S

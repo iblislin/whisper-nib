@@ -459,6 +459,8 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - When the owner ENDS while step 2 reads, within 10 s of the last paste, what that paste kept is still what the user had
   (#386): it may have offered our text. When it had a new copy of the user's, that is gone with it, and the older content
   goes back. When somebody EMPTIES the clipboard meanwhile, there is nothing to put back, as directly before the key.
+  Both hold too when the owner has given its text first and that is our own last one: nobody is there to be looked at
+  then, and the dictation must not pass for the user's content.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
   this text twice. The GUI's thread (a correction) waits for `X11_GUI_WAITS_S` only, and then no key is sent,
