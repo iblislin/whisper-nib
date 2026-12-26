@@ -3596,6 +3596,8 @@ if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
+    if '_COMMAND_NOTE' in globals():        # #377: set by the old name of the command, before this module runs
+        print(globals()['_COMMAND_NOTE'], flush=True)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

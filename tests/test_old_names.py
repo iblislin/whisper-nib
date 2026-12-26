@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import ast
 import re
+import subprocess
 import tempfile
 import unittest
 
@@ -110,9 +111,55 @@ class TheOldPackage(unittest.TestCase):
     def test_the_old_command_starts_the_program_and_loads_nothing_before(self):
         with open(os.path.join(REPO, module_names.ALIAS), encoding='utf-8') as f:
             tree = ast.parse(f.read())
-        self.assertEqual([ast.unparse(node) for node in tree.body[1:]],
-                         ['import runpy', "if __name__ == '__main__':\n"
-                          "    runpy.run_module('whispernib.main', run_name='__main__', alter_sys=True)"])
+        self.assertEqual([ast.unparse(node) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))],
+                         ['import runpy'])
+
+
+# main.py really runs, up to its --selftest, which is a stand-in: that mode takes no lock and starts no engine
+PROBE = '''\
+import os, runpy, sys, types
+old, package, src = sys.argv.pop(1), sys.argv.pop(1), sys.argv.pop(1)
+sys.path.insert(0, src)
+module = types.ModuleType(package + '.selftest')
+module.main = lambda argv: print('the program', argv) or 0
+sys.modules[module.__name__] = module
+setattr(__import__(package), 'selftest', module)
+if os.environ.get('SAY') != 'errors':
+    sys.stderr = open(os.devnull, 'w')      # it goes nowhere
+if old:
+    exec(compile(old, 'alias', 'exec'), {'__name__': '__main__'})
+else:
+    runpy.run_module(package, run_name='__main__', alter_sys=True)
+'''
+
+
+class TheOldCommand(unittest.TestCase):
+    def output(self, old):
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, 'HOME': home, 'QT_QPA_PLATFORM': 'offscreen', 'PYNPUT_BACKEND': 'dummy'}
+            done = subprocess.run([sys.executable, '-c', PROBE, old, PACKAGE, os.path.join(REPO, 'src'), '--selftest'],
+                                  capture_output=True, encoding='utf-8', env=env, cwd=home, timeout=120)
+        self.assertEqual(done.returncode, 0, 'with SAY=errors in the environment the reason is in here: ' + done.stderr)
+        self.assertIn("the program ['--selftest']", done.stdout)
+        return done.stdout
+
+    def alias(self):
+        if NAMES.renamed:
+            with open(os.path.join(REPO, module_names.ALIAS), encoding='utf-8') as f:
+                return f.read()
+        import rename_package           # not renamed yet: the file that the script will write, for this package
+        return rename_package.ALIAS_TEXT.replace("'whispernib.main'", "'whisperwriter.main'")
+
+    def test_the_old_name_says_once_that_it_is_old_and_the_new_one_never(self):
+        """In the log of a source install, its stdout; without a stderr."""
+        old, new = self.output(self.alias()), self.output('')
+        self.assertEqual(old.count('`python -m whisperwriter` is the old name of this command: '
+                                   'write `python -m whispernib`.'), 1, old)
+        self.assertNotIn('old name', new)
+
+    def test_nothing_of_it_reaches_a_program_that_is_started_from_here(self):
+        """A restart starts `-m <package>` (tests/rewrite_specs/test_main_spec.py) and inherits the environment."""
+        self.assertNotIn('environ', ''.join(ast.unparse(n) for n in ast.parse(self.alias()).body[1:]))
 
 
 class TheNewNameIsTakenOnTheServer(unittest.TestCase):
