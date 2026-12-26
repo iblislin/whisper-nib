@@ -122,7 +122,7 @@
     <!-- Cabinets are embedded; a file larger than the media size (the model) gets a cabinet
          of its own, and no single cabinet or file here comes near the 2 GB CAB limit.
          mszip: model weights barely compress, and LZX would only cost build time. -->
-    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="mszip" />
+    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="high" />
 
     <!-- #77: the in-app update starts msiexec itself and ends (src/whisperwriter/updater.py
          install_and_exit), passing WWRELAUNCH=1; nothing else sets it. After a SUCCESSFUL install
