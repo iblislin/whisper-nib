@@ -161,7 +161,8 @@ directory, legacy names included, and says for a few seconds what was freed. One
 `model_delete.delete`, and only for names the catalogue knows. Nothing in the install folder or at a
 path of the user's own is touched. The button is greyed, with the reason, for the model in use
 (the settings', the path field's, or the running engine's), the adapter the live preview uses, a
-model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
+model a profile selects and its preview adapter, what the settings below the active profile use (#397),
+and while the file is hashed. Deleting the last model of a round offers to
 delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
 folder, so they can be deleted; the next install of a full MSI brings them back.
 

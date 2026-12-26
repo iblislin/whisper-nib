@@ -235,14 +235,15 @@ def _written(paths):
         return None
 
 
-def look(model_options, preview_on, engine=None, environ=None, today=None):
+def look(model_options, preview_on, engine=None, environ=None, today=None, below=None):
     """[Unused], the newest round first, of what is on the disk now. `model_options`, `preview_on`
-    and `engine` as in model_delete.in_use. Looks at the disk and reads the profiles: for a worker."""
+    and `engine` as in model_delete.in_use, `below` as in profile_selections. Looks at the disk and
+    reads the profiles: for a worker."""
     today = today or datetime.date.today()
     record = _change(lambda record, day: record.see(_present(environ), day), environ, today)
     if record is None:
         return []
-    held = {**model_delete.profile_selections(environ),
+    held = {**model_delete.profile_selections(environ, below),
             **model_delete.in_use(model_options, preview_on, engine, environ)}
     ranks = _ranks()
     found = []

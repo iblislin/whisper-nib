@@ -4432,6 +4432,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>profile {name} 使用這個模型。</translation>
     </message>
     <message>
+        <source>The live preview of the profile {name} uses this file.</source>
+        <translation>profile {name} 的即時預覽使用這個檔案。</translation>
+    </message>
+    <message>
+        <source>Without a profile, your settings use this file.</source>
+        <translation>不用 profile 時，你的設定使用這個檔案。</translation>
+    </message>
+    <message>
         <source>The file is being checked.</source>
         <translation>正在檢查這個檔案。</translation>
     </message>

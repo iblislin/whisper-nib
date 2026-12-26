@@ -1088,6 +1088,12 @@ class ConfigManager:
         return instance.value_source(keys), instance._model_id, instance.active_profile
 
     @classmethod
+    def below_profile(cls):
+        """(the name of the active profile or '', the settings as they are without it): a copy."""
+        instance = cls._require()
+        return instance.active_profile, instance._without_profile(copy.deepcopy(instance.config))
+
+    @classmethod
     def profile_setting(cls, keys):
         """The name of the active profile when it sets the value at `keys`, else ''."""
         instance = cls._require()

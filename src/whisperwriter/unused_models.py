@@ -93,9 +93,9 @@ class UnusedModels(QObject):
             return
         self._day, self._token = today, object()
         options, preview_on, engine = facts
-        options, engine = copy.deepcopy(options), _still(engine)
+        options, engine, below = copy.deepcopy(options), _still(engine), model_delete.below_profile()
         updater.Worker(
-            lambda: model_use.look(options, preview_on, engine, today=today),
+            lambda: model_use.look(options, preview_on, engine, today=today, below=below),
             functools.partial(self._relay.send, '_looked', self._token)).start()
 
     def _on_looked(self, token, found, error):

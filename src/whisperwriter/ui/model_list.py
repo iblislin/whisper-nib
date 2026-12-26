@@ -168,6 +168,8 @@ WHY_IN_USE = QT_TRANSLATE_NOOP(
 WHY_PREVIEW = QT_TRANSLATE_NOOP(
     'model_list', 'The live preview is using this file. Turn the live preview off and apply first.')
 WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
+WHY_PROFILE_PREVIEW = QT_TRANSLATE_NOOP('model_list', 'The live preview of the profile {name} uses this file.')
+WHY_BELOW_PROFILE = QT_TRANSLATE_NOOP('model_list', 'Without a profile, your settings use this file.')
 WHY_CHECKING = QT_TRANSLATE_NOOP('model_list', 'The file is being checked.')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
 HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch', 'outdated')
@@ -721,8 +723,11 @@ class ModelList(QWidget):
                 tip = tr(WHY_IN_USE)
             elif reason == model_delete.PREVIEW:
                 tip = tr(WHY_PREVIEW)
+            elif reason == model_delete.BELOW_PROFILE:
+                tip = tr(WHY_BELOW_PROFILE)
             elif reason:
-                tip = tr(WHY_PROFILE).format(name=reason[1])
+                why = WHY_PROFILE if reason[0] == model_delete.PROFILE else WHY_PROFILE_PREVIEW
+                tip = tr(why).format(name=reason[1])
             elif self.controller.check(spec.key) in ('verifying', 'queued'):
                 tip = tr(WHY_CHECKING)      # the hashing thread has the file open
             else:

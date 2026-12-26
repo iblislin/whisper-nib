@@ -371,6 +371,17 @@ class Delete(Case):
         self.assertTrue(os.path.exists(path))
         self.assertTrue(page.unused_line.isHidden())
 
+    def test_the_model_of_the_settings_below_a_profile_is_not_named(self):
+        # #397; the settings are read by the GUI thread, which changes them
+        path, by_gui_thread = self.old(R6), []
+
+        def below():
+            by_gui_thread.append(threading.current_thread() is threading.main_thread())
+            return model_delete.Below(True, {'whispercpp': {'model_path': path}}, {})
+        with mock.patch.object(model_delete, 'below_profile', below):
+            self.assertTrue(self.page().unused_line.isHidden())
+        self.assertEqual(by_gui_thread, [True])
+
     def test_one_that_went_by_itself(self):
         path = self.old(R6)
         page = self.page()
