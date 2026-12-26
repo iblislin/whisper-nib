@@ -29,6 +29,8 @@ SIZES = {'q8_0': '956 MB', 'app': '90 MB', 'portable': '91 MB', 'portable_q8_0':
 GITHUB = 'https://github.com/iblislin/whisper-nib/'
 CANDIDATE = re.compile(r'\d+\.\d+\.\d+-rc\.\d+')
 MAX_FINAL, MAX_CANDIDATE = 2500, 3500
+# #470: who has a very old version installs this release by hand first
+STEPPING_STONE = f'{GITHUB}releases/tag/v0.4.3'
 
 
 def read(path):
@@ -139,12 +141,16 @@ class ThePage(unittest.TestCase):
             self.assertTrue(all(link.startswith(start) for link in files), files)
             names = {link.removeprefix(start) for link in files}
             old_name = f'WhisperWriter-zhTW-{version}-app.msi'
-            # the MSIs and the zips, except the copy for old updaters, which only the text names
+            # the MSIs and the zips. No file has the old name, and the page names none (#470)
             self.assertEqual(names, {n for n in uploaded if n.startswith('WhisperNib-')})
-            self.assertIn(old_name, uploaded)
-            self.assertIn(old_name, page)
+            self.assertNotIn(old_name, uploaded)
+            self.assertNotIn(old_name, page)
             for size in ('956 MB', '90 MB', '91 MB', '1.01 GB'):
                 self.assertIn(size, page)
+
+    def test_who_has_a_very_old_version_is_sent_to_the_release_in_between(self):
+        for _version, page in self.each():
+            self.assertIn(f']({STEPPING_STONE})', page.split('## 安裝前要知道')[1])
 
     def test_every_link_into_the_repository_leads_to_a_file_and_a_heading(self):
         # The pages docs/guide-*.md land with #312; until then only the others can be checked.
@@ -153,7 +159,7 @@ class ThePage(unittest.TestCase):
         for version, page in self.each():
             self.assertNotIn('](#', page)
             for link in re.findall(r'\]\((\S+)\)', page):
-                if link.startswith(f'{GITHUB}releases/download/'):
+                if link.startswith(f'{GITHUB}releases/download/') or link == STEPPING_STONE:
                     continue
                 self.assertTrue(link.startswith(f'{GITHUB}blob/v{version}/'), link)
                 name, _, anchor = link.removeprefix(f'{GITHUB}blob/v{version}/').partition('#')

@@ -263,7 +263,7 @@ def version_str(v):
 
 
 def msi_asset_name(version, variant):
-    """The asset name the workflow uploads: WhisperWriter-zhTW-0.1.3-q8_0.msi."""
+    """The asset name under the old name, as releases up to 0.4.3 have it: WhisperWriter-zhTW-0.1.3-q8_0.msi."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
 
 

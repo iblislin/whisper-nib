@@ -635,7 +635,7 @@ components:
         temperature:
           type: number
           default: 0
-          description: Sampling temperature.
+          description: 'Sampling temperature: a finite number, 0 or more.'
         response_format:
           type: string
           enum: [json, text, verbose_json]

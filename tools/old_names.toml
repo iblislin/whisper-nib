@@ -100,7 +100,7 @@ paths = ["packaging/windows/whisperwriter.spec"]
 
 [[stays]]
 name = "WhisperWriter-zhTW\\WhisperWriter.exe, its shortcut, its registry key and the name of the old MSI"
-why = "shortcuts to the old program open the new one, the MSI finds the old installation, and old updaters find the file"
+why = "shortcuts to the old program open the new one, the MSI finds the old installation, and the program can read the old MSI name"
 pins = [
     ["packaging/windows/WhisperWriter.wxs", 'Path="[LocalAppDataFolder]Programs\WhisperWriter-zhTW"'],
     ["packaging/windows/WhisperWriter.wxs", '<Directory Id="LEGACYINSTALLFOLDER" Name="WhisperWriter-zhTW" />'],

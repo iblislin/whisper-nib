@@ -29,10 +29,18 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 - 兩種 MSI 裝一種就好。裝另一種會取代它，設定會保留。
 - 只有程式的版本，要到「設定 › 模型」下載模型。只用 API 模式就不需要模型。
 - 免安裝版沒有程式內更新。
-- `WhisperWriter-zhTW-<版本>-app.msi` 的內容和 `WhisperNib-<版本>-app.msi` 相同。它給舊版程式的自動更新使用，請不要選它。
 - 舊版的下載頁還有 `WhisperWriter-zhTW-<版本>-f16.msi`。現在請在程式裡下載 [f16 模型](guide-models.md)。
 
 版本號有 `-rc.N` 的是測試版，下載頁標示為 Pre-release。沒有 `-rc` 的是正式版。
+
+## 從很舊的版本更新
+
+0.3.0-rc.2 和更舊的版本，要分兩步更新：
+
+1. 開啟 [0.4.3 的下載頁](https://github.com/iblislin/whisper-nib/releases/tag/v0.4.3)。
+2. 下載 `WhisperNib-0.4.3-q8_0.msi` 或 `WhisperNib-0.4.3-app.msi`。
+3. 按兩下安裝檔，完成安裝。
+4. 打開「設定 › 更新」，按「檢查更新」。
 
 ## 核對下載的檔案
 

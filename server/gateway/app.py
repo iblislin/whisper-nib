@@ -26,6 +26,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -220,9 +221,14 @@ def parse_fields(form):
     temperature = text('temperature')
     if temperature is not None:
         try:
-            fields['temperature'] = float(temperature)
+            value = float(temperature)
         except ValueError:
             raise FieldError('temperature')
+        # docs/api/openapi.yaml, temperature: "a finite number, 0 or more". No upper limit: the
+        # contract names none.
+        if not math.isfinite(value) or value < 0:
+            raise FieldError('temperature')
+        fields['temperature'] = value
     for name in ('vad_filter', 'condition_on_previous_text'):
         value = text(name)
         if value is not None:
