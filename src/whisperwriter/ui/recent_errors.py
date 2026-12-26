@@ -129,7 +129,7 @@ _KIND_NOTES = {
         'The next deletion of a transcript fails as a folder that is in use does, and removes nothing.'),
     'record-delete': QT_TRANSLATE_NOOP(
         'recent_errors',
-        'The next deletion on the corrections page fails as a file that is in use does, and removes nothing.'),
+        'The next deletion on the Correction page fails as a file that is in use does, and removes nothing.'),
     'transcript-save': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.'),

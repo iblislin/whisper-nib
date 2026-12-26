@@ -66,8 +66,8 @@ def key_events(record, last_day, today, now, address, zone):
     page = address + '/keys'
     # the address stands on a line of its own: a calendar makes a link of it, and of a comma after it
     about = _('The key works until {day} ({zone}). To renew it, create a new key on this page and put '
-              'it into WhisperNib under Settings > API:\n{page}\nIf the app got this key by signing '
-              'in, press Sign in there again instead.\nAfter you renew or revoke the key, delete '
+              'it into WhisperNib under Settings › Model options (Recognition: API):\n{page}\nIf the '
+              'app got this key by signing in, press Sign in there again instead.\nAfter you renew or revoke the key, delete '
               'these events: they do not change by themselves.').format(day=last_day, zone=zone,
                                                                         page=page)
     lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WhisperNib//Account service//EN',
