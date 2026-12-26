@@ -71,6 +71,8 @@ BUDGETS = {
     'dictation_ends_on_history': {'file_calls': 6, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
                                   'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
     'dictation_ends_on_status': {'file_calls': 1},
+    # nothing that keeps Python's lock, on any thread (#381)
+    'first_dictation_is_counted': {},
     # 1800 levels, 3600 frames of the label
     'record_a_minute': {'painted_px': 41140800, 'paints': 3600},
     'typing_preview_runs': {},
@@ -87,7 +89,7 @@ BUDGETS = {
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5}
+         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0}
 
 FINDINGS = {    # (interaction, kind): what is wrong
 }
@@ -108,6 +110,7 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'diagnostics_rebuilt': ('open 診斷', 'rows_made'),                   # #88
     'list_layout': ('delete_an_entry', 'list_layouts'),                 # #346, never shipped
     'rows_look_again': ('open 模型', 'file_calls'),                      # #337
+    'tokenizer_package': ('first_dictation_is_counted', 'locked_reads'),    # #381
 }
 
 

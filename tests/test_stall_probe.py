@@ -209,7 +209,7 @@ class ProbeRuns(unittest.TestCase):
                                        app=APP)
         self.assertEqual(result['results_typed'], 1)
         self.assertEqual(result['typed_on_gui_thread'], 1)
-        self.assertGreater(result['gui_stall_ms'], 500, result)       # 400 x 5 ms
+        self.assertGreater(result['gui_own_stall_ms'], 500, result)       # 400 x 5 ms
 
     def test_under_a_3s_transcriber_and_a_200_char_result_the_gui_never_stalls(self):
         result = stall_probe.run_probe(latency=3.0, chars=200, typing='worker', bursts=2,
@@ -218,8 +218,10 @@ class ProbeRuns(unittest.TestCase):
         self.assertEqual(result['results_typed'], 1, result)           # one paste (#75) ...
         self.assertTrue(result['typed_in_order'], result)              # ... of both segments in order
         self.assertEqual(result['typed_on_gui_thread'], 0, result)
-        self.assertLess(result['gui_stall_ms'], 50, result)
-        self.assertLess(result['waveform_max_gap_ms'], 100, result)
+        # Without the time in which a busy machine had no core for the window: with nothing to count at
+        # all, 4 of 18 runs beside 8 busy loops were over 50 ms by the clock on the wall (#381).
+        self.assertLess(result['gui_own_stall_ms'], 50, result)
+        self.assertLess(result['waveform_own_max_gap_ms'], 100, result)
         self.assertEqual(result['blocks_lost'], 0, result)
         self.assertEqual(result['blocks_dropped_by_ring'], 0, result)
 

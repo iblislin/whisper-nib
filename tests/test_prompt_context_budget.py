@@ -273,8 +273,9 @@ class WhatIsWrittenDown(WhisperCppEnv):
 class FasterWhisper(Env):
     def setUp(self):
         super().setUp()
+        from tokenizers import Tokenizer
         self.mo['local'].update(backend='ctranslate2', model_path='/models/x')
-        self.tokenizer = prompt_budget.load_tokenizer(BUNDLED)
+        self.tokenizer = Tokenizer.from_file(BUNDLED)       # what faster-whisper has
 
     def tokens(self, text):
         return prompt_budget.count_tokens(text, self.tokenizer)
