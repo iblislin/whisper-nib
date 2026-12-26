@@ -36,6 +36,7 @@
   leaves out 0: "B better", "B WORSE", or "no proven difference".
 """
 import argparse
+import importlib
 import json
 import os
 import random
@@ -44,6 +45,17 @@ import sys
 RESAMPLES = 2000
 SEED = 0
 OFFSET = 0.0            # where in the noise file every clip's noise starts (fraction of its length)
+# the program's package in the release's source, and its name in releases before 0.5.0 (#377)
+PACKAGES = ('whispernib', 'whisperwriter')
+
+
+def release_module(src, name):
+    """The module `name` (without the package) of the release whose src/ folder is `src`."""
+    package = next((p for p in PACKAGES if os.path.isfile(os.path.join(src, p, '__init__.py'))), None)
+    if package is None:
+        raise SystemExit(f"{src} is not the src/ folder of a release's source")
+    sys.path.insert(0, os.path.abspath(src))
+    return importlib.import_module(f'{package}.{name}')
 
 
 def _write_private(path, rows):
@@ -155,9 +167,8 @@ def cmd_noisy_manifest(args):
     import numpy as np          # the training environment has both; the other subcommands need neither
     import soundfile as sf
     sys.path.insert(0, os.path.join(args.release, 'tools', 'gpu-train'))
-    sys.path.insert(0, os.path.join(args.release, 'src'))
     from noise_mix import SR, mix_at_snr
-    from whisperwriter import audio_clip
+    audio_clip = release_module(os.path.join(args.release, 'src'), 'audio_clip')
 
     def read(path):
         return audio_clip.read_model(path).astype(np.float32) / 32768
@@ -200,9 +211,7 @@ def cmd_decode(args):
 # -- score -----------------------------------------------------------------------------------
 
 def load_metrics(src):
-    sys.path.insert(0, os.path.abspath(src))
-    from whisperwriter.evalset import metrics
-    return metrics
+    return release_module(src, 'evalset.metrics')
 
 
 def opencc_converter():
