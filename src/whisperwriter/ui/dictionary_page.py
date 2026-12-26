@@ -1076,16 +1076,16 @@ class DictionaryPage(QWidget):
 
     @staticmethod
     def _set_scope(scope):
-        ConfigManager.set_scope(word_lists.HOTWORDS, scope)
-        ConfigManager.save_config()
+        with ConfigManager.saved_change():
+            ConfigManager.set_scope(word_lists.HOTWORDS, scope)
 
     def _undo_scope(self, was_on, model, words):
         def back():
-            if was_on:
-                ConfigManager.reset_to_global(word_lists.HOTWORDS)
-            else:
-                ConfigManager.set_model_override(model, word_lists.HOTWORDS, words)
-            ConfigManager.save_config()
+            with ConfigManager.saved_change():
+                if was_on:
+                    ConfigManager.reset_to_global(word_lists.HOTWORDS)
+                else:
+                    ConfigManager.set_model_override(model, word_lists.HOTWORDS, words)
         return self._store(back)
 
     # -- changes of the dictionary --------------------------------------------------------------------

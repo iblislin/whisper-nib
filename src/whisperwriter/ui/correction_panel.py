@@ -933,6 +933,8 @@ class _TextEdit(DiffPlainTextEdit):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if event.modifiers() & Qt.ControlModifier:
                 self.insertPlainText('\n')
+            elif event.isAutoRepeat():
+                pass            # held down, it would label one row after another (#400)
             elif event.modifiers() & Qt.ShiftModifier:
                 self.verified.emit()
             else:
@@ -2501,6 +2503,7 @@ class CorrectionPanel(QWidget):
             engine = default_candidate_engine() if candidates_enabled() else None
         self.candidates = engine or None
         self.candidate_popup = None
+        self._list_key = None       # the key that the list took last, while it may be held
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
         self._asked_at = None           # and the position of its double click
@@ -2808,9 +2811,14 @@ class CorrectionPanel(QWidget):
         one handler."""
         if (watched is self.list and event.type() == QEvent.KeyPress
                 and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
-            self.submit()
+            if not event.isAutoRepeat():    # (#400)
+                self.submit()
             return True
         if self.candidates is not None:     # #242
+            if watched is self.edit and event.type() == QEvent.KeyPress:
+                if event.isAutoRepeat() and event.key() == self._list_key:
+                    return True     # still held after the list took it: not typed or sent (#400)
+                self._list_key = None
             if watched is self.edit.viewport():
                 if self._candidate_mouse(event):
                     return True
@@ -2823,7 +2831,10 @@ class CorrectionPanel(QWidget):
                     and self.candidate_popup.is_open()):
                 # (an input method's composition replaces the selection: that closes the list)
                 if event.type() == QEvent.KeyPress:
-                    return self._candidate_key(event)
+                    took = self._candidate_key(event)
+                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down):
+                        self._list_key = event.key()
+                    return took
                 if event.type() == QEvent.FocusOut:
                     self._close_candidates()
         return super().eventFilter(watched, event)
@@ -2901,7 +2912,7 @@ class CorrectionPanel(QWidget):
     def submit(self, verified=False, only_this=False):
         """Label the selected row and hand its text on, or that of the whole continuous recording it
         is a segment of (#321), unless `only_this`."""
-        # The debounce below is for a key held down or tapped twice; one Enter on the list is
+        # The debounce below is for a key tapped twice (a held one does not get here); one Enter on the list is
         # kept to one submit by eventFilter (#187).
         if not self.isVisible():
             return
@@ -2941,7 +2952,9 @@ class CorrectionPanel(QWidget):
 
     def keyPressEvent(self, event):
         key = event.key()
-        if self._empty:
+        if event.isAutoRepeat() and (self._empty or key in (Qt.Key_Return, Qt.Key_Enter)):
+            event.accept()              # a held key acts once (#400)
+        elif self._empty:
             self.closeRequested.emit()  # "close on any key"
             event.accept()
         elif key in (Qt.Key_Return, Qt.Key_Enter):

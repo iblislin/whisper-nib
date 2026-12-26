@@ -696,7 +696,10 @@ class CorrectionPopup(QWidget):
 
     def keyPressEvent(self, event):
         key = event.key()
-        if self._empty:
+        if event.isAutoRepeat() and (
+                self._empty or key in (Qt.Key_Escape, Qt.Key_Return, Qt.Key_Enter)):
+            event.accept()  # a held key acts once (#400)
+        elif self._empty:
             self.close()  # "close on any key"
         elif key == Qt.Key_Escape:
             self.close()

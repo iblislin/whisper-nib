@@ -451,11 +451,13 @@ class ErrorListView(QListView):
         row = self.currentIndex().row()
         if row >= 0 and not event.modifiers() & ~Qt.KeypadModifier:
             if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-                self.detailsRequested.emit(row)
+                if not event.isAutoRepeat():    # held down, it opened and closed them (#400)
+                    self.detailsRequested.emit(row)
                 event.accept()
                 return
         if row >= 0 and event.matches(QKeySequence.Copy):
-            self.copyRequested.emit(row)
+            if not event.isAutoRepeat():
+                self.copyRequested.emit(row)
             event.accept()
             return
         super().keyPressEvent(event)

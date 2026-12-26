@@ -295,7 +295,8 @@ class QueueItem(QFrame):
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.clicked.emit(self.tid)
+            if not event.isAutoRepeat():    # a held key acts once (#400)
+                self.clicked.emit(self.tid)
         else:
             super().keyPressEvent(event)
 

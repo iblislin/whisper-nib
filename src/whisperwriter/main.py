@@ -128,7 +128,7 @@ from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
 from whisperwriter.utils import sweep_settings_temp  # noqa: E402
 
 # A second activation this soon after an accepted one is a bouncing pedal, not a new request.
@@ -1902,14 +1902,21 @@ class WhisperWriterApp(QObject):
                           '\n'.join(ConfigManager.get_notices()))
             return
         dialog = ReviewDialog(rows, MODEL, model.family, self.settings_window)
+        failed = None
         if dialog.exec() == ReviewDialog.Accepted:
-            config_review.apply_model_review(ConfigManager, rows)
-            ConfigManager.save_config()
+            try:
+                with ConfigManager.saved_change():
+                    config_review.apply_model_review(ConfigManager, rows)
+            except SAVE_ERRORS as error:
+                failed = error
             window = self.settings_window
             if hasattr(window, 'show_model_scoped_values'):
                 window.show_model_scoped_values()
         dialog.dispose()
         self.refresh_model_review()
+        if failed is not None:
+            from whisperwriter.ui.settings_window import cannot_save
+            cannot_save(self.settings_window, failed)
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
         """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""

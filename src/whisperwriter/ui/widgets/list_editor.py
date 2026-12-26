@@ -466,6 +466,8 @@ class ListEditor(QWidget):
                 and self.view.state() != QAbstractItemView.EditingState:
             key, mods = event.key(), event.modifiers()
             if key in (Qt.Key_Delete, Qt.Key_Backspace) and not mods:
+                if event.isAutoRepeat():    # held down, it would remove row after row (#400)
+                    return True
                 rows = sorted({self.view.indexOfTopLevelItem(i) for i in self.view.selectedItems()},
                               reverse=True)
                 for r in rows:

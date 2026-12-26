@@ -413,8 +413,13 @@ current-version file with no profile prints nothing.
   before anything else changes. Otherwise merge `answers` into `upgrade_answers` (answers
   accumulate across calls), then `reload_config()` (which re-reads the file with those answers, so
   unsaved in-memory edits are lost), then `save_config()` (which writes the new version and, via
-  §12.4, the backup of the old file). A failure of the save propagates and the answers stay
-  remembered; `pending_questions` is empty afterwards because the reload saw them answered.
+  §12.4, the backup of the old file). All of it is one `saved_change()`: a failure of the save
+  propagates, and the answers are forgotten, the old values in force and the questions pending again
+  (#400; before, the answers stayed in force although the user was told "Cannot save").
+- **`saved_change()`** (#400): a context manager for a change that is saved at once. It runs the block,
+  then `save_config()`. When either raises, everything in memory but `schema` is as before, also what
+  the save took over from the file (`_lists_on_disk`), and the exception goes on. `SAVE_ERRORS` names
+  what a save raises: `ConfigReadOnlyError`, `OSError`, `ValueError`.
 - **`reload_config()`**: `config ← load_default_config()` (a new object), then `load_user_config()`.
   `schema` is not rebuilt.
 - **Profile overlays** are upgraded too (§10.3) but never produce pending questions.

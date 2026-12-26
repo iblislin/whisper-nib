@@ -570,34 +570,37 @@ snapshot, in window order.
 ### 8.2 `apply_settings()`
 
 Returns the strongest `apply` level of the changed settings (`'live'`, `'reload_backend'`,
-`'restart'`), `''` when nothing was changed, `None` when the form is invalid. The window stays open.
+`'restart'`), `''` when nothing was changed, `None` when nothing was applied: the form is invalid, or
+the key or the file could not be written. The window stays open. **After `None` the settings in force
+are the old ones (#400)**: the key is stored before the form's values are in force, and steps 4 and 5
+are one `ConfigManager.saved_change()`, which puts everything back when one of them fails.
 
 1. If `invalid_settings()` is not empty: return `None`; nothing is written, whatever enabled the
    call.
 2. `changed = changed_paths()`; if empty: return `''` (nothing written, no signal, nothing stored).
-3. Write **every** setting's `value()` to the configuration in **one** call,
-   `ConfigManager.set_config_values([(keys, value), ...])` with `keys` a tuple of the non-empty
-   parts of (category, sub_category, key) — not only the changed ones, and all at once, because the
-   facade validates the result as a whole (so a hidden setting's invalid value is stored as a
-   warning whatever order the settings come in). An edit that something else made to the
-   configuration behind the window's back is therefore overwritten by what the form shows.
-4. **The API key (credential store, #48).** Read `model_options.api.api_key` from the configuration
-   (what step 3 just wrote, `''` if `None`; it is what was typed in the key field). When it is not
-   empty, call `credentials.store(base_url, key)` with the `model_options.api.base_url` just
-   written; the store reads the value back and compares it before it returns. When that raises a
-   `credentials.CredentialError`, set the configuration's key to `None`, show a `Modal.message` titled
-   「Cannot save the API key」 with the error's text and return `None`: nothing is saved, the typed key
-   stays in the field and the form stays unapplied. Otherwise set the configuration's
-   `model_options.api.api_key` to `None` (`ConfigManager.set_config_value(None, 'model_options',
-   'api', 'api_key')`) so the secret is **not written to the config file**, and the key is
-   stored BEFORE the configuration is saved without it. Once it is stored, call
+3. **The API key (credential store, #48).** Take the form's own value of
+   `model_options.api.api_key` (what was typed in the key field; the configuration's when the form
+   has no such field). When it is not empty, call `credentials.store(base_url, key)` with the form's
+   `model_options.api.base_url`; the store reads the value back and compares it before it returns.
+   When that raises a `credentials.CredentialError`, show a `Modal.message` titled
+   「Cannot save the API key」 with the error's text and return `None`: nothing is saved or in force, the
+   typed key stays in the field and the form stays unapplied. Once it is stored, call
    `app_sign_in.forget(base_url)` (#48 A6): what the app remembered of the signed-in account of
    that server (its key id, expiry, an "invalid" marker) described the OLD key. An empty field means "unchanged": nothing
    is stored, deleted or written, and `os.environ` is never touched (it holds only what the user
    set; the old step wrote the key into it, which would have shadowed the store for ever). After
    step 5 the key field is emptied (`clear_secret_fields`): the key is in the store, not on the
    screen.
-5. `ConfigManager.save_config()`.
+4. Write **every** setting's `value()` to the configuration in **one** call,
+   `ConfigManager.set_config_values([(keys, value), ...])` with `keys` a tuple of the non-empty
+   parts of (category, sub_category, key) — not only the changed ones, and all at once, because the
+   facade validates the result as a whole (so a hidden setting's invalid value is stored as a
+   warning whatever order the settings come in). `model_options.api.api_key` is given as `None`, so
+   the secret is **not written to the config file**. An edit that something else made to the
+   configuration behind the window's back is therefore overwritten by what the form shows.
+5. `ConfigManager.save_config()`. When step 4 or 5 raises (`utils.SAVE_ERRORS`), show 「Cannot save」
+   with the error's text and return `None`. A key stored in step 3 stays stored; the same form can be
+   applied again.
 6. `mark_clean()` — what is on screen is now what is applied; only later edits are unapplied.
 7. `level = config_models.strongest_apply(changed)`; if it is `'restart'`: `show_restart_needed(changed)`.
 8. Emit `settings_applied(level, changed)`; return `level`.
@@ -676,6 +679,7 @@ caller either (§13).
   button) and `OK` is enabled (pressing a disabled button does nothing anyway, so this check is
   only a guard and cannot be observed). With nothing focused it presses `OK`. A focused button handles its
   own Enter (so Enter on `Reset` resets, it does not apply).
+- A repeat of Esc or Enter from a key held down does nothing (#400).
 - Anything else: the default handling.
 
 ### 9.2 `closeEvent(event)`
