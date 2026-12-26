@@ -240,20 +240,90 @@ class InTheOrderOfTheClicks(Saving):
         self.assertEqual(panel.state.committed[wav_name(4)], '第二次')
         self.assertEqual(panel.edit.toPlainText(), '第二次')
 
-    def test_nothing_looks_saved_before_it_is(self):
+    def looks(self, *answers_after_ms):
+        """What the rows of entries 4, 5 ... looked like, one after the other, when the labels given to them at
+        once (4 a moment before 5) are answered so late. The clock is a stand-in; its timer is asked by hand."""
         self.write_index(10)
         panel = self.panel(10)
-        item = panel.list.item(panel._row_of_entry(5))      # entry 4, the newest is the first
+        state, now, looks = panel.state, [0.0], [[] for _ in answers_after_ms]
+        state._clock = lambda: now[0]
+        gates = [threading.Event() for _ in answers_after_ms]
+        real, waiting = cpn.append_rows, iter(gates)
+
+        def held(*args):
+            next(waiting).wait(20)
+            return real(*args)
+        set_status = panel._set_status
+
+        def seen(item, action):
+            row = panel.list.row(item)
+            if 9 - row - 4 in range(len(looks)):        # the newest entry, 9, is the first row
+                looks[9 - row - 4].append((action, round(now[0] * 1000)))
+            set_status(item, action)
+        with mock.patch.object(cpn, 'append_rows', held), mock.patch.object(panel, '_set_status', seen):
+            for n in range(len(gates)):
+                now[0] = n * 0.09
+                self.say(panel, 4 + n, '改了')
+                self.assertEqual(panel.unlabelled_count(), 9 - n)       # it counts at once
+            for ms in range(0, 1001, 50):
+                now[0] = max(now[0], ms / 1000)
+                for n, after in enumerate(answers_after_ms):
+                    if ms == after:
+                        gates[n].set()
+                        assert_within(self, lambda: state.saving() < len(gates) - n, 'the answer')
+                state._some_are_late()
+        return looks, panel
+
+    def test_a_fast_save_changes_the_row_once(self):
+        looks, _panel = self.looks(50)
+        self.assertEqual(looks, [[('edit', 50)]])
+
+    def test_a_slow_one_says_so_and_nothing_looks_saved_before_it_is(self):
+        looks, _panel = self.looks(500)
+        self.assertEqual(looks, [[('saving', 200), ('edit', 500)]])
+
+    def test_two_that_are_slow_have_one_timer(self):
+        looks, panel = self.looks(500, 600)
+        self.assertEqual(looks, [[('saving', 200), ('edit', 500)], [('saving', 300), ('edit', 600)]])
+        self.assertFalse(panel.state._late_timer.isActive())
+
+    def test_the_timer_does_it_by_itself(self):
+        self.write_index(10)
+        panel = self.panel(10)
         self.hold_the_disk()
         self.say(panel, 4, '改了')
-        for _ in range(2):
-            self.assertEqual((item.data(Qt.UserRole), item.toolTip()), ('saving', cpn.tr(cpn.SAVING_TIP)))
-            self.assertEqual(panel.unlabelled_count(), 9)
-            panel.state.reload()
-            item = panel.list.item(panel._row_of_entry(5))
+        item = panel.list.item(panel._row_of_entry(5))
+        self.assertIsNone(item.data(Qt.UserRole), 'as before the label')
+        assert_within(self, lambda: item.data(Qt.UserRole) == 'saving', 'the grey icon')
+        self.assertEqual(item.toolTip(), cpn.tr(cpn.SAVING_TIP))
+        panel.state.reload()
+        self.assertEqual(panel.list.item(panel._row_of_entry(5)).data(Qt.UserRole), 'saving')
         self.gate.set()
         workers_done()
         self.assertEqual((item.data(Qt.UserRole), item.toolTip()), ('edit', ''))
+
+    def test_one_that_failed_before_keeps_that_look(self):
+        self.write_index(10)
+        panel = self.panel(10)
+        self.save_that_fails(panel, 4, '改了')
+        self.hold_the_disk()
+        self.say(panel, 4, '改了')
+        self.assertEqual(panel.state.shown_status(wav_name(4)), cpn.UNSAVED_STATUS)
+
+    def test_a_mark_that_has_to_wait_too_long_is_said(self):
+        self.write_index(10)
+        panel = self.panel(10)
+        self.hold_the_disk()
+        self.say(panel, 4, '改了')
+        panel._menu_key = wav_name(4)
+        with mock.patch.object(cpn.CorrectionState.settle, '__defaults__', (0.05,)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            panel._menu_no_speech()
+            panel._menu_exclude()
+        self.assertEqual([stage for _error, stage in self.reported], [error_log.MARK] * 2)
+        self.assertEqual(training_exclusion.excluded_wavs(self.tmp), set())
+        self.assertEqual({error_log.classify(error, stage) for error, stage in self.reported},
+                         {('export', error_log.MARK_NOT_SAVED)})
 
     def test_a_dictation_that_comes_in_meanwhile_takes_no_label_back(self):
         panel = self.ten()
@@ -291,9 +361,11 @@ class InTheOrderOfTheClicks(Saving):
         self.say(panel, 4, '改了')
         with mock.patch.object(cpn.CorrectionState.settle, '__defaults__', (0.05,)), \
                 mock.patch.object(record_delete, 'delete_record') as delete:
-            with self.assertRaises(OSError):
+            with self.assertRaises(OSError) as raised:
                 panel.state.delete(wav_name(4))
             delete.assert_not_called()
+        self.assertEqual(error_log.classify(raised.exception, error_log.RECORD_DELETE),
+                         ('export', error_log.RECORD_NOT_DELETED), 'what the toast says')
         self.assertIn(wav_name(4), dict(panel.state.entries))
         self.gate.set()
         panel.state.delete(wav_name(4))

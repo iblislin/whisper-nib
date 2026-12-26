@@ -68,6 +68,8 @@ SKILL_REMOVE = 'skill-remove'
 MODEL_DELETE = 'model-delete'
 # Another stage (#321, #373): a label of a dictation could not be written. Likewise.
 LABEL = 'label'
+# Another stage (#373): "No speech" or "Exclude from training" could not be written, or taken back. Likewise.
+MARK = 'mark'
 # Another stage (#354): the folder of a transcript could not be deleted. Likewise.
 TRANSCRIPT_DELETE = 'transcript-delete'
 RECORD_DELETE = 'record-delete'         # the same for a dictation
@@ -108,7 +110,8 @@ SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
 LABELS_NOT_SAVED = 'labels-not-saved'       # of dictations; their rows are marked (#321, #373)
-TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'   # its text, and a recording's sound, stayed (#354)
+MARK_NOT_SAVED = 'mark-not-saved'           # nothing changed (#373)
+TRANSCRIPT_NOT_DELETED = 'transcript-not-deleted'  # its text, and a recording's sound, stayed (#354)
 RECORD_NOT_DELETED = 'record-not-deleted'           # nor all of a dictation (#354)
 COPY_NOT_DELETED = 'copy-not-deleted'               # nor a kept copy of a transcript (#369)
 TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tried again (#351)
@@ -117,7 +120,7 @@ SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
 SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
 RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upload or after it (#383)
 ENGINE_STOOD_STILL = 'engine-stood-still'   # our whisper-server at its start, twice (#340)
-CODES = (ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+CODES = (ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MARK_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
@@ -202,6 +205,7 @@ _TITLES = {
     COPY_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The copy of a transcript was not deleted'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The transcript is not saved yet'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The corrections were not saved'),
+    MARK_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'The mark was not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
@@ -281,6 +285,8 @@ _SUMMARIES = {
         'error_log', 'The transcript "{name}" could not be saved'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', 'A correction could not be saved. Its row in the list is marked'),
+    MARK_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', '"No speech" or "Exclude from training" could not be saved. The dictation is as it was'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The OpenAI API needs an API key, and none is set'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
@@ -389,6 +395,9 @@ _ADVICE = {
         'error_log', 'Your text is still there while WhisperNib runs. Check the space on the disk, or '
         'close the program that has the file open. Then label the marked rows again; the details say '
         'which file'),
+    MARK_NOT_SAVED: QT_TRANSLATE_NOOP(
+        'error_log', 'The disk may be slow or full, or another program has the file open. Wait a moment, '
+        'then try again'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
         'your own'),
@@ -448,6 +457,7 @@ _HINTS = {
     RECORD_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use its files'),
     COPY_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
     LABELS_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Check the space on the disk'),
+    MARK_NOT_SAVED: QT_TRANSLATE_NOOP('error_log', 'Wait a moment, then try again'),
     TRANSCRIPT_NOT_SAVED: QT_TRANSLATE_NOOP(
         'error_log', '{name}: the text is still there; check the disk'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
@@ -625,6 +635,8 @@ def classify(exc, stage=None):
         return EXPORT, MODEL_NOT_DELETED
     if stage == LABEL:
         return EXPORT, LABELS_NOT_SAVED
+    if stage == MARK:
+        return EXPORT, MARK_NOT_SAVED
     if stage == TRANSCRIPT_DELETE:
         return EXPORT, TRANSCRIPT_NOT_DELETED
     if stage == RECORD_DELETE:

@@ -465,7 +465,7 @@ class ALongHistory(Filtered):
         panel.set_unlabelled_only(True)
         rows = panel.list.count()
         self.choose(panel, 2)               # a segment in the middle of the list
-        self.assertEqual(self.made_new(panel, panel.label_only), 1)      # its mark
+        self.assertEqual(self.made_new(panel, panel.label_only), 0)      # its mark comes later, in place
         self.assertEqual(panel.list.count(), rows)
 
 

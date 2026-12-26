@@ -39,6 +39,7 @@ and Shift+Enter send all of it (#321, `_submit_session`): each segment's text as
 it, joined as the paste was. The segments that were edited get their labels then; one that nobody
 touched is never called right. 「只貼這一段」 in the menu sends the one segment.
 """
+import errno
 import functools
 import json
 import logging
@@ -203,6 +204,7 @@ SUBMIT_DEBOUNCE_S = 0.4
 # written, and from how long on a save is worth a line in the log (only times, never a text).
 LABEL_WAIT_S = 5.0
 SLOW_SAVE_MS = 50
+SAVING_SHOWN_AFTER_MS = 200     # the grey icon of a label that is being written
 # A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
 PCM_RATE = 16000
 # What the owner needs to know about a submission beyond the text: `verified` is
@@ -1121,6 +1123,7 @@ class CorrectionSource(QObject):
     draftTyped = Signal(str, str, object)   # (key, text, the panel it was typed in)
     recordDeleting = Signal(str)        # a key's audio and text are about to be deleted (#186)
     waitingChanged = Signal()           # `waiting_facts` of some row may say something else (#296)
+    statusShown = Signal(object)        # `shown_status` of these keys may say something else (#373)
     labelsWritten = Signal()            # labels shown before are in the files now, or could not be (#373)
 
     # What the panel offers for this source.
@@ -1284,7 +1287,12 @@ class CorrectionState(CorrectionSource):
         self.transcriber = None         # callable(wav): starts it; None: nothing can yet
         self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
         self._saves = []        # #373: the _Saves without an answer, the oldest first
-        self._saving = set()    # the keys in them
+        self._saving = {}       # the keys in them -> (their status before, since when)
+        self._late = set()      # those of them that show it (shown_status)
+        self._clock = time.monotonic
+        self._late_timer = QTimer(self)
+        self._late_timer.setSingleShot(True)
+        self._late_timer.timeout.connect(self._some_are_late)
         self._stored = {}       # key -> (status, submitted text) in the files, of the keys in `_saves`
         self.unsaved = {}       # the same for each key whose label could not be written
         self._handed_over, self._held_ms = None, 0.0    # for the log: see _window_goes_on
@@ -1528,13 +1536,15 @@ class CorrectionState(CorrectionSource):
             return
         rows = {row['wav']: row for _file, row in labels}
         for key in rows:
+            self._saving.setdefault(key, (self.statuses.get(key), self._clock()))
             # a label that is waiting or could not be written was laid over what the files say
             self._stored.setdefault(
                 key, self.unsaved.pop(key, (self.statuses.get(key), self.committed.get(key))))
         picks = {key: list(self.picks[key]) for key in rows if self.picks.get(key)}
         future = _label_pool().submit(write_labels, recordings_dir(), labels)
         self._saves.append(_Save(future, rows, picks))
-        self._saving.update(rows)
+        if not self._late_timer.isActive():
+            self._late_timer.start(SAVING_SHOWN_AFTER_MS)
         future.add_done_callback(functools.partial(_tell, self._save_relay))
         self._handed_over = time.perf_counter()
         QTimer.singleShot(0, self, self._window_goes_on)
@@ -1550,9 +1560,23 @@ class CorrectionState(CorrectionSource):
         return len(self._saving)
 
     def shown_status(self, key):
-        """Nothing looks saved before it is."""
+        """Nothing looks saved before it is: the row keeps the look it had before the label, and says that it
+        is being saved when that takes long. So a normal save changes it once."""
         status = self.statuses.get(key)
-        return SAVING_STATUS if key in self._saving and status != EXCLUDE_ACTION else status
+        if key not in self._saving or status == EXCLUDE_ACTION:
+            return status
+        return SAVING_STATUS if key in self._late else self._saving[key][0]
+
+    def _some_are_late(self):
+        """The one timer for all rows: these labels take long."""
+        due = self._clock() - SAVING_SHOWN_AFTER_MS / 1000
+        late = {key for key, (_look, since) in self._saving.items() if since <= due} - self._late
+        self._late |= late
+        others = [since for key, (_look, since) in self._saving.items() if key not in self._late]
+        if others:
+            self._late_timer.start(max(1, round((min(others) - due) * 1000)))
+        if late:
+            self.statusShown.emit(late)
 
     def settle(self, limit=LABEL_WAIT_S):
         """Wait until the labels are written, at most `limit` seconds. Whether none is left."""
@@ -1563,9 +1587,10 @@ class CorrectionState(CorrectionSource):
         return not self._saves
 
     def _settled(self):
-        """Before another writer: its lines come after those of the labels given before."""
+        """Before another writer: its lines come after those of the labels given before. (No TimeoutError: the
+        error log takes that for the network.)"""
         if not self.settle():
-            raise TimeoutError('the labels before this one are still being written')
+            raise OSError(errno.EBUSY, 'the labels before this one are still being written')
 
     def _take_answers(self, _told=None):
         """GUI thread: what became of the saves, in their order."""
@@ -1575,7 +1600,12 @@ class CorrectionState(CorrectionSource):
 
     def _answered(self, save):
         written = save.future.result()
-        self._saving = {key for later in self._saves for key in later.rows}
+        for key in save.rows:
+            if not any(key in later.rows for later in self._saves):
+                del self._saving[key]
+                self._late.discard(key)
+        if not self._saving:
+            self._late_timer.stop()
         if max(written.ms, self._held_ms) >= SLOW_SAVE_MS:
             log.info('ui: a label took %d ms to write, and held the window for %d ms',
                      round(written.ms), round(self._held_ms))
@@ -1600,6 +1630,7 @@ class CorrectionState(CorrectionSource):
             print(f'correction popup: could not record the label: {written.error}')
         if failed:
             error_log.report(written.error, stage=error_log.LABEL)
+        self.statusShown.emit(set(save.rows))
         self.labelsWritten.emit()
 
     def _not_saved(self, key, row, save, shown):
@@ -1622,7 +1653,7 @@ class CorrectionState(CorrectionSource):
 
     def _lay_over(self, wavs):
         """The labels of `wavs` were just read from the files: the ones that are not there yet count too."""
-        fresh = self._saving.intersection(wavs)
+        fresh = set(self._saving).intersection(wavs)
         for key in fresh:
             self._stored[key] = self.statuses.get(key), self.committed.get(key)
         for save in self._saves:
@@ -1958,7 +1989,7 @@ class CorrectionPanel(QWidget):
         self.state.views.add(self)
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
-        self.state.labelsWritten.connect(self._labels_written)
+        self.state.statusShown.connect(self._show_status)
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
         self.state.waitingChanged.connect(self._show_waiting)
@@ -2336,24 +2367,19 @@ class CorrectionPanel(QWidget):
             labelled = self.state.statuses.get(wav) in GIVEN_LABELS
             self._rebuild(labelled_now=wav if labelled else None)
             return
-        self._show_status([row for row, spec in enumerate(self._row_specs)
-                           if spec[0] == 'entry' and spec[1] == wav])
+        self._show_status({wav})
         self.listed.emit()
         # the top box is the recognition, which a label does not change (#106)
 
-    def _show_status(self, rows):
-        """Draw the status of these list rows again."""
+    def _show_status(self, keys):
+        """Draw the status of these entries again, where it is another one."""
+        rows = [row for row, spec in enumerate(self._row_specs) if spec[0] == 'entry' and spec[1] in keys]
         for row in rows:
             spec = self._row_specs[row]
             action = self.state.shown_status(spec[1])
-            self._set_status(self.list.item(row), action)
-            self._row_specs[row] = spec[:3] + (action,) + spec[4:]
-
-    def _labels_written(self):
-        """A row that said that its label is being saved says now what it is (#373)."""
-        self._show_status([row for row, spec in enumerate(self._row_specs)
-                           if spec[0] == 'entry' and spec[3] == SAVING_STATUS
-                           and self.state.shown_status(spec[1]) != SAVING_STATUS])
+            if action != spec[3]:
+                self._set_status(self.list.item(row), action)
+                self._row_specs[row] = spec[:3] + (action,) + spec[4:]
 
     def _entries_wav(self, row):
         """The wav of list row `row`; None for a header (or no such row)."""
@@ -2792,6 +2818,7 @@ class CorrectionPanel(QWidget):
             self.state.set_no_speech(key, original, on)
         except OSError as e:
             print(f'correction popup: could not record the label: {e}')
+            error_log.report(e, stage=error_log.MARK)
 
     def _menu_exclude(self):
         key = self._menu_key
@@ -2801,6 +2828,7 @@ class CorrectionPanel(QWidget):
             self.state.set_excluded(key, not self.state.is_excluded(key))
         except OSError as e:
             print(f'correction popup: could not change the training exclusion: {e}')
+            error_log.report(e, stage=error_log.MARK)
 
     def _menu_delete(self):
         if self._menu_key is not None:

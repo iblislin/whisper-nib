@@ -3476,6 +3476,10 @@ This cannot be undone.</source>
         <translation>轉寫引擎沒有啟動</translation>
     </message>
     <message>
+        <source>The mark was not saved</source>
+        <translation>標記沒有存下來</translation>
+    </message>
+    <message>
         <source>The transcription engine stood still while it started, twice, and was stopped</source>
         <translation>轉寫引擎啟動時停住了，試了兩次都一樣，已經結束它</translation>
     </message>
@@ -3538,6 +3542,10 @@ This cannot be undone.</source>
     <message>
         <source>The transcript &quot;{name}&quot; could not be saved</source>
         <translation>逐字稿「{name}」無法存檔</translation>
+    </message>
+    <message>
+        <source>&quot;No speech&quot; or &quot;Exclude from training&quot; could not be saved. The dictation is as it was</source>
+        <translation>「這段沒有說話」或「不要用於訓練」沒有存下來。那一筆和原來一樣</translation>
     </message>
     <message>
         <source>The OpenAI API needs an API key, and none is set</source>
@@ -3676,6 +3684,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 開著時，文字都還在，程式會自己再試。請檢查磁碟空間，以及資料夾能不能寫入；詳細內容寫著是哪個資料夾</translation>
     </message>
     <message>
+        <source>The disk may be slow or full, or another program has the file open. Wait a moment, then try again</source>
+        <translation>磁碟可能太慢或已滿，或有別的程式正在使用那個檔案。請稍等一下，再試一次</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -3790,6 +3802,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the space on the disk</source>
         <translation>請檢查磁碟空間</translation>
+    </message>
+    <message>
+        <source>Wait a moment, then try again</source>
+        <translation>請稍等一下，再試一次</translation>
     </message>
     <message>
         <source>{name}: the text is still there; check the disk</source>
