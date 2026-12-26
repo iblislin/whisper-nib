@@ -52,8 +52,9 @@ def setUpModule():
 
     def restore():
         from whisperwriter.ui import theme
+        from whisperwriter.ui.widgets.widget_lists import set_style_sheet
         theme.remove_theme_helpers(APP)
-        APP.setStyleSheet(saved[2])
+        set_style_sheet(APP, saved[2])
         APP.setPalette(saved[1])
         APP.setFont(saved[0])
 
