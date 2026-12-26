@@ -328,7 +328,7 @@ nobody named, gets `session-mismatch`.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. First of all no key stays down (#404): a character that is being typed goes up and no other one goes down (waited for up to 0.5 s), and on X11 `x11_keys.leave()` does the same for the BackSpaces; when the server does not answer in that time, an `xdotool keyup BackSpace` that stays does it later. On X11 it then hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -375,7 +375,8 @@ The observable sequence, in order:
      when the window is back at once: the text goes to the clipboard, no key is sent, `PasteNotSent` of that
      reason, with `replaced`. When not one had gone out yet, it is a refusal instead (a note, and the plain
      paste). An X server that goes away, or takes longer than `X11_LOOK_S` for an answer: no further one, and
-     the burst is marked failed. When some had gone out, the replacement ends as above, with `'no-paste-key'`:
+     the burst is marked failed. The connection stays open until the server has read everything (#404: closed
+     before, it lost the release of the last key, and BackSpace was repeated without an end). When some had gone out, the replacement ends as above, with `'no-paste-key'`:
      a part of the old text with the new one behind it helps nobody. When none had: note
      `'the BackSpaces could not be sent'`, and the plain paste.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
@@ -385,8 +386,11 @@ The observable sequence, in order:
    `X11_LOOK_S` may be old: `'another-window'` at once, and nothing else is asked. After BackSpaces a click
    ends it here too. Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>`. It was sent
-   when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s (it is
-   ended then). If it was sent and no BackSpace burst failed,
+   when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s. That one
+   is not killed (#405: the X server could have read the press of Ctrl and not its release, and Ctrl stayed
+   down). Its key can come late: the reason is `'paste-key-late'` then, the text stays on the clipboard for
+   it, and the next paste first waits until it has ended and its text was read (10 s, on the GUI thread
+   0.5 s; after that `'paste-key-late'` again, with the new text on the clipboard). If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
    cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.
    A chord that was not sent (#300) ends the paste here: the text stays on the clipboard and

@@ -19,6 +19,7 @@ The connection is made for each deletion, so that the keyboard's layout is the o
 """
 import queue
 import struct
+import subprocess
 import threading
 import time
 
@@ -66,6 +67,26 @@ def backspaces(count, window, may_go_on, sent, pause_s, answer_s):
         raise failed from error
 
 
+_open = set()       # the _Keyboards whose connection is not closed yet
+
+
+def leave(limit_s):
+    """The program ends, and its connections with it: no further key goes out, and those that are out are waited for
+    up to `limit_s`. When the server stands still for longer, an xdotool that stays lifts BackSpace as soon as it
+    goes on. It has to connect first, so the server has read our own rest by then."""
+    keyboards, until = list(_open), time.monotonic() + limit_s
+    for keyboard in keyboards:
+        keyboard.stop()
+    for keyboard in keyboards:
+        keyboard.join(max(0, until - time.monotonic()))
+    if any(keyboard.is_open() for keyboard in keyboards):
+        try:
+            subprocess.Popen(['xdotool', 'keyup', 'BackSpace'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+
+
 class _Keyboard:
     """The connection belongs to a thread of its own, because python-xlib waits for an answer without an end. Who
     asks stops waiting after `answer_s`; the thread waits on, and closes the connection when the server has read
@@ -84,6 +105,7 @@ class _Keyboard:
         self._lock, self._late, self._went_out = threading.Lock(), False, False
         self._jobs = queue.SimpleQueue()
         self._thread = threading.Thread(target=self._work, name='x11-keys', daemon=True)
+        _open.add(self)
         self._thread.start()
         try:
             self._ask(lambda: self._connect(display.Display, xinput))
@@ -100,6 +122,19 @@ class _Keyboard:
                     last()
                 except Exception:       # the server has gone, and its keys with it
                     pass
+        _open.discard(self)
+
+    def stop(self):
+        """No further key, whoever asks (any thread)."""
+        with self._lock:
+            self._late = True
+        self._jobs.put(None)
+
+    def join(self, limit_s):
+        self._thread.join(limit_s)
+
+    def is_open(self):
+        return self in _open
 
     def _ask(self, question):
         """The answer to `question()`, which talks to the server, or what it raises."""
@@ -114,7 +149,7 @@ class _Keyboard:
         self._jobs.put(job)
         if not answered.wait(self._answer_s):
             with self._lock:            # (a key goes out under it: from here on none does)
-                self._late = not answers and not self._went_out
+                self._late = self._late or not answers and not self._went_out
         if self._late:
             raise Failed('the X server did not answer in time')
         answered.wait()                 # (at once: the key has just gone out)

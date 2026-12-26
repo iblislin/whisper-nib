@@ -872,14 +872,13 @@ class TheOldContent(Case):
             self.assertNotIn(text, ''.join(self.lines))
 
     def test_a_key_that_was_not_sent(self):
-        # #300: xdotool ends with an error, does not end, or is not there
+        # #300: xdotool ends with an error, or is not there
         self.typist.target_window_id = Program(self, 'never').window
         real = subprocess.run
-        for instead in (['false'], ['sleep', '60'], ['no-such-program-300']):
+        for instead in (['false'], ['no-such-program-300']):
             def run(command, **named):
                 return real(instead if command[:2] == ['xdotool', 'key'] else command, **named)
-            with self.subTest(instead), mock.patch.object(sim_mod.subprocess, 'run', run), \
-                    mock.patch.object(sim_mod._press_with_xdotool, '__kwdefaults__', {'timeout': 0.3}):
+            with self.subTest(instead), mock.patch.object(sim_mod.subprocess, 'run', run):
                 self.lines.clear()
                 with self.assertRaises(sim_mod.PasteNotSent) as caught:
                     self.typist.typewrite(NEW)
@@ -891,6 +890,55 @@ class TheOldContent(Case):
         self.paste(Program(self, '0'), NEXT)
         self.join()
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+
+    def test_a_key_that_comes_late(self):
+        """#405: the X server does not answer for longer than we wait. The user is told that the text may still
+        come; it does, once, and never the old content or the next text in its place."""
+        program, real, go_on = Program(self, '0.3'), subprocess.run, threading.Event()
+        self.addCleanup(go_on.set)
+        self.typist.target_window_id = program.window
+
+        def run(command, **named):
+            if command[:2] == ['xdotool', 'key']:
+                go_on.wait(LONG_S)
+            return real(command, **named)
+
+        def refused(text):
+            with self.assertRaises(sim_mod.PasteNotSent) as caught:
+                self.typist.typewrite(text)
+            self.assertEqual(caught.exception.paste_blocked, sim_mod.PASTE_KEY_LATE)
+            self.join()
+            self.assertEqual((self.on_the_clipboard(), program.pasted), (text, []))
+        with mock.patch.object(sim_mod.subprocess, 'run', run):
+            with mock.patch.object(sim_mod, '_KEY_TIMEOUT_S', 0.3):
+                refused(NEW)
+                self.assertIn('the key may come later', self.verdicts()[0])
+                refused(NEXT)               # no second key while the first one waits
+            threading.Timer(0.5, go_on.set).start()
+            self.paste(program, 'the third')    # (it waits until the late key has pasted)
+        self.join()
+        self.within(lambda: len(program.pasted) >= 2, f'both texts; the lines: {self.lines}')
+        self.assertEqual(program.pasted, [NEXT, 'the third'])
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+
+    def test_the_program_ends_while_the_key_is_late(self):
+        """Its text stays with a tool, so the late key does not paste the old content."""
+        program, real, go_on = Program(self, '0'), subprocess.run, threading.Event()
+        self.addCleanup(go_on.set)
+        self.typist.target_window_id = program.window
+
+        def run(command, **named):
+            if command[:2] == ['xdotool', 'key']:
+                go_on.wait(LONG_S)
+            return real(command, **named)
+        with mock.patch.object(sim_mod.subprocess, 'run', run), mock.patch.object(sim_mod, '_KEY_TIMEOUT_S', 0.3):
+            with self.assertRaises(sim_mod.PasteNotSent):
+                self.typist.typewrite(NEW)
+            self.typist.cleanup()
+            self.within(lambda: x11_user.owner_of() != os.getpid(), 'the tool has the clipboard')
+            go_on.set()
+            self.within(lambda: program.pasted, 'the late paste')
+        self.assertEqual(program.pasted, [NEW])
 
     def test_a_plain_text_goes_back_to_a_tool_that_stays(self):
         # a crash of ours costs nothing then
