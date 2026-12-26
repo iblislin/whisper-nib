@@ -496,8 +496,8 @@ class _EvalWindow(QWidget):
     def _action_buttons(self):
         return [b for b in self.findChildren(Button) if b is not self.quit_button]
 
-    def _make_button(self, text, slot):
-        button = Button(text)
+    def _make_button(self, text, slot, icon=None):
+        button = Button(text, icon=icon)
         # NoFocus so Space/Enter never "press" a button by accident while typing.
         button.setFocusPolicy(Qt.NoFocus)
         button.clicked.connect(lambda _checked=False: slot())
@@ -608,7 +608,7 @@ class ListenWindow(_EvalWindow):
         self._draft = None           # the draft shown with the current clip, else None
 
         row = QHBoxLayout()
-        self.play_button = self._make_button('▶ 播放', self.replay)
+        self.play_button = self._make_button('播放', self.replay, 'play')
         self.pause_button = self._make_button(PAUSE_TEXT, self.toggle_pause)
         self.back_button = self._make_button('−3 秒', lambda: self.seek(-SEEK_SECONDS))
         self.forward_button = self._make_button('+3 秒', lambda: self.seek(SEEK_SECONDS))
@@ -973,8 +973,8 @@ class ReadWindow(_EvalWindow):
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.mic_label)
 
         row = QHBoxLayout()
-        self.record_button = self._make_button('● 錄音', self.toggle_record)
-        self.replay_button = self._make_button('▶ 重播', self.replay)
+        self.record_button = self._make_button('錄音', self.toggle_record, 'record')
+        self.replay_button = self._make_button('重播', self.replay, 'play')
         self.rerecord_button = self._make_button('重錄', self.rerecord)
         self.save_button = self._make_button(self._save_text, self.save)
         self.default_mic_button = self._make_button('改用系統預設麥克風',
@@ -1017,7 +1017,8 @@ class ReadWindow(_EvalWindow):
         idle = have_line and not self.recording
         has_audio = self._audio is not None
         self.record_button.setEnabled(have_line)
-        self.record_button.setText('■ 停止 (Space)' if self.recording else '● 錄音 (Space)')
+        self.record_button.set_icon('stop' if self.recording else 'record')
+        self.record_button.setText('停止 (Space)' if self.recording else '錄音 (Space)')
         self.replay_button.setEnabled(idle and has_audio)
         self.rerecord_button.setEnabled(idle and has_audio)
         self.save_button.setEnabled(

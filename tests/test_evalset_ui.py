@@ -35,6 +35,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
+from button_form import is_labeled, wrong_forms
 from wait_support import assert_within
 from widget_support import close_and_delete
 from whisperwriter.audio_player import AudioPlayer
@@ -846,6 +847,22 @@ class DoneListTests(UiTestCase):
         self.assertFalse(win.cancel_edit_button.isHidden())
         self.assertFalse(win.skip_button.isEnabled())
         self.assertNotEqual(win.current_wav, pending)        # the pending clip is parked
+
+    def test_the_buttons_with_an_icon_are_labeled_ones(self):       # #450
+        listen = self.listen_window()
+        self.assertTrue(is_labeled(listen.play_button))
+        read = self.read_window()
+        for button, icon in ((read.record_button, 'record'), (read.replay_button, 'play')):
+            self.assertEqual(button.icon_name(), icon)
+            self.assertTrue(is_labeled(button))
+        for window in (listen, read):
+            self.assertEqual(wrong_forms(window), [])
+        read.toggle_record()
+        self.assertEqual((read.record_button.icon_name(), read.record_button.text()),
+                         ('stop', '停止 (Space)'))
+        self.assertTrue(is_labeled(read.record_button))
+        read.toggle_record()
+        self.assertEqual(read.record_button.icon_name(), 'record')
 
     def test_edit_mode_has_the_play_pause_and_seek_controls(self):
         clip = self.saved()
