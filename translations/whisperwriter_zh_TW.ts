@@ -1183,20 +1183,20 @@ There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW
 <context>
     <name>config:model_options.local.backend</name>
     <message>
-        <source>Backend</source>
-        <translation>後端</translation>
+        <source>Will be removed in 0.5.0; whispercpp takes its place. There is no need to change now. How to change earlier: docs/whispercpp-backend.md.</source>
+        <translation>將在 0.5.0 移除，之後改用 whispercpp。現在不必更換；想先換，做法見 docs/whispercpp-backend.md。</translation>
+    </message>
+    <message>
+        <source>Engine</source>
+        <translation>引擎</translation>
     </message>
     <message>
         <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server, which can use any graphics card its build supports, such as Vulkan on AMD.
 
-The settings under the buttons are those of the backend selected.</source>
+The settings under the buttons are those of the engine selected.</source>
         <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，能用它的版本支援的任何顯示卡，例如 AMD 上的 Vulkan。
 
 按鈕下方是所選引擎的設定。</translation>
-    </message>
-    <message>
-        <source>Will be removed in 0.5.0; whispercpp takes its place. There is no need to change now. How to change earlier: docs/whispercpp-backend.md.</source>
-        <translation>將在 0.5.0 移除，之後改用 whispercpp。現在不必更換；想先換，做法見 docs/whispercpp-backend.md。</translation>
     </message>
 </context>
 <context>
@@ -1989,16 +1989,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只在使用本機模型時有作用（「使用 API」關閉）。</translation>
     </message>
     <message>
-        <source>Only has an effect when Backend is whispercpp.</source>
-        <translation>只在「後端」為 whispercpp 時有作用。</translation>
-    </message>
-    <message>
         <source>Only has an effect with the local model.</source>
         <translation>只在使用本機模型時有作用。</translation>
     </message>
     <message>
-        <source>Only has an effect when Backend is ctranslate2.</source>
-        <translation>只在「後端」為 ctranslate2 時有作用。</translation>
+        <source>Only has an effect when Engine is whispercpp.</source>
+        <translation>只在「引擎」為 whispercpp 時有作用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect when Engine is ctranslate2.</source>
+        <translation>只在「引擎」為 ctranslate2 時有作用。</translation>
     </message>
     <message>
         <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
@@ -7331,8 +7331,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
     </message>
     <message>
-        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Backend.</source>
-        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「後端」選擇它。</translation>
+        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Engine.</source>
+        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「引擎」選擇它。</translation>
     </message>
     <message>
         <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>

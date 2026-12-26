@@ -260,7 +260,7 @@ LOCAL_MODE = when('model_options.use_api', [False],
                   hide=True)
 WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
                           QT_TRANSLATE_NOOP('config_models',
-                                            'Only has an effect when Backend is whispercpp.'),
+                                            'Only has an effect when Engine is whispercpp.'),
                           hide=True)
 # 0.2.1 #59: a setting of the local model that BOTH backends use (VAD filter): it holds for
 # every backend, and places the setting in the backend switch's segment, shown with either one.
@@ -271,7 +271,7 @@ EVERY_LOCAL_BACKEND = when('model_options.local.backend', ['ctranslate2', 'whisp
 # faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
 CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
                            QT_TRANSLATE_NOOP('config_models',
-                                             'Only has an effect when Backend is ctranslate2.'),
+                                             'Only has an effect when Engine is ctranslate2.'),
                            hide=True)
 # result_thread.py runs the voice activity detector only in these recording modes.
 VAD_RECORDING_MODES = when(
@@ -1253,13 +1253,13 @@ class Local(Section):
             "only without them; otherwise it may split one character's bytes between segments "
             'and print U+FFFD (�).'))
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
-        'ctranslate2', title='Backend',
+        'ctranslate2', title='Engine',
         description=(
             'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
             'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
             'whisper-server, which can use any graphics card its build supports, such as Vulkan '
             'on AMD.\n\n'
-            'The settings under the buttons are those of the backend selected.'),
+            'The settings under the buttons are those of the engine selected.'),
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
                              option_requires={'ctranslate2': ['ctranslate2']},
                              # #272: only the engine that goes has a line, so the others see none

@@ -481,7 +481,7 @@ NEEDS = {
         'model can.'),
     OTHER_BACKEND: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
-        'The live preview needs the engine whispercpp: choose it on the Model page, under Backend.'),
+        'The live preview needs the engine whispercpp: choose it on the Model page, under Engine.'),
     OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
         'The live preview only works for Chinese, and Language on the Model page is set to '
