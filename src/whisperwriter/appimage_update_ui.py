@@ -5,6 +5,7 @@ The updater's window side in the Linux AppImage (#33): update_ui.UpdateControlle
 installation step. The check, the tray items, the question, the download and its cancel, on the
 Updates page (#144), are the Windows ones; the steps are in appimage_update.py.
 """
+import contextlib
 import functools
 import html
 import os
@@ -13,6 +14,7 @@ from PySide6.QtCore import QTimer
 
 from whisperwriter import appimage
 from whisperwriter import appimage_update
+from whisperwriter import single_instance
 from whisperwriter import updater
 from whisperwriter import update_ui
 from whisperwriter.i18n import translate
@@ -89,7 +91,14 @@ class AppImageUpdateController(update_ui.UpdateController):
         before this process ends (appimage_update, steps 4 to 7)."""
         # #355: the last look, and no dictation may begin from here to the end of the program
         self.hold_dictations(True)
-        blockers = self._blockers()
+        try:
+            blockers = self._blockers()
+        except Exception as error:      # noqa: BLE001 -- the program goes on, and so must dictations (#401)
+            self.hold_dictations(False)
+            updater._remove(path)
+            self._fail(html.escape(str(error)))
+            self._notify_failure(error)
+            return
         if blockers:
             self.hold_dictations(False)
             self._wait_for(blockers)
@@ -103,26 +112,36 @@ class AppImageUpdateController(update_ui.UpdateController):
             self._fail(html.escape(str(error)))
             self._notify_failure(error)
             return
-        print(f'updater: {image} is now {self.pending.version}; starting it')
+        # The file is replaced and this program ends: from here on nothing may stop before a version runs or
+        # the user was told, also no line of the log that cannot be written (#401).
+        updater.say(f'updater: {image} is now {self.pending.version}; starting it')
         if self.prepare_exit is not None:
-            self.prepare_exit()
+            try:
+                self.prepare_exit()
+            except Exception as error:      # noqa: BLE001 -- see above
+                updater.say(f'updater: the release failed: {type(error).__name__}: {error}')
+                with contextlib.suppress(Exception):
+                    single_instance.release()       # its last step: else the new version finds this one
+        self._image = image
         process = self._start(image)
         if process is None:
             self._take_back(image, 'not started')
             return
-        self._image = image
         self._watch = appimage_update.Watch(process, self.updates_dir)
+        self._look_again(self._look)
+
+    def _look_again(self, look):
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(WATCH_INTERVAL_MS)
-        self._watch_timer.timeout.connect(self._look)
+        self._watch_timer.timeout.connect(look)
         self._watch_timer.start()
 
     def _start(self, image):
         kwargs = {} if self._popen is None else {'popen': self._popen}
         try:
             return appimage_update.start(image, self.start_args, self.environ, **kwargs)
-        except OSError as error:
-            print(f'updater: could not start {image}: {error}')
+        except Exception as error:      # noqa: BLE001 -- whatever it is, that file does not run
+            updater.say(f'updater: could not start {image}: {error}')
             return None
 
     def _look(self):
@@ -130,7 +149,7 @@ class AppImageUpdateController(update_ui.UpdateController):
         if state == appimage_update.WAITING:
             return
         self._watch_timer.stop()
-        print(f'updater: the new version: {state}')
+        updater.say(f'updater: the new version: {state}')
         if state == appimage_update.FAILED:
             self._take_back(self._image, self._watch.process.returncode)
         else:
@@ -138,17 +157,38 @@ class AppImageUpdateController(update_ui.UpdateController):
 
     def _take_back(self, image, status):
         """The old file returns and is started; it tells the user (outcome). When there is none to start,
-        this process does, which is the last one: its tray icon is gone, so in a box of its own (#401)."""
+        this process does, which is the last one (#401). It looks for a moment whether the old version comes
+        up: it ran until now, but nobody else would see that it does not."""
         old = appimage_update.put_back(image, self.updates_dir, status)
+        process = None if old is None else self._start(old)
+        if process is None:
+            self._nothing_runs(image)
+            return
+        self._watch = appimage_update.Watch(process, self.updates_dir,
+                                            timeout_s=appimage_update.OLD_VERSION_WATCH_S)
+        self._look_again(self._look_at_the_old_one)
+
+    def _look_at_the_old_one(self):
+        state = self._watch.state()
+        if state == appimage_update.WAITING:
+            return
+        self._watch_timer.stop()
+        updater.say(f'updater: the old version, started again: {state}')
+        if state == appimage_update.FAILED:
+            self._nothing_runs(self._image)
+        else:
+            self._exit_now(0)
+
+    def _nothing_runs(self, image):
+        """In a box of its own: the tray icon, which shows the notifications, is gone."""
         try:
-            if old is None or self._start(old) is None:
-                Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), appimage_update.nothing_runs_text(
-                    image, self.pending.version, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
+            Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), appimage_update.nothing_runs_text(
+                image, self.pending.version, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
         finally:
             self._exit_now(0)
 
     def _exit_now(self, code=0):
-        print('updater: quitting')
+        updater.say('updater: quitting')
         (self.exit_now or (lambda _code: self.quit_app()))(code)
 
 
