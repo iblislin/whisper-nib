@@ -61,7 +61,7 @@ HISTORY = ('CHANGELOG.md', 'docs/superpowers/*', 'docs/rewrite-*', 'docs/researc
            'tools/static-check/baseline.json')
 # These hold wrong names on purpose, or both names.
 NOT_CHECKED = ('tools/old_names.toml', 'tools/module_names.py', 'tools/rename_package.py', 'tests/test_module_names.py',
-               'tests/test_old_names.py', 'tests/test_rename_package.py', 'tests/fixtures/static_check_planted.py')
+               'tests/test_old_names.py', 'tests/test_rename_package.py', 'tests/fixtures/static_check_planted.py', ALIAS)
 # Files beside a module that git does not track.
 UNTRACKED = ('*.ngram', '*.ngram.part')
 
@@ -343,8 +343,8 @@ def python_findings(tree, path, text):
                     yield Finding(path, node.lineno, strings[0], why)
             elif called in ('join', 'Path', 'read', 'PurePath') and tree.package in strings and id(node) not in absent:
                 at = strings.index(tree.package)
-                if at and strings[at - 1] not in ('src', None):
-                    continue
+                if at and strings[at - 1] != 'src' and not re.search('(?i)src', ast.unparse(node.args[at - 1])):
+                    continue            # ~/.local/share/whispernib/..., a folder that a test makes
                 parts = []
                 for one in strings[at:]:
                     if one is None:

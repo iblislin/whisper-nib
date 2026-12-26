@@ -27,7 +27,7 @@ RIGHT = {
     'src/@/ui/theme.py': 'COLOUR = 1\n',
     'src/@/data.yaml': 'a: 1\n',
     'tests/test_main.py': "from unittest import mock\nmock.patch('@.utils.load')\nmock.patch('@.main.os.path')\n"
-                          "os.path.join(REPO, 'src', '@', 'ui', 'theme.py')\n",
+                          "os.path.join(REPO, 'src', '@', 'ui', 'theme.py')\nos.path.join(data, '@', 'of-the-user')\n",
     'tools/run.sh': 'python -m @ --flag\n"$PY" -m unittest tests.test_main\npython tools/tool.py\n',
     'tools/tool.py': 'import numpy\n',
     'build/app.spec': "hidden = ['@.ui.theme']\ndatas = [(os.path.join(SRC, '@', 'data.yaml'), '@')]\n",
