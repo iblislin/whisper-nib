@@ -300,9 +300,17 @@ class ModelList(QWidget):
 
     useRequested = Signal(str)
 
-    def __init__(self, path_value=None, parent=None):
+    def __init__(self, path_value=None, parent=None, at_once=True):
+        """at_once False: whoever makes the list runs `building` to its end before anything else asks the
+        list something (#409: a row at a time, so that the start of the program stands still nowhere)."""
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
+        self.building = self._build()
+        if at_once:
+            for _ in self.building:
+                pass
+
+    def _build(self):
         self._seen = None           # what one refresh has found on the disk (_once)
         self.controller = None
         self.specs = self.catalogue()
@@ -355,7 +363,9 @@ class ModelList(QWidget):
                 # the state fills its cell and wraps at a space in a narrow window (a block)
                 rows.append([self.name_cell(spec), DASH, Block(cell),
                              Block(self._make_actions(spec, button))])
+                yield
         self.table.set_rows(rows)
+        yield
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
             self.table.set_column_width(column, 1)
@@ -409,6 +419,7 @@ class ModelList(QWidget):
         folder_row.addWidget(self.recheck_button, 0, Qt.AlignVCenter)
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
+        yield
         self.refresh()
         self._settled = True
 
@@ -1051,14 +1062,19 @@ def attach_model_list(setting):
     edit, and the list follows every change of the field. The settings window places it right
     after the field, as a block of its own (it is not part of the field, so the field's hover
     and focus highlight stays on the path input), and shows or hides it with the field."""
-    panel = ModelList(path_value=setting.peek)
+    panel = ModelList(path_value=setting.peek, at_once=False)
     panel.setObjectName(f'{setting.prefix}_model_list')
-    margins = setting.field.layout().contentsMargins()
-    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
-    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
-    for signal in setting.changed_signals():
-        signal.connect(panel.refresh)
-    panel.set_controller(getattr(setting.window, 'model_controller', None))
+
+    def rest():
+        yield from panel.building
+        margins = setting.field.layout().contentsMargins()
+        panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
+        panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
+        for signal in setting.changed_signals():
+            signal.connect(panel.refresh)
+        yield
+        panel.set_controller(getattr(setting.window, 'model_controller', None))
+    setting.window.unfinished.append(rest())
     return panel
 
 

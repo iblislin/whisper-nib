@@ -12,6 +12,7 @@ back (FAULTS), to show that its interaction finds it. No network, nothing of the
 """
 import argparse
 import builtins
+import contextlib
 import functools
 import json
 import os
@@ -54,7 +55,7 @@ from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import fold_slide, leaving_rows, modal  # noqa: E402
+from whisperwriter.ui.widgets import fold_slide, leaving_rows, modal, vertical_tabs  # noqa: E402
 from whisperwriter.ui.widgets import table as our_table  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 import whole_blur  # noqa: E402
@@ -149,6 +150,11 @@ def fault_tokenizer_package():
     whispercpp_tokens.read_merges = refused
 
 
+def fault_scroll_bar_late():
+    """#409: a settings page was laid out without its scroll bar and then again with it."""
+    vertical_tabs.bar_from_the_start = lambda area, room: contextlib.nullcontext()
+
+
 FAULTS = {name[len('fault_'):]: value for name, value in list(globals().items())
           if name.startswith('fault_')}
 if args.fault:
@@ -230,14 +236,6 @@ def go(name):
     rest()
 
 
-for name in NAMES * 2:      # built, and visited once more: what is counted is a page that exists
-    go(name)
-dictionary = window.dictionary_page
-probe.wait_until(app, lambda: dictionary.table.row_count() >= min(WORDS, WORD_ROWS))
-history = window.correction_page.panel
-rec_dir = correction_panel.recordings_dir()
-assert history.list.count() == HISTORY, (history.list.count(), rec_dir)
-
 METHODS = {
     'refreshes': [
         (model_list.ModelList, 'refresh'), (app_window.DiagnosticsPage, 'refresh'),
@@ -275,6 +273,22 @@ def counted(act):
         act()
         rest()
     return work
+
+
+# #409: the first opening of each page (the window opened on 狀態), then the others can be counted on pages
+# that exist: all of them visited once more
+rest()
+FIRST = {f'first {name}': counted(functools.partial(tabs.setCurrentIndex, NAMES.index(name)))
+         for name in NAMES[1:]}
+for name in NAMES:
+    go(name)
+dictionary = window.dictionary_page
+probe.wait_until(app, lambda: dictionary.table.row_count() >= min(WORDS, WORD_ROWS))
+history = window.correction_page.panel
+rec_dir = correction_panel.recordings_dir()
+assert history.list.count() == HISTORY, (history.list.count(), rec_dir)
+for _name, _work in FIRST.items():
+    INTERACTIONS[_name] = functools.partial(lambda work: work, _work)
 
 
 def scroll_area_of(widget):

@@ -23,6 +23,7 @@ page itself changes at once; with less motion asked for, it is simply at the new
 import contextlib
 import math
 
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
@@ -42,7 +43,7 @@ def _base(widget):
 
 
 @contextlib.contextmanager
-def _bar_from_the_start(area, room):
+def bar_from_the_start(area, room):
     """Show the page `area` in `room` (a QSize) with its scroll bar from the first moment, if it needs one
     (#409). A page that was never shown may not know its height yet: Qt then lays it out over the whole
     width, finds that it is too high, shows the bar, and lays all of it out again for the width that is
@@ -64,7 +65,8 @@ def _bar_from_the_start(area, room):
     try:
         yield
     finally:
-        area.setVerticalScrollBarPolicy(policy)     # (by now the bar has something to scroll)
+        if shiboken6.isValid(area):
+            area.setVerticalScrollBarPolicy(policy)     # (by now the bar has something to scroll)
 
 
 def _with_gap(icon, side, gap, dpr):
@@ -407,6 +409,16 @@ class VerticalTabs(QWidget):
         if 0 <= index < self.count():
             self._select(index)
 
+    def page_room(self):
+        """The size a page gets (a QSize), also while the window was never shown: its layouts hand their
+        sizes down only when they are asked to."""
+        if not self.isVisible():
+            for widget in (self.window(), self, self._pane):
+                layout = QWidget.layout(widget)
+                if layout is not None:
+                    layout.activate()
+        return self._stack.size()
+
     def setTabVisible(self, index, visible):
         button = self._tabs()[index][2]
         button.setVisible(bool(visible))
@@ -557,7 +569,7 @@ class VerticalTabs(QWidget):
         if changed:
             self.switching.emit(index)
         self._current = index
-        with _bar_from_the_start(self._stack.widget(index), self._stack.size()):
+        with bar_from_the_start(self._stack.widget(index), self._stack.size()):
             self._stack.setCurrentIndex(index)
         self._sync_checks()
         if changed:

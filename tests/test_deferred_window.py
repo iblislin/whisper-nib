@@ -30,6 +30,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from app_timer_support import stop_timers  # noqa: E402
+from idle_queue_support import no_waiting  # noqa: E402
 from whisperwriter import main, single_instance  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -50,6 +51,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
+        no_waiting(self)                      # #409: the popup comes in a quiet moment
         cm.config = cm.load_default_config()
         for p in (mock.patch.object(ConfigManager, '_instance', cm),
                   mock.patch.object(ConfigManager, 'console_print', lambda m: None)):
@@ -58,12 +60,14 @@ class Base(unittest.TestCase):
         self.events = []                      # what was built, in order
         self.window = mock.MagicMock(name='window')
         self.window.correction_state = 'not a state object'
+        self.pieces = [True, True, False]     # what the window says to each `build_piece()`
+        self.window.build_piece.side_effect = lambda: self.pieces.pop(0)
         self.popup = mock.MagicMock(name='popup')
 
         self.host = None                      # set by start()
         self.engine_loading_at_build = []     # _engine_loading when the window was built
 
-        def app_window():
+        def app_window(at_once=True):
             self.events.append('AppWindow')
             self.engine_loading_at_build.append(getattr(self.host, '_engine_loading', None))
             return self.window
@@ -187,7 +191,7 @@ class EngineFirst(Base):
         built = []
         host = self.start(settle=False)
 
-        def slow_window():
+        def slow_window(at_once=True):
             self.events.append('AppWindow')
             built.append(host.local_model)       # what the GUI thread had adopted by then
             release.set()
@@ -237,6 +241,30 @@ class NeededBeforeTheDeferredBuild(Base):
         self.window.set_runtime_provider.assert_called_once_with(host.runtime_facts)
         pump(lambda: host.correction_popup is not None)
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])   # one window
+
+    def test_a_click_while_the_window_is_made_in_pieces_gets_that_window_whole(self):
+        """#409: nobody sees half of it, and it is not built twice."""
+        self.pieces = [True] * 10 ** 6
+        host = self.start(settle=False)
+        self.assertTrue(pump(lambda: self.window.build_piece.call_count > 3))
+        self.assertIsNone(host.settings_window)
+        self.window.finish.assert_not_called()
+        host.show_window()
+        self.window.finish.assert_called_once_with()
+        self.window.bring_to_front.assert_called_once_with()
+        self.window.set_runtime_provider.assert_called_once_with(host.runtime_facts)
+        pieces = self.window.build_piece.call_count
+        self.assertTrue(pump(lambda: host.correction_popup is not None))
+        self.assertEqual(self.window.build_piece.call_count, pieces)
+        self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
+
+    def test_a_piece_that_fails_leaves_no_half_window_behind(self):
+        self.window.build_piece.side_effect = RuntimeError('a page')
+        host = self.start(settle=False)
+        self.assertTrue(pump(lambda: self.window.build_piece.called))
+        self.assertTrue(pump(lambda: host.correction_popup is not None))
+        self.window.finish.assert_not_called()
+        self.assertEqual(self.events, ['tray', 'AppWindow', 'AppWindow', 'CorrectionPopup'])
 
     def test_the_tray_is_given_a_callback_that_builds_the_window(self):
         with mock.patch.object(main, 'Tray') as tray_cls, \
