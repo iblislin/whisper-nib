@@ -93,6 +93,54 @@ class A_TheFinishedPreviewIsThePastedText(Case):
         self.assertEqual(''.join(shown) + ' ', self.pasted('好了', add_trailing_space=True))
 
 
+# #319, the maintainer's rule (2026-12-27): one space between Chinese characters and digits, none beside
+# a full-width mark. Written by that rule, not copied from the program.
+NUMBERS_WITH_SPACES = (
+    ('第兩百九十一張已經做好了', '第 291 張已經做好了'),
+    ('井字號四百二先不要合併', '#420 先不要合併'),
+    ('ticket 三百可以關了', 'ticket 300 可以關了'),
+    ('房間是三百零五', '房間是 305'),
+    ('先看附件十四，再回信', '先看附件 14，再回信'),
+    ('大概要八十萬，對', '大概要 80 萬，對'),
+    ('這本書大概三百字、五百字就講完了', '這本書大概 300 字、500 字就講完了'),
+    ('已經二十一世紀了', '已經 21 世紀了'),
+    ('二十九你可以測', '29 你可以測'),
+    ('版本三點二很穩', '版本 3.2 很穩'),
+    ('這條路全長三百六十公里', '這條路全長 360 公里'),
+    # OPEN: the maintainer has been asked whether a space belongs behind the % too. Until the answer
+    # this line holds what the program does today.
+    ('我百分之百同意', '我 100%同意'),
+    ('傳說裡有八百萬神靈', '傳說裡有 800 萬神靈'),
+)
+
+
+class NumbersAndSpaces(Case):
+    """The whole chain with numerals_to_digits and cjk_latin_spacing on, by the two real entries."""
+
+    ON = {'numerals_to_digits': True, 'cjk_latin_spacing': True}
+
+    def test_the_pasted_text(self):
+        for said, expected in NUMBERS_WITH_SPACES:
+            with self.subTest(said):
+                self.assertEqual(self.pasted(said, **self.ON), expected)
+
+    def test_the_preview_shows_the_same_at_the_end(self):
+        for said, expected in NUMBERS_WITH_SPACES:
+            with self.subTest(said):
+                preview, before = self.preview(**self.ON), ''
+                for end in range(1, len(said) + 1):
+                    shown = preview.update(said[:end], '')
+                    if shown:
+                        self.assertTrue(shown[0].startswith(before), (before, shown))
+                        before = shown[0]
+                self.assertEqual(''.join(shown), expected)
+
+    def test_control_without_the_spacing_there_are_no_spaces(self):
+        said, _ = NUMBERS_WITH_SPACES[0]
+        self.assertEqual(self.pasted(said, numerals_to_digits=True, cjk_latin_spacing=False),
+                         '第291張已經做好了')
+
+
 class B_WhatWaitsInGrey(Case):
     """Each step whose result depends on what follows, cut at the worst place."""
 
