@@ -1516,8 +1516,9 @@ class PostProcessing(Section):
             section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
         description=(
             'Put one space between Chinese or Japanese characters and Latin letters or digits '
-            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
-            'full-width punctuation (IP ， becomes IP，).'))
+            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪, 10%以上 becomes 10% 以上, '
+            '看#420 becomes 看 #420), and remove spaces next to full-width punctuation '
+            '(IP ， becomes IP，).'))
     remove_capitalization: bool = Field(
         False, title='Remove capitalization',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),

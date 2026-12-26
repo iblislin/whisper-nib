@@ -93,6 +93,57 @@ class A_TheFinishedPreviewIsThePastedText(Case):
         self.assertEqual(''.join(shown) + ' ', self.pasted('好了', add_trailing_space=True))
 
 
+# #319, the maintainer's rule (2026-12-27): one space between Chinese characters and digits, none beside
+# a full-width mark. Written by that rule, not copied from the program.
+NUMBERS_WITH_SPACES = (
+    ('第兩百九十一張已經做好了', '第 291 張已經做好了'),
+    ('井字號四百二先不要合併', '#420 先不要合併'),
+    ('ticket 三百可以關了', 'ticket 300 可以關了'),
+    ('房間是三百零五', '房間是 305'),
+    ('先看附件十四，再回信', '先看附件 14，再回信'),
+    ('大概要八十萬，對', '大概要 80 萬，對'),
+    ('這本書大概三百字、五百字就講完了', '這本書大概 300 字、500 字就講完了'),
+    ('已經二十一世紀了', '已經 21 世紀了'),
+    ('二十九你可以測', '29 你可以測'),
+    ('版本三點二很穩', '版本 3.2 很穩'),
+    ('這條路全長三百六十公里', '這條路全長 360 公里'),
+    ('我百分之百同意', '我 100% 同意'),         # behind the % too, as in English (2026-12-27)
+    ('完成百分之百，很好', '完成 100%，很好'),
+    ('傳說裡有八百萬神靈', '傳說裡有 800 萬神靈'),
+    ('看井字號四百二', '看 #420'),                # and before the # of a number (2026-12-27)
+    ('看井字號四百二先不要合併', '看 #420 先不要合併'),
+    ('先看#420，再看#421', '先看 #420，再看 #421'),
+    ('看#四零九就好', '看 #409 就好'),
+)
+
+
+class NumbersAndSpaces(Case):
+    """The whole chain with numerals_to_digits and cjk_latin_spacing on, by the two real entries."""
+
+    ON = {'numerals_to_digits': True, 'cjk_latin_spacing': True}
+
+    def test_the_pasted_text(self):
+        for said, expected in NUMBERS_WITH_SPACES:
+            with self.subTest(said):
+                self.assertEqual(self.pasted(said, **self.ON), expected)
+
+    def test_the_preview_shows_the_same_at_the_end(self):
+        for said, expected in NUMBERS_WITH_SPACES:
+            with self.subTest(said):
+                preview, before = self.preview(**self.ON), ''
+                for end in range(1, len(said) + 1):
+                    shown = preview.update(said[:end], '')
+                    if shown:
+                        self.assertTrue(shown[0].startswith(before), (before, shown))
+                        before = shown[0]
+                self.assertEqual(''.join(shown), expected)
+
+    def test_control_without_the_spacing_there_are_no_spaces(self):
+        said, _ = NUMBERS_WITH_SPACES[0]
+        self.assertEqual(self.pasted(said, numerals_to_digits=True, cjk_latin_spacing=False),
+                         '第291張已經做好了')
+
+
 class B_WhatWaitsInGrey(Case):
     """Each step whose result depends on what follows, cut at the worst place."""
 
@@ -112,6 +163,47 @@ class B_WhatWaitsInGrey(Case):
             self.assertTrue(shown[0].startswith(before), (before, shown))
             before = shown[0]
         self.assertEqual(before, '要三天到五天。好')
+
+    def test_a_numeral_that_stands_alone_waits_for_what_may_hold_it(self):
+        # #319: rule 9 writes 29 for a numeral alone; a set word or a mark of time after it holds it
+        for whole, shown in (('二十九你可以測。', '29你可以測。'), ('十二生肖裡面有。', '十二生肖裡面有。'),
+                             ('他們十二點就走。', '他們十二點就走。'), ('用版本三點二跑。', '用版本3.2跑。'),
+                             ('三點二版出來了。', '3.2版出來了。')):
+            preview, before = self.preview(opencc_config='off', cjk_latin_spacing=False), ''
+            for end in range(1, len(whole) + 1):
+                made = preview.update(whole[:end], '')
+                if made:
+                    self.assertTrue(made[0].startswith(before), (whole, before, made))
+                    self.assertEqual(''.join(made), self.pasted(whole[:end], opencc_config='off',
+                                                                cjk_latin_spacing=False))
+                    before = made[0]
+            self.assertEqual(''.join(made), self.pasted(whole, opencc_config='off',
+                                                        cjk_latin_spacing=False))
+            self.assertIn(shown.rstrip('。'), ''.join(made))
+
+    def test_the_sign_waits_for_its_number(self):
+        # #319: 井字號四百二 becomes #420, so the word cannot be settled before what follows it
+        for whole in ('看井字號四百二那張。', '看井字號420那張。', '井字號很重要。'):
+            preview, before = self.preview(opencc_config='off', cjk_latin_spacing=False), ''
+            for end in range(1, len(whole) + 1):
+                made = preview.update(whole[:end], '')
+                if made:
+                    self.assertTrue(made[0].startswith(before), (whole, before, made))
+                    self.assertEqual(''.join(made), self.pasted(whole[:end], opencc_config='off',
+                                                                cjk_latin_spacing=False))
+                    before = made[0]
+
+    def test_a_number_sign_waits_for_its_digit(self):
+        # #319: 看# becomes 看 #4 when a digit comes, so the # cannot be settled while it is the last one
+        on = {'opencc_config': 'off', 'cjk_latin_spacing': True}
+        for steps, settled in ((('看', '看#', '看#4', '看#420，好'), ('看', '看', '看 #4', '看 #420，好')),
+                               (('看#', '看#標題'), ('看', '看#標題'))):
+            preview, shown = self.preview(**on), ('', '')
+            for committed, expected in zip(steps, settled):
+                shown = preview.update(committed, '') or shown
+                with self.subTest(committed):
+                    self.assertEqual(shown[0], expected)
+                    self.assertEqual(''.join(shown), self.pasted(committed, **on))
 
     def test_a_replacement_cut_by_the_border(self):
         settled = self.assertSettles([
