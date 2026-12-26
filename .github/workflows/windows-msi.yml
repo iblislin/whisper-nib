@@ -401,6 +401,8 @@ jobs:
           python packaging/windows/ci.py build-info --version $env:VERSION --commit $env:COMMIT --out build/cfg/build-info.json
           $env:WW_DEFAULT_CONFIG = (Resolve-Path build/cfg/default-config.yaml).Path
           $env:WW_BUILD_INFO = (Resolve-Path build/cfg/build-info.json).Path
+          # #275: the language model of the list of candidates, by the pin of packaging/linux/pins.env
+          $env:WW_CANDIDATE_MODEL = (Resolve-Path (python tools/fetch_candidate_model.py --out build/cfg)).Path
           python -m PyInstaller --noconfirm --clean packaging/windows/whisperwriter.spec --distpath build/dist --workpath build/pyi
           Get-ChildItem build/dist/WhisperNib | Select-Object Name, Length
           Get-ChildItem build/dist/WhisperNib/_internal -Filter 'build-info.json' | Select-Object Name, Length

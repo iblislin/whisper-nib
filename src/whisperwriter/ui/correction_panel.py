@@ -67,6 +67,7 @@ from whisperwriter import error_log, late_transcription, line_files, record_dele
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.lock_rests import beside_a_window
 from whisperwriter import text_diff
 from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
 from whisperwriter.ui.widgets.detach import detach
@@ -142,6 +143,7 @@ CANDIDATE_SOUNDS = {
     'homophone': QT_TRANSLATE_NOOP('correction_popup', 'same sound'),
     'tw-near': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
     'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
+    'close': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
 }
 CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # A Zhuyin input method takes the plain digits as symbols (measured with Microsoft Bopomofo: 1 begins
@@ -150,9 +152,16 @@ CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # an input method may be on (candidate_keys).
 CANDIDATE_KEYS = QT_TRANSLATE_NOOP('correction_popup', '1-9 or Alt+1-9')
 CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when not in Zhuyin')
+# and while the list has the row of a close sound (#406)
+CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
+CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
+# The dictionary comes with the program. When it is missing or damaged it is downloaded, and asked for again
+# after a minute (CandidateEngine.RETRY_S).
+CANDIDATES_NO_DOWNLOAD = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The dictionary cannot be downloaded. Check the network. Try again in one minute.')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
-    'correction_popup', 'No pronunciation dictionary: the download failed')
+    'correction_popup', 'The dictionary cannot be read. Install WhisperNib again.')
 CANDIDATES_NONE = QT_TRANSLATE_NOOP('correction_popup', 'No suggestions; just type')
 # A segment of a continuous recording (#321): the menu entry and the label button's tooltip
 MENU_ONLY_THIS = QT_TRANSLATE_NOOP('correction_popup', 'Paste this segment only')
@@ -1437,11 +1446,13 @@ def candidates_enabled():
     return simulate.dev_mode()
 
 
-def candidate_keys():
-    """The list's hint for the input method that is on now. Qt tells its language only, and Zhuyin
-    is one of several for Taiwan's."""
+def candidate_keys(close=False):
+    """The list's hint for the input method that is on now, `close`: with the key 0. Qt tells its
+    language only, and Zhuyin is one of several for Taiwan's."""
     from PySide6.QtGui import QGuiApplication
     zhuyin = QGuiApplication.inputMethod().locale().name() == 'zh_TW'
+    if close:
+        return CANDIDATE_KEYS_CLOSE_ZHUYIN if zhuyin else CANDIDATE_KEYS_CLOSE
     return CANDIDATE_KEYS_ZHUYIN if zhuyin else CANDIDATE_KEYS
 
 
@@ -1458,6 +1469,7 @@ def cursor_position(text, index):
 
 _CANDIDATE_ENGINE = []
 _CANDIDATE_POOL = []
+_LISTS_WAITED_FOR = []      # one entry for each list that was asked for and is not made yet
 
 
 def default_candidate_engine():
@@ -1474,6 +1486,14 @@ def _candidate_pool():
         from concurrent.futures import ThreadPoolExecutor
         _CANDIDATE_POOL.append(ThreadPoolExecutor(1, thread_name_prefix='candidates'))
     return _CANDIDATE_POOL[0]
+
+
+def prepare_candidates():
+    """Read what the first list needs, before a Correction page is opened (#373): for a quiet moment after the
+    start. It returns at once; the reading is on the candidates' own worker, with rests. Nothing depends on it:
+    a page that is shown asks for the same."""
+    if candidates_enabled():
+        _candidate_pool().submit(CorrectionPanel._warm_work, default_candidate_engine())
 
 
 # A FLAC bigger than this is decoded on a worker thread (#247). About 20 s of speech: a shorter one
@@ -2662,6 +2682,8 @@ class CorrectionPanel(QWidget):
     # included, goes on editing the text, where the selection is replaced as in any editor.
     #
     #   1-9           pick that row (Alt+1-9 too: a Zhuyin input method takes the plain digits)
+    #   0             pick the row of a close sound (Alt+0 too)
+    #   a digit without a row   close the list and type nothing; the next digit is typed
     #   Enter         pick the highlighted row, the first one unless Up / Down moved it
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
@@ -2709,9 +2731,11 @@ class CorrectionPanel(QWidget):
 
     @staticmethod
     def _warm_work(engine):
-        """Worker thread. A failure is met again, and said, when a list is asked for."""
+        """Worker thread. A failure is met again, and said, when a list is asked for. It rests much, or the
+        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it."""
         try:
-            engine.warm()
+            with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
+                engine.warm()
         except Exception as error:
             print(f'correction popup: the candidates are not ready: {error}')
 
@@ -2737,17 +2761,22 @@ class CorrectionPanel(QWidget):
             self._open_candidates([], tr(CANDIDATES_LOADING))
         if position is not None:
             start = end = position
+        _LISTS_WAITED_FOR.append(self._candidate_token)
         _candidate_pool().submit(CorrectionPanel._candidate_work, self.candidates, text,
                                  text_index(text, start), text_index(text, end),
                                  self._candidate_token, self._candidate_relay)
 
     @staticmethod
     def _candidate_work(engine, text, start, end, token, relay):
-        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3)."""
+        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3). After a save it reads the user's
+        corrections and words again, with rests."""
         try:
-            found, error = engine.suggest(text, start, end), ''
+            with beside_a_window():
+                found, error = engine.suggest(text, start, end), ''
         except Exception as e:      # no dictionary (offline first run), a broken model
             found, error = [], str(e) or type(e).__name__
+        if _LISTS_WAITED_FOR:
+            _LISTS_WAITED_FOR.pop()
         relay.deliver((token, found, error, engine.source))
 
     def _candidates_ready(self, answer):
@@ -2759,7 +2788,8 @@ class CorrectionPanel(QWidget):
                 self.edit.toPlainText(), cursor.selectionStart(), cursor.selectionEnd()):
             return
         if error and self.candidates.lexicon is None:
-            self._open_candidates([], tr(CANDIDATES_FAILED))
+            self._open_candidates([], tr(
+                CANDIDATES_NO_DOWNLOAD if self.candidates.download_failed else CANDIDATES_FAILED))
             return
         if self._asked_at is not None:      # the dictionary may have come after the click
             self._select_span(*self._piece_at('word', self._asked_at))
@@ -2774,9 +2804,10 @@ class CorrectionPanel(QWidget):
         # and it came with one in seven wrong words.
         if not cursor.hasSelection():       # the menu key at a caret
             self._select(found[0].start, found[0].end)
-        if self._open_candidates([(s.text, tr(
-                CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]):
-            self._suggestions = found[:self.candidate_popup.count()]
+        rows, close = ([s for s in found if (s.sound == 'close') == wanted] for wanted in (False, True))
+        if self._open_candidates(rows, close=close[0] if close else None):
+            popup = self.candidate_popup
+            self._suggestions = rows[:popup.count() - popup.has_apart()] + (close if popup.has_apart() else [])
             self._suggested_by = source
 
     def _wants_a_word(self):
@@ -2788,8 +2819,11 @@ class CorrectionPanel(QWidget):
             text, text_index(text, cursor.selectionStart()),
             text_index(text, cursor.selectionEnd())))
 
-    def _open_candidates(self, rows, message=''):
-        """Show the list (or one line) at the selection, else at the caret. False: no room."""
+    def _open_candidates(self, found, message='', close=None):
+        """Show the list of the Suggestions `found`, `close` as the row apart (or the one line `message`), at
+        the selection, else at the caret. False: no room."""
+        rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
+        apart = (close.text, tr(CANDIDATE_SOUNDS[close.sound]), tr(candidate_keys(close=True))) if close else None
         if self.candidate_popup is None:
             from whisperwriter.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)
@@ -2801,7 +2835,7 @@ class CorrectionPanel(QWidget):
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
         return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
-                                              tr(candidate_keys()))
+                                              tr(candidate_keys()), apart)
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""
@@ -2952,9 +2986,15 @@ class CorrectionPanel(QWidget):
         if modifiers == Qt.NoModifier and key in (Qt.Key_Return, Qt.Key_Enter):
             self.choose_candidate(popup.active())
             return True
-        if modifiers in (Qt.NoModifier, Qt.AltModifier) and Qt.Key_1 <= key < Qt.Key_1 + rows:
-            self.choose_candidate(key - Qt.Key_1)
-            return True
+        if modifiers in (Qt.NoModifier, Qt.AltModifier):
+            if Qt.Key_0 <= key <= Qt.Key_9:
+                apart = popup.has_apart()
+                row = rows - 1 if key == Qt.Key_0 and apart else key - Qt.Key_1
+                if key == Qt.Key_0 and not apart or key != Qt.Key_0 and row >= rows - apart:
+                    self._close_candidates()    # no such row: the user looked for one, so nothing is
+                else:                           # typed over the word; the next digit is text again
+                    self.choose_candidate(row)
+                return True
         return False
 
     def choose_candidate(self, index):

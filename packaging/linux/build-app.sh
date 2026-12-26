@@ -49,7 +49,9 @@ COMMIT="$COMMIT" BUILD_DATE="$BUILD_DATE" \
     --date "$BUILD_DATE" --out "$WORK/cfg/build-info.json"
 
 step 'freeze (PyInstaller)'
+candidate_model="$(fetch "$CANDIDATE_MODEL_URL" "$CANDIDATE_MODEL_SHA256")"
 WW_DEFAULT_CONFIG="$WORK/cfg/default-config.yaml" WW_BUILD_INFO="$WORK/cfg/build-info.json" \
+WW_CANDIDATE_MODEL="$candidate_model" \
 WW_PORTAUDIO="$NATIVE/lib/libportaudio.so.2" PYINSTALLER_CONFIG_DIR="$WORK/pyi-config" \
     "$PY" -m PyInstaller --noconfirm --clean "$LINUX_DIR/whispernib.spec" \
     --distpath "$WORK/dist" --workpath "$WORK/pyi" > "$WORK/pyinstaller.log" 2>&1 \

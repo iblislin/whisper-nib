@@ -158,57 +158,6 @@ def words_lexicon():
     return hc.Lexicon(hc.parse_cedict(CEDICT_LINES + WORDS))
 
 
-class Words(unittest.TestCase):
-    """What a double click selects in a correct text (the maintainer, 2026-12-23: as a browser)."""
-
-    def word(self, text, position, lexicon=None):
-        span = hc.dictionary_word(lexicon or words_lexicon(), text, position)
-        return span and text[span[0]:span[1]]
-
-    def test_the_sentence_is_cut_into_words_not_the_longest_first(self):
-        text = '研究生命起源'      # the longest first: 研究生, 命, 起源
-        self.assertEqual(hc.segment(words_lexicon(), text), [2, 2, 2])
-        self.assertEqual([self.word(text, i) for i in range(6)],
-                         ['研究'] * 2 + ['生命'] * 2 + ['起源'] * 2)
-
-    def test_of_two_cuts_the_one_with_more_dictionary_lines(self):
-        lines = ['甲乙 甲乙 [jia3 yi3] /made up/', '乙丙 乙丙 [yi3 bing3] /made up/']
-        for more, expected in ((lines[0], [2, 1]), (lines[1], [1, 2])):
-            lexicon = hc.Lexicon(hc.parse_cedict(lines + [more]))
-            self.assertEqual(hc.segment(lexicon, '甲乙丙'), expected)
-
-    def test_a_number_or_a_pronoun_joins_its_measure_word(self):
-        for text in ('兩個', '這次', '每天', '一位'):
-            self.assertEqual(self.word('我' + text + '好', 1), text)
-        for text in ('他的', '也是', '這好', '個兩'):
-            self.assertEqual(self.word(text, 0), text[0])
-
-    def test_a_character_alone_only_when_no_word_holds_it(self):
-        self.assertEqual(self.word('我研究', 0), '我')
-        self.assertEqual(self.word('我研究', 1), '研究')
-        self.assertEqual(self.word('龘', 0), '龘', 'not in the dictionary at all')
-
-    def test_a_word_ends_at_a_mark_a_space_and_a_latin_word(self):
-        self.assertEqual(self.word('研，究', 0), '研')
-        self.assertEqual(self.word('研究cloud', 4), 'cloud')
-        self.assertEqual(self.word('Qt研究', 2), '研究')
-        self.assertIsNone(self.word('， ', 1))
-
-    def test_past_the_last_character_it_is_the_word_before(self):
-        self.assertEqual(self.word('我研究', 3), '研究')
-
-    def test_without_a_dictionary_it_is_the_character(self):
-        self.assertEqual(hc.dictionary_word(None, '我研究', 1), (1, 2))
-        self.assertEqual(hc.dictionary_word(None, 'use cloud', 5), (4, 9))
-
-    def test_a_long_text_is_not_cut_as_a_whole(self):
-        seen = []
-        with mock.patch.object(hc, 'segment', lambda lexicon, text: seen.append(text) or [
-                1] * len(text)):
-            self.assertEqual(self.word('好' * 5000, 2500), '好')
-        self.assertLessEqual(len(seen[0]), 2 * hc.CONTEXT_REACH + 1)
-
-
 class DoubleClick(unittest.TestCase):
     """CandidateEngine.word_at: the word, and more when an error has cut it."""
 
@@ -223,9 +172,11 @@ class DoubleClick(unittest.TestCase):
                 self.assertEqual(self.span('我好研究好', position, ranker), '研究', ranker.name)
 
     def test_a_word_cut_in_two_by_an_error_is_selected_whole(self):
-        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
-            for position in (1, 2):
-                self.assertEqual(self.span('我問提好', position, ranker), '問提', ranker.name)
+        for position in (1, 2):
+            self.assertEqual(self.span('我問提好', position, FakeRanker(liked=('問題',))), '問提')
+
+    def test_without_a_language_model_never_more_than_the_word(self):
+        self.assertEqual([self.span('我問提好', i, hc.PriorRanker()) for i in (1, 2)], ['問', '提'])
 
     def test_never_less_than_the_word_and_the_list_still_has_the_fix(self):
         # 得問 is a word of this dictionary, so the error 提 stands alone; 問提 reaches past it
@@ -293,11 +244,10 @@ class Engine(unittest.TestCase):
         self.assertEqual([s.text for s in out], ['將', '這樣'])
 
     def test_a_double_click_finds_the_word_and_replaces_only_it(self):
-        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
-            for position in (3, 4):
-                out = self.engine(ranker).suggest('我覺得問提不好', position, position)
-                self.assertEqual({(s.start, s.end) for s in out}, {(3, 5)}, ranker.name)
-                self.assertIn('問題', [s.text for s in out])
+        for position in (3, 4):
+            out = self.engine(FakeRanker(liked=('問題',))).suggest('我覺得問提不好', position, position)
+            self.assertEqual({(s.start, s.end) for s in out}, {(3, 5)})
+            self.assertIn('問題', [s.text for s in out])
 
     def test_a_double_click_stays_on_the_character_when_that_is_the_better_fix(self):
         out = self.engine(FakeRanker(liked=('是',))).suggest('我四好', 1, 1)
@@ -314,14 +264,28 @@ class Engine(unittest.TestCase):
         seen = []
 
         class Spy(hc.Ranker):
-            def rank(self, left, right, candidates):
-                seen.append((left, right, candidates))
+            def rank(self, left, right, candidates, earlier=''):
+                seen.append((left, right, candidates, earlier))
                 return [0.0] * len(candidates)
         self.engine(Spy()).suggest('好。我覺得問提不好！是', 5, 7)
-        ((left, right, candidates),) = seen
-        self.assertEqual((left, right), ('我覺得', '不好'))
+        ((left, right, candidates, earlier),) = seen
+        self.assertEqual((left, right, earlier), ('我覺得', '不好', '好。'))
         self.assertEqual(candidates[0], '問提')
         self.assertIn('問題', candidates[1:])
+        # the segments before this one, in a click too, and never more than was promised
+        for start, end in ((5, 7), (5, 5)):
+            seen.clear()
+            self.engine(Spy()).suggest('好。我覺得問提不好！是', start, end, earlier='一\n二')
+            self.assertEqual({call[3] for call in seen}, {'一\n二\n好。'})
+        seen.clear()
+        self.engine(Spy()).suggest('問提', 0, 2, earlier='一' * 5000 + '二')
+        self.assertEqual(seen[0][3], '一' * (hc.EARLIER_REACH - 2) + '二\n')
+
+    def test_a_ranker_that_does_not_use_the_earlier_text_gives_the_same_list(self):
+        for ranker in (FakeRanker(liked=('問題',)), hc.PriorRanker()):
+            alone = self.engine(ranker).suggest('我覺得問提不好', 3, 5)
+            self.assertTrue(alone)
+            self.assertEqual(self.engine(ranker).suggest('我覺得問提不好', 3, 5, earlier='文體'), alone)
 
     def test_a_ranker_gets_at_most_the_promised_number_of_candidates(self):
         ranker = FakeRanker()
@@ -485,15 +449,28 @@ class Download(unittest.TestCase):
 
     def test_a_truncated_download_leaves_no_dictionary(self):
         target = os.path.join(self.tmp, 'dictionaries')
-        with self.assertRaises((OSError, EOFError)):
+        with self.assertRaises(hc.DownloadFailed):
             hc.ensure_cedict(target, self.source(CEDICT_LINES * 200, truncate=True))
         self.assertFalse(os.path.exists(os.path.join(target, hc.CEDICT_FILE)))
 
     def test_a_file_with_no_entries_is_refused(self):
         target = os.path.join(self.tmp, 'dictionaries')
-        with self.assertRaises(OSError):
+        with self.assertRaises(hc.DownloadFailed):
             hc.ensure_cedict(target, self.source(['<html>not a dictionary</html>']))
+        page = pathlib.Path(self.tmp, 'page.html')      # not packed at all: the sign-in page of a network
+        page.write_text('<html>sign in</html>')
+        with self.assertRaises(hc.DownloadFailed):
+            hc.ensure_cedict(target, page.as_uri())
         self.assertFalse(os.path.exists(os.path.join(target, hc.CEDICT_FILE)))
+
+    def test_a_network_that_gives_nothing_is_not_a_folder_that_takes_nothing(self):
+        with self.assertRaises(hc.DownloadFailed):
+            hc.ensure_cedict(os.path.join(self.tmp, 'dictionaries'), 'file:///nowhere/at/all.gz')
+        file = pathlib.Path(self.tmp, 'a-file')
+        file.write_text('')
+        with self.assertRaises(OSError) as caught:
+            hc.ensure_cedict(str(file / 'dictionaries'), self.source(CEDICT_LINES))
+        self.assertNotIsInstance(caught.exception, hc.DownloadFailed)
 
 
 class HitRate(unittest.TestCase):

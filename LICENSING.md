@@ -22,7 +22,8 @@
 | whisper.cpp | MIT | Windows 版內建的語音辨識引擎 |
 | FFmpeg（只能解碼的版本：`ffmpeg.exe` 與 libav* DLL，CI 從釘住 SHA-256 的官方 tarball 編譯，見 `docs/windows-msi.md`「FFmpeg（#14）」） | LGPL-2.1-or-later（不含任何 GPL 或 nonfree 元件，動態連結） | Windows 版「逐字稿」視窗把影音檔解碼成音訊（0.3.0 起）；Linux 用系統的 `ffmpeg` |
 | OpenCC | Apache-2.0 | 簡繁轉換 |
-| CC-CEDICT（MDBG） | CC BY-SA 4.0 | 修正視窗的同音字候選（#242，原型，只在開發者模式）：第一次使用時下載原檔到使用者的資料夾，不隨程式散布，也不修改 |
+| 讀音字典 `src/whisperwriter/lexicon-1.bin`：取自 CC-CEDICT 2026-12-21（© 其貢獻者，由 MDBG 發佈），詞頻取自中文維基百科（2026-12-01 的傾印檔，© 其貢獻者） | CC BY-SA 4.0（這個檔案本身也是；全文：[`packaging/windows/licenses/CC-BY-SA-4.0.txt`](packaging/windows/licenses/CC-BY-SA-4.0.txt)）；詞頻的另一個來源 Common Voice zh-TW 的句子是 CC0 1.0 | 修正視窗的候選字，以及個人詞庫的斷詞（#275、#373）。改動：只留 1 到 4 個漢字的詞、讀音與條目數，去掉英文，加上詞頻。它是獨立的資料檔，隨程式散布；程式本身仍是 Apache-2.0 |
+| 候選清單的語言模型 `zhwiki-20261201-s2tw-3gram.ngram`：中文維基百科 2026-12-01 的傾印檔（© 其貢獻者）的字元 3-gram | CC BY-SA 4.0，這個檔案本身也是（全文同上） | 替修正視窗的候選字排順序（#275）。改動：取出內文、去掉括號裡的字、用 OpenCC `s2tw` 轉換後計數，少見的略去，數值取近似。它隨 Windows 安裝檔與 AppImage 散布，不在 git 裡；位址與 SHA-256 在 `packaging/linux/pins.env` |
 | whisper-large-v3-turbo（模型的基底） | MIT | 微調模型的基底 |
 | Whisper 的 tokenizer 詞彙（`assets/whisper-tokenizer.json`，取自 openai/whisper-large-v3-turbo） | MIT | 計算初始提示詞與自訂詞彙的 token 數（0.2.0-rc.6 起隨 Windows 安裝版附上） |
 | Hugging Face tokenizers | Apache-2.0 | 上述 token 的計算（Windows 安裝版內附） |
@@ -65,7 +66,8 @@ Linux 的 AppImage（#33）在 `usr/lib/whispernib/licenses/` 附上同樣的四
 | whisper.cpp | MIT | speech recognition engine bundled in the Windows build |
 | FFmpeg (a decode-only build: `ffmpeg.exe` and the libav* DLLs, compiled in CI from the official tarball pinned by SHA-256; see `docs/windows-msi.md`, 「FFmpeg（#14）」) | LGPL-2.1-or-later (no GPL or nonfree component, dynamically linked) | decodes media files to audio for the 「逐字稿」 (Transcripts) window of the Windows build (from 0.3.0); Linux uses the system `ffmpeg` |
 | OpenCC | Apache-2.0 | Simplified-to-Traditional conversion |
-| CC-CEDICT (MDBG) | CC BY-SA 4.0 | the homophone candidates of the correction window (#242, a prototype, dev mode only): downloaded unmodified into the user's data folder on first use, not shipped with the program |
+| Pronunciation dictionary `src/whisperwriter/lexicon-1.bin`: from CC-CEDICT of 2026-12-21 (© its contributors, published by MDBG), with word frequencies from Chinese Wikipedia (dump of 2026-12-01, © its contributors) | CC BY-SA 4.0, and so is this file (text: [`packaging/windows/licenses/CC-BY-SA-4.0.txt`](packaging/windows/licenses/CC-BY-SA-4.0.txt)); the other source of the frequencies, sentences of Common Voice zh-TW, is CC0 1.0 | the list of candidates of the correction window, and the word cutting of the personal dictionary (#275, #373). Changed: only words of 1 to 4 Han characters, their readings and their number of lines are kept, without the English; the frequencies are added. It is a data file of its own that ships with the program; the program stays Apache-2.0 |
+| Language model of the list of candidates, `zhwiki-20261201-s2tw-3gram.ngram`: a character trigram of Chinese Wikipedia, dump of 2026-12-01 (© its contributors) | CC BY-SA 4.0, and so is this file (text as above) | orders the candidates of the correction window (#275). Changed: the text was extracted, parts in parentheses were dropped, it was converted with OpenCC `s2tw` and counted; rare units and groups were left out, values were rounded. It ships with the Windows packages and the AppImage and is not in git; `packaging/linux/pins.env` has its address and SHA-256 |
 | whisper-large-v3-turbo (base of the fine-tuned model) | MIT | base of the fine-tuned model |
 | Whisper tokenizer vocabulary (`assets/whisper-tokenizer.json`, from openai/whisper-large-v3-turbo) | MIT | counts the tokens of the initial prompt and the hotwords (shipped with the Windows installer from 0.2.0-rc.6) |
 | Hugging Face tokenizers | Apache-2.0 | does that counting (bundled in the Windows installer) |

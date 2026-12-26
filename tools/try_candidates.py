@@ -17,7 +17,8 @@ and at which place, how often the user typed instead; never a text.
     python tools/try_candidates.py [--recordings DIR|installed] [--cedict FILE] [--lm MODEL.klm]
         [--language zh_TW] [--results FILE] [--check]
 
---lm needs the `kenlm` module (PYTHONPATH may name a folder that has it). Without --cedict the
+A KenLM model for --lm needs the `kenlm` module (PYTHONPATH may name a folder that has it).
+Without --cedict the
 dictionary is the app's own, downloaded the first time. --check makes one pick by itself and ends:
 is everything there?
 """
@@ -32,6 +33,8 @@ import sys
 import tempfile
 import time
 import wave
+
+import kept_out
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -205,7 +208,7 @@ def build(folder, cedict=None, lm=None, clips=None):
 
     engine = Engine(
         lambda: hc.load_cedict(cedict or hc.ensure_cedict()),
-        (lambda: hc.KenLMRanker(lm)) if lm else hc.PriorRanker,
+        (lambda: hc.load_ranker(lm)) if lm else hc.PriorRanker,
         learned_corrections.LearnedFile(lambda: folder).get)
     state = State()
     Panel.how = collections.Counter(digit=0, alt_digit=0, enter=0, mouse=0)
@@ -240,13 +243,16 @@ def main(argv=None):
     parser.add_argument('--recordings', help='the recordings folder to copy from, or "installed"; '
                                              'none: synthetic')
     parser.add_argument('--cedict', help='a CC-CEDICT file; none: the one of the app')
-    parser.add_argument('--lm', help='a KenLM model (tools/build_candidate_lm.py); none: by sound')
+    parser.add_argument('--lm', help='a model of tools/build_char_ngram.py or KenLM; none: by sound')
     parser.add_argument('--language', default='zh_TW', choices=sorted(HELP))
     parser.add_argument('--results', help='append the counts to this file')
     parser.add_argument('--check', action='store_true', help='make one pick by itself and end')
     a = parser.parse_args(argv)
+    kept_out.check(a)
     if a.lm:
-        import kenlm    # noqa: F401  (say it now, not in the first list)
+        from whisperwriter import char_ngram
+        if not char_ngram.is_char_ngram(a.lm):
+            import kenlm    # noqa: F401  (say it now, not in the first list)
     source = installed_recordings() if a.recordings == 'installed' else a.recordings
     if source and not os.path.exists(os.path.join(source, 'index.tsv')):
         parser.error('no dictations found in the recordings folder')

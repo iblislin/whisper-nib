@@ -7,7 +7,8 @@
 #       --distpath build/dist --workpath build/pyi
 #
 # Needs WW_DEFAULT_CONFIG: the path of a file named default-config.yaml, written by
-# tools/make_windows_default_config.py. whisper.cpp and the models are NOT part of this
+# tools/make_windows_default_config.py, WW_BUILD_INFO and WW_CANDIDATE_MODEL (below). whisper.cpp and the
+# speech models are NOT part of this
 # bundle; `packaging/windows/ci.py stage` copies them next to the executable afterwards. The
 # whisper.cpp folder is the fork's build (build-whispercpp.ps1: v1.9.6 + packaging/whisper.cpp/patches,
 # #168): its server ships, the test programs of the patches (whisper-stream-*.exe) are left out by
@@ -41,6 +42,12 @@ if os.path.basename(default_config) != 'default-config.yaml':
 build_info = os.environ['WW_BUILD_INFO']
 if os.path.basename(build_info) != 'build-info.json':
     raise SystemExit('WW_BUILD_INFO must point at a file named build-info.json')
+# The language model of the list of candidates (#275, CC BY-SA 4.0), read next to its module. It is not in git:
+# both builds download it by its pin and name the verified file here. Its name is
+# homophone_candidates.MODEL_FILE (tests/test_candidate_model.py).
+candidate_model = os.environ['WW_CANDIDATE_MODEL']
+if not candidate_model.endswith('.ngram') or not os.path.isfile(candidate_model):
+    raise SystemExit('WW_CANDIDATE_MODEL must point at the .ngram file of packaging/linux/pins.env')
 
 datas = [
     # (no config_schema.yaml since 0.2.0-rc.4: the schema is src/whisperwriter/config_models.py, code)
@@ -53,6 +60,9 @@ datas = [
     (os.path.join(SRC, 'whisperwriter', 'opencc_builtin_keep.json'), 'whisperwriter'),
     # which characters are Simplified or Traditional only (#303), read by taiwan_script.py likewise
     (os.path.join(SRC, 'whisperwriter', 'opencc_tables.json'), 'whisperwriter'),
+    # the pronunciation dictionary of the list of candidates (#373, CC BY-SA 4.0: notices.py has its text)
+    (os.path.join(SRC, 'whisperwriter', 'lexicon-1.bin'), 'whisperwriter'),
+    (candidate_model, 'whisperwriter'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
     (os.path.join(ASSETS, 'chime.wav'), 'assets'),

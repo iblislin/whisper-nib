@@ -60,6 +60,18 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 
 舊的 venv 裡還有 faster-whisper 與 CUDA 函式庫。它們不影響程式。想拿掉，用 `poetry sync` 代替 `poetry install`，群組相同。
 
+## 候選清單的語言模型
+
+修正視窗的候選清單用一個 50 MB 的語言模型來排順序（#275）。它不在 git 裡。
+
+```sh
+python tools/fetch_candidate_model.py
+```
+
+- 檔案會放進 `src/whisperwriter/`，git 會忽略它。
+- 已經有這個檔案時，加 `--from 檔案`，就不會下載。
+- 沒有它時，清單照詞頻排，比較不準。
+
 ## Windows MSI 與 AppImage 的依賴清單
 
 `packaging/windows/requirements.txt` 與 `packaging/linux/requirements.txt` 是**產生出來的**，不要手改。改了 `pyproject.toml` 之後：

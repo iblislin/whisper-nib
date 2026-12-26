@@ -26,6 +26,10 @@ keyprobe.log
 .test-durations.json
 .test-durations.json.tmp
 
+# The language model of the list of candidates: 50 MB, put there by tools/fetch_candidate_model.py (#275)
+/src/whisperwriter/*.ngram
+/src/whisperwriter/*.ngram.part
+
 # Build output (the Windows workflow uses build/; dist/ is PyInstaller's default)
 /build/
 /dist/

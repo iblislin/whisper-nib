@@ -2127,6 +2127,8 @@ class CiSteps(unittest.TestCase):
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,   # (#48)
                 'accessibility': {'starts': True, 'generated': []},                # (#85)
                 'packed_model_problems': [],                                       # #274
+                'dictionary': self.ci.repo_dictionary(),                           # #373
+                'candidate_model': self.ci.candidate_model_pin(),                  # #275
                 'skill_files': self.ci.repo_skill_files(),
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,

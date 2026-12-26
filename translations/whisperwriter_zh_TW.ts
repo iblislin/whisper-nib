@@ -2319,12 +2319,16 @@ This cannot be undone.</source>
         <translation>Alt+1-9，非注音輸入時 1-9</translation>
     </message>
     <message>
-        <source>Loading the pronunciation dictionary</source>
-        <translation>正在載入讀音字典</translation>
+        <source>0-9 or Alt+0-9</source>
+        <translation>0-9 或 Alt+0-9</translation>
     </message>
     <message>
-        <source>No pronunciation dictionary: the download failed</source>
-        <translation>沒有讀音字典：下載失敗</translation>
+        <source>Alt+0-9; 0-9 when not in Zhuyin</source>
+        <translation>Alt+0-9，非注音輸入時 0-9</translation>
+    </message>
+    <message>
+        <source>Loading the pronunciation dictionary</source>
+        <translation>正在載入讀音字典</translation>
     </message>
     <message>
         <source>No suggestions; just type</source>
@@ -2389,6 +2393,14 @@ This cannot be undone.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be downloaded. Check the network. Try again in one minute.</source>
+        <translation>讀音字典下載失敗。請檢查網路，一分鐘後再試。</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be read. Install WhisperNib again.</source>
+        <translation>讀音字典打不開。請重新安裝 WhisperNib。</translation>
     </message>
     <message>
         <source>everything here has a label</source>
