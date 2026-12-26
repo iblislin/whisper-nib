@@ -1,0 +1,266 @@
+From 86d3750619afc45c82bb3be190224e1bec120b11 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 22:00:12 +0800
+Subject: [PATCH 39/40] server : the queue knows its clients, a limit, and a
+ work that runs alone
+
+What several decoding states need from compute_pool:
+
+- each work is told its worker, so that a state can belong to one;
+- a client that leaves while its request waits is taken out of the queue.
+  Before, its request was begun when its turn came, and then given up;
+- a limit for the number that waits. The server sets none yet;
+- a work that runs alone: /load replaces what all others use;
+- a worker can end when its state is gone.
+
+With one state the order and the answers stay as they are.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/compute-pool.h | 132 ++++++++++++++++++++++++++++-----
+ examples/server/server.cpp     |  21 ++++--
+ 2 files changed, 128 insertions(+), 25 deletions(-)
+
+diff --git a/examples/server/compute-pool.h b/examples/server/compute-pool.h
+index 301ea15..4be609f 100644
+--- a/examples/server/compute-pool.h
++++ b/examples/server/compute-pool.h
+@@ -13,10 +13,13 @@
+ // do as well, but its team stays on the cores where it once was, also when another program needs them by now
+ // (measured: 9 % slower with half of the cores in use); new threads are put on idle ones.
+ 
++#include <algorithm>
++#include <chrono>
+ #include <condition_variable>
+ #include <deque>
+ #include <functional>
+ #include <future>
++#include <memory>
+ #include <mutex>
+ #include <system_error>
+ #include <thread>
+@@ -24,9 +27,23 @@
+ 
+ class compute_pool {
+ public:
+-    explicit compute_pool(int n_states) {
+-        for (int i = 0; i < n_states; ++i) {
+-            threads.emplace_back([this] { loop(); });
++    enum outcome {
++        DONE,
++        BUSY, // as many as may wait do so already
++        GONE, // the client left before its work began
++    };
++
++    // worker: 0 to n_workers - 1. No two works have the same one at the same time
++    using work_fn = std::function<void(int worker)>;
++
++    // called on the worker after each work, when the caller of run() has its result. False: the worker takes no more
++    using after_fn = std::function<bool(int worker)>;
++
++    // max_waiting: how many may wait while all workers are busy; -1: any number
++    explicit compute_pool(int n_workers, int max_waiting = -1, after_fn after = nullptr)
++        : max_waiting(max_waiting), after(std::move(after)), on(n_workers, true) {
++        for (int i = 0; i < n_workers; ++i) {
++            threads.emplace_back([this, i] { loop(i); });
+         }
+     }
+ 
+@@ -46,44 +63,123 @@ public:
+ 
+     // returns when work() is done; throws what it throws
+     void run(const std::function<void()> & work) {
+-        std::packaged_task<void()> task(work);
+-        std::future<void> done = task.get_future();
++        enqueue([&](int) { work(); }, nullptr, false);
++    }
++
++    // closed: asked while the work waits, whether the client has gone
++    outcome run(const work_fn & work, const std::function<bool()> & closed) {
++        return enqueue(work, closed, false);
++    }
++
++    // in its turn, but with no other work beside it. May call use_workers()
++    void run_alone(const std::function<void()> & work) {
++        enqueue([&](int) { work(); }, nullptr, true);
++    }
++
++    // from now on only the first n workers take work
++    void use_workers(int n) {
+         {
+             std::lock_guard<std::mutex> lock(mutex);
+-            tasks.push_back(std::move(task));
++            for (int i = 0; i < (int) on.size(); ++i) {
++                on[i] = i < n;
++            }
+         }
+-        wake.notify_one();
+-        done.get();
++        wake.notify_all();
+     }
+ 
+ private:
+-    void loop() {
++    struct job {
++        std::packaged_task<void(int)> task;
++        bool alone;
++    };
++
++    outcome enqueue(const work_fn & work, const std::function<bool()> & closed, bool alone) {
++        const auto mine = std::make_shared<job>();
++        mine->task  = std::packaged_task<void(int)>(work);
++        mine->alone = alone;
++        std::future<void> done = mine->task.get_future();
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            const int n_on = (int) std::count(on.begin(), on.end(), true);
++            if (!alone && max_waiting >= 0 && (int) jobs.size() + n_running >= n_on + max_waiting) {
++                return BUSY;
++            }
++            jobs.push_back(mine);
++        }
++        wake.notify_all();
++
++        while (closed && done.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready) {
++            const bool gone = closed();
++            {
++                std::lock_guard<std::mutex> lock(mutex);
++                const auto it = std::find(jobs.begin(), jobs.end(), mine);
++                if (it == jobs.end()) {
++                    break; // it runs, and looks after its client itself
++                }
++                if (!gone) {
++                    continue;
++                }
++                jobs.erase(it);
++            }
++            wake.notify_all(); // it may have stood before others
++            return GONE;
++        }
++        done.get();
++        return DONE;
++    }
++
++    // with the mutex held
++    bool can_take(int i) const {
++        return on[i] && !alone_runs && !jobs.empty() && (!jobs.front()->alone || n_running == 0);
++    }
++
++    void loop(int i) {
+         for (;;) {
+-            std::packaged_task<void()> task;
++            std::shared_ptr<job> next;
+             {
+                 std::unique_lock<std::mutex> lock(mutex);
+-                wake.wait(lock, [this] { return ending || !tasks.empty(); });
+-                if (tasks.empty()) {
++                wake.wait(lock, [this, i] { return can_take(i) || (ending && (jobs.empty() || !on[i])); });
++                if (!can_take(i)) {
+                     return;
+                 }
+-                task = std::move(tasks.front());
+-                tasks.pop_front();
++                next = jobs.front();
++                jobs.pop_front();
++                n_running++;
++                alone_runs = next->alone;
+             }
++            bool stay = true;
++            const auto work = [&] {
++                next->task(i);
++                stay = !after || after(i);
++            };
+             std::thread thread;
+             try {
+-                thread = std::thread(std::ref(task));
++                thread = std::thread(work);
+             } catch (const std::system_error &) {
+-                task(); // no more threads: here, then
++                work(); // no more threads: here, then
+             }
+             if (thread.joinable()) {
+                 thread.join();
+             }
++            {
++                std::lock_guard<std::mutex> lock(mutex);
++                n_running--;
++                alone_runs = false;
++                on[i] = on[i] && stay;
++            }
++            wake.notify_all();
+         }
+     }
+ 
++    const int      max_waiting;
++    const after_fn after;
++
+     std::mutex mutex;
+     std::condition_variable wake;
+-    std::deque<std::packaged_task<void()>> tasks;
+-    bool ending = false;
++    std::deque<std::shared_ptr<job>> jobs; // those that wait
++    std::vector<bool> on;
++    int  n_running  = 0;
++    bool alone_runs = false;
++    bool ending     = false;
+     std::vector<std::thread> threads;
+ };
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index efea34c..147b9f5 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -959,6 +959,13 @@ int main(int argc, char ** argv) {
+         return true;
+     };
+ 
++    // while the request waited or computed
++    const auto client_left = [](Response &res) {
++        fprintf(stderr, "client disconnected, aborted processing\n");
++        res.status = 499; // Client Closed Request (nginx convention)
++        res.set_content("{\"error\":\"client disconnected\"}", "application/json");
++    };
++
+     const auto inference = [&](const Request &req, Response &res, inference_input & in) {
+         whisper_params & params      = in.params;
+         const std::string & filename = in.filename;
+@@ -1077,10 +1084,7 @@ int main(int argc, char ** argv) {
+             if (whisper_full_parallel_with_state(ctx, ws, wparams, pcmf32.data(), pcmf32.size(), params.n_processors) != 0) {
+                 // handle failure or early abort
+                 if (req.is_connection_closed()) {
+-                    // log client disconnect
+-                    fprintf(stderr, "client disconnected, aborted processing\n");
+-                    res.status = 499; // Client Closed Request (nginx convention)
+-                    res.set_content("{\"error\":\"client disconnected\"}", "application/json");
++                    client_left(res);
+                     return;
+                 }
+                 fprintf(stderr, "%s: failed to process audio\n", argv[0]);
+@@ -1259,11 +1263,14 @@ int main(int argc, char ** argv) {
+     svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
+         inference_input in;
+         if (read_input(req, res, in)) {
+-            compute.run([&] {
++            const auto outcome = compute.run([&](int) {
+                 // also after an error: nobody's text and sound stay for the next request
+                 std::unique_ptr<whisper_state, decltype(&whisper_clear_state)> used(ws, whisper_clear_state);
+                 inference(req, res, in);
+-            });
++            }, req.is_connection_closed);
++            if (outcome == compute_pool::GONE) {
++                client_left(res);
++            }
+         }
+     });
+     const auto load = [&](const Request &req, Response &res){
+@@ -1309,7 +1316,7 @@ int main(int argc, char ** argv) {
+         // check if the model is in the file system
+     };
+     svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
+-        compute.run([&] { load(req, res); });
++        compute.run_alone([&] { load(req, res); });
+     });
+ 
+     stream.add(*svr, sparams.request_path);
+-- 
+2.56.1
+
