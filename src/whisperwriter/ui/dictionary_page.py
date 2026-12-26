@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from whisperwriter import app_paths
 from whisperwriter import config_models
 from whisperwriter import icons
+from whisperwriter import input_method_words
 from whisperwriter import personal_dictionary as pd
 from whisperwriter import prompt_budget
 from whisperwriter import server_details
@@ -116,6 +117,19 @@ NO_MODEL = QT_TRANSLATE_NOOP(
     'dictionary_page', 'There is no model in use, so there is no list for it alone.')
 SCOPE_ON = QT_TRANSLATE_NOOP('dictionary_page', 'This model has its own list now.')
 SCOPE_OFF = QT_TRANSLATE_NOOP('dictionary_page', 'This model uses the list of all models again.')
+
+# The words of the input method (#439): what is on this computer and how many, never which.
+INPUT_METHOD = {
+    'found': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary is on this computer. It is not read now."),
+    'read': QT_TRANSLATE_NOOP('dictionary_page', "Read from Chewing's dictionary: {count} words that can be offered."),
+    'none': QT_TRANSLATE_NOOP('dictionary_page', 'There is no dictionary of Chewing on this computer.'),
+    'unknown': QT_TRANSLATE_NOOP(
+        'dictionary_page', 'This version of Chewing keeps its words in a form that WhisperNib does not know.'),
+    'unreadable': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary could not be read just now."),
+}
+PROFILE_SWITCH = QT_TRANSLATE_NOOP(
+    'dictionary_page', 'The profile “{profile}” sets this, so it cannot be changed here. Change it in the '
+                       'profile’s file, or stop using the profile.')
 
 SUGGESTIONS = QT_TRANSLATE_NOOP('dictionary_page', 'Suggested for the model')
 SUGGESTIONS_TIP = QT_TRANSLATE_NOOP(
@@ -236,12 +250,12 @@ def tr(text):
 
 WHISPER_ROOM = prompt_budget.Room(prompt_budget.PROMPT_CAP, 'end')
 
-Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space room',
-                    defaults=(True, WHISPER_ROOM))
+Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space room taught',
+                    defaults=(True, WHISPER_ROOM, None))
 # One pass of the worker. tokenizer: what counts the hotwords, or None with `uncounted`, the source
 # text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
 # leading_space: how the engine counts. room: the prompt_budget.Room of the words, or None when the
-# model takes none.
+# model takes none. taught: the input_method_words.State, or None on a page without that switch.
 
 Change = namedtuple('Change', 'what word before taken')
 # what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
@@ -329,12 +343,13 @@ class Strip(QWidget):
 
 class DictionaryPage(QWidget):
     """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
-    the first show). `context()`: prompt_budget.context() of the settings as they are saved."""
+    the first show). `context()`: prompt_budget.context() of the settings as they are saved. `taught`: the
+    input_method_words.ChewingWords, or None: then there is no switch for them (no candidate list)."""
     listsChanged = Signal()         # the hotwords or the replacements are different now
 
-    def __init__(self, dictionary, context, parent=None):
+    def __init__(self, dictionary, context, parent=None, taught=None):
         super().__init__(parent)
-        self._dictionary, self._context = dictionary, context
+        self._dictionary, self._context, self._taught = dictionary, context, taught
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
@@ -413,6 +428,7 @@ class DictionaryPage(QWidget):
         self.scope.setAccessibleDescription(tr(SCOPE_TIP))
         self.scope.toggled.connect(self._scope_toggled)
         layout.addWidget(self.scope, 0, Qt.AlignLeft)
+        self._build_taught(layout)
         self._build_suggestions(layout)
 
         self.search = TextInput(placeholder=tr(SEARCH))
@@ -463,6 +479,29 @@ class DictionaryPage(QWidget):
         layout.addWidget(self.more_button, 0, Qt.AlignLeft)
         layout.addStretch(1)
         return pane
+
+    def _build_taught(self, layout):
+        """The switch for the words of the input method, with a line that says what is there (#439). Both
+        stay away where there is nothing of Chewing and the switch is off."""
+        field = config_models.Misc.model_fields[input_method_words.SETTING[1]]
+        context = 'config:' + '.'.join(input_method_words.SETTING)
+        tip = translate(context, field.description)
+        self.taught_block = QWidget()
+        self.taught_block.setObjectName('dictionary_taught')
+        block = QVBoxLayout(self.taught_block)
+        block.setContentsMargins(0, 0, 0, 0)
+        block.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
+        self.taught = Toggle(translate(context, field.title))
+        self.taught.setObjectName('dictionary_taught_switch')
+        self.taught.setToolTip(tip)
+        self.taught.setAccessibleDescription(tip)
+        self.taught.toggled.connect(self._taught_toggled)
+        block.addWidget(self.taught, 0, Qt.AlignLeft)
+        self.taught_line = _text()
+        self.taught_line.setObjectName('dictionary_taught_line')
+        block.addWidget(self.taught_line)
+        self.taught_block.hide()
+        layout.addWidget(self.taught_block)
 
     def _build_suggestions(self, layout):
         """Words worth telling the model, one click each (maintainer, 2026-12-23: a click is better than
@@ -602,6 +641,7 @@ class DictionaryPage(QWidget):
         self.answer = answer
         self._show_usage()
         self._show_scope()
+        self._show_taught()
         yield
         for number, entry in enumerate(self._entries_in_view()[:self._limit], 1):
             if self.isVisible():        # the visit shows all of it
@@ -640,12 +680,12 @@ class DictionaryPage(QWidget):
         self._asked += 1
         try:
             self._executor.submit(self._work, self._asked, self._dictionary, change,
-                                  self._context(), self._relay)
+                                  self._context(), self._relay, self._taught)
         except RuntimeError:        # shut down with the page
             pass
 
     @staticmethod
-    def _work(number, dictionary, change, context, relay):
+    def _work(number, dictionary, change, context, relay, taught=None):
         """On the worker thread; static, so that it holds no widget (#131)."""
         done = failed = None
         try:
@@ -660,6 +700,7 @@ class DictionaryPage(QWidget):
                     failed = change, error.reason
             with beside_a_window():         # Python on a worker makes the window wait (#373)
                 entries = dictionary.entries()
+                of_input_method = taught.state() if taught is not None else None
             room = prompt_budget.room_for('word_list', prompt_budget.details_for(**context['model']),
                                           context['model']['use_api'])
             tokenizer, uncounted = None, ''
@@ -669,7 +710,7 @@ class DictionaryPage(QWidget):
                 except prompt_budget.TokenizerUnavailable as problem:
                     uncounted = problem.reason
             relay.deliver(Answer(number, entries, dictionary.problem, tokenizer, uncounted, done,
-                                 failed, context['leading_space'], room))
+                                 failed, context['leading_space'], room, of_input_method))
         except Exception as error:
             # The type only: the text of an error could hold a word of the user
             log.error('the dictionary could not be read: %s', type(error).__name__)
@@ -754,6 +795,7 @@ class DictionaryPage(QWidget):
         """Everything of the first tab, from the last answer and the configuration; no I/O."""
         self._show_usage()
         self._show_scope()
+        self._show_taught()
         self._show_table()
         self._show_suggestions()
 
@@ -807,6 +849,30 @@ class DictionaryPage(QWidget):
         profile = ConfigManager.profile_setting(word_lists.HOTWORDS)
         self.profile_words.setText(tr(PROFILE_WORDS).format(profile=profile) if profile else '')
         self.profile_words.setVisible(bool(profile))
+
+    def _show_taught(self):
+        on = bool(ConfigManager.get_config_value(*input_method_words.SETTING))
+        self._set_switch(self.taught, on)
+        state = self.answer.taught if self.answer is not None else None
+        if state is None:
+            return
+        self.taught_line.setText(tr(INPUT_METHOD[state.kind]).format(count=state.count))
+        self.taught_block.setVisible(on or state.kind != 'none')
+
+    def _taught_toggled(self, on):
+        if self._showing:
+            return
+        profile = ConfigManager.profile_setting(input_method_words.SETTING)
+        if profile:
+            self._say(tr(PROFILE_SWITCH).format(profile=profile))
+        elif self._store(functools.partial(self._set_taught, on), lists=False):
+            self.refresh()          # the line says what is there now
+        self._show_taught()
+
+    @staticmethod
+    def _set_taught(on):
+        with ConfigManager.saved_change():
+            ConfigManager.set_config_value(on, *input_method_words.SETTING)
 
     def _filter_changed(self, *_):
         self._limit = ROWS
@@ -970,9 +1036,9 @@ class DictionaryPage(QWidget):
         self.menu.popup(self.table.mapToGlobal(QPoint(pos)))
 
     # -- changes of the configuration ------------------------------------------------------------------
-    def _store(self, change):
-        """Run `change`, which changes a list of the configuration; False after saying why it could
-        not."""
+    def _store(self, change, lists=True):
+        """Run `change`, which changes the configuration, one of its `lists` or a switch; False after
+        saying why it could not."""
         try:
             change()
         except word_lists.NoRoomError:
@@ -987,7 +1053,8 @@ class DictionaryPage(QWidget):
             self._say(tr(CONFIG_IO))
         else:
             self._config_stamp = pd.file_stamp(app_paths.user_config_path())
-            self.listsChanged.emit()
+            if lists:
+                self.listsChanged.emit()
             return True
         return False
 

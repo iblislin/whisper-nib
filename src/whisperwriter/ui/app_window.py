@@ -31,6 +31,7 @@ from whisperwriter import app_info
 from whisperwriter import app_paths
 from whisperwriter import diagnostics
 from whisperwriter import icons
+from whisperwriter import input_method_words
 from whisperwriter import personal_dictionary
 from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
@@ -53,7 +54,7 @@ from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
-from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
+from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState, candidates_enabled
 from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.dictionary_page import DictionaryPage
 from whisperwriter.ui.event_counter_block import EventCounterBlock
@@ -722,9 +723,11 @@ class AppWindow(SettingsWindow):
         yield
         # 「詞庫」 (#224): next to 「修正」, where most of its words come from (maintainer, 2026-12-24); read
         # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
-        # the settings pages open its tabs.
-        self.dictionary_page = DictionaryPage(personal_dictionary.default_dictionary,
-                                              self.hotwords_context)
+        # the settings pages open its tabs. The switch for the words of the input method (#439) is there only
+        # with the candidate list, which is all they serve.
+        self.dictionary_page = DictionaryPage(
+            personal_dictionary.default_dictionary, self.hotwords_context,
+            taught=input_method_words.default_words() if candidates_enabled() else None)
         yield
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)

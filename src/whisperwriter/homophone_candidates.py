@@ -19,9 +19,12 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
 - The user's own terms, by their sound (own_terms.py): names that the dictionary does not have.
 - ONE word whose sound is only close (#406), in a row of its own behind the others (`CLOSE_RANK`), when the
   selected text is no word: one syllable differs in aspiration (close_sounds.NARROW).
+- In that same row, and before the close word: ONE word of the person that has the sound of the text and
+  that the dictionary does not have (#440, #439; `CandidateEngine._taught_row`).
 
 **What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
-as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
+as selected (`CandidateEngine.suggest`); only the row of the person's word may replace a longer one. A
+double click selects the word, as in a browser: the
 sentence is cut into dictionary words (word_cutting.py; Qt's own takes the whole run of Han
 characters). The list replaces more than that word when an error has cut a word in two
 (`CandidateEngine.word_at`).
@@ -33,6 +36,9 @@ sentence as it is + the prior (`PRIOR*`) + the user's own word use and correctio
 **The row of its own** (#406; the maintainer, 2026-12-26). The rows are the same with and without close words:
 among them such words pushed right ones out. The row is there only when a close word is clearly better than the
 text as it is, by more than CLOSE_MARGIN nats, so that it is no noise under lists that need none.
+A word of the person needs no such margin (#440): a language model that has never seen a name puts it behind a hundred
+others, so it cannot judge it, neither among the rows nor for this one. What keeps the row rare is that the whole piece of
+text has to have its sound.
 
 **A new language model** (#229) is a `Ranker`; its docstring is the contract: what it gets, what it
 returns, and the time it has. A KenLM file over the `ngram_tokens` units needs no code: name it in
@@ -371,7 +377,10 @@ def sentence_window(text, start, end, reach=CONTEXT_REACH):
 
 Suggestion = namedtuple('Suggestion', 'start end text rank sound kind score learned')
 # text replaces [start, end). `sound` / `kind` describe the part of it that changes (Candidate);
-# `learned`: the user made this replacement before.
+# `learned`: the user made this replacement before. The row of a word of the person has the sound 'taught' and
+# the score 0: nothing scored it.
+
+TAUGHT_LENGTHS = 2, 3, 4    # Han characters of a word that can have that row
 
 Option = namedtuple('Option', 'text nats candidate learned')
 
@@ -383,6 +392,8 @@ class CandidateEngine:
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `own` is a terms.TermSource (None: none): its terms are candidates by their sound, its weights
     count, and its blocked words are never offered.
+    `taught` is another one, for words the user taught to an input method (#439): they can have the row of
+    `_taught_row`, as the ones of `own` can, and nothing else asks for them, so the other rows do not change.
     `narrow`: the exchanges of sounds that may give the row of a close word when the text to replace is no word
     (`_no_word`); `close`: the ones that may do so always. None of those in the program: they did not pass
     (close_sounds.PRICES); a measurement gives them.
@@ -392,13 +403,16 @@ class CandidateEngine:
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True, own=None, close=None, narrow=close_sounds.NARROW):
+                 can_warm=lambda: True, own=None, close=None, narrow=close_sounds.NARROW,
+                 taught=None):
         self.close, self.narrow = close or {}, narrow
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
         self._learned = learned
         self._source = own
         self._own = None            # the OwnTerms of the last list, or None
+        self._taught_source = taught
+        self._taught = None         # and those of the input method
         self._never = frozenset()   # the blocked words
         self._can_warm = can_warm
         self._lock = threading.Lock()
@@ -438,12 +452,18 @@ class CandidateEngine:
 
     def _corrections(self):
         """What the user did before, as it is now: the Learned (or None), and the own terms."""
+        self._own = self._terms_of(self._source, self._own)
+        self._taught = self._terms_of(self._taught_source, self._taught)
         if self._source is not None:
-            terms = self._source.terms()
-            if self._own is None or self._own.terms is not terms:
-                self._own = OwnTerms(self.lexicon, terms)
             self._never = self._source.blocked()    # it can change while the terms stay the same
         return self._learned() if self._learned is not None else None
+
+    def _terms_of(self, source, known):
+        """The OwnTerms of a TermSource (None: None); `known`, the last ones, while its terms are the same."""
+        if source is None:
+            return None
+        terms = source.terms()
+        return known if known is not None and known.terms is terms else OwnTerms(self.lexicon, terms)
 
     @property
     def source(self):
@@ -528,6 +548,40 @@ class CandidateEngine:
         clear = [x for x in ranked if x[1].candidate.sound == 'close' and x[0] > CLOSE_MARGIN]
         return next((x for x in clear if x[1].text in narrow), clear[0] if clear else None)
 
+    def _taught_pieces(self, text, start, end):
+        """The pieces of `text` that a word of the person may replace: all of the selection [start, end), or
+        for a click (start == end) every row of TAUGHT_LENGTHS Han characters with the character there."""
+        if start != end:
+            spans = [snap_span(text, start, end)]
+        else:
+            unit = unit_at(text, start)
+            spans = [(a, a + n) for n in TAUGHT_LENGTHS
+                     for a in range(max(0, unit[1] - n), min(unit[0], len(text) - n) + 1)] if unit else []
+        return [span for span in spans if span is not None and span[1] - span[0] in TAUGHT_LENGTHS
+                and all(is_han(c) for c in text[slice(*span)])]
+
+    def _taught_row(self, text, start, end, shown):
+        """The Suggestion for a word of the person, or None (#440): it is no word of the dictionary and has the
+        sound of a whole piece of the text (`_taught_pieces`), which it replaces. `shown`: the whole texts that
+        the rows of the list give already. Of several: the longer one, the same sound without the accent mergers,
+        the same tones, the later used, by the text."""
+        sources = [terms for terms in (self._own, self._taught) if terms]
+        best = None
+        for a, b in self._taught_pieces(text, start, end) if sources else ():
+            piece = text[a:b]
+            if any(piece in terms for terms in sources):
+                continue            # it stands there already
+            for own in itertools.chain(*(terms.sounding_like(self.lexicon, piece) for terms in sources)):
+                word = own.text
+                if len(word) != b - a or not all(is_han(c) for c in word) or word in self.lexicon \
+                        or word.casefold() in self._never or text[:a] + word + text[b:] in shown:
+                    continue
+                times = [t for t in (terms.used(word) for terms in sources) if t is not None]
+                key = (a - b, not own.same_sound, not own.same_tones, -max(times, default=-math.inf), word, a)
+                if best is None or key < best[0]:
+                    best = key, Suggestion(a, b, word, CLOSE_RANK, 'taught', 'same', 0.0, False)
+        return best[1] if best else None
+
     def _gains(self, text, start, end, options, earlier='', close=()):
         """[(nats over the text as it is, Option)]: each Option's text put in place of
         text[start:end]. `close`: the Options of a close sound, at most MAX_CLOSE."""
@@ -583,9 +637,10 @@ class CandidateEngine:
         return word
 
     def suggest(self, text, start, end, limit=9, now=None, earlier=''):
-        """At most `limit` Suggestions, best first, and behind them at most one of a close sound, with the rank
-        CLOSE_RANK whatever `limit` is; for the selection [start, end) of `text`, or
-        for the word at `start` when start == end (`word_at`). All of them replace ONE span: that
+        """At most `limit` Suggestions, best first, and behind them at most one with the rank CLOSE_RANK, whatever
+        `limit` is: a word of the person (`_taught_row`), else one of a close sound; for the selection
+        [start, end) of `text`, or for the word at `start` when start == end (`word_at`). All of them but a word
+        of the person, which has a span of its own, replace ONE span: that
         word, or the selection without the marks at its ends. A replacement of a part of the span
         is offered as the whole span with that part changed, so a selection that took in a correct
         character never costs the user that character. [] when there is nothing to offer. `now`
@@ -601,6 +656,13 @@ class CandidateEngine:
             return self._suggest(text, start, end, limit, now, earlier)
 
     def _suggest(self, text, start, end, limit, now, earlier):
+        found = self._suggested(text, start, end, limit, now, earlier)
+        rows = [s for s in found if s.rank != CLOSE_RANK or s.sound != 'close']
+        taught = self._taught_row(text, start, end, {text[:s.start] + s.text + text[s.end:] for s in rows})
+        return rows + [taught] if taught is not None else found
+
+    def _suggested(self, text, start, end, limit, now, earlier):
+        """`suggest` without the word of the person."""
         chosen = start != end
         span = snap_span(text, start, end) if chosen else self.word_at(text, start, now, earlier)
         if span is None:
@@ -807,12 +869,13 @@ def default_ranker(lexicon):
 
 def default_engine():
     """The app's engine: the compact dictionary and the trigram of the program, the
-    corrections in the recordings folder, and the personal dictionary."""
-    from whisperwriter import app_paths, learned_corrections, personal_dictionary
+    corrections in the recordings folder, the personal dictionary, and the words of the input method
+    while the setting for them is on."""
+    from whisperwriter import app_paths, input_method_words, learned_corrections, personal_dictionary
     engine = CandidateEngine(
         load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
         can_warm=lambda: os.path.exists(lexicon_path())
         or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)),
-        own=personal_dictionary.default_dictionary())
+        own=personal_dictionary.default_dictionary(), taught=input_method_words.default_words())
     return engine

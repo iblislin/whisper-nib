@@ -238,6 +238,66 @@ What follows is the way there. "Both kinds" is the form that did not pass.
   stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
+**A word of the person in the same row** (#440, for #439 too; `CandidateEngine._taught_row`). A name that somebody added by hand was mostly not among the nine rows. The n-gram
+has never seen it and puts it far down: four invented names stood at 5, 30, 35 and 197. After a double click none of them was offered, because the list then replaces one or two
+characters of a wrong name.
+
+- **When it is there.** The word has two to four Han characters and is not in our dictionary. It has the sound of a whole piece of the text, under the mergers of the list. Tones may differ.
+- **The piece.** The whole selection, or, on a click, any row of two to four characters that holds the character. The row replaces its own piece, which may be longer than that of the nine rows.
+- **Not there** when the piece is a word of the person already, when the word is blocked, or when one of the nine rows gives the same text.
+- **At most one,** the key 0, before a close word. Of several: the longer one, the same sound without the mergers, the same tones, the later used, then by the text. Only the personal
+  dictionary knows a time that can be compared; a word without one comes after a word with one.
+- **No limit in nats.** The model cannot judge a name that it has never seen. What keeps the row rare is the sound of the whole piece.
+
+Measured on development data with `tools/taught_row_measure.py`; the rule was written before the first count. 200 invented names in 200 public sentences; other invented words as the
+person's; 2,000 places where nothing is wrong and half of the real errors of `dev`. Trigram:
+
+| | 100 words | 1,000 words | limit (100 / 1,000) |
+|---|---|---|---|
+| lists whose nine rows changed | 0 of 24,055 | 0 of 24,055 | 0 |
+| needless on right text, a click / a selected word | 0.15 / 0.00 % | 1.90 / 0.80 % | 1 / 5 % |
+| needless on a real error, a click / a selected word | 0.22 / 0.05 % | 2.02 / 0.54 % | 2 / 10 % |
+| the right name in a visible row, a click / selected | – | 98.8 / 98.5 % | 90 / 95 % |
+
+**Judged once, on 2026-12-26, with the program frozen before (1b86903b): every condition passed.** 400 other invented names, 2,000 other places, the other half of the real errors.
+Only the names and the places were new: the sentences had been used by earlier measurements.
+
+| | 100 words | 1,000 words | limit (100 / 1,000) |
+|---|---|---|---|
+| lists whose nine rows changed | 0 of 20,101 | 0 of 20,101 | 0 |
+| needless on right text, a click / a selected word | 0.30 / 0.30 % | 2.00 / 0.60 % | 1 / 5 % |
+| needless on a real error, a click / a selected word | 0.38 / 0.09 % | 1.63 / 0.32 % | 2 / 10 % |
+| the right name in a visible row, a click / selected | – | 97.7 / 97.2 % | 90 / 95 % |
+
+- The weakest group are names of two characters: 90.0 % of 200 clicks (limit 85 %).
+- With 5,000 words a click on right text has a needless row in 9.4 % of the lists. 210 of 216 needless rows with 1,000 words have two characters.
+- The time: 16.7 ms in the median instead of 16.3, 38 ms for 95 % of the lists.
+- For information: 14 of 148 dictionary words added by hand were not among the nine rows.
+
+About both tables, with the other figures of the development data:
+
+- **"The right name is found" is nearly true by construction:** the wrong text is made with characters of the same sound. A real recogniser also writes other sounds. What could fail were the
+  needless rows.
+- **The limits, and 100 words for an ordinary person, are our choice.** Nobody has counted.
+- Nearly all needless rows are words of two characters: 315 of 321 with 1,000 words. With 5,000 words a click on right text has one in 9.7 % of the lists.
+- Not to begin or end a piece inside a dictionary word halves the needless rows of a click, and costs names: 90.2 % instead of 98.8 %. It is not used.
+- The time: 18.9 ms in the median instead of 18.5, 58 ms for 95 % of the lists, on one core of a busy test host.
+- For information: 7 of 157 words that a person adds and that ARE in our dictionary were not among the nine rows. The row does not help there.
+
+**Words that somebody taught Chewing** (#439; `input_method_words.py`). They come into the same row, as a second source of the engine, and nowhere else: not to the model, not into the
+personal dictionary.
+
+- **Off until it is switched on,** on the page 「詞庫」, tab 「我的詞」. Off, no file is opened; the page only asks whether one is there. It says how many words can be offered, never which.
+- **The files are read by code of ours.** Chewing's library creates files in the folder that it opens. Known forms: `v4/user_dict.csv` (0.14, Windows since 26.11.724) and `chewing.dat` (before).
+  Another form gives no words, and the page says so. The older `chewing.sqlite3` is not read and counts as "no dictionary".
+- **Chewing must be able to save meanwhile.** On Windows it could not while a file was open the way Python opens it, and the word that had just been taught was lost (measured with two
+  versions). So the file is opened with `FILE_SHARE_DELETE`, and a test holds it there.
+- **The file is read again only when it has changed,** on the worker of the list, with rests. With 10,000 words on a fast computer: a look at an unchanged file 0.01 ms, a full
+  reading about 20 ms, the index by sound 150 ms. With 100 words: 0.01, 0.4 and 2 ms.
+- **No fault of the file gets out.** Broken, locked, half-written, changed while it was read, over 20 MB or over 100,000 words: no words, no error for the person, and one line in the log
+  with the class of the error. `ChewingWords.terms()` and `state()` never raise. A reading that failed is tried again at the next call.
+- **Not measured with the words of real people.** The numbers above are for invented words. A person may have taught many more than 100.
+
 ### (d) The table of confusion costs
 
 The best form in #229: costs of whole syllable pairs over patterns of their changed parts, and **no cost for the tone**. The file has to

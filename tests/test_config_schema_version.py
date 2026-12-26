@@ -68,6 +68,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'recording_options.normalise_audio': True,   # #83
                                'misc.recording_quality': 'original',   # #247, 2026-12-23
                                'misc.capture_max_hours': 4,             # #376, 2026-12-25
+                               'misc.input_method_words': False,        # #439, 2026-12-26
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
