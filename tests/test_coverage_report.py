@@ -229,7 +229,7 @@ class TheReport(Folder):
         self.assertIn('2 jobs, 10 Python programs; 4 ended without', done.stdout)
         with open(self.path('out', 'summary.md'), encoding='utf-8') as f:
             summary = f.read()
-        self.assertRegex(summary, r'\| src/whisperwriter/numerals\.py +\| .* [1-9]\d*% \|.*200-\d+ ')     # with its lines
+        self.assertRegex(summary, r'\| src/whisperwriter/numerals\.py +\| .* [1-9]\d*% \|.*2\d\d-\d+ ')     # with its lines
         self.assertEqual(summary.count('numerals.py'), 1)
         self.assertNotIn('coverage\\_control', summary)
         self.assertTrue(os.path.isfile(self.path('out', 'html', 'index.html')))

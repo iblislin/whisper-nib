@@ -16,8 +16,9 @@ The rules are the maintainer's of 2026-12-18 (issue #5, docs/rewrite-specs/trans
 8. 百分之 X becomes X% (百分之五 -> 5%).
 
 Added for #319:
-9. A number that stands alone becomes digits when it has two digits that are not zero (二十九 -> 29,
-   三百零五 -> 305); round ones stay (三十, 一百), and what _standing_hold() names.
+9. A number that stands alone becomes digits (二十九 -> 29, 兩百 -> 200, 超過一百八 -> 180) unless
+   _standing_hold() names a reason, or another number of its clause stays. Behind a word that
+   announces a number (ticket 四百二 -> 420) neither holds it; 井字號四百二 becomes #420.
    A version with dots becomes digits beside 版本, 版, rc, r or v (版本三點二 -> 版本3.2).
 
 Written as our own whitelist, not with cn2an: a numeral changes only in a context a rule names.
@@ -27,6 +28,7 @@ literals (tests/test_i18n_coverage.py skips it as data, like ui/status_phrases.p
 Pure: no import from the application, no logging (postprocess.numerals_to_digits logs), linear
 in the text (the gateway runs it on a stranger's text; tests/test_numerals.py LinearTime).
 """
+import bisect
 import re
 
 _NUMERAL_CHARS = '零〇一二兩三四五六七八九十百千萬億'
@@ -290,27 +292,97 @@ def _spoken_digit_string(run):
 # days" / "the other day", not a count of two. 這一 / 那一 / 哪一 keep their 一 out of the
 # numeral after them.
 NUMERAL_FIXED_WORDS = ('五四三', '七七八八', '四周', '十字', '這兩天', '那兩天', '前兩天',
-                       '過兩天', '這一', '那一', '哪一')
+                       '過兩天', '這一', '那一', '哪一',
+                       # a proverb that a measure word would turn into digits (#319)
+                       '五十步笑百步')
 _FIXED_WORD = re.compile('|'.join(sorted(NUMERAL_FIXED_WORDS, key=len, reverse=True)))
 
 
-# Rule 9 (#319): a number that stands alone, without a measure word, a date or a place. It becomes
-# digits only when it has two digits that are not zero (二十九, 三百零五): a round one is where the
-# figures of speech are (三十而立, 一百). Set words that hold such a number keep it; each says where it
-# comes from. The words are asked by rule 9 alone.
-_SET_PHRASE = 'a set phrase or a title, written in Chinese'
-_PDIS = 'a name or a phrase met in the public transcripts counted for #319'
+# Rule 9 (#319): a number that stands alone, without a measure word, a date or a place, round or not.
+# Digits are the rule and Chinese numerals the exception (the maintainer, 2026-12-26): a word stays
+# only where digits would be wrong or could not be read. Each says where it comes from, and the words
+# are asked by rule 9 alone.
+_IDIOM = 'an idiom or a title, wrong in digits'
+_NAME = 'a name'
 STANDING_WORDS = {
     **dict.fromkeys((
-        '十八般', '十八羅漢', '十八銅人', '十八相送', '十八王公', '十二生肖', '十二指腸', '十二金釵',
-        '十二時辰', '十二使徒', '十二分', '十二萬分', '十三經', '十一奉獻', '二十四孝', '二十四史',
-        '三十六計', '七十二變', '七十二烈士', '一百零八好漢', '一千零一夜', '十萬八千里', '九彎十八拐',
-        '十四字真言', '十六字箴言', '一國十三制', '北美十三州'), _SET_PHRASE),
-    **dict.fromkeys(('十二寮', '十二夜', '十五連庄', '十五連莊'), _PDIS),
+        '十八般', '二百五', '兩百五', '三十而立', '四十不惑', '五十知天命', '六十耳順', '七十古來稀',
+        '十二分', '十二萬分', '十萬火急', '十萬八千里', '九彎十八拐', '三千寵愛', '七十二變', '一千零一夜',
+        '二十四孝', '三十六計'), _IDIOM),
+    **dict.fromkeys((
+        '十八羅漢', '十八銅人', '十八相送', '十八王公', '十二生肖', '十二指腸', '十二金釵', '十二時辰',
+        '十二使徒', '十三經', '十一奉獻', '二十四史', '七十二烈士', '一百零八好漢', '十二建設',
+        '十二大建設', '十二寮', '十二夜', '十五連庄', '十五連莊'), _NAME),
 }
-_STANDING_WORD = re.compile('|'.join(sorted(STANDING_WORDS, key=len, reverse=True)))
-# Right after the number these make it a name: a relative or a nickname, a group of villages, a road
+# 二百五 is a word; 兩百五十 is a number that begins like it
+_STANDING_WORD = re.compile('|'.join(
+    word + ('(?![十幾百千萬億多])' if word.endswith('百五') else '')
+    for word in sorted(STANDING_WORDS, key=len, reverse=True)))
+# Right after the number these make it a name: a relative or a nickname, a group of villages, a road,
+# and 世 behind a pope or a king
 _NAMED_BY = frozenset('姨郎哥叔爺娘嬸姑妹莊庄路街')
+# A word that announces a number: what follows is a ticket's or a code's number, whatever else stands
+# in the clause. Not 版本.
+_ANNOUNCES = re.compile(r'(?:(?<![A-Za-z])(?i:ticket|issue|PR|MR)|井字號|編號|號碼)(?:是|號)?[ \-#：:]*$')
+# 井字號 with a number right behind it is written '#420'; before 次, 下 or 個 it is the sign itself
+_HASH = '井字號'
+_HASH_BEFORE_DIGITS = re.compile(f'{_HASH}(?=[0-9]+(?![0-9下次個]))')
+# The live preview: a text that ends in the sign, or in a part of it, may still change with what follows
+SIGN_AT_THE_END = re.compile('井(?:字(?:[號号][0-9]{0,8})?)?$')
+# A number in the middle of a clause says what it counts, by a counter after it or a name before it;
+# else it stays (下面十一那邊). One that opens a clause is what is spoken of (二十九你可以測).
+_COUNTS_AFTER = (
+    '世紀', '學分', '職等', '公頃', '海浬', '鄉鎮', '學年', '席', '班', '處', '坪', '國', '分', '票', '樣', '趴',
+    '港', '堂', '強', '字', '噸', '戶', '員', '隊', '碼', '斤', '甲', '項', '版', '％', '%', '萬', '億', '以上',
+    '以下', '以內', '左右', '這個數字')
+_NAMES_BEFORE = (
+    '附件', '提案', '序號', '序號是', '編號', '編號是', '代號', '代號是', '號碼', '號碼是', '房間', '房間是', '房號',
+    '房號是', '版本', '分機', '分機是', '密碼', '密碼是', '智商', '身高', '超過', '達到', '目標值', '共有', '總共', '月',
+    '預算是', '預算')
+_POINTS_AT = ('那邊', '這邊', '那裡', '這裡')
+_CLAUSE_MARK = re.compile('[，。；：！？,;:!?\n]')
+_OPENS = frozenset('，。；：！？,;:!?\n 「『（(')
+_JOINED = re.compile(f'[或跟和][{_NUMERAL_CHARS}]+')
+
+
+def _says_what(text, start, end):
+    """Whether the words beside the number text[start:end] say what it is (see above)."""
+    if text.startswith(_POINTS_AT, end):
+        return False
+    if start == 0 or text[start - 1] in _OPENS or text[end - 1] in '萬億':
+        return True
+    other = _JOINED.match(text, end)            # 十六或十七這個數字: one says it for both
+    return (text.startswith(_COUNTS_AFTER, end) or text.endswith(_NAMES_BEFORE, 0, start)
+            or bool(other) and text.startswith(_COUNTS_AFTER, other.end())
+            or text[start - 1] in '或跟和' and text[start - 2:start - 1] in _NUMERAL_SET)
+
+
+def _announced(text, start):
+    return bool(_ANNOUNCES.search(text, max(0, start - 12), start))
+
+
+_COUNTING_CHARS = frozenset('零〇一二兩三四五六七八九十')
+
+
+def _without_mixed_clauses(text, changes, fixed, standing):
+    """changes, without rule 9's in a clause where another number stays in Chinese: 十五加五 and
+    五下、十下、十五下 stay whole. 一 alone (一下, 一個) and the set words do not count."""
+    marks = [m.start() for m in _CLAUSE_MARK.finditer(text)]
+    mine = {bisect.bisect(marks, start) for start, _, _, rule in changes if rule == 'rule9'}
+    if not mine:
+        return changes
+    mixed, next_change = set(), 0
+    for match in _NUMERAL_RUN.finditer(text):
+        start, end = match.span()
+        while next_change < len(changes) and changes[next_change][1] <= start:
+            next_change += 1
+        covered = next_change < len(changes) and changes[next_change][0] < end
+        if covered or match.group(0) == '一' or any(fixed[start:end]) or any(standing[start:end]):
+            continue
+        if set(match.group(0)) & _COUNTING_CHARS:
+            mixed.add(bisect.bisect(marks, start))
+    return [c for c in changes
+            if c[3] != 'rule9' or bisect.bisect(marks, c[0]) not in mixed or _announced(text, c[0])]
 
 
 def _standing_hold(text, start, end, value, standing):
@@ -318,23 +390,44 @@ def _standing_hold(text, start, end, value, standing):
     None when it writes it in digits. standing: the mask of STANDING_WORDS."""
     if end - start < 2:
         return 'ten by itself'
-    if len(str(value).rstrip('0')) < 2:
-        return 'round'
-    if text[end - 1] in _DIGIT_VALUE and text[end - 2] in '百千萬億':
-        return 'a spoken shortening'            # 一百二, 兩千五
+    announced = _announced(text, start)
+    short = text[end - 1] in _DIGIT_VALUE and text[end - 2] in '百千萬億'
+    if short and text.endswith(('版本', '版本是'), 0, start):
+        return 'a short form that may be a version'     # 版本四百二: 420 or 4.2
     if '億' in text[start:end] and value % 10 ** 8:
         return '億 with a rest'                  # 一億兩千萬 is not written 12000萬
     after = text[end:end + 1]
-    if after in ('點', '月', '之') or (after == '世' and text[end + 1:end + 2] != '紀'):
-        return 'what follows'
-    if after in _NAMED_BY:
-        return 'a name'                         # 十三姨, 十一郎, 十五庄, 二十一路
-    if (text[start - 1:start] in ('初', '《', '〈', '之')
+    if after in _NAMED_BY or (after == '世' and text[end + 1:end + 2] != '紀'):
+        return 'a name'                         # 十三姨, 十五庄, 二十一路, 良十四世
+    if (text[start - 1:start] in ('初', '《', '〈')
             or text.endswith(('正月', '臘月'), 0, start)):
-        return 'what stands before'             # a lunar day, a title, 之
+        return 'a lunar day or a title'
+    if announced:
+        return None
     if any(standing[start:end]):
         return 'a set word'
+    if not _says_what(text, start, end):
+        return 'nothing says what it counts'
     return None
+
+
+def _ticket_digits(run):
+    """The digits of a ticket's number: read one by one (四零九, 一二三四) or as a number (四百二 -> 420)."""
+    if len(run) > 1 and set(run) <= _SPOKEN_DIGITS:
+        return ''.join(str(_DIGIT_VALUE[ch]) for ch in run)
+    value = parse_chinese_numeral(run)
+    return None if value is None else str(value)
+
+
+def _hash_change(text, start, end):
+    """The change for 井字號 and the numeral text[start:end] right behind it, or None."""
+    if not text.endswith(_HASH, 0, start):
+        return None
+    digits = _ticket_digits(text[start:end])
+    if (digits is None or _approximate_or_range(text, start, end) or _decimal_or_fraction(text, start, end)
+            or text.startswith(('下', '次', '個'), end)):
+        return None
+    return (start - len(_HASH), end, '#' + digits, 'hash')
 
 
 # A version (#319): 版本三點二, r八點一, 零點五點零 rc. At most three dots of four characters: it is
@@ -418,6 +511,10 @@ def numeral_changes(text, keep_words=()):
         run, start, end = match.group(0), match.start(), match.end()
         if start < claimed or any(fixed[start:end]):
             continue
+        ticket = _hash_change(text, start, end)
+        if ticket:
+            changes.append(ticket)
+            continue
         version = _version_change(text, start, end)
         if version and not any(fixed[start:version[1]]):
             changes.append(version)
@@ -461,7 +558,8 @@ def numeral_changes(text, keep_words=()):
             if position == '第':
                 following = _NUMERAL_RUN.match(text, end + 1)
                 position = text[following.end():following.end() + 1] if following else ''
-            if position in _DOCUMENT_POSITIONS:
+            # from 100 on it is no item of a list: 第兩百九十一張 is a number that is looked up (#319)
+            if position in _DOCUMENT_POSITIONS or value >= 100:
                 changes.append((start, end, str(value), 'rule4'))
         elif kind and _counted_enumeration(text, start, end, word):
             continue
@@ -471,7 +569,9 @@ def numeral_changes(text, keep_words=()):
             changes.append((start, end, str(value), 'rule2'))
         elif not kind and value >= 10 and _standing_hold(text, start, end, value, standing) is None:
             changes.append((start, end, _numeral_digits(run, value), 'rule9'))
-    return changes
+    changes = _without_mixed_clauses(text, changes, fixed, standing)
+    signs = [(m.start(), m.end(), '#', 'hash') for m in _HASH_BEFORE_DIGITS.finditer(text)]
+    return sorted(changes + signs) if signs else changes
 
 
 def apply(text, keep_words=()):

@@ -81,11 +81,11 @@ class StandingWords(unittest.TestCase):
         for word, source in numerals.STANDING_WORDS.items():
             with self.subTest(word):
                 self.assertTrue(source)
-                text = f'他說{word}很有名'
+                text = f'{word}很有名'            # at the start of a clause, where a number would change
                 self.assertEqual(postprocess.numerals_to_digits(text), text)
 
     def test_control_the_same_sentence_with_a_number_changes(self):
-        self.assertEqual(postprocess.numerals_to_digits('他說二十九很有名'), '他說29很有名')
+        self.assertEqual(postprocess.numerals_to_digits('二十九很有名'), '29很有名')
 
 
 class CountingTool(unittest.TestCase):
@@ -182,7 +182,7 @@ class Packaging(unittest.TestCase):
     def test_the_module_imports_nothing_but_the_standard_library(self):
         imported = {name for name, value in vars(numerals).items()
                     if type(value) is type(os)}
-        self.assertEqual(imported, {'re'})
+        self.assertEqual(imported, {'bisect', 're'})
 
 
 def _have_opencc():

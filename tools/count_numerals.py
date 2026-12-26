@@ -91,12 +91,15 @@ def kinds(text):
             yield 'stays: ordinal'
         elif numerals._measure_after(text, end)[0]:
             yield 'stays: beside a measure word or unit'
+        elif text.endswith('井字號', 0, start):
+            yield 'stays: behind 井字號 but not a ticket number'
         elif value is None:
             yield 'alone, stays: not one number (萬一, 千萬 and the like)'
         elif value < 10:
             yield 'alone, stays: below 10'
         else:
-            yield f'alone, stays: {numerals._standing_hold(text, start, end, value, standing)}'
+            why = numerals._standing_hold(text, start, end, value, standing)
+            yield f'alone, stays: {why or "another number of the clause stays"}'
 
 
 def main(argv=None):

@@ -130,6 +130,18 @@ class B_WhatWaitsInGrey(Case):
                                                         cjk_latin_spacing=False))
             self.assertIn(shown.rstrip('。'), ''.join(made))
 
+    def test_the_sign_waits_for_its_number(self):
+        # #319: 井字號四百二 becomes #420, so the word cannot be settled before what follows it
+        for whole in ('看井字號四百二那張。', '看井字號420那張。', '井字號很重要。'):
+            preview, before = self.preview(opencc_config='off', cjk_latin_spacing=False), ''
+            for end in range(1, len(whole) + 1):
+                made = preview.update(whole[:end], '')
+                if made:
+                    self.assertTrue(made[0].startswith(before), (whole, before, made))
+                    self.assertEqual(''.join(made), self.pasted(whole[:end], opencc_config='off',
+                                                                cjk_latin_spacing=False))
+                    before = made[0]
+
     def test_a_replacement_cut_by_the_border(self):
         settled = self.assertSettles([
             ('用 cloud', ' co'), ('用 cloud co', 'de 寫'), ('用 cloud code 寫', '程式'),

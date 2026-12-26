@@ -284,12 +284,19 @@ does that later.
    (`六三七` → `637`, `二〇二六年` → `2026年`), except counting up by one (`一二三`, `四五六`).
 8. `百分之` X becomes X% (`百分之五` → `5%`, `百分之百` → `100%`, `百分之三點五` → `3.5%`), unless X is
    an approximation or a range.
-9. (#319) A number of 10 or more that stands alone (no rule above changes or holds it, no measure
-   word after it) becomes digits when it has two or more digits that are not zero (`二十九` → `29`,
-   `三百零五` → `305`, `兩千三百萬` → `2300萬`). It stays when it is round (`三十`, `一百`, `十萬`), is
-   `十` alone, is a spoken shortening (`一百二`, `兩千五`), has `億` with a rest, is followed by `點 月 之`,
-   by `世` (not `世紀`) or by `姨 郎 哥 叔 爺 娘 嬸 姑 妹 莊 庄 路 街`, stands after `初 《 〈 之 正月 臘月`,
-   or is part of a word of `numerals.STANDING_WORDS` (each with where it comes from).
+9. (#319; digits are the rule, Chinese numerals the exception) A number of 10 or more that stands
+   alone (no rule above changes or holds it, no measure word after it) becomes digits, round or not
+   and also said the short way (`二十九` → `29`, `兩百` → `200`, `一百八` → `180`, `兩千三百萬` →
+   `2300萬`). It stays when it is `十` alone, a short form behind `版本`, has `億` with a rest, is followed
+   by `世` (not `世紀`) or by `姨 郎 哥 叔 爺 娘 嬸 姑 妹 莊 庄 路 街`, stands after `初 《 〈 正月 臘月`, or
+   is part of a word of `numerals.STANDING_WORDS` (idioms, titles and names). In the middle of a
+   clause it also needs a counter after it (`席`, `世紀`, `分` ...) or a naming word before it (`附件`,
+   `房號是` ...; `numerals._says_what`). And where another number of its clause stays in Chinese, it
+   stays too (`十五加五`). Behind `ticket issue PR MR 井字號 編號 號碼` none of the last three applies.
+   `井字號` with a number right behind it becomes `#` and the number (`井字號四百二` → `#420`, `井字號五`
+   → `#5`), not before `下 次 個`; without a number the word stays.
+   Rule 4 also writes an ordinal of 100 or more in digits (`第兩百九十一張` → `第291張`), and
+   `五十步笑百步` is a fixed word of rule 1.
 
 A version with dots (`版本三點二` → `版本3.2`, `零點四點十二` → `0.4.12`) becomes digits when `版`, `版本`,
 `rc`, `r` or `v` stands directly before it (`r`, `v`, `rc` not after a Latin letter) or `版` or `rc`

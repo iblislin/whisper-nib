@@ -176,6 +176,10 @@ class PreviewText:
                 if end - run.end() < NUMERAL_REACH and not _CLAUSE_MARK.search(window, run.end()):
                     ends.append(run.start())
                     break
+            # 井字號 and its number become '#420' (#319): the word waits for what follows it
+            sign = numerals.SIGN_AT_THE_END.search(window, max(0, min(ends) - 12), min(ends))
+            if sign:
+                ends.append(sign.start())
         return min(ends)
 
     def _opening(self, text):
