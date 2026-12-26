@@ -421,11 +421,16 @@ def application(**attrs):
     return host
 
 
+# Another program's window. Qt's offscreen platform numbers our windows 1, 2, 3 ..., so after many tests in
+# one process a small number is one of ours, and the paste into it is refused.
+ELSEWHERE = '2000000111'
+
+
 class Route:
     """The paste route: which window is in front, and the clipboard."""
 
     def __init__(self):
-        self.front = '111'
+        self.front = ELSEWHERE
         self.clipboard = None
         self.ending = None
         self.into = []              # the windows that something was typed into
@@ -521,7 +526,7 @@ class ADictationInTheView(Case):
 
     def test_the_next_dictation_pastes_as_usual(self):
         self.start_dictation_in_the_view()
-        self.simulator.route.front = '111'
+        self.simulator.route.front = ELSEWHERE
         self.simulator.remember_target_window()
         self.simulator.typewrite('ok')
         self.assertEqual(self.typed(), 'ok')
@@ -555,7 +560,7 @@ class ADictationInTheView(Case):
                 popup = self.correction_window()
                 self.open()
                 if way == 'toggle':         # it was open before, for another window
-                    popup.open_popup('111')
+                    popup.open_popup(ELSEWHERE)
                 front = str(int(self.label.winId()))
                 with mock.patch.object(cp, 'active_window_id', lambda: front), \
                         mock.patch.object(popup, 'isActiveWindow', return_value=False):
@@ -575,12 +580,12 @@ class ADictationInTheView(Case):
         self.host.correction_popup = None
         popup = self.correction_window()
         self.open()
-        with mock.patch.object(cp, 'active_window_id', lambda: '111'):
+        with mock.patch.object(cp, 'active_window_id', lambda: ELSEWHERE):
             popup.open_popup()
         self.toolbar.done.click()
         popup._submitted('ok', None)
         assert_within(self, lambda: self.typed(), 'the correction to be typed')
-        self.assertEqual(self.simulator.route.into, ['111'])
+        self.assertEqual(self.simulator.route.into, [ELSEWHERE])
 
     def test_the_names_go_with_a_window_that_is_deleted(self):
         # X11 and Windows give the id of a window that is gone to a new one: a program of the user
