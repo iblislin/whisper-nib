@@ -49,7 +49,8 @@ from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import SessionSegment, keep_recording, recordings_dir, transcribe
+from whisperwriter.transcription import (SessionSegment, is_only_punctuation, keep_recording,
+                                         recordings_dir, transcribe)
 from whisperwriter.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
@@ -766,7 +767,7 @@ class ContinuousRecorder(QThread):
     # -- the workers ------------------------------------------------------------------------
 
     def _transcribe_jobs(self, use_context):
-        previous, spoken = None, 0      # the last text, and the number of its segment
+        previous, spoken = None, 0      # the last text with words, and the number of its segment
         while True:
             job = self._jobs.get()
             if job is None:
@@ -792,7 +793,8 @@ class ContinuousRecorder(QThread):
                 ConfigManager.console_print(
                     f'Transcription completed in {elapsed:.2f} seconds. '
                     f'Post-processed line: {text}')
-                if text:
+                # #424: blanks and marks alone are not the text before the next segment
+                if text and not text.isspace() and not is_only_punctuation(text):
                     previous, spoken = text, sequence + 1
                 # #26: this segment's own time and length for the status page, in the order
                 # the segments finish (the most recent one is the last transcription). A lambda

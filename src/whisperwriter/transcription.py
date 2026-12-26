@@ -358,8 +358,8 @@ def post_process_transcription(transcription):
     Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list, replacements,
     full-width comma, exclamation-to-period, collapse, CJK-Latin spacing (post_process_content),
     then trailing
-    period, trailing space, lower case. remove_trailing_period, add_trailing_space and
-    remove_capitalization are required keys (KeyError when missing); the rest default to off.
+    period, trailing space (not for an empty text), lower case. remove_trailing_period,
+    add_trailing_space and remove_capitalization are required keys (KeyError when missing); the rest default to off.
     (spec quirk, kept) Spacing runs after collapse and can recreate a run collapse already
     passed; '.' is not collapsible, so 'Wow!!' with steps 4 and 5 ends as 'Wow..'; whitespace
     produced by a replacement survives because the strip came first.
@@ -379,7 +379,7 @@ def typing_steps(text, options):
     """The steps that depend on how the text is inserted: trailing period, trailing space, lower case."""
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
-    if options['add_trailing_space']:
+    if options['add_trailing_space'] and text:     # #424: nothing gets no space
         text += ' '
     if options['remove_capitalization']:
         text = text.lower()
