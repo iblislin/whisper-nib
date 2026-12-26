@@ -113,6 +113,11 @@ class Controls(unittest.TestCase):
                 with self.subTest(path, package=package):
                     self.assertIn((path.replace('@', package), name), look({**RIGHT, path: text}, package))
 
+    def test_the_words_of_the_server_hide_nothing_elsewhere(self):
+        text = "log = getLogger('whispernib.audio')\n"
+        self.assertEqual(look({**RIGHT, 'server/gateway/app.py': text}, module_names.NEW), [])
+        self.assertEqual(look({**RIGHT, 'tools/tool.py': text}, module_names.NEW), [('tools/tool.py', 'whispernib.audio')])
+
     def test_an_empty_checkout_is_no_pass(self):
         with self.assertRaises(SystemExit):
             look({'docs/a.md': 'nothing\n'}, module_names.NEW)

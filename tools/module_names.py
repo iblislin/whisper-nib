@@ -49,10 +49,13 @@ ELSEWHERE = frozenset('''
     rapidfuzz safetensors sherpa_onnx shiboken6 sounddevice soundfile starlette tokenizers torch transformers
     truststore uvicorn venv webrtcvad winui3 yaml'''.split())
 
-# `whispernib.x` that is not the package: files, the loggers and measurements of the server.
-TAKEN = frozenset('''
-    service desktop png ico spec yaml exe suite accounts gateway outcome request audio model backend device tokens
-    queue decode status bytes seconds post_process post_processing appimage local org'''.split())
+# `whispernib.x` that is not the package: files and a label of the test image; and in the files of the server its
+# loggers and measurements. (Everywhere, `audio` or `model` would hide a wrong name of a module.)
+TAKEN = frozenset('service desktop png spec yaml exe suite'.split())
+TAKEN_BY_THE_SERVER = frozenset('''
+    accounts gateway outcome request audio model backend device tokens queue decode status bytes seconds post_process
+    post_processing'''.split())
+SERVER = ('server/*', 'deploy/*', 'tests/test_gateway*.py', 'tests/test_accounts*.py')
 
 # Records of what was: a file that they name may be gone. (docs/ otherwise is checked.)
 HISTORY = ('CHANGELOG.md', 'docs/superpowers/*', 'docs/rewrite-*', 'docs/research/*', 'docs/rc*-*.md', 'docs/r[0-9]*',
@@ -205,8 +208,6 @@ class Tree:
     def lookup(self, dotted):
         """None when the name leads to a module or to a name of one, else what is wrong."""
         top, *rest = dotted.split('.')
-        if top == NEW and rest and rest[0] in TAKEN and self.package != NEW:
-            return None
         if top in (OLD, NEW) and not self.tops[top]:
             return f'there is no package {top}'
         places = self.tops.get(top)
@@ -241,6 +242,12 @@ _SCRIPT = re.compile(r'''python[\w.]*["']?\s+(?:-\w+\s+)*((?:tools|packaging|ser
 _UNITTEST = re.compile(r'-m unittest\s+((?:tests\.[\w.]+\s*)+)')
 
 
+def is_taken(path, dotted):
+    top, word = dotted.split('.')[:2]
+    return top == NEW and (word in TAKEN or word in TAKEN_BY_THE_SERVER
+                           and any(fnmatch.fnmatch(path, p) for p in SERVER))
+
+
 def _is_history(path):
     return any(fnmatch.fnmatch(path, p) for p in HISTORY)
 
@@ -262,7 +269,7 @@ def text_findings(tree, path, text):
             return any(a <= match.start() and match.start() < b for a, b in kept)
         for m in _DOTTED.finditer(line):
             dotted = m[0]
-            if stays(m) or dotted.split('.')[0] == NEW and dotted.split('.')[1] in TAKEN and tree.lookup(dotted):
+            if stays(m) or is_taken(path, dotted):
                 continue
             if dotted.rsplit('.', 1)[-1] in ('py', 'md', 'yaml', 'json'):
                 continue
