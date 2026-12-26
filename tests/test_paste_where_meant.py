@@ -306,7 +306,7 @@ class ADictationOnX11(OnX11):
 
     def test_the_other_methods_type_into_its_window_or_nowhere(self):
         typed = []
-        self.rig.sim._type_with_pynput = lambda text, delay: typed.append((self.rig.active, text))
+        self.rig.sim._type_with_pynput = lambda text, delay, window: typed.append((self.rig.active, text))
         self.rig.sim.input_method, self.rig.active = 'pynput', B
         self.rig.sim.typewrite('one')
         self.assertEqual(typed, [(A, 'one')])
@@ -315,6 +315,70 @@ class ADictationOnX11(OnX11):
             self.rig.sim.typewrite('two')
         self.assertEqual(self.not_pasted(caught.exception, 'two'), input_simulation.ANOTHER_WINDOW)
         self.assertEqual(len(typed), 1)
+
+
+class KeyByKey(OnX11):
+    """`input_method: pynput` (review-050): the user goes to another window while a text is being typed."""
+    TEXT = 'abcdefghij'
+
+    def setUp(self):
+        super().setUp()
+        self.typed, self.on_char = {A: '', B: '', None: ''}, lambda count: None
+        sim = self.rig.sim
+        sim.input_method, sim.keyboard = 'pynput', mock.Mock(press=self.press)
+        patch = mock.patch.object(input_simulation, '_TYPING_CHECK_S', 0)      # (looks before each character)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def press(self, char):
+        self.typed[self.rig.active] += char
+        self.on_char(sum(map(len, self.typed.values())))
+
+    def leave_after(self, count, window=B):
+        def on_char(typed):
+            if typed == count:
+                self.rig.active = window
+        self.on_char = on_char
+
+    def test_the_rest_does_not_go_into_the_new_window(self):
+        self.leave_after(5)
+        with self.assertRaises(PasteNotSent) as caught:
+            self.rig.sim.typewrite(self.TEXT)
+        self.assertEqual((self.typed[A], self.typed[B]), ('abcde', ''))
+        self.assertEqual(self.not_pasted(caught.exception, self.TEXT), input_simulation.TYPING_STOPPED)
+
+    def test_nor_that_of_a_continuous_recording(self):
+        self.leave_after(5)
+        with self.assertRaises(PasteNotSent):
+            self.rig.sim.paste_into(A, self.TEXT)
+        self.assertEqual((self.typed[A], self.typed[B]), ('abcde', ''))
+
+    def test_its_window_is_closed_meanwhile(self):
+        def on_char(typed):
+            if typed == 5:
+                self.rig.active, self.closed = B, True
+        self.on_char = on_char
+        with self.assertRaises(TargetWindowGone) as caught:
+            self.rig.sim.typewrite(self.TEXT)
+        self.assertEqual(self.typed[B], '')
+        self.not_pasted(caught.exception, self.TEXT)
+
+    def test_no_answer_does_not_end_it(self):
+        self.leave_after(5, None)
+        self.assertTrue(self.rig.sim.typewrite(self.TEXT).pasted)
+        self.assertEqual(self.typed, {A: 'abcde', B: '', None: 'fghij'})
+
+    def test_a_wayland_session_is_as_it_was(self):
+        self.assertIsInstance(self.rig.sim.route, input_simulation.X11Route)    # (chosen now: no compositor here)
+        self.leave_after(5)
+        with mock.patch.object(input_simulation.wayland_session, 'is_wayland', lambda: True), \
+                mock.patch.object(input_simulation, 'blocked_reason', lambda: None):
+            self.assertTrue(self.rig.sim.typewrite(self.TEXT).pasted)
+        self.assertEqual((self.typed[A], self.typed[B]), ('abcde', 'fghij'))
+
+    def test_control_the_user_stays(self):
+        self.assertTrue(self.rig.sim.typewrite(self.TEXT).pasted)
+        self.assertEqual(self.typed[A], self.TEXT)
 
 
 class AReplacementOnX11(OnX11):

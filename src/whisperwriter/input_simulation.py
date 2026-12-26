@@ -140,6 +140,8 @@ PASTE_NOT_READ = 'paste-not-read'
 PASTE_OVERTAKEN = 'paste-overtaken'
 # Another window than the target is in front, and the target does not come back
 ANOTHER_WINDOW = 'another-window'
+# the same while a text was being typed key by key: a part of it is in the window that it was for (review-050)
+TYPING_STOPPED = 'typing-stopped'
 # Nobody knows which window the text is for (NO_WINDOW, #399)
 WINDOW_UNKNOWN = 'window-unknown'
 # While old text was being deleted (#353): the user clicked, or held Ctrl, Alt or the Windows key
@@ -217,8 +219,9 @@ class PasteNotSent(Exception):
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or none could be sent (NO_PASTE_KEY:
     Wayland #49, X11 #300; NOT_TYPED: ydotool, #300); or GNOME's paste permission is not set up
     (PASTE_NOT_SET_UP, #180); or it would have gone somewhere else than meant (ANOTHER_WINDOW, INTERRUPTED,
-    PROGRAM_BUSY, #353), or nobody knows where (WINDOW_UNKNOWN, #399). The text is on the clipboard; error_log reports this as a paste failure with its own
-    code."""
+    PROGRAM_BUSY, #353), or nobody knows where (WINDOW_UNKNOWN, #399). TYPING_STOPPED is the one with keys
+    that went out: a part was typed. The text is on the clipboard; error_log reports this as a paste failure
+    with its own code."""
 
     text_gone = False       # is the text not even on the clipboard
 
@@ -2059,8 +2062,10 @@ class InputSimulator:
             # #353: these type into the window in front, whichever that is
             self.route.activate(window)
             self.route.only_into(window, text, again=False)
+        else:
+            window = None
         if method == 'pynput':
-            self._type_with_pynput(text, delay)
+            self._type_with_pynput(text, delay, window)
         elif method == 'ydotool':
             if not run_command(['ydotool', 'type', '--key-delay', str(delay * 1000), '--', text]):
                 self.route.set_selections(text)
@@ -2073,11 +2078,15 @@ class InputSimulator:
         note = f'input_method is {method}, not clipboard' if replace is not None else None
         return PasteResult(True, 0, note)
 
-    def _type_with_pynput(self, text, delay):
+    def _type_with_pynput(self, text, delay, window):
+        """`window`: the one that has to stay in front, or None when nobody can tell which one is."""
         checked = time.monotonic()
         for char in text:
             if time.monotonic() - checked >= _TYPING_CHECK_S:
                 _stop_if_blocked(text, self.route)      # a long text takes seconds
+                if window and active_window_id() not in (window, None):     # (None: no answer this time)
+                    self.route.set_selections(text)
+                    raise PasteNotSent(TYPING_STOPPED) if window_exists(window) else TargetWindowGone(window)
                 checked = time.monotonic()
             with self._key_lock:
                 if self._ended:
