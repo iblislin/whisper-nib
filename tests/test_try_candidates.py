@@ -30,6 +30,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_homophone_candidates import CEDICT_LINES  # noqa: E402
 import try_candidates  # noqa: E402
@@ -65,9 +66,11 @@ class TheCopy(unittest.TestCase):
         try_candidates.copy_recordings(self.source, self.copy)
         panel = self.show(self.source)
         self.assertEqual(panel.list.count(), len(try_candidates.SENTENCES))
+        workers_done()
         self.assertTrue(panel.player.source().startswith(self.source), 'the clip stays there')
         panel.edit.setPlainText('改好的句子')
         panel.label_only()
+        workers_done()
         self.assertEqual(try_candidates.submitted(self.copy, 1), 1)
         self.assertEqual(files_of(self.source), before)
 
@@ -76,6 +79,7 @@ class TheCopy(unittest.TestCase):
         self.addCleanup(panel.deleteLater)
         self.addCleanup(panel.close)
         self.addCleanup(lambda: cpn._candidate_pool().submit(lambda: None).result(10))
+        self.addCleanup(workers_done)
         panel.show()
         panel.activateWindow()
         panel.edit.setFocus()

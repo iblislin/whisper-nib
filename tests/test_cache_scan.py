@@ -92,6 +92,7 @@ NO_LIMIT_NEEDED = {
             'ui/correction_panel.py:_CANDIDATE_ENGINE': 'one object',
             'ui/correction_panel.py:_CANDIDATE_POOL': 'one pool',
             'ui/correction_panel.py:_CLIP_POOL': 'one pool',
+            'ui/correction_panel.py:_LABEL_POOL': 'one pool',
             'ui/correction_panel.py:_LISTS_WAITED_FOR': 'the lists asked for and not made; the worker takes one out for each',
             'ui/widgets/buttons.py:_registered_from': 'the icons of assets/phosphor',
             'ui/widgets/modal.py:Modal._running': 'the dialogs open now; each takes itself out',

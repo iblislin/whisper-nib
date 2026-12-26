@@ -42,6 +42,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from test_correction_popup import FakeStream, WAV_NAMES, make_recordings  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -70,6 +71,7 @@ class Env(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(workers_done)
         self.tmp = self._tmp.name
         patcher = mock.patch.dict(os.environ, {cpn.RECORDINGS_DIR_ENV: self.tmp,
                                                'APPDATA': os.path.join(self.tmp, 'appdata')})
@@ -439,6 +441,7 @@ class Selection(Case):
         self.panel.edit.setPlainText('corrected inside the session')
         self.panel.verify_button.click()
         self.assertEqual(self.state.statuses, {WAV_NAMES[6]: 'edit'})
+        workers_done()
         self.assertEqual(self.panel.list.item(self.row_of(WAV_NAMES[6])).data(Qt.UserRole), 'edit')
         self.assertEqual(self.panel.committed.toPlainText(),
                          self.state.display_text(WAV_NAMES[6], dict(self.state.entries)[WAV_NAMES[6]]))

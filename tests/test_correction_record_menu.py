@@ -41,6 +41,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.ui import label_stats  # noqa: E402
 from test_correction_popup import WAV_NAMES, FakeStream, make_recordings, read_jsonl  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 NEWEST = WAV_NAMES[11]      # the top row (index.tsv is read newest first); has a wav on disk
@@ -76,7 +77,7 @@ class Case(unittest.TestCase):
         self.panel.close()
         self.popup.deleteLater()
         self.panel.deleteLater()
-        APP.processEvents()
+        workers_done()
         cp.active_window_id = self._orig_active
         os.environ.pop(cpn.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:
@@ -180,6 +181,7 @@ class ExcludeFromTraining(Case):
         self.panel.list.setCurrentRow(0)
         self.panel.edit.setPlainText('a correction')
         self.panel.label_only()
+        workers_done()
         self.assertEqual(self.status(self.panel, NEWEST), 'edit')
         self.exclude(self.panel)
         self.assertEqual(self.status(self.panel, NEWEST), 'exclude')
@@ -200,6 +202,7 @@ class ExcludeFromTraining(Case):
         self.panel.list.setCurrentRow(0)
         self.panel.edit.setPlainText('a correction')
         self.panel.label_only()
+        workers_done()
         self.assertEqual(label_stats.tally(cpn.label_statuses(), lambda w: 1.0).labelled, 1)
         self.exclude(self.panel)
         self.assertEqual(label_stats.tally(cpn.label_statuses(), lambda w: 1.0).labelled, 0)
@@ -276,6 +279,7 @@ class NoSpeech(Case):
         self.popup.list.setCurrentRow(0)
         self.popup.panel.edit.setPlainText('there was speech')
         self.submit(self.popup.panel, True)
+        workers_done()
         self.assertEqual(self.status(self.panel, NEWEST), 'edit')
         assert_within(self, lambda: self.pasted == ['there was speech'], 'the paste')
 
@@ -335,12 +339,14 @@ class Delete(Case):
         views = (self.panel, self.popup.panel)
         for view in views:
             view.list.setCurrentRow(0)
+            workers_done()
             self.assertEqual(view.player.source(), self.file(NEWEST), 'control')
         self.panel.edit.setPlainText('typed before')
         self.panel.ask_delete = lambda: True
         with mock.patch.object(cpn.error_log, 'report'), \
                 mock.patch.object(cpn.record_delete, 'delete_record', side_effect=PermissionError):
             self.assertFalse(self.panel.delete_record(NEWEST))
+        workers_done()
         for view in views:
             self.assertEqual((view.list.currentRow(), view.edit.toPlainText()), (0, 'typed before'))
             self.assertEqual(view.player.source(), self.file(NEWEST))

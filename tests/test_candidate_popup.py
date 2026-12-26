@@ -42,6 +42,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
 from whisperwriter.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_correction_popup import FakeStream, read_jsonl, write_wav  # noqa: E402
 from test_homophone_candidates import CEDICT_LINES, FakeRanker  # noqa: E402
@@ -113,7 +114,7 @@ class Case(unittest.TestCase):
         QApplication.processEvents()        # the mouse's own zero timer
         QApplication.processEvents()
         cpn._candidate_pool().submit(lambda: None).result(10)
-        QApplication.processEvents()
+        workers_done()
         QApplication.processEvents()
 
     # -- what the user does ------------------------------------------------------------------
@@ -296,8 +297,7 @@ class Picking(Case):
     def test_enter_takes_the_highlighted_row_and_the_next_enter_submits(self):
         self.key(Qt.Key_Return)
         self.assertEqual(self.edit.toPlainText(), FIXED)
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')),
-                         'the first Enter submits nothing')
+        self.assertEqual(self.rows(), [], 'the first Enter submits nothing')
         self.key(Qt.Key_Return)
         self.assertEqual(self.rows()[-1]['corrected'], FIXED)
 
@@ -465,8 +465,10 @@ class Recording(Case):
 
     def test_a_label_that_could_not_be_written_keeps_the_pick_for_the_next_try(self):
         shown = self.pick()
-        with mock.patch.object(cpn, 'record_edit', side_effect=OSError('disk full')):
+        with mock.patch.object(cpn, 'append_rows', side_effect=OSError('disk full')), \
+                mock.patch.object(cpn.error_log, 'report'):
             self.panel.label_only()
+            workers_done()
         self.panel.label_only()
         self.assert_recorded(shown)
 

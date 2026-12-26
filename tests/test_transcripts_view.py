@@ -1360,9 +1360,8 @@ class Review(Case):
         record = self.transcript(n=3)
         window = self.window(None)
         window.open_transcript(record.id)
-        with mock.patch.object(cpn, 'record_edit', side_effect=AssertionError('dictation label')), \
-                mock.patch.object(cpn, 'record_verified', side_effect=AssertionError('label')), \
-                mock.patch.object(cpn, 'record_weak', side_effect=AssertionError('weak label')):
+        with mock.patch.object(cpn, '_label_pool', side_effect=AssertionError('dictation label')), \
+                mock.patch.object(cpn, 'append_rows', side_effect=AssertionError('dictation label')):
             self.edit_row(window, 1, '改過的第一句')
             self.edit_row(window, 2, window.panel.entries[2][1])     # unchanged text: no label
         self.assertEqual(self.store.load(record.id).cues[1].edited, '改過的第一句')
@@ -2939,9 +2938,8 @@ class Source(Case):
     def test_record_writes_the_store_only(self):
         record = self.transcript()
         source = self.source(record)
-        with mock.patch.object(cpn, 'record_edit', side_effect=AssertionError('no')), \
-                mock.patch.object(cpn, 'record_verified', side_effect=AssertionError('no')), \
-                mock.patch.object(cpn, 'record_weak', side_effect=AssertionError('no')):
+        with mock.patch.object(cpn, '_label_pool', side_effect=AssertionError('no')), \
+                mock.patch.object(cpn, 'append_rows', side_effect=AssertionError('no')):
             self.assertEqual(source.record('1', source.entries[1][1], '新字', False, False), 'edit')
             self.assertIsNone(source.record('1', '新字', '第1句 text1', True, True))
         self.assertIsNone(self.store.load(record.id).cues[1].edited)
