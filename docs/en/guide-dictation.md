@@ -196,7 +196,7 @@ Export them from Microsoft Bopomofo:
 Then choose the file in WhisperNib:
 
 1. Open the page "Dictionary", then "My words".
-2. Under "Also offer the words I taught Microsoft Bopomofo", click "Browse".
+2. At "Also offer the words I taught Microsoft Bopomofo", click "Browse".
 3. Choose the file that you exported.
 
 The line under the field says how many words can be offered.

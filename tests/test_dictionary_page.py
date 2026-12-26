@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import gc
 import io
+import itertools
 import json
 import math
 import threading
@@ -1652,8 +1653,64 @@ class ExportedWords(Case):
         block.field._picker = lambda *_: path
         block.field.browse_button.click()
 
-    def test_no_file_chosen(self):
+    def in_view(self, page, *widgets):
+        return [w.isVisibleTo(page) for w in widgets]
+
+    def test_no_file_chosen_is_one_line(self):
         page, block = self.block(chosen=False)
+        self.assertEqual(self.in_view(page, block.title, block.how, block.choose, block.field, block.line),
+                         [True, True, True, False, False])
+        APP.processEvents()
+        self.assertEqual(block.height(), block.choose.height(), 'the height of its button')
+        middles = [w.geometry().center().y() for w in (block.title, block.how, block.choose)]
+        self.assertLessEqual(max(middles) - min(middles), 1)
+        self.assertLess(block.title.x(), block.how.x())
+        self.assertLess(block.how.geometry().right(), block.choose.x())
+        self.assertGreaterEqual(block.choose.geometry().right(), block.width() - 1)
+        self.assertIn('>怎麼匯出</a>', block.how.text())
+        self.assertEqual(block.choose.text(), '瀏覽')
+        self.assertEqual(block.choose.accessibleName(), '候選字也用我教過微軟注音的詞：還沒有選檔案')
+        for widget in (block.how, block.choose):
+            self.assertEqual(widget.toolTip(), '在微軟注音的設定匯出一次，再選那個檔案。')
+        self.assertLess(self.table_top(page, 1), self.table_top(page, 0), 'control: the other form takes more')
+
+    def table_top(self, page, one_line):
+        with mock.patch.object(bopomofo_block, 'ONE_LINE', bool(one_line)):
+            page.bopomofo.look()
+            APP.processEvents()
+            return page.table.mapTo(page.area.widget(), QPoint()).y()
+
+    def test_the_form_changes_at_once_and_the_keyboard_stays_on_its_button(self):
+        self.put(self.LINE)
+        page, block = self.block(chosen=False)
+        window = page.window()
+        block.field._picker = lambda *_: self.file
+        block.choose.setFocus()
+        QTest.keyClick(block.choose, Qt.Key_Space)
+        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
+                         [False, False, True, True])
+        self.assertIs(window.focusWidget(), block.field.browse_button)
+        block.field.clear_button.setFocus()
+        QTest.keyClick(block.field.clear_button, Qt.Key_Space)
+        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
+                         [True, True, False, False])
+        self.assertIs(window.focusWidget(), block.choose)
+
+    def test_the_form_changes_and_a_keyboard_that_is_elsewhere_stays_there(self):
+        page, block = self.block(chosen=False)
+        page.search.field.setFocus()
+        for path in (self.file, None):
+            with ConfigManager.saved_change():
+                ConfigManager.set_config_value(path, *be.SETTING)
+            block.look()
+            self.assertIs(block.field.isVisibleTo(page), path is not None)
+            self.assertIs(page.window().focusWidget(), page.search.field)
+
+    @mock.patch.object(bopomofo_block, 'ONE_LINE', False)
+    def test_no_file_chosen_in_the_other_form(self):
+        page, block = self.block(chosen=False)
+        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
+                         [False, False, True, True])
         with mock.patch.object(be.os, 'stat', wraps=os.stat) as asked:
             block.look()
         self.assertNotIn(mock.call(self.file), asked.mock_calls)
@@ -1913,9 +1970,10 @@ class InTheWindow(Case):
                       mock.patch.object(be, 'offered_here', return_value=True)):     # the block of #439 too
             patch.start()
             self.addCleanup(patch.stop)
-        for language in ('en', 'zh_TW'):
+        for language, file in itertools.product(
+                ('en', 'zh_TW'), (None, '/no/such/folder/' + 'long-name-' * 12 + '.txt')):
             i18n.install(language, APP, TRANSLATIONS)
-            self.start({'misc': {'bopomofo_export': '/no/such/folder/' + 'long-name-' * 12 + '.txt'}})
+            self.start({'misc': {'bopomofo_export': file}})
             window, page = self.window()
             window.resize(1200, 700)
             APP.processEvents()

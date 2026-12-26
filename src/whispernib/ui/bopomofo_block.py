@@ -11,12 +11,13 @@ import os
 from urllib.parse import quote
 
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whispernib import bopomofo_export, config_models, i18n
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.ui import theme
 from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.path_field import FILE, PathField
 
 C = 'bopomofo_block'
@@ -41,6 +42,9 @@ STATES = {
 GUIDE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/'
 # the page under docs/ and its heading; the translation names the Chinese page
 GUIDE_PAGE = QT_TRANSLATE_NOOP('bopomofo_block', 'en/guide-dictation.md#words-from-microsoft-bopomofo')
+# While no file is chosen: True, one line (the title, the link and 「瀏覽」); False, the whole block. Most people on
+# Windows see it and never use this input method. The maintainer has not chosen yet (#439).
+ONE_LINE = True
 SOON_MS, LATER_MS = 100, 1000       # until the next question: at first, and when the disk is slow
 SOON = 10                           # so many quick ones
 
@@ -70,8 +74,11 @@ class FileField(PathField):
     """A path that has no default: an empty field says so with its placeholder."""
 
     def _refresh(self):
-        super()._refresh()
         empty = self.value() is None
+        if empty and self.window().focusWidget() is self.clear_button:
+            # `super` disables it, and Qt would send the keyboard on to whatever comes next
+            self.browse_button.setFocus(Qt.FocusReason.OtherFocusReason)
+        super()._refresh()
         if empty:
             self.display.setText('')
             self.display.field.setToolTip('')
@@ -82,9 +89,19 @@ def _documents():
     return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
 
 
+def _link_label(text=''):
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setProperty(ROLE, 'count')
+    label.setOpenExternalLinks(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                  | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+    return label
+
+
 class BopomofoBlock(QWidget):
     """`source`: the bopomofo_export.BopomofoWords. The page stores the choice: `chosen` carries the path, or None
-    for 「清除」, and `look` shows what is stored then."""
+    for 「清除」, and `look` shows what is stored then. With no file chosen it is one line (ONE_LINE)."""
     chosen = Signal(object)
 
     def __init__(self, source, parent=None):
@@ -102,22 +119,34 @@ class BopomofoBlock(QWidget):
         layout.setSpacing(theme.px(theme.LABELS_GAP_EM, max(1, self.fontInfo().pixelSize())))
         self.title = QLabel(self._title)
         self.title.setProperty(ROLE, 'field-label')
+        self.title.setWordWrap(True)        # beside the two others, in a narrow window
         self.title.setToolTip(tip)
         self.title.setCursor(Qt.CursorShape.WhatsThisCursor)
-        layout.addWidget(self.title, 0, Qt.AlignmentFlag.AlignLeft)
+        head = QHBoxLayout()
+        head.setSpacing(theme.px(theme.ACTION_GAP_EM, max(1, self.fontInfo().pixelSize())))
+        head.addWidget(self.title, 1)
+        # Only in the form of one line:
+        self.how = _link_label(f'<a href="{guide_url()}">{translate(C, HOW)}</a>')
+        self.how.setObjectName('dictionary_bopomofo_how')
+        head.addWidget(self.how)
+        self.choose = Button(translate('widgets', 'Browse'))
+        self.choose.setObjectName('dictionary_bopomofo_choose')
+        self.choose.setAccessibleName(translate(C, NAME).format(title=self._title, state=translate(C, NO_FILE)))
+        for widget in (self.how, self.choose):
+            widget.setToolTip(translate(C, NONE))
+            widget.setAccessibleDescription(translate(C, NONE))
+            widget.hide()
+        head.addWidget(self.choose)
+        layout.addLayout(head)
         self.field = FileField(mode=FILE, file_filter=translate(C, FILES), start_folder=_documents)
         self.field.setObjectName('dictionary_bopomofo_file')
         self.field.display.field.setAccessibleDescription(tip)
         self.field.changed.connect(self._changed)
+        self.choose.clicked.connect(self.field.browse)
         layout.addWidget(self.field)
-        self.line = QLabel()
+        self.line = _link_label()
         self.line.setObjectName('dictionary_bopomofo_line')
-        self.line.setTextFormat(Qt.TextFormat.RichText)
         self.line.setWordWrap(True)
-        self.line.setProperty(ROLE, 'count')
-        self.line.setOpenExternalLinks(True)
-        self.line.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
-                                          | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         layout.addWidget(self.line)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -158,6 +187,23 @@ class BopomofoBlock(QWidget):
             self._title if state.kind != 'none'
             else translate(C, NAME).format(title=self._title, state=translate(C, NO_FILE)))
         self.line.setText(line_of(state))
+        self._lay(ONE_LINE and self.field.value() is None)
+
+    def _lay(self, one_line):
+        """Take one of the two forms. The keyboard goes from a button to 「瀏覽」 of the other form."""
+        if self.field.isHidden() == one_line:
+            return
+        now, before = (self.how, self.choose), (self.field, self.line)
+        browse = self.choose
+        if not one_line:
+            now, before, browse = before, now, self.field.browse_button
+        for widget in now:
+            widget.show()
+        focus = self.window().focusWidget()
+        if focus is not None and self.isAncestorOf(focus):      # before its widget is hidden
+            browse.setFocus(Qt.FocusReason.OtherFocusReason)
+        for widget in before:
+            widget.hide()
 
     def _changed(self):
         if not self._showing:
