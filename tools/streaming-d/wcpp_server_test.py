@@ -538,7 +538,12 @@ class Suite:
         c = self.check
         with self.server('threads', self.a.adapter) as s:
             def threads():
-                return len(os.listdir(f'/proc/{s.proc.pid}/task'))
+                """The fewest in a moment: one that has just ended is still listed."""
+                counts = []
+                for _ in range(20):
+                    counts.append(len(os.listdir(f'/proc/{s.proc.pid}/task')))
+                    time.sleep(0.01)
+                return min(counts)
             c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
             seen = []
             for _ in range(8):

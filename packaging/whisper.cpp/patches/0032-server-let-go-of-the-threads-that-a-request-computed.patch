@@ -1,26 +1,28 @@
-From 5d08a16b249aee886562d645727afd00eb194e38 Mon Sep 17 00:00:00 2001
+From 24392c84e57886c3637244ab0bb5b238ba091476 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sat, 26 Dec 2026 06:59:43 +0800
-Subject: [PATCH 32/32] server : compute on one thread for each decoding state
+Subject: [PATCH 32/32] server : let go of the threads that a request computed
+ with
 
 httplib answers on cores - 1 threads, at least 8, and OpenMP keeps a team
 for each thread that has ever computed. So the process grew by
 (cores - 1)*(threads - 1) threads: with 80 cores and 16 threads from 81 to
 1266 in 79 requests, and ended when the system gave no more.
 
-compute_pool runs /inference and /load, first come, first served, on as many
-threads as there are states: one today. The feeds of the streaming preview
-have a pool of their own, because they run beside /inference. The httplib
-threads stay as many: a request that waits holds one, and /health has to be
-answered. A client that has left is noticed as before.
+compute_pool runs /inference and /load, first come, first served, as many at
+once as there are decoding states: one today. Each runs on a thread that ends
+with it, and its team with it. The feeds of the streaming preview have a pool
+of their own, because they run beside /inference. The httplib threads stay as
+many: a request that waits holds one, and /health has to be answered. A
+client that has left is noticed as before.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  examples/server/CMakeLists.txt  |  2 +-
- examples/server/compute-pool.h  | 75 +++++++++++++++++++++++++++++++++
+ examples/server/compute-pool.h  | 89 +++++++++++++++++++++++++++++++++
  examples/server/server.cpp      | 14 +++++-
- examples/server/stream-routes.h | 52 +++++++++++++----------
- 4 files changed, 118 insertions(+), 25 deletions(-)
+ examples/server/stream-routes.h | 52 +++++++++++--------
+ 4 files changed, 132 insertions(+), 25 deletions(-)
  create mode 100644 examples/server/compute-pool.h
 
 diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
@@ -38,25 +40,31 @@ index 2eec6ea..f84b5fa 100644
  
 diff --git a/examples/server/compute-pool.h b/examples/server/compute-pool.h
 new file mode 100644
-index 0000000..65a5831
+index 0000000..301ea15
 --- /dev/null
 +++ b/examples/server/compute-pool.h
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,89 @@
 +#pragma once
 +
-+// The threads that compute: one for each decoding state. The thread that calls run() waits for its work.
++// Runs the work of the requests, first come, first served: as many at once as there are decoding states. The
++// thread that calls run() waits for its work.
 +//
 +// httplib answers a request on any of its threads, one less than the machine has cores (at least 8). OpenMP
 +// keeps a team of threads for each thread that has ever computed, and never lets go of it. So with every
 +// request on another thread the process grew by (cores - 1)*(--threads - 1) threads (80 cores, 16 threads: from
 +// 81 to 1266), until the system gave no more and the server ended. Fewer httplib threads would be no way
 +// out: a request that waits for its turn holds one, and /health has to be answered meanwhile.
++//
++// So each work gets a thread that ends with it: OpenMP then ends the team too. One thread for all of them would
++// do as well, but its team stays on the cores where it once was, also when another program needs them by now
++// (measured: 9 % slower with half of the cores in use); new threads are put on idle ones.
 +
 +#include <condition_variable>
 +#include <deque>
 +#include <functional>
 +#include <future>
 +#include <mutex>
++#include <system_error>
 +#include <thread>
 +#include <vector>
 +
@@ -82,7 +90,7 @@ index 0000000..65a5831
 +        }
 +    }
 +
-+    // runs work() on the next free thread, first come, first served; throws what it throws
++    // returns when work() is done; throws what it throws
 +    void run(const std::function<void()> & work) {
 +        std::packaged_task<void()> task(work);
 +        std::future<void> done = task.get_future();
@@ -107,7 +115,15 @@ index 0000000..65a5831
 +                task = std::move(tasks.front());
 +                tasks.pop_front();
 +            }
-+            task();
++            std::thread thread;
++            try {
++                thread = std::thread(std::ref(task));
++            } catch (const std::system_error &) {
++                task(); // no more threads: here, then
++            }
++            if (thread.joinable()) {
++                thread.join();
++            }
 +        }
 +    }
 +
@@ -118,7 +134,7 @@ index 0000000..65a5831
 +    std::vector<std::thread> threads;
 +};
 diff --git a/examples/server/server.cpp b/examples/server/server.cpp
-index d3aae9a..0e577b2 100644
+index d3aae9a..f723a81 100644
 --- a/examples/server/server.cpp
 +++ b/examples/server/server.cpp
 @@ -2,6 +2,7 @@
@@ -133,7 +149,7 @@ index d3aae9a..0e577b2 100644
      </html>
      )";
  
-+    // all that computes for /inference and /load runs here, whichever thread took the request
++    // all that computes for /inference and /load goes through here, whichever thread took the request
 +    compute_pool compute(1); // whisper_context has one state
 +
      // store default params so we can reset after each inference request
