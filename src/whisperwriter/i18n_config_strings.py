@@ -97,7 +97,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:post_processing.exclamation_to_period', 'Exclamation to period'),
     QT_TRANSLATE_NOOP('config:post_processing.exclamation_to_period', 'Turn exclamation marks into periods, for models that add ones nobody said. Exclamation marks that were meant are changed too.\n• ！ becomes 。\n• A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits.\n• Other exclamation forms (﹗ ︕ ‼) are left alone.'),
     QT_TRANSLATE_NOOP('config:post_processing.cjk_latin_spacing', 'CJK–Latin spacing'),
-    QT_TRANSLATE_NOOP('config:post_processing.cjk_latin_spacing', 'Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to full-width punctuation (IP ， becomes IP，).'),
+    QT_TRANSLATE_NOOP('config:post_processing.cjk_latin_spacing', 'Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪, 10%以上 becomes 10% 以上, 看#420 becomes 看 #420), and remove spaces next to full-width punctuation (IP ， becomes IP，).'),
     QT_TRANSLATE_NOOP('config:post_processing.remove_capitalization', 'Remove capitalization'),
     QT_TRANSLATE_NOOP('config:post_processing.remove_capitalization', 'Write the whole text in lower case.'),
     QT_TRANSLATE_NOOP('config:post_processing.replacements', 'Replacements'),

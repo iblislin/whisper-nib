@@ -271,6 +271,7 @@ class TheSetIsClosed(Set):
         'build_char_ngram': ['check', '{out}', '{out}', '--text', '{in}'],
         'try_candidates': ['--recordings', '{folder}'],
         'sound_exchanges': ['--dictionary', '{out}', '--model', 'x={in}'],
+        'taught_row_measure': ['{in}', '--dictionary', '{out}', '--frequency', '--draw', 'dev'],
     }
 
     def test_every_program_refuses(self):

@@ -237,11 +237,13 @@ def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundle
 
 
 class FileTokenizer:
-    """Counts as the `tokenizer.json` it was made of. Read and counted in Python (#381): `tokenizers` holds
-    Python's lock while it reads such a file, and the window stood still for up to 0.16 s."""
+    """Counts as the `tokenizer.json` it was made of. Counted in Python (#381): `tokenizers` holds Python's lock
+    while it reads such a file, and the window stood still for up to 0.16 s. The program's own file is not read
+    at all, its table is searched; another one is read in Python."""
 
-    def __init__(self, vocabulary):
+    def __init__(self, vocabulary, with_table=False):
         self._vocabulary = vocabulary
+        self.with_table = with_table        # token_table.py: nothing was read into a dictionary
 
     def count(self, text):
         """The tokens of `text` as it is; special ones that are written out (`<|zh|>`) are text."""
@@ -260,8 +262,11 @@ def load_tokenizer(path):
 
 @functools.lru_cache(maxsize=4)
 def _load(path):
-    from whisperwriter import whispercpp_tokens
+    from whisperwriter import token_table, whispercpp_tokens
     try:
+        table = token_table.shipped()
+        if table is not None and table.is_of_tokenizer(path):
+            return FileTokenizer(whispercpp_tokens.Vocabulary(table, table.longest), with_table=True)
         return FileTokenizer(whispercpp_tokens.read_merges(path))
     except (OSError, TypeError, ValueError):        # none of Whisper's kind, or damaged: the package decides
         return _from_package(path)

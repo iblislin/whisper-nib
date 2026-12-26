@@ -344,6 +344,53 @@ class WhileItWorks(Late):
             self.assertEqual([name for name in os.listdir(self.dir) if wav in name], [])
             self.assertNotIn(wav, [row[0] for row in self.rows()])
 
+    def refuse(self, times):
+        """Windows, where another program has index.tsv open: it cannot be replaced, `times` times."""
+        real, self.refused = os.replace, 0
+
+        def replace(source, target):
+            if os.path.basename(target) == 'index.tsv' and self.refused < times:
+                self.refused += 1
+                raise PermissionError(13, 'Access is denied', target)
+            return real(source, target)
+        for target, name, value in ((os, 'replace', replace), (line_files, 'LOCKS', False)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_another_program_has_the_list_open_for_a_moment(self):
+        # #448: a virus scanner, for example. The recognition was done, and its text was lost
+        self.dictate('one ')
+        wav = self.dictate(None)
+        self.refuse(2)
+        self.assertEqual(self.transcribe(wav), (wav, DONE))
+        self.assertEqual([row[2] for row in self.rows()], ['one ', 'the text '])
+        self.assertEqual((self.refused, unfinished.signs(self.dir)), (2, []))
+
+    def test_and_when_it_stays_open_the_user_is_told(self):
+        self.dictate('one ')
+        wav = self.dictate(None)
+        self.refuse(10 ** 6)
+        with mock.patch.object(late_transcription.error_log, 'report') as report:
+            self.assertEqual(self.transcribe(wav), (wav, FAILED))
+        self.assertIsInstance(report.call_args.args[0], PermissionError)
+        self.assertEqual([row[2] for row in self.rows()], ['one '])
+        self.assertTrue(unfinished.has(self.dir, wav), 'the button is still there')
+        self.assertIn(wav, self.clips())
+        self.assertEqual([name for name in os.listdir(self.dir) if name.endswith(record_delete.TMP_SUFFIX)], [])
+
+    def test_nobody_waits_long_for_the_lock_meanwhile(self):
+        # The labels' writer takes WRITE_LOCK, and a deletion waits for that one on the GUI thread, 5 s at most.
+        # A segment's text goes into two files, one after the other.
+        self.assertLess(2 * sum(record_delete.REPLACE_WAITS_S), 1)
+        # a deletion holds it for many files, so it does not wait at all: the next start finishes it
+        wav = self.dictate('one ')
+        self.refuse(10 ** 6)
+        with mock.patch.object(record_delete.time, 'sleep') as sleep, self.assertRaises(PermissionError):
+            record_delete.delete_record(self.dir, wav)
+        sleep.assert_not_called()
+        self.assertEqual(self.refused, 1)
+
     def test_the_engine_fails(self):
         wav, self.said = self.dictate(None, segment(2)), RuntimeError('out of memory')
         with open(unfinished.path(self.dir, wav), 'w', encoding='utf-8') as f:

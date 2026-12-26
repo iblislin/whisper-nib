@@ -55,7 +55,7 @@ from whisperwriter.ui.widgets.left_click_menu import left_click_only
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.tab_menu import TabMenu
 from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.widgets.toggle import Toggle, toggle_ink_margins
+from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle, toggle_ink_margins
 from whisperwriter.ui.widgets.usage_bar import UsageBar
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.utils import (
@@ -486,9 +486,9 @@ class DictionaryPage(QWidget):
         field = config_models.Misc.model_fields[input_method_words.SETTING[1]]
         context = 'config:' + '.'.join(input_method_words.SETTING)
         tip = translate(context, field.description)
-        self.taught_block = QWidget()
+        self.taught_block = InkRoom()
         self.taught_block.setObjectName('dictionary_taught')
-        block = QVBoxLayout(self.taught_block)
+        block = InkColumn(self.taught_block)        # (the line under the switch wraps)
         block.setContentsMargins(0, 0, 0, 0)
         block.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
         self.taught = Toggle(translate(context, field.title))

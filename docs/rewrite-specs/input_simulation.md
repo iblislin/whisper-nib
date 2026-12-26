@@ -269,7 +269,12 @@ correction window notes the window it is opened over through it as well.
 
 ### 5.2a The windows of the entries (#289, #296)
 
-- `window_of_this_take()`: `EntryWindow(target_window_id, window_identity(target_window_id))`.
+- `window_of_this_take()`: `EntryWindow(target_window_id, <the identity noted with it>)`.
+- `target_window_id` is a `TargetWindow` (#448): the number, a `str`, with the `window_identity()` that the
+  window had when the recording began. It goes on with the text (`TakeText.target`, `SessionBuffer.target`).
+  `number_was_given_away(window)`: the identity is another one now. `False` when either cannot be read.
+  Then `window_exists()` is `False`. `typewrite` asks after step 1b, and again right before the paste key, or
+  the first typed one: the text goes to the clipboard and `TargetWindowGone` is raised.
 - `window_identity(window)`: `(process, class)`, or `None` when there is no such window or nobody can tell;
   never raises. X11: the process the server knows for the client (XRes), and `WM_CLASS`; Windows:
   `GetWindowThreadProcessId` and the class name. Left open: the same process makes a new window of the same
@@ -310,7 +315,11 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 3. Dispatch on `input_method`:
    - `clipboard` → §6; its `PasteResult` is returned as is.
    - `pynput` → for each character: press it, release it, then sleep the delay (also after the last
-     character).
+     character). Every 0.25 s it asks `blocked_reason()` (§4.7a) again and, where step 2a did, which window
+     is in front. A reason, or another window: nothing more is typed, the whole text goes to the clipboard,
+     and `PasteNotSent('typing-stopped')` is raised, because a part is there; before the first character the
+     reason itself (`'another-window'` for the window). `TargetWindowGone` when the target is closed. No
+     answer about the window changes nothing.
    - `ydotool` → `run_command(['ydotool', 'type', '--key-delay', D, '--', text])` where `D` is `str(delay * 1000)` — the millisecond value formatted from a float, so a
      delay of `0.005` gives `'5.0'`. `False` (#300): the text goes to the clipboard and
      `PasteNotSent('not-typed')` is raised; part of it may have been typed.
@@ -636,6 +645,13 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     not taken back by Windows: nothing is put back, the text stays, and `ClipboardNotKept` (code
     `clipboard-not-kept`) is reported, not raised: the paste itself was good. The toast is a warning and
     the label says nothing.
+  - Out of Windows' clipboard history (Win+V) and its cloud clipboard (#420): beside everything that this route
+    puts there (the offer, a text that stays, the old content that goes back) stand
+    `CanIncludeInClipboardHistory` and `CanUploadToCloudClipboard`, each a DWORD of 0, as real data in the same
+    opening of the clipboard. The old content is in the history already, since the user copied it, so its own
+    two marks are not kept but written again as 0. An empty clipboard stays empty. When Windows does not take
+    the marks, the paste goes on. What the user copies with a button of ours has no marks. Other clipboard
+    managers get the text as before.
   - An owner that does not hand over a format: 0.5 s after the paste asked for the clipboard, the reading
     is given up from inside the call that waits (`interrupt`, a sent message), the content counts as not
     kept, and the paste goes on. Only an owner whose thread answers nothing at all still costs the paste

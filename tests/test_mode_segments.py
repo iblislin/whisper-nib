@@ -162,7 +162,8 @@ class Declarations(unittest.TestCase):
     def test_server_and_vad_paths_are_hidden_from_the_window_by_metadata(self):
         hidden = ['.'.join(k) for k in config_models.setting_paths()
                   if config_models.field_meta(k).get('hidden')]
-        self.assertEqual(hidden, [SERVER, VAD_PATH])
+        # the third has its switch on the page 「詞庫」 (#439)
+        self.assertEqual(hidden, [SERVER, VAD_PATH, 'misc.input_method_words'])
         self.assertIsNone(sw.widget_kind({'type': 'str', 'path': 'file', 'hidden': True}))
         for path in hidden:     # export rules unchanged
             self.assertEqual(config_models.field_meta(path.split('.'))['portability'],

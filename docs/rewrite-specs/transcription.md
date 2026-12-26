@@ -229,8 +229,12 @@ ASCII parentheses are not touched.
 
 `cjk_latin_spacing(text)` — in this order:
 
-1. insert one space between a Han character and an immediately following ASCII letter or digit;
-2. insert one space between an ASCII letter or digit and an immediately following Han character;
+1. insert one space between a Han character and an immediately following ASCII letter or digit, or `#`
+   that an ASCII digit directly follows (the `#` since 2026-12-27, #319, the maintainer: `看 #420`;
+   a colour like `#1a2b3c` is treated the same);
+2. insert one space between an ASCII letter or digit, or a `%` that directly follows an ASCII digit, and
+   an immediately following Han character (the `%` since 2026-12-27, #319: the maintainer writes a
+   percentage as in English, `100% 同意`, `10% 以上`);
 3. remove all spaces (U+0020 only) immediately before a full-width mark;
 4. remove all spaces immediately after a full-width mark.
 
@@ -241,8 +245,9 @@ U+3014–U+301F, U+3030, U+303D, the full-width forms of ASCII punctuation U+FF0
 U+FF3B–U+FF40 and U+FF5B–U+FF60 (`，；：？！（）＋～／％` and the like; full-width digits and letters are
 not punctuation) and `…` (U+2026); the original set `，。、；：？！（）「」『』【】〈〉《》…` is inside it.
 Existing spaces between Han and Latin are left as they are; underscore is not Latin here. Digits
-count as Latin (`第3輪` is `第 3 輪`); no space is ever added next to any punctuation mark, ASCII
-included (`10%以上`, `中文,abc` stay).
+count as Latin (`第3輪` is `第 3 輪`); no space is added next to any other punctuation mark, ASCII
+included (`中文,abc`, `用%表示`, `看#標題`, `看##420` stay). The full-width `％` is a full-width mark and gets none (`10％以上`);
+`numerals_to_digits` writes the ASCII `%`. A second run changes nothing.
 
 `fullwidth_comma(text)` (new 2026-12-10, setting `post_processing.fullwidth_comma`, default on) —
 every ASCII `,` whose nearest non-whitespace neighbour before it (in the text converted so far) or
@@ -284,6 +289,36 @@ does that later.
    (`六三七` → `637`, `二〇二六年` → `2026年`), except counting up by one (`一二三`, `四五六`).
 8. `百分之` X becomes X% (`百分之五` → `5%`, `百分之百` → `100%`, `百分之三點五` → `3.5%`), unless X is
    an approximation or a range.
+9. (#319; digits are the rule, Chinese numerals the exception) A number of 10 or more that stands
+   alone (no rule above changes or holds it, no measure word after it) becomes digits, round or not
+   and also said the short way (`二十九` → `29`, `兩百` → `200`, `一百八` → `180`, `兩千三百萬` →
+   `2300萬`). It stays when it is `十` alone, a short form behind `版本`, has `億` with a rest, is followed
+   by `世` (not `世紀`) or by `姨 郎 哥 叔 爺 娘 嬸 姑 妹 莊 庄 路 街`, stands after `初 《 〈 正月 臘月`, or
+   is part of a word of `numerals.STANDING_WORDS` (idioms, titles and names). In the middle of a
+   clause it also needs a counter after it (`席`, `世紀`, `分` ...) or a naming word before it (`附件`,
+   `房號是` ...; `numerals._says_what`). And where another number of its clause stays in Chinese, it
+   stays too (`十五加五`). Behind `ticket issue PR MR 井字號 編號 號碼` the last two do not apply.
+   `井字號` with a number right behind it becomes `#` and the number (`井字號四百二` → `#420`, `井字號五`
+   → `#5`), not before `下 次 個`; without a number the word stays (`井字號一定要加`, `井字號兩邊`).
+   Rule 4 also writes an ordinal of 100 or more in digits (`第兩百九十一張` → `第291張`), when a measure
+   word, a counter, a mark or the end follows it (`第一百貨公司`, `第一千萬不要` stay), and
+   `五十步笑百步` is a fixed word of rule 1.
+   - **Where the number ends.** The run is greedy, so it can hold the first character of the next word
+     (`兩百一起買`, `附件三千萬不要`). Rule 9 changes a number only when what follows shows that it ends
+     there: a mark, a space, a Latin letter, the end, a counter, or a character of the closed list
+     `numerals._AFTER_A_NUMBER` (a shorter one behind `一`). A noun may also follow a number of `萬` or
+     `億` (`五百萬選民`), unless `萬` and that character make a word (`萬能`). A number with `萬` behind a
+     name that carries a number stays (`方案一百萬預算`), and so does one end of a range (`一分到一百分`)
+     and the number of a heading (`十一、`).
+   - The rules above follow the same idea with a list of words (`numerals._WORDS_FROM_A_DIGIT`):
+     `分機六三七一直`, `百分之五十一定`, `下午三點二十一起` keep the numeral. A short form before a measure
+     word is two numbers and stays (`十萬一個月`, `一百三個`; `台幣` may follow it).
+   - In doubt the number stays. The value never changes (`tests/test_numerals.py`, `TheValueNeverChanges`).
+
+A version with dots (`版本三點二` → `版本3.2`, `零點四點十二` → `0.4.12`) becomes digits when `版`, `版本`,
+`rc`, `r` or `v` stands directly before it (`r`, `v`, `rc` not after a Latin letter) or `版` or `rc`
+after it, and when what follows shows that it ends, as in rule 9 (`新版一點一滴` stays). Beside `版` or
+`版本`, two parts that can be read as a time stay (`正式版九點三十上線`); `版本三點十二` becomes `版本3.12`.
 
 Each call that changes something logs one line, `numerals to digits: '五' -> '5' (rule 2), ...`.
 The step is linear in the text (the gateway runs it on a stranger's text).
@@ -344,7 +379,7 @@ and the rest in grey. A character shown as settled stays, always.
 | numerals to digits | yes | yes | a numeral until 8 characters or a clause mark follow it (三天 / 三天到五天) |
 | replacements | yes | yes | an end that is the beginning of a rule's left side, wherever the engine's border cuts it |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end |
-| CJK-Latin spacing | yes | yes | nothing: a space comes in front of the next character |
+| CJK-Latin spacing | yes | yes | a `#` behind a Han character, until it is known whether a digit follows (`看 #4`); else nothing: a space comes in front of the next character |
 | remove the trailing period | no | yes | the `.` at the end, left out while it is the last character |
 | add a trailing space | no | no | not shown: the box collapses spaces |
 | lower case | yes | yes | nothing |

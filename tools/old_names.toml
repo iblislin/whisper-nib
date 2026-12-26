@@ -1,0 +1,301 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# The old name of the program, and where it stays when the package src/whisperwriter becomes src/whispernib (#377).
+# Read by tools/rename_package.py (what it must not touch) and tests/test_old_names.py (what must not change, and
+# that the name of the old package does not come back). tools/module_names.py describes the rules.
+
+# THE SWITCH. false: the package is still src/whisperwriter. tools/rename_package.py writes true, and from then on
+# tests/test_old_names.py fails for every "whisperwriter" that is not listed here. The test compares the switch with
+# the folders that are there, so it cannot be forgotten.
+renamed = false
+
+# [[stays]]: `match` is a regular expression that holds the old name and what is around it on ONE line. An
+# occurrence inside a match stays. `pins` are lines of files, word for word, that installations depend on: the test
+# fails when one is gone. {package} is the package's folder under src/. Spellings other than "whisperwriter" need
+# no `match`, because the script never looks at them.
+
+[[stays]]
+name = "the user's folders %APPDATA%\\WhisperWriter, %LOCALAPPDATA%\\WhisperWriter and ~/.config/WhisperWriter"
+why = "the settings, recordings and models of everybody who installed a version before 0.2.2"
+pins = [
+    ["src/{package}/app_paths.py", "APP_DIR_NAME = 'WhisperWriter'"],
+    ["packaging/windows/WhisperWriter.wxs", 'Path="[LocalAppDataFolder]WhisperWriter\models"'],
+    ["packaging/windows/WhisperWriter.wxs", 'Path="[LocalAppDataFolder]WhisperWriter\updates"'],
+    ["packaging/windows/WhisperWriter.wxs", 'Value="[LocalAppDataFolder]WhisperWriter\models\"'],
+]
+
+[[stays]]
+name = "~/.config/whisperwriter: the profile that is chosen and the user's own profiles"
+why = "files of the user, read by the launcher, bin/whisper-profile and the program"
+match = ['\.config\}?/whisperwriter\b', '\bwhisperwriter/profiles?\b(?!\.py)', '''['"]whisperwriter['"], (PROFILES_DIR_NAME|['"]profiles?['"])''']
+pins = [
+    ["src/{package}/app_paths.py", "return os.path.join(base, 'whisperwriter', PROFILES_DIR_NAME)"],
+    ["bin/whispernib", 'PROFILE_FILE="$HOME/.config/whisperwriter/profile"'],
+    ["bin/whisper-profile", 'PROFILE_FILE="$HOME/.config/whisperwriter/profile"'],
+    ["bin/whisper-profile", 'EXTERNAL="${XDG_CONFIG_HOME:-$HOME/.config}/whisperwriter/profiles"'],
+]
+
+[[stays]]
+name = "~/.local/share/whisperwriter/dictation-stats.tsv"
+why = "the user's counts of past days"
+match = ['\.local/share/whisperwriter\b', '''['"]whisperwriter['"], ['"]dictation-stats\.tsv['"]''']
+pins = [
+    ["src/{package}/daily_stats.py", "'~/.local/share/whisperwriter/dictation-stats.tsv')"],
+    ["tools/dictation_stats.py", "'~/.local/share/whisperwriter/dictation-stats.tsv')"],
+]
+
+[[stays]]
+name = "whisperwriter.log"
+why = "the log of the installed program: guides, reports of users and the Windows checks name it"
+match = ['\bwhisperwriter\\?\.log\b']
+pins = [["src/{package}/app_paths.py", "LOG_FILE = 'whisperwriter.log'"]]
+
+[[stays]]
+name = "the socket, the lock, the pipe and the mutex (whisperwriter-...), and other names with a hyphen"
+why = """an old version that is running and a new one must find each other, or two of them run at the same time. \
+A name with a hyphen cannot be a package, so all of them stay: the old install folder in lower case, the name of \
+the exported settings file, the project's name in pyproject.toml"""
+match = ['whisperwriter-']
+pins = [
+    ["src/{package}/correction_ipc.py", "APP_DIR = os.path.join('.config', 'WhisperWriter')"],
+    ["src/{package}/correction_ipc.py", "hashlib.sha256(b'whisperwriter-host\\0' + (host_id or '').encode())"],
+    ["src/{package}/correction_ipc.py", "base = os.path.join(home, APP_DIR, f'whisperwriter-{uid}-{tag}')"],
+    ["src/{package}/correction_ipc.py", "sock = os.path.join(run, f'whisperwriter-{uid}-{tag}.sock')"],
+    ["src/{package}/correction_ipc.py", "return f'whisperwriter-{windows_user()}'.replace('\\\\', '_')"],
+    ["src/{package}/correction_ipc.py", "return f'whisperwriter-{user}'"],
+    ["packaging/linux/AppRun", '''name="whisperwriter-$uid-$(printf 'whisperwriter-host\0%s' "$host"'''],
+    ["packaging/linux/AppRun", 'socket="${WHISPERWRITER_IPC_NAME:-$home/.config/WhisperWriter/$name}"'],
+]
+
+[[stays]]
+name = "bin/whisperwriter"
+why = "a link to bin/whispernib, for links, scripts and window managers that start it"
+match = ['\bbin/whisperwriter\b', '''['"]bin['"], ['"]whisperwriter['"]''']
+links = [["bin/whisperwriter", "whispernib"]]
+
+[[stays]]
+name = "python -m whisperwriter"
+why = "a service file or script that somebody wrote; and a program of the old version that restarts itself after `git pull`"
+match = ['`python -m whisperwriter` still']
+alias = "src/whisperwriter.py"
+
+[[stays]]
+name = "whisperwriter.service and the tag whisperwriter[pid]"
+why = "the journal has the lines of the old unit under these names, and the move to the new unit looks for them"
+match = ['\bwhisperwriter\\?\.service\b', '\bwhisperwriter\[', 'whisperwriter in older lines', '\bwhisperwriter service\b']
+pins = [["bin/whisper-review-web", "JOURNAL_UNITS = ('whispernib.service', 'whisperwriter.service')"]]
+
+[[stays]]
+name = "the names that an install folder has had"
+why = "a path in the settings that points into one of them is repaired"
+match = ['''['"]whispernib['"], ['"]whisperwriter['"], ['"]whisperwriter zh-tw['"]''']
+pins = [["src/{package}/shipped_files.py", "INSTALL_FOLDER_NAMES = ('whispernib', 'whisperwriter', 'whisperwriter zh-tw', 'whisperwriter-zhtw')"]]
+
+[[stays]]
+name = "packaging/windows/whisperwriter.spec"
+why = "the name of a build file, not of the package (the program it builds is WhisperNib.exe); beside it is WhisperWriter.wxs"
+match = ['\bwhisperwriter\\?\.spec\b', '\bwhisperwriter_spec\b']
+paths = ["packaging/windows/whisperwriter.spec"]
+
+[[stays]]
+name = "WhisperWriter-zhTW\\WhisperWriter.exe, its shortcut, its registry key and the name of the old MSI"
+why = "shortcuts to the old program open the new one, the MSI finds the old installation, and old updaters find the file"
+pins = [
+    ["packaging/windows/WhisperWriter.wxs", 'Path="[LocalAppDataFolder]Programs\WhisperWriter-zhTW"'],
+    ["packaging/windows/WhisperWriter.wxs", '<Directory Id="LEGACYINSTALLFOLDER" Name="WhisperWriter-zhTW" />'],
+    ["packaging/windows/WhisperWriter.wxs", '<File Id="LegacyPathShimExe" Name="WhisperWriter.exe"'],
+    ["packaging/windows/ci.py", "LEGACY_INSTALL_DIR_NAME = 'WhisperWriter-zhTW'"],
+    ["packaging/windows/ci.py", "LEGACY_EXE = 'WhisperWriter.exe'"],
+    ["packaging/windows/ci.py", "LEGACY_SHORTCUT_NAME = 'WhisperWriter zh-TW.lnk'"],
+    ["packaging/windows/ci.py", "LEGACY_REG_KEY = r'Software\\WhisperWriter-zhTW'"],
+    ["packaging/windows/ci.py", "return f'WhisperWriter-zhTW-{version}-{variant}.msi'"],
+    ["src/{package}/legacy_install.py", "LEGACY_INSTALL_DIR_NAME = 'WhisperWriter-zhTW'"],
+    ["src/{package}/legacy_install.py", "LEGACY_EXE_NAME = 'WhisperWriter.exe'"],
+    ["src/{package}/updater.py", "return f'WhisperWriter-zhTW-{version}-{variant}.msi'"],
+]
+
+[[stays]]
+name = "the environment variables WHISPERWRITER_*"
+why = "service files, scripts and other programs of users set them"
+pins = [
+    ["bin/whispernib", "WHISPERWRITER_PROFILE"],
+    ["bin/whisper-correct", "WHISPERWRITER_PYTHON"],
+    ["src/{package}/utils.py", "'WHISPERWRITER_PROFILE'"],
+    ["src/{package}/app_paths.py", "'WHISPERWRITER_PROFILES_DIR'"],
+    ["src/{package}/correction_ipc.py", "'WHISPERWRITER_IPC_NAME'"],
+    ["src/{package}/debug_trace.py", "'WHISPERWRITER_DEBUG_TRACE'"],
+]
+
+[[stays]]
+name = "the origin of the program: a fork of whisper-writer"
+why = "credit to its author"
+pins = [["NOTICE", "whisper-writer"], ["LICENSING.md", "savbell/whisper-writer"]]
+
+[[stays]]
+name = "the skill that trains a personal model reads the source of an older release too"
+why = "`--src` may be the source of a release before the rename"
+match = ['''\('whispernib', 'whisperwriter'\)''']
+pins = [["tools/gpu-train/skill/whisper-personal-training/scripts/compare_models.py", "PACKAGES = ('whispernib', 'whisperwriter')"]]
+
+# Whole files that keep every word.
+[[untouched]]
+path = "CHANGELOG.md"
+why = "history: what a version was when it came out"
+
+[[untouched]]
+path = "docs/project-rename-design.md"
+why = "history: how the program got its name, with commands that read old commits"
+
+[[untouched]]
+path = "tests/fixtures/msi-0.2.3-app-files.tsv"
+why = "the files of the MSI of 0.2.3"
+
+[[untouched]]
+path = "tools/migrate-linux-names.sh"
+why = "moves an installation from the old launcher and unit to the new ones"
+
+[[untouched]]
+path = "tests/test_migrate_linux_names.py"
+why = "the test of it"
+
+[[untouched]]
+path = "tools/old_names.toml"
+why = "this list"
+
+[[untouched]]
+path = "tools/module_names.py"
+why = "holds both names"
+
+[[untouched]]
+path = "tools/rename_package.py"
+why = "holds both names"
+
+[[untouched]]
+path = "tests/test_old_names.py"
+why = "holds both names"
+
+[[untouched]]
+path = "tests/test_module_names.py"
+why = "holds both names"
+
+[[untouched]]
+path = "tests/test_rename_package.py"
+why = "holds both names"
+
+[[untouched]]
+path = "src/whisperwriter.py"
+why = "`python -m whisperwriter`"
+
+# Names that tools/module_names.py finds and that are right as they are: they lead nowhere on purpose. An entry that
+# is found no more fails tests/test_module_names.py. `path` and `name` may hold * and ?.
+[[leads_nowhere]]
+path = "src/whisperwriter/app_logging.py"
+name = "{package}.audio"
+why = "a logger, not a module"
+
+[[leads_nowhere]]
+path = "src/whisperwriter/audio_stats.py"
+name = "{package}.audio"
+why = "the same logger"
+
+[[leads_nowhere]]
+path = "tests/test_app_logging.py"
+name = "{package}.audio"
+why = "the same logger"
+
+[[leads_nowhere]]
+path = "tests/test_app_logging.py"
+name = "{package}.ui.x"
+why = "x stands for any name"
+
+[[leads_nowhere]]
+path = "tests/test_app_logging.py"
+name = "{package}/ui/x.py"
+why = "x stands for any name"
+
+[[leads_nowhere]]
+path = "tests/test_theme_coverage.py"
+name = "{package}.x"
+why = "a class made up by the test"
+
+[[leads_nowhere]]
+path = "*"
+name = "tests.test_x"
+why = "x stands for any name"
+
+[[leads_nowhere]]
+path = "*"
+name = "tests/test_x.py"
+why = "x stands for any name"
+
+[[leads_nowhere]]
+path = "tests/test_coverage_report.py"
+name = "src/{package}/numerals"
+why = "the start of a regular expression: numerals\\.py"
+
+[[leads_nowhere]]
+path = "tests/test_coverage_report.py"
+name = "{package}/gone.py"
+why = "a file that is gone, made up by the test"
+
+[[leads_nowhere]]
+path = "tests/test_coverage_report.py"
+name = "src/{package}/gone.py"
+why = "a file that is gone, made up by the test"
+
+[[leads_nowhere]]
+path = "tests/test_fomantic_theme.py"
+name = "{package}.semantic?qt"
+why = "the test holds that it is gone, and written with its _ anywhere else (hence the ?)"
+
+[[leads_nowhere]]
+path = "tests/test_windows_ci.py"
+name = "{package}.ui.base_window"
+why = "the test holds that it is gone"
+
+[[leads_nowhere]]
+path = "tests/test_windows_ci.py"
+name = "{package}.ui.main_window"
+why = "the test holds that it is gone"
+
+[[leads_nowhere]]
+path = ".claude/rules/repaint-cost.md"
+name = "src/{package}/ct2_controller.py"
+why = "removed in #272: that line of the rule can go"
+
+[[leads_nowhere]]
+path = "tools/gpu-train/verify_labels_r5t.py"
+name = "train_lora_r31"
+why = "a file beside it on the training machine, never in this repository"
+
+[[leads_nowhere]]
+path = "tools/streaming-c/onnx/export.py"
+name = "onnx.external_data_helper._get_all_tensors"
+why = "the library onnx; the folder tools/streaming-c/onnx has the same name"
+
+[[leads_nowhere]]
+path = "tools/streaming-c/onnx/export.py"
+name = "onnx.external_data_helper.uses_external_data"
+why = "the library onnx; the folder tools/streaming-c/onnx has the same name"
+
+# Sentences that are about the name itself: another word would make them wrong. `old` is one line, without its end.
+[[sentence]]
+path = "src/{package}/__init__.py"
+old = "WhisperNib (formerly WhisperWriter zh-TW): the application package (#18). The package keeps its"
+new = "WhisperNib (formerly WhisperWriter zh-TW): the application package (#18). It was called"
+
+[[sentence]]
+path = "src/{package}/__init__.py"
+old = "import name `whisperwriter` (docs/project-rename-design.md, A21)."
+new = "`whisperwriter` until 0.4.x (#377); what keeps the old name is listed in tools/old_names.toml."
+
+[[sentence]]
+path = "docs/guide-rename.md"
+old = "- 程式套件 `whisperwriter`。"
+new = "- 指令 `bin/whisperwriter`。"
+
+[[sentence]]
+path = "docs/en/guide-install.md"
+old = "- Internal names did not change: `whisperwriter`, the configuration keys, and `WHISPERWRITER_*`."
+new = "- Internal names did not change: the command `bin/whisperwriter`, the configuration keys, and `WHISPERWRITER_*`."

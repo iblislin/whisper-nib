@@ -148,6 +148,9 @@ class HandTimer:
     def isActive(self):  # noqa: N802
         return self.left is not None
 
+    def remainingTime(self):  # noqa: N802
+        return -1 if self.left is None else int(self.left)
+
     def move(self, ms):
         if self.left is None:
             return
@@ -209,7 +212,7 @@ def tell(status):
 
 
 def notice():
-    label.show_notice('文字', '#21BA45', hide_ms=6000)      # (now, or when the take is over, #433)
+    label.show_notice('文字', '#21BA45', hide_ms=6000)      # (during a take beside the label, #434)
 
 
 def note_the_notice():

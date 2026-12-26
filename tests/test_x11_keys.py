@@ -381,7 +381,7 @@ class TypingAtTheEnd(unittest.TestCase):
         simulator = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
         simulator.keyboard, simulator.dotool_process, simulator._replacer = Keyboard(), None, None
         simulator._route = mock.Mock()
-        typing = threading.Thread(target=simulator._type_with_pynput, args=('abc', 0.001), daemon=True)
+        typing = threading.Thread(target=simulator._type_with_pynput, args=('abc', 0.001, None), daemon=True)
         typing.start()
         self.assertTrue(is_down.wait(10))
         threading.Timer(0.1, go_on.set).start()

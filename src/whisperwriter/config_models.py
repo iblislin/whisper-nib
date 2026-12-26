@@ -137,7 +137,7 @@ def ui(**meta):
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
-                     下載／取消／使用, whose 「使用」 fills this path setting like a browse
+                     下載／取消／使用, whose 「使用」 (the `check` button) fills this path setting like a browse
                      does -- nothing is stored before 套用; 'api_account' (#48,
                      ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
                      the API key)
@@ -1516,8 +1516,9 @@ class PostProcessing(Section):
             section=TEXT_ADJUSTMENTS, applies_when=[HAN_LANGUAGES]),
         description=(
             'Put one space between Chinese or Japanese characters and Latin letters or digits '
-            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to '
-            'full-width punctuation (IP ， becomes IP，).'))
+            '(固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪, 10%以上 becomes 10% 以上, '
+            '看#420 becomes 看 #420), and remove spaces next to full-width punctuation '
+            '(IP ， becomes IP，).'))
     remove_capitalization: bool = Field(
         False, title='Remove capitalization',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),

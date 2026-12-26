@@ -21,7 +21,7 @@ Which step makes it wait, and for what:
 | numerals to digits | yes | yes | a numeral until NUMERAL_REACH characters or a mark follow it: its measure word or its range may follow |
 | replacements | yes | yes | an end that is the beginning of a rule's left side |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end: the next mark, or a removed word, may change them |
-| CJK-Latin spacing | yes | yes | nothing: a space is added in front of the next character |
+| CJK-Latin spacing | yes | yes | a # behind a Han character: a digit after it puts a space before it (#319); else nothing: a space is added in front of the next character |
 | remove the trailing period | no | yes | the period at the end, which is a mark: it is left out while it is the last character |
 | add a trailing space | no | no | nobody sees it; the box collapses spaces |
 | lower case | yes | yes | nothing |
@@ -176,6 +176,16 @@ class PreviewText:
                 if end - run.end() < NUMERAL_REACH and not _CLAUSE_MARK.search(window, run.end()):
                     ends.append(run.start())
                     break
+            # 井字號 and its number become '#420' (#319): the word waits for what follows it
+            sign = numerals.SIGN_AT_THE_END.search(window, max(0, min(ends) - 12), min(ends))
+            if sign:
+                ends.append(sign.start())
+        if self._options.get('cjk_latin_spacing'):
+            # 看# becomes 看 #4 when a digit comes (#319)
+            at = min(ends)
+            sign = postprocess.HAN_AND_SIGN_AT_THE_END.search(window, max(0, at - 1), at)
+            if sign:
+                ends.append(sign.start())
         return min(ends)
 
     def _opening(self, text):

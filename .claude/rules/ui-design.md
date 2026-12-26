@@ -118,6 +118,19 @@ extend this section rather than styling a page by hand.
   「固定替換」, the x on a chip) is grey at rest and red under the mouse and where the keyboard is. A
   button that clears (「清除紀錄」) destroys too and is red from the start. There is no exception
   (maintainer, 2026-12-25).
+  **A button with an icon AND a text is a labeled icon button** (maintainer, 2026-12-26, #450): the
+  icon stands in a square of its own at the edge, a little darker than the button, as in Fomantic's
+  `ui labeled icon button` (https://fomantic-ui.com/elements/button.html#labeled-icon). In the program
+  `Button(text, icon=..., labeled=True)`, which fomantic-qt draws; on the server's pages the class
+  `ui labeled icon button`. Never the icon and the text together in the middle on one colour. It is an
+  ACCEPTANCE CRITERION of every change that adds or touches such a button: its picture shows the
+  darker square, in Chinese and in English, and the row still fits the smallest window width (such a
+  button is about 20 px wider). A button with only an icon stays `ui icon button`. An exception needs
+  its reason in writing, here or beside the button. The buttons from before this rule are changed
+  together in #450, which also brings the test.
+  **Look for Fomantic's own form first.** The library had this one for months and no place of the
+  program asked for it. Before a control is put together by hand, or the plain form is taken, look
+  whether Fomantic-UI has a form for exactly this and whether fomantic-qt has it already.
   **No ellipsis in a button's text** (maintainer, 2026-12-21, #237) unless a stated reason: the
   button is 「匯出」 / "Export", never 「匯出…」 / "Export…", in both languages, even when it opens a
   dialog. It says what it does; trailing dots are for a status or progress line (「正在載入模型…」)
@@ -209,6 +222,10 @@ extend this section rather than styling a page by hand.
      frames must not make a slow computer slower. When it cannot keep the pace, frames are left out and
      the movement still ends in time;
   4. with less motion asked for by the system it does not move at all.
+
+  Point 4 holds for OUR animations. What comes from fomantic-qt does what Fomantic does, with no code of
+  ours against it: the update page's indeterminate `Progress` moves whatever the setting says
+  (fomantic-qt #90).
 
   **Fewer frames on purpose** are allowed only for a soft change without a moving edge (the sheen on a bar),
   as a whole divisor of the same pace, with the reason beside the number, and for that effect alone: the
@@ -450,7 +467,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Hidden** stays for two cases only: a setting of another platform (`platforms`, unchanged),
   and a setting the user should not have to see at all (`ui(hidden=True)`:
   `whispercpp.server_path` and `whispercpp.vad_model_path`, the bundled files, user
-  2026-12-08), which is still loaded, saved, exported and imported by its portability; the
+  2026-12-08; `misc.input_method_words`, whose switch stands on 「詞庫」, #439), which is still
+  loaded, saved, exported and imported by its portability; the
   Diagnostics page lists such files (path, exists, source) and the Status page shows one hint
   line only when one is missing. Never by naming the setting in the window.
 - Never clear the stored value when disabling; re-enabling restores it.
@@ -689,6 +707,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     status label never waits for it, and nothing changes its side during a dictation. A dictation that
     begins on another screen brings it there: it appears beside it, without a glide, and stays there. A
     click opens the page and stops nothing. Guarded by `tests/test_capture_label.py`.
+  - **A message during a dictation stands beside the status label** (#434, maintainer 2026-12-26;
+    `ui/message_label.py`), as large as that small label and beyond it. In the row at the top and the
+    bottom; at the left and the right on the side where the transcript box is not. It covers and moves
+    nothing, goes by itself, and a newer one takes its place. Beside a bar it has the colour of the
+    message, beside a round label only its icon has. A message wider than one side of the bar (755 px
+    at 1920) has a short sentence of its own that still says what to do (`correction_paste.MESSAGES`).
+    The rule of the place is `label_place.beside()`, for both labels. Guarded by
+    `tests/test_message_label.py`; `tools/message_label_pictures.py` draws every state.
   - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
     `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
@@ -834,7 +860,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 
 - Never the bare word "error": the floating label says the short reason (`error_log.category_label`:
-  「GPU 錯誤」, 「模型載入失敗」 ...), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
+  「GPU 錯誤」, 「模型載入失敗」 ...; **a failed paste is ONE red message that says what to do**,
+  「貼上失敗，請按 Ctrl+V」, maintainer 2026-12-27, `error_log.entry_label`; of a correction that had
+  deleted the old text, `correction_paste` says it and marks the error `told`), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
   says the reason in plain words, what to do and a 「［詳細］」 link, and the 診斷 page lists the last 50
   with the traceback (`ui/recent_errors.py`: a model over the log and an item view whose delegate
   paints the table, `ui/error_list.py` (#110); a row expands in place, 「詳細」 and 「複製」 are painted

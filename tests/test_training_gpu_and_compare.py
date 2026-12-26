@@ -25,6 +25,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -191,6 +192,37 @@ class Scoring(unittest.TestCase):
         self.assertEqual((result['clips'], result['verdict']), (20, 'B better'))
         self.assertTrue(result['fillers_removed'])
         self.assertNotIn('機密', out.getvalue())
+
+
+class TheSourceOfARelease(unittest.TestCase):
+    """#377: the skill reads the source of any release, and the package has two names over time."""
+    CODE = ("import runpy, sys; script = runpy.run_path(sys.argv[1]); src = sys.argv[2]\n"
+            "print(script['load_metrics'](src).HERE, script['release_module'](src, 'audio_clip').HERE)")
+
+    def asked(self, *packages):
+        """What a new process says that asks for two modules of a release that holds these packages."""
+        with tempfile.TemporaryDirectory() as src:
+            for package in packages:
+                os.makedirs(os.path.join(src, package, 'evalset'))
+                for name in ('__init__', 'audio_clip', 'evalset/__init__', 'evalset/metrics'):
+                    with open(os.path.join(src, package, name + '.py'), 'w', encoding='utf-8') as f:
+                        f.write('HERE = __name__\n')
+            return subprocess.run([sys.executable, '-I', '-c', self.CODE, compare.__file__, src],
+                                  capture_output=True, encoding='utf-8')
+
+    def test_a_release_with_either_name(self):
+        self.assertEqual(compare.PACKAGES, ('whispernib', 'whisperwriter'))
+        for package in compare.PACKAGES:
+            done = self.asked(package)
+            self.assertEqual(done.stdout.split(), [f'{package}.evalset.metrics', f'{package}.audio_clip'], done.stderr)
+
+    def test_the_new_name_where_both_are_there(self):
+        self.assertEqual(self.asked(*compare.PACKAGES).stdout.split()[0].split('.')[0], compare.PACKAGES[0])
+
+    def test_another_folder_is_named_and_refused(self):
+        done = self.asked()
+        self.assertEqual((done.returncode, done.stdout), (1, ''))
+        self.assertIn("is not the src/ folder of a release's source", done.stderr)
 
 
 class Manifests(unittest.TestCase):

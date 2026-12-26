@@ -99,7 +99,7 @@ class FakeIndicator(QObject):
         self.notices = []
         self.statuses = []
 
-    def show_notice(self, text, color, hide_ms=None, icon=None, waits=True):
+    def show_notice(self, text, color, hide_ms=None, icon=None):
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
         self.notices.append(text)
 

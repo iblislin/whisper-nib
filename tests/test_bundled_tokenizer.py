@@ -100,6 +100,7 @@ class TheSelftestReport(unittest.TestCase):
         self.assertEqual(report['token_probe'], PROBE)
         self.assertEqual(report['token_probe_count'], PROBE_TOKENS)
         self.assertIsNone(report['token_probe_reason'])
+        self.assertIs(report['token_probe_table'], True)        # #381
 
     def test_a_missing_package_is_reported_with_its_reason_not_a_number(self):
         from whisperwriter import selftest
@@ -118,12 +119,13 @@ class TheSelftestReport(unittest.TestCase):
 
     def test_ci_fails_a_selftest_that_could_not_count_or_counted_wrong(self):
         import ci
-        good = {'token_probe': PROBE, 'token_probe_count': PROBE_TOKENS, 'token_probe_reason': None}
+        good = {'token_probe': PROBE, 'token_probe_count': PROBE_TOKENS, 'token_probe_reason': None,
+                'token_probe_table': True}
         with contextlib.redirect_stdout(io.StringIO()):
             ci.check_tokenizer(good)
             for bad in ({'token_probe_count': None, 'token_probe_reason': 'no package'},
                         {'token_probe_count': PROBE_TOKENS + 1},
-                        {'token_probe': 'other'}, {'token_probe_count': 0}):
+                        {'token_probe': 'other'}, {'token_probe_count': 0}, {'token_probe_table': False}):
                 with self.subTest(bad=bad), self.assertRaises(SystemExit):
                     ci.check_tokenizer(dict(good, **bad))
             with self.assertRaises(SystemExit):
@@ -148,6 +150,7 @@ class ThePackaging(unittest.TestCase):
         self.assertNotIn("'tokenizers'", excludes)
         self.assertIn("'huggingface_hub'", excludes)
         self.assertIn("os.path.join(ASSETS, 'whisper-tokenizer.json'), 'assets'", spec)
+        self.assertIn("os.path.join(ASSETS, 'whisper-tokens.bin'), 'assets'", spec)     # #381
         self.assertIn("'tokenizers'", spec[:spec.index('excludes = [')])          # a hidden import
         self.assertIn("'whisperwriter.prompt_budget'", spec)
 

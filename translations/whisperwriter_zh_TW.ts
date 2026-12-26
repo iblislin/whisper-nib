@@ -1499,8 +1499,8 @@ f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「�
         <translation>中英文之間加空格</translation>
     </message>
     <message>
-        <source>Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to full-width punctuation (IP ， becomes IP，).</source>
-        <translation>在中文或日文字與英文字母或數字之間加一個空格（固定式IP 變成 固定式 IP、第3輪 變成 第 3 輪），並移除全形標點旁的空格（IP ， 變成 IP，）。</translation>
+        <source>Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪, 10%以上 becomes 10% 以上, 看#420 becomes 看 #420), and remove spaces next to full-width punctuation (IP ， becomes IP，).</source>
+        <translation>在中文或日文字與英文字母或數字之間加一個空格（固定式IP 變成 固定式 IP、第3輪 變成 第 3 輪、10%以上 變成 10% 以上、看#420 變成 看 #420），並移除全形標點旁的空格（IP ， 變成 IP，）。</translation>
     </message>
 </context>
 <context>
@@ -2213,6 +2213,38 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; the corrected text is in the correction window</source>
+        <translation>貼上失敗，修正後的文字在「修正」視窗裡</translation>
+    </message>
+    <message>
+        <source>not replaced; delete the old text by hand</source>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>check the text; the corrected one is on the clipboard</source>
+        <translation>請檢查那段文字，修正後的文字在剪貼簿裡</translation>
+    </message>
+    <message>
+        <source>stopped while deleting; check the text, then press Ctrl+V</source>
+        <translation>刪除時中斷了，請先看還剩多少，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; press Ctrl+V</source>
+        <translation>貼上失敗，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; the text is in the correction window</source>
+        <translation>貼上失敗，文字在「修正」視窗裡</translation>
+    </message>
+    <message>
+        <source>only a part was typed; delete it, then press Ctrl+V</source>
+        <translation>只打了一部分，請刪掉後按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>not replaced, only pasted</source>
+        <translation>沒有取代，只貼上修正後的文字</translation>
     </message>
     <message>
         <source>replace was not attempted</source>
@@ -3418,6 +3450,10 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
+        <source>The typing was stopped</source>
+        <translation>文字沒有打完</translation>
+    </message>
+    <message>
         <source>The replacement was interrupted</source>
         <translation>取代中斷了</translation>
     </message>
@@ -3552,6 +3588,10 @@ This cannot be undone.</source>
     <message>
         <source>Another window came to the front just before the paste, so the text was not pasted</source>
         <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>The typing was stopped, so only a part of the text was typed</source>
+        <translation>輸入中途停止，所以文字只打了一部分</translation>
     </message>
     <message>
         <source>A correction could not be saved. Its row in the list is marked</source>
@@ -3740,6 +3780,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is in the correction window: paste it from there. The clipboard keeps what was copied</source>
         <translation>文字在修正視窗裡，請從那裡貼上。剪貼簿保留後來複製的內容</translation>
+    </message>
+    <message>
+        <source>Delete the part that was typed, then paste: the whole text is on the clipboard and in the correction window</source>
+        <translation>先刪掉已經打出來的部分，再貼上。完整的文字在剪貼簿和修正視窗裡</translation>
     </message>
     <message>
         <source>Look how much of the old text is left, then press Ctrl+V: the corrected text is on the clipboard</source>
@@ -4589,12 +4633,28 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>取消</translation>
     </message>
     <message>
-        <source>Use</source>
-        <translation>使用</translation>
+        <source>Use this model</source>
+        <translation>使用這個模型</translation>
     </message>
     <message>
-        <source>Put this model into Model path; it is used once you apply the settings</source>
-        <translation>把這個模型填入「模型路徑」；按「套用」後才會使用</translation>
+        <source>Use the model {name}</source>
+        <translation>使用模型 {name}</translation>
+    </message>
+    <message>
+        <source>It is used once you apply the settings.</source>
+        <translation>按「套用」後才會使用。</translation>
+    </message>
+    <message>
+        <source>The file has to be checked first.</source>
+        <translation>要等檔案檢查完。</translation>
+    </message>
+    <message>
+        <source>Cancel the download</source>
+        <translation>取消下載</translation>
+    </message>
+    <message>
+        <source>Cancel the download of {name}</source>
+        <translation>取消下載 {name}</translation>
     </message>
     <message>
         <source>Download location: {folder}</source>

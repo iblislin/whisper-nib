@@ -1067,6 +1067,35 @@ def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
 
+RELOAD_POSTPONED = 'Engine reload postponed until the current recording or reload has finished.'      # (the log)
+# #448: who may take the engine, a recording that starts (the key listener's thread, or the worker of a
+# shortcut or of --record) or a rebuild (the GUI thread). Both look and note what they do with this held, for a few
+# assignments only. Nothing that takes time is done inside, so neither thread waits for the other's work.
+_ENGINE_TURN = threading.Lock()
+
+
+def _claim_engine(host):
+    """A recording is about to start: from now on a rebuild waits for its end. None, or why it may not start:
+    'reloading', or 'starting' when another press is as far as this. _recorder_started() ends the claim."""
+    with _ENGINE_TURN:
+        if getattr(host, '_backend_reloading', False):
+            return 'reloading'
+        if getattr(host, '_recorder_starting', False):
+            return 'starting'
+        host._recorder_starting = True
+        return None
+
+
+def _recorder_started(host):
+    """The recorder runs, or could not be started. A rebuild that was put off meanwhile is asked for again: it
+    waits for the end of the recording, or begins now when there is none."""
+    with _ENGINE_TURN:
+        host._recorder_starting = False
+        waits = getattr(host, '_backend_reload_pending', False)
+    if waits:
+        _run_on_gui(host, host.reload_backend_if_pending)
+
+
 def _unless_held(start):
     """A press of the activation key, on its way to a recording (#355). While `_dictations_held`
     (an update is about to end the program) it starts nothing; while it runs `_activating` says so,
@@ -1747,9 +1776,11 @@ class WhisperWriterApp(QObject):
 
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
-        engine load has no such status, so the label is shown here, unless a recording is on:
-        then the REC label is not taken away, and the toast says it. A take retried on the CPU
-        went through: a toast, no error label."""
+        engine load has no such status, so the label is shown here. While a recording is on, the
+        REC label is not taken away: the reason stands beside it, in red (#434). A failed paste says
+        what to do, not only that it failed (error_log.entry_label). Of a correction that had deleted
+        the old text already, paste_correction() has said it (`told`). A take retried on the CPU went
+        through: a toast, no error label."""
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
@@ -1762,14 +1793,16 @@ class WhisperWriterApp(QObject):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
         if (quiet or not indicator or entry.get('fallback') or entry.get('category') == error_log.EXPORT
-                or entry.get('code') in error_log.WARNING_CODES):
+                or entry.get('code') in error_log.WARNING_CODES or entry.get('told')):
             return          # a failed save (#67) says nothing to the recording label
-        reason = error_log.category_label(entry['category'])
+        reason = error_log.entry_label(entry)
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
             indicator.set_error_reason(reason)
         elif not _thread_running(getattr(self, 'result_thread', None)):
             indicator.set_error_reason(reason)
             indicator.updateStatus('error')
+        else:
+            indicator.show_notice(reason, theme.RED, icon='warning-circle')
 
     def show_error_details(self):
         """The toast's 「詳細」: the 診斷 page, where the failure is listed."""
@@ -2095,8 +2128,7 @@ class WhisperWriterApp(QObject):
         if (self._backend_reloading or getattr(self, '_engine_loading', False)
                 or _thread_running(self.result_thread)):
             self._backend_reload_pending = True
-            ConfigManager.console_print(
-                'Engine reload postponed until the current recording or reload has finished.')
+            ConfigManager.console_print(RELOAD_POSTPONED)
             return
         self.rebuild_backend()
 
@@ -2105,14 +2137,20 @@ class WhisperWriterApp(QObject):
             self.reload_backend()
 
     def rebuild_backend(self):
+        with _ENGINE_TURN:
+            # (again: the hotkey may have been pressed since reload_backend() looked)
+            busy = getattr(self, '_recorder_starting', False) or _thread_running(getattr(self, 'result_thread', None))
+            self._backend_reload_pending = busy
+            if not busy:
+                self._backend_reloading = True
+                # Until the new engine is ready there is none; activations are refused meanwhile.
+                old, self.local_model = self.local_model, None
+        if busy:
+            ConfigManager.console_print(RELOAD_POSTPONED)
+            return
         # a download may have put another model in use without any setting changing (#13):
         # the window then shows that model's values, or its next Apply would carry the old ones
         _run_logged('the model switch', self._follow_model_switch)
-        self._backend_reload_pending = False
-        self._backend_reloading = True
-        old = self.local_model
-        # Until the new engine is ready there is none; activations are refused meanwhile.
-        self.local_model = None
         self._reload_key = load_times.model_key(_model_options())
         self._reload_started = _clock_of(self)()
         store = getattr(self, 'load_times', None)
@@ -2687,8 +2725,9 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                # (nothing to tell after a take: the user sees the text)
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+            elif kind == 'failed':
+                indicator.show_notice(message, theme.RED, icon='warning-circle')
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 
@@ -3292,12 +3331,20 @@ class WhisperWriterApp(QObject):
                 self.result_thread.stop_recording()
             return
 
-        self._take = None
-        if self.input_simulator:
-            # Before recording starts, so the paste target is the window that had the focus.
-            # The take's number goes to start_result_thread(), on this same thread (#180).
-            self._take = self.input_simulator.remember_target_window()
-        self.start_result_thread()
+        refused = _claim_engine(self)
+        if refused is not None:
+            if refused == 'reloading':      # it has begun since the look above
+                _run_on_gui(self, lambda: self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADING)))
+            return
+        try:
+            self._take = None
+            if self.input_simulator:
+                # Before recording starts, so the paste target is the window that had the focus.
+                # The take's number goes to start_result_thread(), on this same thread (#180).
+                self._take = self.input_simulator.remember_target_window()
+            self.start_result_thread()
+        finally:
+            _recorder_started(self)
 
     def on_deactivation(self):
         if getattr(self, '_engine_loading', False):
@@ -3646,6 +3693,8 @@ if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
+    if '_COMMAND_NOTE' in globals():        # #377: set by the old name of the command, before this module runs
+        print(globals()['_COMMAND_NOTE'], flush=True)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

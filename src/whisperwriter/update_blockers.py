@@ -22,7 +22,7 @@ from whisperwriter.ui.widgets.modal import Modal
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,
                          error_log.PASTE_KEY_LATE, error_log.NOT_TYPED, error_log.PASTE_NOT_SET_UP, error_log.TARGET_GONE,
-                         error_log.ANOTHER_WINDOW, error_log.WINDOW_UNKNOWN, error_log.INTERRUPTED,
+                         error_log.ANOTHER_WINDOW, error_log.TYPING_STOPPED, error_log.WINDOW_UNKNOWN, error_log.INTERRUPTED,
                          error_log.PROGRAM_BUSY)
 TIME_TO_PASTE_S = 120
 
@@ -38,8 +38,9 @@ class UnpastedText:
 
     def __init__(self, entry, clock=time.monotonic):
         self._clock = clock
-        # a locked screen: the time begins at the first look that finds it unlocked
-        self._until = None if entry.get('code') == error_log.SCREEN_LOCKED \
+        # a locked screen: the time begins at the first look that finds it unlocked (the lock may also be
+        # what stopped the typing half way, #448)
+        self._until = None if entry.get('code') in (error_log.SCREEN_LOCKED, error_log.TYPING_STOPPED) \
             else clock() + TIME_TO_PASTE_S
 
     def waits(self):

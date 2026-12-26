@@ -25,7 +25,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_whispercpp_tokens import bundled_vocabulary, write_ggml  # noqa: E402
-from whisperwriter import daily_stats, prompt_budget, transcription_timing, whispercpp_tokens  # noqa: E402
+from whisperwriter import (daily_stats, prompt_budget, token_table, transcription_timing,  # noqa: E402
+                           whispercpp_tokens)
 
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
 
@@ -93,7 +94,13 @@ class TheSameCount(unittest.TestCase):
 
 
 class OnceAndWithoutThePackage(unittest.TestCase):
+    """(The reading, which is left for a file that the program's table does not stand for:
+    tests/test_token_table.py has the table.)"""
+
     def setUp(self):
+        without = mock.patch.object(token_table, 'shipped', return_value=None)
+        without.start()
+        self.addCleanup(without.stop)
         prompt_budget.forget_tokenizers()
         self.addCleanup(prompt_budget.forget_tokenizers)
 

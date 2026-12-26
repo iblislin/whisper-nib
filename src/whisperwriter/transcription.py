@@ -1510,7 +1510,7 @@ def _insert_line(path, line, session=None):
             at = mine[-1] + 1 if mine else at
         return lines[:at] + [new] + lines[at:], 1
     if os.path.exists(path):
-        record_delete._rewrite(path, transform)
+        record_delete._rewrite(path, transform, patient=True)
     else:
         line_files.append(path, line + '\n')
 
