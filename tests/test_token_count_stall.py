@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import textwrap
 import threading
+import types
 import unittest
 from unittest import mock
 
@@ -123,7 +124,34 @@ class OnceAndWithoutThePackage(unittest.TestCase):
         first paint of the box with the text took ten times as long as alone."""
         with mock.patch.object(whispercpp_tokens.time, 'sleep') as pause:
             whispercpp_tokens.read_merges(BUNDLED)
-        self.assertGreater(pause.call_count, 1900)
+        self.assertGreater(pause.call_count, 1500)
+
+    def test_the_pauses_have_a_limit_however_long_the_system_makes_them(self):
+        """A pause of 0.1 ms lasts 0.15 ms on Linux and 0.6 on Windows (15.6 with its coarse timer)."""
+        for lasts, least in ((0.00015, 1900), (0.0006, 700), (0.001, 400), (0.0156, 25), (0.1, 4)):
+            with self.subTest(lasts=lasts):
+                clock = types.SimpleNamespace(now=0.0, pauses=0)
+
+                def sleep(_seconds, clock=clock, lasts=lasts):
+                    clock.now += lasts
+                    clock.pauses += 1
+                with mock.patch.object(whispercpp_tokens, 'time', types.SimpleNamespace(
+                        sleep=sleep, perf_counter=lambda clock=clock: clock.now)):
+                    whispercpp_tokens.read_merges(BUNDLED)
+                self.assertLessEqual(clock.now, whispercpp_tokens.BREATHS_S + lasts)
+                self.assertGreaterEqual(clock.pauses, least, 'and the window still gets its turn')
+
+    def test_one_long_pause_does_not_end_them(self):
+        """(the machine was busy for a moment)"""
+        clock = types.SimpleNamespace(now=0.0, pauses=0)
+
+        def sleep(_seconds):
+            clock.pauses += 1
+            clock.now += 0.05 if clock.pauses == 10 else 0.0001
+        with mock.patch.object(whispercpp_tokens, 'time', types.SimpleNamespace(
+                sleep=sleep, perf_counter=lambda: clock.now)):
+            whispercpp_tokens.read_merges(BUNDLED)
+        self.assertGreater(clock.pauses, 1700)
 
     def test_a_dictation_does_not_load_the_package(self):
         """With every engine. The control: the package is there, and loading it is seen."""

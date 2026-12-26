@@ -42,6 +42,7 @@ real v1.9.6 build (tests/fixtures/whispercpp_token_counts.json).
 """
 import heapq
 import json
+import math
 import os
 import re
 import struct
@@ -78,7 +79,7 @@ class Vocabulary:
 
 def read_vocabulary(path, gently=False):
     """
-    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_breathe), some 0.5 s longer.
+    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_Breaths).
 
     Raises:
         ValueError: not a ggml whisper file, or truncated.
@@ -102,10 +103,10 @@ def read_vocabulary(path, gently=False):
         n_vocab, = struct.unpack('<i', take(4))
         if not 0 < n_vocab <= MAX_VOCAB:
             raise ValueError(f'implausible vocabulary size {n_vocab}')
-        token_to_id = {}
+        token_to_id, breathe = {}, _Breaths(n_vocab)
         for i in range(n_vocab):
             if gently:
-                _breathe(i)
+                breathe(i)
             length, = struct.unpack('<I', take(4))
             if length > 4096:
                 raise ValueError('implausible token length')
@@ -127,16 +128,33 @@ _MERGE = re.compile(rf'\[\s*{_STRING}\s*,\s*{_STRING}\s*\]|{_STRING}|(\])')
 _WHISPERS_KIND = {'"normalizer"': r'\s*:\s*null', '"pre_tokenizer"': r'\s*:\s*\{\s*"type"\s*:\s*"ByteLevel"',
                   '"model"': r'\s*:\s*\{\s*"type"\s*:\s*"BPE"'}
 LEAST_MERGES = 40_000           # Whisper's files have 49,999 or 50,000
+MERGES = 50_000                 # about so many steps has a reading of them
 BREATHE_EVERY, BREATH_S = 25, 0.0001
+BREATHS_S = 0.5                 # what the pauses of one reading may cost in all
 
 
-def _breathe(n):
-    """After each 0.04 ms or so of a long reading in Python: let the window have the lock. Without the pause a
-    thread that wants it waits up to 5 ms each time, and one paint of the window wants it many times: it stood
-    still for 60 to 100 ms of a reading of 90. With a pause after each 200 the first paint of the box with the
-    text still took up to 43 ms and the window stood still for up to 70 (with 25: 29, and 0.4 s more to read)."""
-    if n % BREATHE_EVERY == 0:
+class _Breaths:
+    """The pauses of a long reading in Python: called with the number of each of its `steps`.
+
+    After each 0.04 ms or so the window may have the lock. Without the pause a thread that wants it waits up
+    to 5 ms each time, and one paint of the window wants it many times: it stood still for 60 to 100 ms of a
+    reading of 90. With a pause after each 200 steps the first paint of the box with the text still took up to
+    43 ms and the window stood still for up to 70 (with 25: 29).
+
+    How long a pause really lasts is the system's: 0.15 ms on Linux, 0.6 on Windows (2,000 of them made a
+    reading there 1.3 s long). A pause that lasted long is followed by more steps, so that all of them together
+    take BREATHS_S and one more: 900 pauses on Windows."""
+
+    def __init__(self, steps):
+        self._steps, self._next = steps, 0
+
+    def __call__(self, n):
+        if n < self._next:
+            return
+        begun = time.perf_counter()
         time.sleep(BREATH_S)
+        lasted = time.perf_counter() - begun
+        self._next = n + max(BREATHE_EVERY, math.ceil(lasted * self._steps / BREATHS_S))
 
 
 def _after(text, key, pattern):
@@ -155,7 +173,8 @@ def read_merges(path):
     The merges of a Whisper `tokenizer.json`, for count_tokens(). Not what a token's number is.
 
     In Python and piece by piece on purpose (#381): the json module and the `tokenizers` package hold Python's
-    lock for the whole file, 30 to 160 ms in which no other thread runs, the window's neither. This takes 0.3 to 0.7 s.
+    lock for the whole file, 30 to 160 ms in which no other thread runs, the window's neither. This takes 0.2 s
+    and the pauses, 0.7 s on Windows.
 
     Raises:
         ValueError: no such file of Whisper's kind.
@@ -166,10 +185,10 @@ def read_merges(path):
     start = _after(text, '"merges"', r'\s*:\s*\[')      # ("merges" is a word of the vocabulary too)
     if start is None or not all(_after(text, *part) for part in _WHISPERS_KIND.items()):
         raise ValueError('not a Whisper tokenizer.json')
-    ranks = {bytes([byte]): byte for byte in range(256)}
+    ranks, breathe = {bytes([byte]): byte for byte in range(256)}, _Breaths(MERGES)
     try:
         for rank, merge in enumerate(_MERGE.finditer(text, start), 256):
-            _breathe(rank)
+            breathe(rank)
             left, right, both, end = merge.groups()
             if end:
                 break
