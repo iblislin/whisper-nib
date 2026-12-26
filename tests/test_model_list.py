@@ -384,6 +384,28 @@ class ListCase(ControllerCase):
         self.assertTrue(pump(lambda: self.ctl.listing is not None))
 
 
+class PreviewAfterApply(ListCase):
+    """#427: the preview file's row changes when the settings are applied, not only when the
+    engine that follows from them is built."""
+
+    def test_the_row_follows_what_a_later_listener_changed(self):
+        from whisperwriter import model_delete
+        adapter = models.adapter_asset('r7.1')
+        path = os.path.join(self.ctl.models_dir(), adapter.file)
+        os.makedirs(self.ctl.models_dir(), exist_ok=True)
+        with open(path, 'wb') as handle:
+            handle.write(b'x')
+        holding = {}
+        self.ctl.held = lambda: holding
+        self.list.refresh()
+        self.assertTrue(pump(lambda: self.list.row_state(adapter.key) == 'downloaded'))
+        # as main.py does it: connected after the window was built
+        self.window.settings_applied.connect(
+            lambda *_: holding.update({model_delete._norm(path): model_delete.PREVIEW}))
+        self.window.settings_applied.emit('live', ['misc.whisper_stream_preview'])
+        self.assertTrue(pump(lambda: self.list.row_state(adapter.key) == 'in_use'))
+
+
 class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
         from whisperwriter.ui.model_list import ModelList

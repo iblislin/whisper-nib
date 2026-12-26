@@ -21,7 +21,8 @@ page never scrolls sideways. The states, strongest first:
     failed       「下載失敗」, the reason in its tooltip       「下載」
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
-                 with no path set the newest model of the models folder)   no button
+                 with no path set the newest model of the models folder); no button
+                 for a preview file: the live preview uses it (#427, the trash button's reason)
     verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
                  release's checksums)                         「使用」, disabled
     queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
@@ -552,6 +553,16 @@ class ModelList(QWidget):
     def _changed(self, *_):
         self.refresh()
 
+    def engine_changed(self):
+        """What the program holds is another thing now, which a preview file's row says (#427).
+        A list without such a row (CT2) stays as it is."""
+        if any(models.is_adapter(spec) for spec in self.specs):
+            self.refresh()
+
+    def _settings_applied(self, *_):
+        # after every listener: the one that rebuilds the engine was connected after this one
+        QTimer.singleShot(0, self, self.refresh)
+
     def _row_changed(self, key):
         """The controller has news of one row. A report of progress (ten a second while a model
         downloads, one per percent while a file is hashed) changes that row's state cell and
@@ -571,7 +582,9 @@ class ModelList(QWidget):
         if controller.download_key == key:
             return shown == 'downloading'
         # a row in use says so while its file is hashed (it shows no percentage)
+        # a preview file (#427) in use does say it: only a model's row may stay as it is
         return (shown in ('verifying', 'in_use') and controller.check(key) == 'verifying'
+                and not (shown == 'in_use' and models.is_adapter(self._spec(key)))
                 and not controller.error(key))
 
     def _spec(self, key):
@@ -714,16 +727,13 @@ class ModelList(QWidget):
         return model_delete.why_not(spec, self.held_files() if held is None else held)
 
     def _show_deletes(self):
-        held = None             # asked once, and only when some row has a file
         for spec in self.specs:
             trash, state = self._deletes[spec.key], self._states[spec.key]
             if (not self.can_delete() or state in ('downloading', 'waiting')
                     or not model_delete.files_of(spec)):
                 trash.hide()
                 continue
-            if held is None:
-                held = self.held_files()
-            reason = self.why_not(spec, held)
+            reason = self.why_not(spec, self._held())
             if state == 'in_use':
                 reason = reason or model_delete.IN_USE
             if reason == model_delete.IN_USE:
@@ -739,6 +749,10 @@ class ModelList(QWidget):
             trash.setEnabled(not tip)
             trash.setToolTip(tip or tr(DELETE))
             trash.show()
+
+    def _held(self):
+        """`held_files`, asked once in a `refresh`, and only when some row has a file."""
+        return self._once('held', self.held_files)
 
     def _companion(self, spec):
         """The preview file that has no use left once the model `spec` is gone, or None."""
@@ -818,9 +832,15 @@ class ModelList(QWidget):
             return check
         if models.is_adapter(spec) and self._outdated(spec):
             return 'outdated'
-        if self.local_files(spec):
-            return 'downloaded'
-        return 'absent'
+        found = self.local_files(spec)
+        if not found:
+            return 'absent'
+        # #427: a preview file is used when the trash button would say so (one question for
+        # both); asked about every copy, as the package's own has no trash button
+        if (models.is_adapter(spec) and self.can_delete()
+                and model_delete.why_not(spec, self._held(), paths=found) == model_delete.PREVIEW):
+            return 'in_use'
+        return 'downloaded'
 
     def _outdated(self, spec):
         """Whether the preview file row `spec` has only an older file, and the model in the field
@@ -1166,6 +1186,9 @@ def attach_model_list(setting):
     panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
     for signal in setting.changed_signals():
         signal.connect(panel.refresh)
+    applied = getattr(setting.window, 'settings_applied', None)
+    if applied is not None:
+        applied.connect(panel._settings_applied)    # #427: the live preview on or off
     panel.set_controller(getattr(setting.window, 'model_controller', None))
     return panel
 
