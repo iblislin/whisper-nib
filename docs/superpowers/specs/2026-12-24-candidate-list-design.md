@@ -259,6 +259,23 @@ person's; 2,000 places where nothing is wrong and half of the real errors of `de
 | needless on a real error, a click / a selected word | 0.22 / 0.05 % | 2.02 / 0.54 % | 2 / 10 % |
 | the right name in a visible row, a click / selected | – | 98.8 / 98.5 % | 90 / 95 % |
 
+**Judged once, on 2026-12-26, with the program frozen before (1b86903b): every condition passed.** 400 other invented names, 2,000 other places, the other half of the real errors.
+Only the names and the places were new: the sentences had been used by earlier measurements.
+
+| | 100 words | 1,000 words | limit (100 / 1,000) |
+|---|---|---|---|
+| lists whose nine rows changed | 0 of 20,101 | 0 of 20,101 | 0 |
+| needless on right text, a click / a selected word | 0.30 / 0.30 % | 2.00 / 0.60 % | 1 / 5 % |
+| needless on a real error, a click / a selected word | 0.38 / 0.09 % | 1.63 / 0.32 % | 2 / 10 % |
+| the right name in a visible row, a click / selected | – | 97.7 / 97.2 % | 90 / 95 % |
+
+- The weakest group are names of two characters: 90.0 % of 200 clicks (limit 85 %).
+- With 5,000 words a click on right text has a needless row in 9.4 % of the lists. 210 of 216 needless rows with 1,000 words have two characters.
+- The time: 16.7 ms in the median instead of 16.3, 38 ms for 95 % of the lists.
+- For information: 14 of 148 dictionary words added by hand were not among the nine rows.
+
+About both tables, with the other figures of the development data:
+
 - **"The right name is found" is nearly true by construction:** the wrong text is made with characters of the same sound. A real recogniser also writes other sounds. What could fail were the
   needless rows.
 - **The limits, and 100 words for an ordinary person, are our choice.** Nobody has counted.
