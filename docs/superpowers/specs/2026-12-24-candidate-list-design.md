@@ -159,6 +159,28 @@ second half was seen, so only the reserved clips can judge it.
   for each character the syllables below the limit, and their ranges in the sound index.
 - Fused syllables stay as they are. They are rare: 9 of 2,442 places [M].
 
+**Built, a small form of it** (2026-12-26, #406): one part of one syllable may be another one, for the exchanges in
+`close_sounds.PRICES`. No numpy, no file.
+
+- **The table is counted** from r7.1 and r8.1, each alone, with `tools/sound_exchanges.py`; its docstring has the rule, written before the
+  count. 72,646 syllables of Common Voice zh-TW, FormosaSpeech and NTUML2021; 269 and 273 cases. Six exchanges came in, said > written:
+  ㄑ > ㄒ, ㄘ/ㄔ > ㄙ/ㄕ, ㄙ/ㄕ > ㄘ/ㄔ, ㄌ > ㄖ, -ong > -ou, -an > -en.
+- **ㄓ > ㄔ, the example of the issue (卡住 written 卡出), did not come in:** 1 case in 6,723 for either model, no more than chance. With so few
+  cases that is not proof of a rare exchange: it is "not shown".
+- **The order:** the first three rows are those of the list without close sounds, then the score with the price decides. The close words have
+  200 places of their own in the call of the ranker, beside the 400: a click has 386 replacements of the same sound in the middle.
+- **Judged on `dev`** (13,325 places; a click; `test` and the reserved clips not opened), against the same program with an empty table:
+
+  | | trigram, before | trigram, with | difference | frequency, difference |
+  |---|---|---|---|---|
+  | same sound, first 3 | 68.40 % | 68.40 % | 0 | 0 |
+  | same sound, first 5 | 73.65 % | 72.83 % | −0.82 [−1.46, −0.43] | −0.10 [−0.18, −0.03] |
+  | same sound, first 9 | 78.57 % | 77.88 % | −0.69 [−0.89, −0.50] | −0.14 [−0.26, −0.05] |
+  | all places on clips not counted, first 9 | 41.37 % | 42.52 % | +1.15 [+0.78, +1.57] | +0.85 [+0.58, +1.18] |
+  | 95 % of the lists, one core of a test host | 41.0 ms | 44.3 ms | | 28.2 to 32.5 ms |
+
+- The time on a slow computer is not measured.
+
 ### (d) The table of confusion costs
 
 The best form in #229: costs of whole syllable pairs over patterns of their changed parts, and **no cost for the tone**. The file has to

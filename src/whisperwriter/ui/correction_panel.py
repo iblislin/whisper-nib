@@ -142,6 +142,7 @@ CANDIDATE_SOUNDS = {
     'homophone': QT_TRANSLATE_NOOP('correction_popup', 'same sound'),
     'tw-near': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
     'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
+    'close': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
 }
 CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # A Zhuyin input method takes the plain digits as symbols (measured with Microsoft Bopomofo: 1 begins

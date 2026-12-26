@@ -17,6 +17,8 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
 - What the user replaced the same text with before (learned_corrections.py). Such a replacement
   need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
 - The user's own terms, by their sound (own_terms.py): names that the dictionary does not have.
+- Words whose sound is only close (#406): ONE part of ONE syllable is another one, and the exchange is one
+  that the recogniser was seen to make (close_sounds.py has the table and the price of each).
 
 **What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
 as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
@@ -26,7 +28,8 @@ characters). The list replaces more than that word when an error has cut a word 
 
 **The order.** score = what the ranker gives the sentence with the candidate in it, over the
 sentence as it is + the prior (`PRIOR*`) + the user's own word use and corrections
-(`Learned.used`, `Learned.bonuses`; the weights are in learned_corrections.py).
+(`Learned.used`, `Learned.bonuses`; the weights are in learned_corrections.py). The first SAME_SOUND_ROWS rows
+are never words of a close sound; after them the score decides alone.
 
 **A new language model** (#229) is a `Ranker`; its docstring is the contract: what it gets, what it
 returns, and the time it has. A KenLM file over the `ngram_tokens` units needs no code: name it in
@@ -43,6 +46,7 @@ import threading
 import time
 from collections import namedtuple
 
+from whisperwriter import close_sounds
 from whisperwriter.lexicon import (  # noqa: F401  (some only for the tools and the tests)
     CEDICT_LINE, CompactLexicon, Lexicon, LexiconError, Reading, accent_key, build, fusable, fuse,
     load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
@@ -101,7 +105,7 @@ def windows_around(text, start, end, longest=MAX_SELECTION):
 Candidate = namedtuple('Candidate', 'start end text sound kind')
 # sound: 'homophone' (same toneless syllables), 'tw-near' (same under the accent mergers only),
 # 'fused' (a length change by run-together syllables), 'learned' (only the user's own replacement,
-# which need not sound alike). kind: 'same', 'merge' (2 -> 1), 'split' (1 -> 2), 'other'.
+# which need not sound alike), 'close' (one part of one syllable differs, #406). kind: 'same', 'merge' (2 -> 1), 'split' (1 -> 2), 'other'.
 
 
 def _sound(lexicon, word, readings):
@@ -133,6 +137,21 @@ def span_candidates(lexicon, text, start, end, merges=True):
                 if word != span:
                     out.setdefault(word, Candidate(start, end, word, 'fused', 'merge'))
     return list(out.values())
+
+
+def close_candidates(lexicon, text, start, end, prices):
+    """{word: (Candidate, price)}: the words of the same length for text[start:end] with one part of one
+    syllable exchanged as in `prices` (close_sounds.PRICES). It does not leave out the words that sound the
+    same by another reading: the caller knows them."""
+    span, out = text[start:end], {}
+    for key in {word_key(r.syllables) for r in lexicon.span_readings(span)}:
+        for at, written in enumerate(key):
+            for said, price in close_sounds.near(written, prices):
+                for word in lexicon.words_of(key[:at] + (said,) + key[at + 1:]):
+                    if word != span and len(word) == len(span) \
+                            and (word not in out or price > out[word][1]):
+                        out[word] = Candidate(start, end, word, 'close', 'same'), price
+    return out
 
 
 # -- ranking ------------------------------------------------------------------------------------
@@ -167,7 +186,12 @@ def prior(lexicon, candidate, span_readings):
 # A ranker sees CONTEXT_REACH characters on either side of the span
 EARLIER_REACH = 500     # and at most this many of what came before that
 MAX_CANDIDATES = 400    # replacements in one call of a ranker (and the text as it is)
+MAX_CLOSE = 200         # and beside them words of a close sound, the most common ones. Places of their own:
+#                         a click often has 400 replacements of the same sound already
 LIST_BUDGET_MS = 100    # everything between the selection and its list, on an old 4-core CPU
+# The first rows are those of the list without the close sounds, so that it is no worse where it was right.
+# Not "all words of the same sound first": one syllable often has more of them than the window has rows.
+SAME_SOUND_ROWS = 3
 
 
 class Ranker:
@@ -179,7 +203,7 @@ class Ranker:
       characters each, as written (punctuation, Latin words, digits), never past a sentence end or
       a line end. Either may be ''.
     - `candidates`: strings that could stand between them. The first is the text as it stands now;
-      at most MAX_CANDIDATES replacements follow. They may differ in length by one character, or
+      at most MAX_CANDIDATES + MAX_CLOSE replacements follow. They may differ in length by one character, or
       by more for a replacement the user made before or an own term (which may be Latin).
     - `earlier`: the text before `left`, its last EARLIER_REACH characters: the earlier segments, one
       on a line, and then what stands before `left` in this one. '' when there is none, or when the
@@ -346,13 +370,15 @@ class CandidateEngine:
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `own` is a terms.TermSource (None: none): its terms are candidates by their sound, its weights
     count, and its blocked words are never offered.
+    `close`: the exchanges of sounds that also give candidates ({}: none).
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
 
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True, own=None):
+                 can_warm=lambda: True, own=None, close=close_sounds.PRICES):
+        self.close = close
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
         self._learned = learned
@@ -402,9 +428,9 @@ class CandidateEngine:
     def source(self):
         return 'cedict+' + (self.ranker.name if self.ranker is not None else 'none')
 
-    def _options(self, text, start, end, merges, learned, now):
+    def _options(self, text, start, end, merges, learned, now, close=False):
         """The Options for exactly text[start:end]: every prior is in `nats`, the ranker's score
-        is not."""
+        is not. `close`: also the words whose sound is only close."""
         span = text[start:end]
         found = {}                  # the text: (its Candidate, the nats of its sound)
         if all(is_han(c) for c in span):
@@ -422,6 +448,9 @@ class CandidateEngine:
         for new in bonuses:
             if new not in found and (new in self.lexicon or not learned.only_widened(span, new)):
                 found[new] = Candidate(start, end, new, 'learned', 'other'), 0.0
+        if close and len(span) <= Lexicon.MAX_LENGTH and all(is_han(c) for c in span):
+            for new, one in close_candidates(self.lexicon, text, start, end, self.close).items():
+                found.setdefault(new, one)
         out = []
         for new, (candidate, nats) in found.items():
             if new.casefold() in self._never:
@@ -435,13 +464,14 @@ class CandidateEngine:
             out.append(Option(new, nats + said, candidate, new in bonuses))
         return out
 
-    def _gains(self, text, start, end, options, earlier=''):
+    def _gains(self, text, start, end, options, earlier='', close=()):
         """[(nats over the text as it is, Option)]: each Option's text put in place of
-        text[start:end]."""
+        text[start:end]. `close`: the Options of a close sound, at most MAX_CLOSE."""
         a, b = sentence_window(text, start, end)
         if len(options) > MAX_CANDIDATES:
             # by the text too: the options come out of sets, whose order differs from run to run
             options = sorted(options, key=lambda o: (-o.nats, o.text))[:MAX_CANDIDATES]
+        options = [*options, *close]
         before = (earlier + '\n' if earlier else '') + text[:a]
         as_it_is, *scores = self.ranker.rank(text[a:start], text[end:b],
                                              [text[start:end]] + [o.text for o in options],
@@ -503,21 +533,28 @@ class CandidateEngine:
         self.ready()
         learned = self._corrections()
         start, end = span
-        options = {}
+        options, close = {}, {}
         for a, b in itertools.combinations(range(start, end + 1), 2):
             if cuts_a_word(text, a, b):
                 continue
-            for option in self._options(text, a, b, chosen and (a, b) == span, learned, now):
+            for option in self._options(text, a, b, chosen and (a, b) == span, learned, now, True):
                 new = text[start:a] + option.text + text[b:end]
-                if new not in options or option.nats > options[new].nats:
-                    options[new] = option._replace(text=new)
-        options = {new: option for new, option in options.items()
-                   if new != text[start:end] and new.casefold() not in self._never}
-        if not options:
+                of = close if option.candidate.sound == 'close' else options
+                if new not in of or option.nats > of[new].nats:
+                    of[new] = option._replace(text=new)
+        options, close = ([option for new, option in of.items()
+                           if new != text[start:end] and new.casefold() not in self._never]
+                          for of in (options, {k: v for k, v in close.items() if k not in options}))
+        if len(close) > MAX_CLOSE:
+            close = sorted(close, key=lambda o: (
+                -o.nats - (self.lexicon.frequency(o.candidate.text) or 0.0), o.text))[:MAX_CLOSE]
+        if not options and not close:
             return []
-        ranked = sorted(self._gains(text, start, end, list(options.values()), earlier),
+        ranked = sorted(self._gains(text, start, end, options, earlier, close),
                         key=lambda x: (-x[0], -self.lexicon.lines(x[1].candidate.text),
                                        x[1].text))
+        first = [x for x in ranked if x[1].candidate.sound != 'close'][:SAME_SOUND_ROWS]
+        ranked = first + [x for x in ranked if not any(x is y for y in first)]
         return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
                            round(gain, 3), o.learned)
                 for rank, (gain, o) in enumerate(ranked[:limit], 1)]
