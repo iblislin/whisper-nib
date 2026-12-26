@@ -452,6 +452,83 @@ class TheSelectedOneGoes(Waiting):
             self.assertEqual(len(self.sent), wanted)
 
 
+class IntoTheEmptyWindow(Waiting):
+    """#398: the Enter that was to close the empty window does not send the dictation that comes just then."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        self.popup.panel.submitted.connect(lambda text, _submission: self.sent.append(text))
+        with open(os.path.join(self.tmp, 'index.tsv'), encoding='utf-8') as f:
+            self.lines = f.read()
+        self.write('')
+        self.open_both()
+        self.assertTrue(self.popup.panel.is_empty, 'control')
+
+    def write(self, lines):
+        with open(os.path.join(self.tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+            f.write(lines)
+
+    def dictated(self):
+        self.write(self.lines)
+        self.state.dictated()
+        self.assertFalse(self.popup.panel.is_empty, 'control: it is shown')
+
+    def enter(self):
+        for widget in (self.popup, self.popup.panel, self.popup.list, self.popup.edit):
+            self.popup.panel._last_submit = 0
+            QTest.keyClick(widget, Qt.Key_Return)
+
+    def test_enter_sends_nothing_and_leaves_no_label(self):
+        self.dictated()
+        self.enter()
+        self.assertEqual((self.sent, self.popup.isVisible()), ([], True))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
+
+    def test_the_user_selects_a_row_or_clicks_in_the_box(self):
+        for doing in (lambda: QTest.keyClick(self.popup.list, Qt.Key_Down),
+                      lambda: QTest.mouseClick(self.popup.edit.viewport(), Qt.LeftButton)):
+            self.dictated()
+            doing()
+            self.enter()
+            self.assertEqual(len(self.sent), 4)
+            self.sent.clear()
+            self.write('')
+            self.state.reload()
+
+    def test_the_next_dictation_changes_nothing_about_it(self):
+        self.dictated()
+        self.write(self.lines + '29991231-235959-999.wav\t新的\n')
+        self.state.dictated()
+        self.enter()
+        self.assertEqual(self.sent, [])
+
+    def test_it_opens_again(self):
+        self.dictated()
+        self.popup.close()
+        self.popup.open_popup()
+        self.enter()
+        self.assertEqual(len(self.sent), 4)
+
+    def test_everything_had_a_label(self):
+        # empty because of 「只看還沒標註的」, in the page beside it
+        self.dictated()
+        for wav, _text in self.state.entries:
+            self.state.set_label(wav, 'accept')
+        self.panel.set_unlabelled_only(True)
+        self.assertTrue(self.panel.is_empty, 'control')
+        self.write(self.lines + '29991231-235959-999.wav\t新的\n')
+        self.state.dictated()
+        self.assertFalse(self.panel.is_empty, 'control')
+        self.panel._last_submit = 0
+        QTest.keyClick(self.panel.list, Qt.Key_Return)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
+
+    def test_the_empty_window_still_closes(self):
+        QTest.keyClick(self.popup, Qt.Key_Return)
+        self.assertFalse(self.popup.isVisible())
+
+
 class AFailedOne(Waiting):
     """Its recognition failed: another thing than a program that ended."""
 

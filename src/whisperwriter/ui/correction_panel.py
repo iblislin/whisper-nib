@@ -1813,7 +1813,7 @@ class CorrectionPanel(QWidget):
 
     def _history_changed(self):
         if self.isVisible():
-            self._rebuild()
+            self._rebuild(seen=True)
         else:
             self._stale = True
             self._deleting = False
@@ -1829,7 +1829,7 @@ class CorrectionPanel(QWidget):
             self.empty_label.setText(translate('correction_popup', 'no recent dictation'))
         self._rebuild(switched=True)
 
-    def _rebuild(self, select_newest=False, labelled_now=None, switched=False):
+    def _rebuild(self, select_newest=False, labelled_now=None, switched=False, seen=False):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
@@ -1843,7 +1843,9 @@ class CorrectionPanel(QWidget):
 
         In the dictation history, a selection that is handed on without the user's doing in this view is not
         what they mean with the next Enter (#296): that does nothing until they select a row, or click in the
-        list or the box. Typing is no choice, it may have been meant for the entry that went."""
+        list or the box. Typing is no choice, it may have been meant for the entry that went. The same for an
+        entry that comes into the empty list while the user looks at it (`seen`): their Enter was to close the
+        window (#398)."""
         self._stale = False     # so that showEvent does not fill the list a second time
         self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
@@ -1939,7 +1941,8 @@ class CorrectionPanel(QWidget):
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
-        if follow and self.state.manages_records and not (self._deletes or labelled_now or switched):
+        if ((follow or (seen and was_empty)) and self.state.manages_records
+                and not (self._deletes or labelled_now or switched)):
             self._not_chosen = True
             self.edit.viewport().installEventFilter(self)
         self._close_gap(gap, listed_keys)
