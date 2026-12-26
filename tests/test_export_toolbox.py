@@ -58,7 +58,7 @@ class Case(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = self._tmp.name
         self.state_file = os.path.join(self.tmp, 'ui-state.json')
-        patch = mock.patch.object(export_toolbox.app_paths, 'ui_state_path',
+        patch = mock.patch.object(export_toolbox.ui_state.app_paths, 'ui_state_path',
                                   return_value=self.state_file)
         patch.start()
         self.addCleanup(patch.stop)
@@ -413,7 +413,7 @@ class Remembering(Case):
 
     def test_an_unwritable_state_file_never_breaks_the_page(self):
         box = self.toolbox()
-        with mock.patch.object(export_toolbox.app_paths, 'ui_state_path',
+        with mock.patch.object(export_toolbox.ui_state.app_paths, 'ui_state_path',
                                return_value=os.path.join(self.tmp, 'no', 'such', '\0')):
             with redirect_stdout(io.StringIO()):
                 box.opacity.setValue(20)

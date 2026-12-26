@@ -17,18 +17,14 @@ windows of a program come in together, and `AudioSource.name` says so where it m
 The block only shows and asks (`startRequested`, `stopRequested`). The page records, and decides where the
 block stands.
 """
-import contextlib
-import json
-import os
 import re
-import tempfile
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from fomantic_qt.contrib.download import format_size
 
-from whisperwriter import app_paths, icons
+from whisperwriter import icons, ui_state
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.transcripts import live_session
 from whisperwriter.ui import tokens
@@ -74,37 +70,16 @@ MINUTES = QT_TRANSLATE_NOOP('transcripts', '{count} minutes')
 
 # -- the question before the first recording --------------------------------------------------------
 
-def _ui_state():
-    try:
-        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return state if isinstance(state, dict) else {}
-
-
 def notice_seen():
     """Whether the user has confirmed that others may have to be told."""
-    return _ui_state().get(STATE_KEY) is True
+    return ui_state.read().get(STATE_KEY) is True
 
 
 def remember_notice():
-    """Not asked again. Best effort: a file that cannot be written only means one more question. The other
-    pages keep their choices in the same file, so it is replaced whole or stays as it is."""
-    path = app_paths.ui_state_path()
-    folder, part = os.path.dirname(path), None
-    try:
-        os.makedirs(folder, exist_ok=True)
-        state = {**_ui_state(), STATE_KEY: True}
-        handle, part = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp', dir=folder)
-        with os.fdopen(handle, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(state, f)
-        os.replace(part, path)
-    except OSError as e:
-        print(f'recording: could not remember the notice: {type(e).__name__}')
-        if part is not None:
-            with contextlib.suppress(OSError):
-                os.remove(part)
+    """Not asked again. Best effort: a file that cannot be written only means one more question."""
+    error = ui_state.remember(STATE_KEY, True)
+    if error is not None:
+        print(f'recording: could not remember the notice: {type(error).__name__}')
 
 
 # -- the parts --------------------------------------------------------------------------------------

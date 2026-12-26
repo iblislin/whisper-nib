@@ -324,6 +324,42 @@ class FileFallbackTest(CredentialsCase):
             credentials.delete(SERVER)
         self.assertEqual(credentials.get(SERVER), SENTINEL)
 
+    def change_while_the_file_is_held(self, key=SENTINEL_2):
+        """An entry in the file, the store working again, and a change while the file cannot be read."""
+        self.fake.fail_set = keyring.errors.KeyringLocked('locked')
+        credentials.store(SERVER, SENTINEL)
+        self.fake.fail_set = None
+        credentials.reset()
+        self.assertEqual(credentials.get(SERVER), SENTINEL, 'control')
+        real = open
+
+        def held(path, *args, **kwargs):
+            if path == self.file:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(credentials, 'open', held, create=True):
+            credentials.store(SERVER, key)
+
+    def test_a_change_with_a_file_that_cannot_be_read_says_so_and_keeps_the_old_key(self):
+        # #393: it said "stored", and after the next start the old entry of the file was used again
+        with self.assertRaises(credentials.CredentialWriteError) as caught:
+            self.change_while_the_file_is_held()
+        self.assertEqual(str(caught.exception), 'the credentials file exists but cannot be read')
+        self.assertEqual(self.fake.data, {})            # the store is set back
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        credentials.reset()                             # a restart: the file can be read
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        credentials.store(SERVER, SENTINEL_2)
+        credentials.reset()
+        self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+
+    def test_a_change_with_a_broken_file_goes_to_the_store(self):
+        with open(self.file, 'w', encoding='utf-8') as handle:
+            handle.write('{not json')
+        self.assertEqual(credentials.store(SERVER, SENTINEL).name, 'other')
+        credentials.reset()
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
     def test_a_corrupt_file_reads_as_no_key_and_is_not_overwritten_blindly(self):
         self.use_no_keyring()
         with open(self.file, 'w', encoding='utf-8') as handle:
@@ -725,6 +761,27 @@ class MigrateDotenvTest(CredentialsCase):
         self.assertNotIn('OPENAI_API_KEY', text)
         credentials.migrate_dotenv([alone], SERVER)
         self.assertFalse(os.path.exists(alone))
+
+    def test_an_emptied_file_is_closed_before_it_is_removed(self):
+        # #393: Windows refuses to remove a file that is open
+        path, real_open, real_remove, opened = self.dotenv(), open, os.remove, []
+
+        def noted(name, *args, **kwargs):
+            handle = real_open(name, *args, **kwargs)
+            if name == path:
+                opened.append(handle)
+            return handle
+
+        def as_windows(name):
+            if name == path and not all(handle.closed for handle in opened):
+                raise PermissionError(13, 'The process cannot access the file', name)
+            real_remove(name)
+        with mock.patch.object(credentials, 'open', noted, create=True), \
+                mock.patch.object(credentials.os, 'remove', as_windows):
+            result = credentials.migrate_dotenv([path], SERVER)
+        self.assertTrue(opened, 'control')
+        self.assertIsNone(result.reason)
+        self.assertFalse(os.path.exists(path))
 
     def test_when_the_store_write_fails_nothing_is_deleted_and_a_reason_comes_back(self):
         path = self.dotenv()
