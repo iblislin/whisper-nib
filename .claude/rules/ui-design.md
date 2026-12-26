@@ -221,8 +221,9 @@ environments and asserts the widget class from this table.
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. replacements; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
-| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, and the irregularity of its ripples, 0–100 %, #255) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, the irregularity of its ripples, 0–100 %, #255, and the preview box width, 20–100 %, #254) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
 | a **look** that words cannot say (today only the status window's style, `misc.status_style`, #255, maintainer 2026-12-23) | **cards with a picture each** (`ui/style_cards.py` `StyleCards`, `ui(style_cards=True)`): the picture is painted by the real thing's own code, moves only while it can be seen, from invented data, and is still with less motion asked for; one keyboard stop, the arrow keys choose |
+| a **place on the screen** (today only the status label's, `misc.status_place`, #254) | **a button that opens the editing view** (`ui/place_button.py` `PlaceButton`, 「調整位置」, `ui(place=True)`): it holds the value, {x, y} as shares of the free room, and shows none of it; greyed unless the choice beside it asks for a place. Never two number inputs |
 | file / directory path | **read-only** path display + 「瀏覽」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
@@ -298,6 +299,24 @@ is `compact` so that it fits the narrowest window in both languages (#54).
 the conformance test are the setting's own. Counters, notes and companion widgets of a field
 (`Field.add_note`, `Field.add_companion`; a token counter)
 are likewise generic, driven by metadata, never by the setting's name.
+**A setting that only completes another one has no field of its own** (#254): `ui(beside='<dotted path>')`
+puts its control in the row of that field (`Field.add_beside`), and the field's orange bar, error and
+tooltip speak for both.
+
+**The status label is placed by one formula and edited on the real screen** (#254, maintainer 2026-12-23):
+- `ui/label_place.py` is the only place that computes where the label, a round label's notice and the
+  preview box stand; the four fixed positions are four shares in it. `tests/test_label_place.py` scans for
+  a second formula.
+- The editing view (`ui/label_editor.py`) shows the program's own label and preview box
+  (`ui/label_sample.py`), so what it shows is what a recording shows (`tests/test_label_what_you_see.py`).
+  Its windows are MANAGED ones: with the recording label's bypass flag GNOME takes the keyboard away.
+  The recording label keeps its flags and never takes input.
+- Where a sample is, is computed and never read back from the window manager; a place that nobody asked
+  for is answered at most twice.
+- The settings window is hidden meanwhile, not minimised (KDE would minimise the samples with it), and gets
+  its old geometry before it is shown again (GNOME would move it by the height of its title bar).
+- A dictation has priority: it ends the view, what was dragged stays in the form, and its text goes to the
+  clipboard. After a change here run `tools/wm-test/run.sh --view`.
 
 **"No limit" has one form** (0.2.1 #67, user 2026-12-08): a number setting that can be unlimited
 declares it only with `ui(unlimited=<the stored value>)` (-1 for Save recordings, 0 for Max

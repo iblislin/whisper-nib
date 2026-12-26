@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import itertools
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -30,6 +31,7 @@ from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter.transcripts import live_session as ls  # noqa: E402
 from whisperwriter.ui import capture_label, motion, tokens  # noqa: E402
+from whisperwriter.ui.label_place import PLACES, Place, spot  # noqa: E402
 from whisperwriter.ui.label_style import STYLES  # noqa: E402
 from whisperwriter.ui.rec_indicator import LABEL_FONT_FAMILY, RecIndicator, plain_label_font  # noqa: E402
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
@@ -72,6 +74,7 @@ class Recording(QObject):
 
 class Case(unittest.TestCase):
     position, style, playful, masked = 'top', 'bar', True, False
+    custom = None                       # the place of the position 'custom' (#254)
 
     def setUp(self):
         self.opacity = 80
@@ -91,7 +94,7 @@ class Case(unittest.TestCase):
         status = RecIndicator(position_source=lambda: self.position, playful_source=lambda: self.playful,
                               opacity_source=lambda: 80, style_source=lambda: STYLES[self.style],
                               cursor_source=lambda: QPoint(5, 900), transcript_typing_source=lambda: 0,
-                              transcript_font_source=lambda: 'interface')
+                              transcript_font_source=lambda: 'interface', place_source=lambda: self.custom)
         patch = mock.patch.object(status, '_screen_for_label', side_effect=lambda: self.on_screen(status))
         patch.start()
         self.addCleanup(patch.stop)
@@ -106,7 +109,7 @@ class Case(unittest.TestCase):
         label = capture_label.CaptureLabel(
             self.recording, status, position_source=lambda: self.position,
             playful_source=lambda: self.playful, opacity_source=lambda: self.opacity,
-            **{'platform_name': 'xcb', 'compositor_probe': lambda: not self.masked, **over})
+            place_source=lambda: self.custom, **{'platform_name': 'xcb', 'compositor_probe': lambda: not self.masked, **over})
         self.addCleanup(self.away, label)
         return label
 
@@ -287,7 +290,7 @@ class WhereItStands(Case):
             alone = self.label.geometry()
             self.status.updateStatus('recording')
             self.status.set_session_text('今天天氣很好我們一起去公園散步。' * 12)
-            at, room, box = self.label.geometry(), self.status.room(), self.status.transcript_box()
+            at, room, box = self.label.geometry(), self.status.room_taken(), self.status.transcript_box()
             self.assertTrue(box.isVisible(), 'control')
             self.assertFalse(at.intersects(room), (at, room))
             self.assertFalse(at.intersects(box.geometry()), (at, box.geometry()))
@@ -328,8 +331,9 @@ class WhereItStands(Case):
         """A status label near the right edge, then one as wide as the screen."""
         self.recording.begin()
         width = self.label.width()
-        for room, side in ((QRect(1200, 12, 600, 60), 'left'), (QRect(200, 12, 1450, 60), 'cut')):
-            self.label._aside = capture_label.Aside('top', room, room.center(), False)
+        for room, side in ((QRect(1200, 12, 600, 60), 'left'), (QRect(200, 12, 1450, 60), 'cut'),
+                           (QRect(270, 12, 1450, 60), 'cut left')):
+            self.label._aside = capture_label.Aside(PLACES['top'], room, room.center(), False)
             self.label._place()
             at = self.label.geometry()
             self.assertTrue(SCREEN.contains(at), at)
@@ -338,9 +342,36 @@ class WhereItStands(Case):
                 self.assertLess(at.right(), room.left())
                 self.assertEqual(at.width(), width)
             else:
-                self.assertGreater(at.left(), room.right())
+                self.assertEqual(at.left() > room.right(), side == 'cut', 'the wider side')
                 self.assertLess(at.width(), width)
                 self.assertIn('0:00:00', self.label.text(), 'the time stays whole')
+
+    def test_a_custom_place(self):
+        """#254: the label can stand anywhere. Alone this one is there; beside it, it covers neither the
+        status label nor its box, in the corners, at the edges and in between."""
+        self.position = 'custom'
+        words = '今天天氣很好我們一起去公園散步。' * 12
+        for x, y in itertools.product((0., .2, .5, .8, 1.), repeat=2):
+            self.custom = {'x': x, 'y': y}
+            for self.style in ('bar', 'round'):
+                with self.subTest(x=x, y=y, style=self.style):
+                    self.recording.begin()
+                    alone = self.label.geometry()
+                    self.assertEqual(alone.topLeft(), spot(
+                        SCREEN, self.margin(), Place(x, y), alone.size()))
+                    self.status.updateStatus('recording')
+                    self.status.set_session_text(words)
+                    at, box = self.label.geometry(), self.status.transcript_box()
+                    self.assertTrue(box.isVisible(), 'control')
+                    self.assertTrue(SCREEN.contains(at), at)
+                    self.assertFalse(at.intersects(self.status.room_taken()), at)
+                    self.assertFalse(at.intersects(box.geometry()), (at, box.geometry()))
+                    self.status.end_session_text()
+                    self.back()
+                    self.assertEqual(self.label.geometry(), alone)
+                self.recording.end()
+                self.status.end_session_text()
+                self.status.hide()
 
     def test_with_the_status_label_switched_off_and_on(self):
         self.recording.begin()
@@ -374,7 +405,7 @@ class TwoScreens(Case):
 
     def assert_beside(self):
         """Next to the status label, where it belongs, without any way there."""
-        at, room = self.label.geometry(), self.status.room()
+        at, room = self.label.geometry(), self.status.room_taken()
         self.assertNotEqual(self.label.glide.state(), self.label.glide.State.Running)
         self.assertTrue(self.status_screen.rect.contains(at), at)
         self.assertFalse(at.intersects(room))

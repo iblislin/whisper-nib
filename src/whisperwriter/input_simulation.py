@@ -124,6 +124,9 @@ _TYPING_CHECK_S = 0.25
 # Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
+# The target of a take that began while a window of InputSimulator.own_targets had the keyboard
+# (#254): no window's id is this, and that window is gone when the text arrives
+OWN_TARGET = 'own-target'
 NO_PASTE_KEY = 'no-paste-key'       # Linux: no way to press the paste key worked (#49, #300)
 NOT_TYPED = 'not-typed'             # ydotool did not type the text, or not all of it (#300)
 # GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
@@ -1786,6 +1789,10 @@ class InputSimulator:
     # How many recordings have started; take_over() compares it (class level: tests build with
     # __new__)
     takes = 0
+    # #254: windows of this program that are never a paste's target (the view that places the
+    # status label), as ids; set on the GUI thread as a whole, read when a recording starts
+    own_targets = frozenset()
+    target_window_id = None     # (the class's too: tests build with __new__)
 
     def remember_target_window(self):
         """Record the focused window, before our own status window can take the focus.
@@ -1795,11 +1802,16 @@ class InputSimulator:
         """
         self.takes += 1
         take = self.takes
-        self.target_window_id = self.route.target()
+        self.target_window_id = self.target_for(self.route.target())
         # Windows: text that is typed never takes the clipboard, so nobody is asked for what is there
         if self.input_method == 'clipboard' or not isinstance(self.route, WindowsRoute):
             self.route.recording_started()
         return take
+
+    def target_for(self, window):
+        """What to note as the target of a later paste while `window` has the focus: `window`, or
+        OWN_TARGET for one of own_targets. Marked now: that window is gone before the paste."""
+        return OWN_TARGET if window in self.own_targets else window
 
     def take_over(self, take):
         """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
@@ -1853,7 +1865,8 @@ class InputSimulator:
             try:
                 # (--simulate-error target-gone spends its kind here: a live window counts as
                 # closed)
-                if target and (simulate.take('target-gone') or not window_exists(target)):
+                if target and target != OWN_TARGET \
+                        and (simulate.take('target-gone') or not window_exists(target)):
                     self.route.set_selections(text)
                     raise TargetWindowGone(target)
                 return self._typewrite(text, None, target)
@@ -1865,6 +1878,11 @@ class InputSimulator:
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
         simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
+        meant = self.target_window_id if target is REMEMBERED else target
+        if meant == OWN_TARGET or meant in self.own_targets:
+            # #254: it would go to a sample, or to whatever is in front once that is gone
+            self.route.set_selections(text)
+            raise PasteNotSent(OWN_WINDOW)
         _stop_if_blocked(text, self.route)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')

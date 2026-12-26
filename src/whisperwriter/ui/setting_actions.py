@@ -23,6 +23,11 @@ only asks `attach(name, field)` for the action the field declares.
                     wave is a simulated speech waveform (ui.preview_wave, 0.2.1 #45); the real
                     recording never uses that generator.
 
+    preview_box_width
+                    「預覽」 (Phosphor `eye`, #254): the same label with the transcript box beside
+                    it, holding an invented text, with the width the slider shows now (applied or
+                    not); it closes with the label. The other previews show no box.
+
     download_server_skill
                     「下載伺服器架設 skill」 (Phosphor `download-simple`, #67): saves the server
                     setup skill as a zip, from the app's own files and without network access
@@ -98,26 +103,36 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFA
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui import skill_buttons
-from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS, configured_style, style_from
-from whisperwriter.ui.preview_wave import (
-    InventedBands, speech_like_stream, stressed_speech_stream,
-)
-from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
+from whisperwriter.ui.label_style import BAR, configured_style, style_from
+from whisperwriter.ui.preview_wave import SpeechFeed
+from whisperwriter.ui.rec_indicator import RecIndicator
 
 CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
 PREVIEW_STATUS_POSITION = 'preview_status_position'
 PREVIEW_STATUS_OPACITY = 'preview_status_opacity'
+PREVIEW_BOX_WIDTH = 'preview_box_width'
 DOWNLOAD_SERVER_SKILL = 'download_server_skill'
 INSTALL_SERVER_SKILL = 'install_server_skill'
 IMPORT_CONNECTION = 'import_connection'
 BASE_URL_PATH = 'model_options.api.base_url'
 POSITION_PATH = 'misc.status_position'
+PLACE_PATH = 'misc.status_place'
 OPACITY_PATH = 'misc.status_opacity'
+BOX_WIDTH_PATH = 'misc.transcript_box_width'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
 # The simulated speech of that preview (#45): a fixed seed, so every preview shows the same wave.
 PREVIEW_WAVE_SEED = 0
+# The invented text of the box in that preview (#254): long enough for more than one line at 100 %
+# on every screen. SAMPLE_CONTEXT is its translation context.
+SAMPLE_CONTEXT = 'setting_actions:preview_box_width'
+SAMPLE_TEXT = QT_TRANSLATE_NOOP(
+    'setting_actions:preview_box_width',
+    'This is sample text to show how wide the preview box is. While you speak, what has been said '
+    'so far appears here, one sentence after another. A wide box shows long sentences on one line '
+    'and covers more of the screen. A narrow box breaks them into several lines and leaves the '
+    'sides free, but since it shows at most five lines, the oldest words leave it sooner.')
 
 _chime = None       # one player for every preview; made when the first one is asked for
 
@@ -158,47 +173,43 @@ class StatusPreview:
         self.position = None
         self.opacity = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
         self.style = BAR
-        self._bands = InventedBands(SPECTRUM_BANDS, PREVIEW_WAVE_SEED)
+        self.box_width = None                     # None: the preview shows no transcript box
+        self.place = None                         # {x, y}, for the position `custom` (#254)
         self.indicator = RecIndicator(position_source=lambda: self.position,
                                       opacity_source=lambda: self.opacity,
-                                      style_source=lambda: self.style)
+                                      style_source=lambda: self.style,
+                                      box_width_source=lambda: self.box_width,
+                                      place_source=lambda: self.place,
+                                      transcript_typing_source=lambda: 0)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)     # the end of the preview stops the wave too
         self.duration_ms = duration_ms
-        self.wave_timer = QTimer()
-        self.wave_timer.setInterval(WAVE_PEAK_MS)
-        self.wave_timer.timeout.connect(self._push_next_level)
-        self._levels = None                       # the simulated levels; None when not shown
+        self.speech = SpeechFeed(self.indicator, PREVIEW_WAVE_SEED)
+        self.wave_timer = self.speech.timer
 
-    def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR):
-        """Show the label at `position` (a rec_indicator.POSITIONS value) with its background
+    def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR,
+             box_width=None, place=None):
+        """Show the label at `position` (a rec_indicator.POSITIONS value, or `custom` at `place`,
+        {x, y}) with its background
         `opacity` percent (#10), in `style` (a LabelStyle, #255), and (re)start the timer that hides
-        it. The wave starts again from its first level."""
+        it. The wave starts again from its first level. With `box_width` (percent of the screen's
+        width, #254) the transcript box shows too, with an invented text."""
         self.position = position
         self.opacity = opacity
         self.style = style
+        self.box_width = box_width
+        self.place = place
         self.indicator.updateStatus('recording')
-        # a round style's ripples follow the stresses of a voice, which the bar's even wave has not
-        self._levels = (stressed_speech_stream(PREVIEW_WAVE_SEED) if style.round
-                        else speech_like_stream(PREVIEW_WAVE_SEED, WAVE_PEAK_MS / 1000))
-        for _ in range(WAVE_PEAKS):               # fill the whole buffer before the first tick
-            self._push_next_level()
-        self.wave_timer.start()
+        self.indicator.set_session_text(
+            '' if box_width is None else translate(SAMPLE_CONTEXT, SAMPLE_TEXT))
+        self.speech.start()
         self.timer.start(self.duration_ms)
-
-    def _push_next_level(self):
-        if self._levels is None:
-            return
-        level = next(self._levels)
-        self.indicator.push_level(level)
-        if self.style.spectrum:
-            self.indicator.push_bands(self._bands.next(level))
 
     def hide(self):
         self.timer.stop()
-        self.wave_timer.stop()
-        self._levels = None
+        self.speech.stop()
+        self.indicator.set_session_text('')       # closes the box, if one is shown
         self.indicator.hide()
 
 
@@ -219,11 +230,12 @@ def _selected(field, path, fallback):
     return setting.value() if setting is not None else fallback()
 
 
-def _preview_status(field, position, opacity):
+def _preview_status(field, position, opacity, box_width=None):
     status_preview().show(
         position if position is not None else _selected(field, POSITION_PATH, RecIndicator._configured_position),
         opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity),
-        _shown_style(field))
+        _shown_style(field), box_width,
+        _selected(field, PLACE_PATH, RecIndicator._configured_place))
 
 
 def _shown_style(field):
@@ -242,6 +254,12 @@ def run_preview_status_opacity(field):
     """Show the status label for 3 s with the opacity the field's slider shows now, at the
     position selected now."""
     _preview_status(field, None, field.control.value())
+
+
+def run_preview_box_width(field):
+    """Show the status label and the transcript box for 3 s with the width the field's slider
+    shows now (#254), at the position and with the opacity selected now."""
+    _preview_status(field, None, None, box_width=field.control.value())
 
 
 # -- download_server_skill (#67) -------------------------------------------------------------
@@ -894,6 +912,15 @@ ACTIONS = {
                                      'Show the status window for 3 seconds with the selected opacity'),
         'icon': 'eye',
         'run': run_preview_status_opacity,
+    },
+    PREVIEW_BOX_WIDTH: {
+        'context': 'setting_actions:preview_box_width',
+        'text': QT_TRANSLATE_NOOP('setting_actions:preview_box_width', 'Preview'),
+        'tooltip': QT_TRANSLATE_NOOP(
+            'setting_actions:preview_box_width',
+            'Show the status window and the preview box for 3 seconds with the selected width'),
+        'icon': 'eye',
+        'run': run_preview_box_width,
     },
     DOWNLOAD_SERVER_SKILL: {
         'context': SKILL_CONTEXT,

@@ -122,6 +122,8 @@ class H1WidgetsByRule(unittest.TestCase):
                             'model_options.whispercpp.stream_precision',    # #208
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
+                            'misc.transcript_box_width',    # #254
+                            'misc.status_place',    # #254: the button beside the position
                             'misc.status_style', 'misc.status_style_custom',    # #255
                             'misc.status_waveform', 'misc.status_ripples',
                             'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',
@@ -252,6 +254,7 @@ CONTROLLERS = {
     'misc.status_style': ('bar', 'ring'),               # #255: which parts a style has
     'misc.status_style_custom': (False, True),          # #255: hides the parts
     'misc.status_ripples': (True, False),               # #255: greys what shapes them
+    'misc.status_position': ('top', 'custom'),          # #254: greys 「調整位置」
 }
 
 
@@ -271,7 +274,8 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
             ({'misc.whisper_stream_preview'},
              {'misc.status_indicator', 'model_options.use_api', 'model_options.whispercpp.device'}),
             ({'misc.status_style', 'misc.status_style_custom', 'misc.status_ripples'},
-             {'misc.status_indicator'})]
+             {'misc.status_indicator'}),
+            ({'misc.status_position'}, {'misc.status_indicator'})]
 
         def wanted(combo):
             varied = {path for (path, values), value in zip(CONTROLLERS.items(), combo)
@@ -288,8 +292,9 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 where = (path, dict(zip(CONTROLLERS, combo)))
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
-                    self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 128 + 8 + 1 + 14)
+                    # (#254: the control of a setting with `beside` is its own, not the field's)
+                    self.assertEqual(setting.control.isEnabled(), expected.applies, where)
+        self.assertEqual(len(combos), 128 + 8 + 1 + 14 + 2)
 
 
 def ui_error(w, path):

@@ -277,6 +277,7 @@ class WidgetKind(unittest.TestCase):
         self.assertEqual(self.kind({'type': 'str', 'rows': 3, 'path': 'file'}), 'textarea')
         self.assertEqual(self.kind({'type': 'str', 'path': 'file'}), 'path')
         self.assertEqual(self.kind({'type': 'str', 'path': 'directory'}), 'path')
+        self.assertEqual(self.kind({'type': 'place', 'place': True}), 'place')     # #254
 
     def test_fixed_options_up_to_three_are_a_button_group(self):
         for count in (0, 1, 2, 3):
@@ -1203,8 +1204,14 @@ class Structure(Case):
         for category in w.tab_categories:
             layout = w.tab_pages[category].widget().layout()
             # rc.6 items 12, 13: a setting that declares `tab` is laid out on that tab
+            # #254: a setting with `beside` has no field of its own in the page: its control
+            # stands in the named setting's field
             fields = {s.field: path for path, s in w.settings.items()
-                      if s.meta.get('tab', s.category) == category}
+                      if s.meta.get('tab', s.category) == category and not s.meta.get('beside')}
+            for path, s in w.settings.items():
+                if s.meta.get('beside'):
+                    self.assertIs(s.field, w.settings[s.meta['beside']].field, path)
+                    self.assertTrue(s.field.isAncestorOf(s.widget), path)
             seen = []
             placed = {}          # container (a mode switch's path, None: the page) -> paths
             blocks = {block: path for path, block in w.mode_blocks.items()}
@@ -1225,7 +1232,7 @@ class Structure(Case):
             for paths in placed.values():
                 seen.extend(paths)
             expected = [p for p, s in w.settings.items()
-                        if s.meta.get('tab', s.category) == category]
+                        if s.meta.get('tab', s.category) == category and not s.meta.get('beside')]
             # top to bottom in display order within the page and within each mode segment
             # (0.2.1 #59: a mode's settings follow their switch, wherever they are declared)
             for container, paths in placed.items():

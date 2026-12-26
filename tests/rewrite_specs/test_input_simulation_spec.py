@@ -701,6 +701,54 @@ class TypedMethodsSpec(Base):
             self.assertEqual(self.dotool.stdin.mock_calls, [], method)
             self.assertEqual(self.console, ['Nothing to insert; skipping.'] * 6)
 
+    def test_a_take_begun_in_a_window_of_own_targets_types_nothing(self):
+        # #254: the text stays on the clipboard, as when one of our windows has the focus
+        sim = self.make('pynput')
+        sim.route.target = mock.Mock(return_value='42')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.remember_target_window()
+        sim.own_targets = frozenset()               # the window is gone by the time of the paste
+        with self.assertRaises(sim_mod.PasteNotSent) as refused:
+            sim.typewrite('hello')
+        self.assertEqual(refused.exception.paste_blocked, sim_mod.OWN_WINDOW)
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.paste_into(sim.target_window_id, 'a session')       # not TargetWindowGone
+        self.assertEqual(sim.route.set_selections.call_args_list,
+                         [mock.call('hello'), mock.call('a session')])
+        self.assertEqual(self.controller.mock_calls, [])
+
+    def test_target_for_marks_the_windows_of_own_targets_only(self):
+        sim = sim_mod.InputSimulator.__new__(sim_mod.InputSimulator)
+        self.assertEqual([sim.target_for(w) for w in ('42', None)], ['42', None])
+        sim.own_targets = frozenset({'42'})
+        self.assertEqual([sim.target_for(w) for w in ('42', '43', None)], [sim_mod.OWN_TARGET, '43', None])
+
+    def test_a_target_that_is_in_own_targets_now_types_nothing(self):
+        sim = self.make('pynput')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.target_window_id = '42'
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.typewrite('hello')
+        sim.route.set_selections.assert_called_once_with('hello')
+        self.assertEqual(self.controller.mock_calls, [])
+
+    def test_the_window_of_the_text_counts_not_that_of_a_newer_recording(self):
+        # #254 with #296: each text brings its own window, and target_window_id may be newer
+        sim = self.make('pynput')
+        sim.route.set_selections = mock.Mock()
+        sim.target_window_id = '43'
+        for call in (lambda: sim.typewrite('hello', target=sim_mod.OWN_TARGET),
+                     lambda: sim.paste_into(sim_mod.OWN_TARGET, 'hello')):
+            with self.assertRaises(sim_mod.PasteNotSent) as refused:
+                call()
+            self.assertEqual(refused.exception.paste_blocked, sim_mod.OWN_WINDOW)
+        self.assertEqual(self.controller.mock_calls, [])
+        sim.target_window_id = sim_mod.OWN_TARGET
+        sim.typewrite('hi', target=None)
+        self.assertEqual([c.args[0] for c in self.controller.press.call_args_list], ['h', 'i'])
+
     def test_pynput_types_each_character_with_the_delay_after_each(self):
         sim = self.make('pynput')
         self.cfg['writing_key_press_delay'] = 0.25

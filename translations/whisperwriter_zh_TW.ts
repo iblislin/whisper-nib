@@ -836,6 +836,17 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
     </message>
 </context>
 <context>
+    <name>config:misc.status_place</name>
+    <message>
+        <source>Custom place of the status window</source>
+        <translation>狀態視窗的自訂位置</translation>
+    </message>
+    <message>
+        <source>Where the status window sits while Status window position is Custom: how far across and how far down the screen, each as a share of the room the window leaves free.</source>
+        <translation>「狀態視窗位置」選「自訂」時，狀態視窗放在哪裡：在螢幕上橫向與縱向各有多遠，以視窗以外剩下的空間的比例表示。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
@@ -854,20 +865,26 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
         <translation>右方</translation>
     </message>
     <message>
+        <source>Custom</source>
+        <translation>自訂</translation>
+    </message>
+    <message>
         <source>Status window position</source>
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at.
-• Top and Bottom: horizontally centred.
-• Left and Right: vertically centred.
+        <source>Where on the screen the status window sits.
+• Top and Bottom: at that edge, horizontally centred.
+• Left and Right: at that edge, vertically centred.
+• Custom: anywhere on the screen.
 
 It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。
-• 上方與下方：水平置中。
-• 左方與右方：垂直置中。
+        <translation>狀態視窗放在螢幕的哪裡。
+• 上方、下方：靠該邊，水平置中。
+• 左方、右方：靠該邊，垂直置中。
+• 自訂：螢幕上任何地方。
 
-它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+它會留在滑鼠游標所在的螢幕上，不會蓋住工作列。下一個顯示的標籤才套用新位置。</translation>
     </message>
 </context>
 <context>
@@ -1024,6 +1041,21 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcript_box_width</name>
+    <message>
+        <source>Preview box width</source>
+        <translation>預覽框寬度</translation>
+    </message>
+    <message>
+        <source>How wide the box that shows what you have said so far may get, as a share of the width of the screen.
+
+A short text makes it only as wide as the text. Beside the bar it is never narrower than the recording label. It shows at most five lines, so a narrower box shows less of the text. The next text shown uses the new width.</source>
+        <translation>顯示你目前說了什麼的那個框最寬可以到多寬，以螢幕寬度的百分比表示。
+
+文字短的時候，框只跟文字一樣寬。在長條樣式旁邊，框不會比錄音標籤窄。框最多顯示 5 行，所以越窄的框看得到的文字越少。下一次顯示文字時套用新的寬度。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.transcript_font</name>
     <message>
         <source>Label font</source>
@@ -1034,8 +1066,8 @@ Runs on the processor. The next recording uses the new choice.</source>
         <translation>介面字型</translation>
     </message>
     <message>
-        <source>Transcript box font</source>
-        <translation>逐字稿框字型</translation>
+        <source>Preview box font</source>
+        <translation>預覽框字型</translation>
     </message>
     <message>
         <source>The font of the box that shows, in continuous mode, what you have said so far.
@@ -1053,8 +1085,8 @@ A character the chosen font lacks is drawn from another font of the system. The 
 <context>
     <name>config:misc.transcript_typing_ms</name>
     <message>
-        <source>Transcript typing speed</source>
-        <translation>逐字稿框打字速度</translation>
+        <source>Preview box typing speed</source>
+        <translation>預覽框打字速度</translation>
     </message>
     <message>
         <source>New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.
@@ -1062,7 +1094,7 @@ A character the chosen font lacks is drawn from another font of the system. The 
 • Recommended: 20.
 
 A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.</source>
-        <translation>連續模式逐字稿框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
+        <translation>連續模式預覽框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
 • 0：整段直接顯示，沒有打字效果。
 • 建議：20。
 
@@ -2058,6 +2090,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
     </message>
     <message>
+        <source>Not a place on the screen: x and y must each be a number from 0 to 1</source>
+        <translation>不是螢幕上的位置：x 和 y 都必須是 0 到 1 之間的數字</translation>
+    </message>
+    <message>
         <source>Only a version installed with the Windows installer (MSI), and the AppImage, can update themselves.</source>
         <translation>只有用 Windows 安裝檔（MSI）安裝的版本和 AppImage 能自己更新。</translation>
     </message>
@@ -2076,6 +2112,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>This computer cannot record a window&apos;s sound.</source>
         <translation>這台電腦無法錄製視窗的聲音。</translation>
+    </message>
+    <message>
+        <source>This desktop session gives the program no way to place its windows (Wayland without XWayland).</source>
+        <translation>這個桌面工作階段沒有辦法讓程式指定視窗的位置（沒有 XWayland 的 Wayland）。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -2104,6 +2144,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Not set: no VAD</source>
         <translation>未指定：不使用 VAD</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Status window position is Custom.</source>
+        <translation>只有「狀態視窗位置」是「自訂」時才有作用。</translation>
     </message>
 </context>
 <context>
@@ -3858,6 +3902,25 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>label_editor</name>
+    <message>
+        <source>Drag the label to where you want it. Drag the left or right side of the preview box to change its width.</source>
+        <translation>拖曳標籤到想要的位置，拉預覽框的左右邊改寬度</translation>
+    </message>
+    <message>
+        <source>Restore default</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+</context>
+<context>
     <name>label_stats</name>
     <message>
         <source>Labelled</source>
@@ -4474,6 +4537,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     </message>
 </context>
 <context>
+    <name>place_button</name>
+    <message>
+        <source>Adjust the position</source>
+        <translation>調整位置</translation>
+    </message>
+</context>
+<context>
     <name>preview_needs</name>
     <message>
         <source>The live preview cannot run at the moment</source>
@@ -4849,6 +4919,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Off</source>
         <translation>關</translation>
+    </message>
+    <message>
+        <source>Across {x}%, down {y}%</source>
+        <translation>橫向 {x}%、縱向 {y}%</translation>
     </message>
     <message>
         <source>{setting}: {current} → {proposed}</source>
@@ -5318,6 +5392,21 @@ Claude Code stops offering the skill in a new session.</source>
     </message>
 </context>
 <context>
+    <name>setting_actions:preview_box_width</name>
+    <message>
+        <source>This is sample text to show how wide the preview box is. While you speak, what has been said so far appears here, one sentence after another. A wide box shows long sentences on one line and covers more of the screen. A narrow box breaks them into several lines and leaves the sides free, but since it shows at most five lines, the oldest words leave it sooner.</source>
+        <translation>這是一段範例文字，用來讓你看到預覽框有多寬。錄音的時候，你已經說過的話會一句接著一句出現在這裡。框越寬，長句子越能排在同一行，但它遮住的螢幕也越多。框越窄，句子會分成好幾行，兩邊的畫面就空出來了；不過框最多只顯示五行，所以越早說的字越快看不到。</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window and the preview box for 3 seconds with the selected width</source>
+        <translation>用目前選的寬度顯示狀態視窗和預覽框 3 秒</translation>
+    </message>
+</context>
+<context>
     <name>setting_actions:preview_status_opacity</name>
     <message>
         <source>Preview</source>
@@ -5591,6 +5680,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Use https, or an address on your local network, or remove the key.</source>
         <translation>請改用 https 或區域網路內的位址，或移除金鑰。</translation>
+    </message>
+    <message>
+        <source>A recording is running. Adjust the position when it has ended.</source>
+        <translation>正在錄音。錄音結束後再調整位置。</translation>
     </message>
     <message>
         <source>Choices for the configuration update</source>

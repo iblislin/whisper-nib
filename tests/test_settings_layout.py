@@ -44,7 +44,8 @@ def tab_order(window, category):
     """The tab's layout, top to bottom: ('header', title) and ('field', dotted path)."""
     index = window.tab_categories.index(category)
     layout = window.tabs.widget(index).widget().layout()
-    fields = {s.field: path for path, s in window.settings.items()}
+    # (#254: a setting with `beside` stands in another's field and is no row of its own)
+    fields = {s.field: path for path, s in window.settings.items() if s.anchor is None}
     links = {link.field: path for path, link in window.links.items()}
     out = []
     for i in range(layout.count()):

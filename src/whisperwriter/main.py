@@ -1429,6 +1429,13 @@ class WhisperWriterApp(QObject):
         redownload = getattr(window, 'redownloadModelRequested', None)
         if redownload is not None:
             redownload.connect(self.redownload_failed_model)
+        # #254: the view that places the label does not open during a dictation, and names its
+        # windows while it is open
+        ask_recording = getattr(window, 'set_recording_provider', None)
+        if ask_recording is not None:
+            ask_recording(self._dictation_under_way)
+        if getattr(window, 'place_windows_changed', None) is not None:
+            self.watch_place_windows(window)
 
     def _ensure_settings_window(self):
         """The settings window, built now when it does not exist yet (#69: it is built after the
@@ -1463,6 +1470,7 @@ class WhisperWriterApp(QObject):
         popup = self.correction_popup = CorrectionPopup(
             state=shared if isinstance(shared, CorrectionState) else None)
         popup.paste_requested.connect(self.paste_correction)
+        popup.target_for = self.input_simulator.target_for      # #254: noted as a dictation's is
         self.input_simulator.last_paste.popup_active = popup.in_use
         steps.mark('correction popup')
         log_startup_phase('correction popup ready', steps.detail())
@@ -2197,6 +2205,36 @@ class WhisperWriterApp(QObject):
         # 'idle' and 'error' (and anything else) release it (#14).
         from whisperwriter import engine_gate
         engine_gate.GATE.set_paused('dictation', status in ('recording', 'transcribing'))
+        if status == 'recording':
+            # #254: a dictation has priority over the view that places the label. This runs on the
+            # GUI thread before the label's updateStatus, so the sample is gone before REC shows.
+            # A window that does not exist is not built for it
+            end = getattr(getattr(self, 'settings_window', None), 'end_place_editor', None)
+            if end is not None:
+                end()
+
+    def watch_place_windows(self, window):
+        """`window` names the windows of its editing view. The names go with it if it is deleted:
+        the system gives the id of a window that is gone to a new one, perhaps another program's."""
+        window.place_windows_changed.connect(self.name_own_targets)
+        window.destroyed.connect(self.forget_own_targets)
+
+    def forget_own_targets(self, *_):
+        self.name_own_targets(())
+
+    def name_own_targets(self, window_ids):
+        """#254: the windows of the editing view while it is open. A take that begins while one of
+        them has the keyboard is not pasted: that window is gone by the time its text arrives."""
+        simulator = getattr(self, 'input_simulator', None)
+        if simulator is not None:
+            simulator.own_targets = frozenset(window_ids)
+        small = getattr(self, 'capture_label', None)
+        if small is not None:       # #376: it keeps out of the sample's way, and shows where it will stand
+            small.set_status_label(self.settings_window.place_sample() if window_ids
+                                   else getattr(self, 'rec_indicator', None))
+
+    def _dictation_under_way(self):
+        return _thread_running(getattr(self, 'result_thread', None))
 
     # ----------------------------------------------------------------------------------
     # hotkeys

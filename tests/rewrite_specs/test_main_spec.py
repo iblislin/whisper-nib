@@ -701,6 +701,10 @@ class InitializeSpec(Base):
         self.init()
         self.assertIs(self.sim.last_paste.popup_active, self.popup.in_use)
 
+    def test_the_popup_notes_its_target_as_the_simulator_says(self):
+        self.init()
+        self.assertEqual(self.popup.target_for, self.sim.target_for)        # (#254)
+
     def test_the_local_engine_is_built_unless_the_api_is_used(self):
         self.set('model_options.use_api', False)
         host = self.init()
@@ -1625,6 +1629,23 @@ class NoteStatusSpec(Base):
             host.note_status(status)
         self.assertFalse(hasattr(host, '_transcribing_since'))
         self.assertFalse(hasattr(host, 'last_transcription_s'))
+
+    def test_recording_ends_the_view_that_places_the_label_and_no_other_status_does(self):
+        # #254: a dictation has priority over the view
+        window = mock.Mock()
+        host = self.host(settings_window=window)
+        for status in ('transcribing', 'idle', 'error', ''):
+            host.note_status(status)
+        window.end_place_editor.assert_not_called()
+        host.note_status('recording')
+        window.end_place_editor.assert_called_once_with()
+
+    def test_no_window_is_built_for_it(self):
+        host = self.host(settings_window=None)
+        build = self.stub(host, '_ensure_settings_window')
+        host.note_status('recording')
+        build.assert_not_called()
+        self.host().note_status('recording')        # nor is one asked of a host without any
 
 
 # --------------------------------------------------------------------------------------------

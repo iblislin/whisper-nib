@@ -169,8 +169,9 @@ class DefaultConfig(unittest.TestCase):
         self.assertGreater(len(known), 40, 'control: the schema was walked')
         self.assertGreater(len(list(leaf_paths(self.config))), 40, 'control: the config was walked')
         # rc.7 item 1: `schema_version` is the file's version, not a setting
+        # (#254: misc.status_place is one setting whose value is a mapping)
         unknown = [p for p in leaf_paths(self.config)
-                   if p not in known and p != ('schema_version',)]
+                   if p not in known and p[:-1] not in known and p != ('schema_version',)]
         self.assertEqual(unknown, [])
         self.assertEqual(self.config['schema_version'], config_models.SCHEMA_VERSION)
 

@@ -46,7 +46,9 @@ COMPATIBILITY = ('post_processing.paste_key_hold_ms',)    # #184: the end of the
 FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_position',   # rc.8 item 4
             'misc.status_style', 'misc.status_style_custom', 'misc.status_waveform',    # #255
             'misc.status_ripples', 'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',
+            'misc.status_place',    # #254: a control in the row of the position
             'misc.status_opacity',    # 0.2.2 #10
+            'misc.transcript_box_width',    # #254
             'misc.transcript_font',    # #89
             'misc.transcript_typing_ms',    # 2026-12-14
             'misc.playful_status_text',    # 0.2.2 #70
@@ -172,7 +174,7 @@ class RecordingTab(unittest.TestCase):
 
     def test_the_feedback_section_ends_the_tab_in_the_order_beep_then_status_window(self):
         order = tab_order(self.w, 'recording_options')
-        tail = order[-16:]
+        tail = order[-17:]
         self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
                                 ('field', 'misc.status_indicator'), ('field', 'misc.status_position'),
                                 ('field', 'misc.status_style'),            # #255: beside the position
@@ -183,6 +185,7 @@ class RecordingTab(unittest.TestCase):
                                 ('field', 'misc.status_ripple_waves'),
                                 ('field', 'misc.status_ripples_follow_voice'),
                                 ('field', 'misc.status_opacity'),
+                                ('field', 'misc.transcript_box_width'),    # #254
                                 ('field', 'misc.transcript_font'),    # #89
                                 ('field', 'misc.transcript_typing_ms'),    # 2026-12-14
                                 ('field', 'misc.streaming_partials'),      # #66 M0
@@ -198,14 +201,17 @@ class RecordingTab(unittest.TestCase):
 
     def test_on_linux_too(self):
         w = env_window(self, LINUX)
-        self.assertEqual(tab_order(w, 'recording_options')[-16:][0], ('header', '提示'))
+        self.assertEqual(tab_order(w, 'recording_options')[-17:][0], ('header', '提示'))
         self.assertEqual(
             [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-3:], list(KEEPING))
 
     def test_the_settings_are_in_the_window_once(self):
         self.assertEqual(len([p for p in self.w.settings if p == 'misc.save_recordings']), 1)
-        fields = [s.field for s in self.w.settings.values()]
+        # (#254: a setting `beside` another has a control in that one's field, and no field of its own)
+        fields = [s.field for s in self.w.settings.values() if s.anchor is None]
         self.assertEqual(len(fields), len(set(map(id, fields))))
+        beside = {path: s.anchor for path, s in self.w.settings.items() if s.anchor is not None}
+        self.assertEqual(beside, {'misc.status_place': self.w.settings['misc.status_position']})
 
 
 class English(unittest.TestCase):

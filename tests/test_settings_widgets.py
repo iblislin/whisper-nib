@@ -49,6 +49,7 @@ from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInpu
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -139,6 +140,7 @@ class WidgetByRule(unittest.TestCase):
             'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
             'style_cards': StyleCards,    # #255
+            'place': PlaceButton,         # #254
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
         from whisperwriter.ui.widgets.chip_editor import ChipEditor

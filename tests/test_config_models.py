@@ -126,6 +126,9 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
+                   'misc.transcript_box_width': 100,                  # #254
+                   'misc.status_place.x': 0.5,                        # #254 (one mapping
+                   'misc.status_place.y': 0.0,                        # setting, two leaves)
                    'misc.status_style': 'bar',                        # #255, 2026-12-23
                    'misc.status_style_custom': False,                 # #255
                    'misc.status_waveform': 'time',                    # #255
@@ -182,7 +185,7 @@ class K2TypesAndMetadata(unittest.TestCase):
         # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
         del expected['model_options.use_api']['display_after']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
-               if p not in ADDED_SINCE_RC3}
+               if p not in ADDED_SINCE_RC3 and f'{p}.x' not in ADDED_SINCE_RC3}    # (a place)
         self.assertEqual(got, expected)
 
 
@@ -600,7 +603,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 73)  # control: 1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 76)  # control: 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -879,6 +882,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'misc.transcript_typing_ms': {'misc.status_indicator'},    # 2026-12-14: the same box
+        'misc.transcript_box_width': {'misc.status_indicator'},    # #254: the same box
+        'misc.status_place': {'misc.status_indicator', 'misc.status_position'},    # #254
         'misc.recording_quality': {'misc.save_recordings'},    # #247: nothing kept, no quality
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'correction_popup.history_length': set(),   # rc.5 item 25: always applies
@@ -888,7 +893,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 72)   # control: the review covers all 72 (#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
+        self.assertEqual(len(self.REVIEWED), 74)   # control: the review covers all 74 (#254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1007,7 +1012,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 73)  # control: 1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 76)  # control: 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

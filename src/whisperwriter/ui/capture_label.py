@@ -11,11 +11,13 @@ because it does not listen to the user.
 
 Where it stands (the maintainer, 2026-12-25):
 
-- alone, at the status label's place (`misc.status_position`), also with the status label switched off;
-- while the status label shows, aside: right of it at the top and the bottom of the screen (left of it
-  where the right side has no room), below it at the left and the right. There the transcript box opens
-  above the status label meanwhile (`RecIndicator.set_company`); a box that stood below it already keeps
-  its place until the dictation is over, and this label goes above.
+- alone, at the status label's place (`misc.status_position`, a custom one of `misc.status_place` too),
+  also with the status label switched off;
+- while the status label shows, aside: right of it (left of it where the right side has no room), but
+  below it at the positions left and right. There the transcript box opens above the status label meanwhile
+  (`RecIndicator.set_company`); a box that stood below it already keeps its place until the dictation is
+  over, and this label goes above;
+- while the user places the status label (ui/label_editor.py), aside of that sample, and along with it.
 
 It glides there and back in DURATION_FAST_MS, at once with less motion; the status label never waits for
 it. It goes back RETURN_MS after the status label has gone, and does not come nearer when the status label
@@ -41,10 +43,10 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.capture_block import SILENT_AFTER_S, clock_text, silent_for
 from whisperwriter.ui.joined_shape import rounded_path, rounded_region
+from whisperwriter.ui.label_place import place_for, read_place, small_label_below, spot
 from whisperwriter.ui.label_scale import label_scale
 from whisperwriter.ui.rec_indicator import (
-    DEFAULT_POSITION, POSITIONS, RecIndicator, needs_mask, plain_label_font, playful_label_font,
-    x11_compositor_running,
+    RecIndicator, needs_mask, plain_label_font, playful_label_font, x11_compositor_running,
 )
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
@@ -61,8 +63,8 @@ NO_SOUND = QT_TRANSLATE_NOOP('transcripts', 'no sound')
 # does not change its size every second.
 Line = namedtuple('Line', 'size font em cells icon_x')
 # What it makes room for: the room of the status label, all that it has taken since it appeared, its middle,
-# and whether this label goes above it (at the left and the right).
-Aside = namedtuple('Aside', 'position room middle above')
+# and whether this label goes above it (at the left and the right). `place`: the status label's.
+Aside = namedtuple('Aside', 'place room middle above')
 
 
 def _slot(metrics):
@@ -94,7 +96,7 @@ class CaptureLabel(QWidget):
 
     def __init__(self, recording, status_label=None, *, platform_name=None,
                  compositor_probe=x11_compositor_running, position_source=None, playful_source=None,
-                 opacity_source=None, cursor_source=None):
+                 opacity_source=None, cursor_source=None, place_source=None):
         super().__init__(None)
         platform = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform, compositor_probe() if platform == 'xcb' else True)
@@ -106,6 +108,7 @@ class CaptureLabel(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._position_source = position_source or RecIndicator._configured_position
+        self._place_source = place_source or RecIndicator._configured_place
         self._playful_source = playful_source or RecIndicator._configured_playful
         self._opacity_source = opacity_source or RecIndicator._configured_opacity
         self._cursor_source = cursor_source or QCursor.pos
@@ -200,11 +203,11 @@ class CaptureLabel(QWidget):
             return
         self._return.stop()
         # (its room is what the box keeps clear of; the words of an error stand beside a round one)
-        room, position = label.room().united(label.geometry()), label.stands_at()
-        if self._aside is not None and self._aside.position == position:
+        room, place = label.room_taken().united(label.geometry()), label.stands_at()
+        if self._aside is not None and self._aside.place == place:
             self._aside = self._aside._replace(room=self._aside.room.united(room))
         else:
-            self._aside = Aside(position, room, label.middle(), not label.box_above())
+            self._aside = Aside(place, room, label.middle(), not label.box_is_above())
         self._place(glide)
 
     def _come_to(self, screen):
@@ -239,9 +242,9 @@ class CaptureLabel(QWidget):
 
     # -- its place ---------------------------------------------------------------------------------
 
-    def position(self):
-        value = self._position_source()
-        return value if value in POSITIONS else DEFAULT_POSITION
+    def place(self):
+        """The label_place.Place it stands at alone."""
+        return place_for(self._position_source(), read_place(self._place_source()))
 
     def _its_screen(self):
         """Chosen when the label appears, under the pointer as the status label's (#72), and kept until a
@@ -265,38 +268,35 @@ class CaptureLabel(QWidget):
         def line(room=None):
             return lay_out(*self._said[:2], font, height, room)
         self._scale = scale
-        self._line, corner = (self._alone(line(), screen, margin) if self._aside is None
-                              else self._beside(line, screen, margin))
-        self._go(QRect(corner, self._line.size), glide)
-
-    def _alone(self, line, screen, margin):
-        position, size = self.position(), line.size
-        x, y = screen.center().x() - size.width() // 2, screen.center().y() - size.height() // 2
-        if position == 'left':
-            x = screen.left() + margin
-        elif position == 'right':
-            x = screen.right() + 1 - margin - size.width()
+        if self._aside is None:
+            self._line = line()
+            corner = spot(screen, margin, self.place(), self._line.size)
         else:
-            y = screen.top() + margin if position == 'top' else screen.bottom() + 1 - margin - size.height()
-        return line, QPoint(x, y)
+            self._line, corner = self._beside(line, screen, margin)
+        self._go(QRect(corner, self._line.size), glide)
 
     def _beside(self, line, screen, margin):
         """(Line, corner) next to the status label."""
-        position, room, middle, above = self._aside
+        place, room, middle, above = self._aside
         left, right = screen.left() + margin, screen.right() + 1 - margin
         found = line()
         width, height = found.size.width(), found.size.height()
-        if position in ('left', 'right'):
+        if small_label_below(place):
             x = min(max(middle.x() - width // 2, left), right - width)
             y = room.top() - margin - height if above else room.bottom() + 1 + margin
             return found, QPoint(x, y)
         y = middle.y() - height // 2
-        x = room.right() + 1 + margin
+        # a custom place (#254) can be near a corner: never past the screen's edge
+        y = min(max(y, screen.top() + margin), screen.bottom() + 1 - margin - height)
+        x, end = room.right() + 1 + margin, room.left() - margin
         if x + width > right:
-            if room.left() - margin - width >= left:
-                x = room.left() - margin - width
+            if end - width >= left:
+                x = end - width
+            elif right - x >= end - left:       # no side has room for all of the name: the wider one
+                found = line(right - x)
             else:
-                found = line(right - x)         # no side has room for all of the name
+                found = line(end - left)
+                x = end - found.size.width()
         return found, QPoint(x, y)
 
     def _go(self, goal, glide):
