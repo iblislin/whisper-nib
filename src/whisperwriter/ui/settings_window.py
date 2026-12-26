@@ -1912,19 +1912,38 @@ class SettingsWindow(Window):
             return
         after = ConfigManager.get_config_value(*setting.keys)
         if after != before:
-            if edited:
-                # the unapplied edit stays in the field; what is applied (and the baseline an
-                # Apply compares against) is now the new layer's value
-                if self.saved_values is not None:
-                    shown = setting.value()
-                    setting.set_value(after)
-                    self._mark_setting_clean(setting)
-                    setting.set_value(shown)
-            else:
-                setting.set_value(after)
-                self._mark_setting_clean(setting)
+            self._show_saved(setting, after, edited)
             self.settings_applied.emit(self.level_of(setting.path), [setting.path])
         self.refresh_scopes()
+
+    def _show_saved(self, setting, after, edited):
+        """The stored value of one setting is `after` now, and it was not the form that changed it."""
+        if edited:
+            # the unapplied edit stays in the field; what is applied (and the baseline an
+            # Apply compares against) is now the new layer's value
+            if self.saved_values is not None:
+                shown = setting.value()
+                setting.set_value(after)
+                self._mark_setting_clean(setting)
+                setting.set_value(shown)
+        else:
+            setting.set_value(after)
+            self._mark_setting_clean(setting)
+
+    def change_one(self, path, value):
+        """A button outside the form changes one setting (#307): saved at once, applied as 「套用」 does
+        it. False, with the reason on the screen, when it cannot be saved."""
+        setting = self.settings[path]
+        edited = self.is_unapplied(setting)
+        try:
+            with ConfigManager.saved_change():
+                ConfigManager.set_config_value(value, *setting.keys)
+        except SAVE_ERRORS as error:
+            cannot_save(self, error)
+            return False
+        self._show_saved(setting, ConfigManager.get_config_value(*setting.keys), edited)
+        self.settings_applied.emit(self.level_of(path), [path])
+        return True
 
     # export / import (0.2.1 #14) -----------------------------------------------------------
     def build_transfer_block(self):
