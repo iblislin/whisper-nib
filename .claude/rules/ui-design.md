@@ -194,11 +194,13 @@ extend this section rather than styling a page by hand.
   `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS curves, and `tests/test_easing.py` scans
   `src/` for them.
 - **Animation frames: the screen decides** (maintainer, 2026-12-26; an acceptance criterion for everything
-  that moves). The one definition is `frame_rate()` (#297, today in `ui/rec_indicator.py`; it moves into
-  fomantic-qt with #407): the refresh rate of the screen that the thing stands on, divided by a whole
+  that moves). The one definition is `fomantic_qt.frames.frame_rate()` (#297, #407): the refresh rate of the screen that the thing stands on, divided by a whole
   number so that every picture stays for the same time, at most 90 a second; 60 when the screen says
   nothing. 60 Hz gives 60, 144 Hz gives 72, 165 Hz gives 82.5. Never a frame rate or an interval of its own
-  in a widget. A new or changed animation is accepted when:
+  in a widget: `live_animation(owner)` has this pace, and `ui/widgets/screen_beat.py` `ScreenBeat` is the
+  timer of what a widget draws from its own clock. `tests/test_pace.py` checks it, with the lists of the
+  other timers and of the exceptions; `pace_watch.follow` writes a line in the log when a movement was not
+  smooth. A new or changed animation is accepted when:
   1. its pace comes from that function, for the screen of its own window, and follows the window to
      another screen;
   2. the gaps between its frames are even (a test with a clock that the test controls; an average hides

@@ -85,6 +85,7 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter import pace_watch  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import record_delete  # noqa: E402
 from whisperwriter import server_details  # noqa: E402
@@ -486,6 +487,13 @@ def _watch_pauses(host):
         return window.tabs.tabText(window.tabs.currentIndex())
     host.pause_watch = pause_watch.PauseWatch(host.app, page)
     return host.pause_watch
+
+
+def _watch_pace(host):
+    """#407: from now on a line in the log when a movement was not smooth."""
+    watch = pace_watch.PaceWatch().start()
+    host.app.aboutToQuit.connect(watch.stop)
+    return watch
 
 
 def _tray_status_if_any(host, status):
@@ -1485,6 +1493,7 @@ class WhisperWriterApp(QObject):
         self._ensure_correction_popup()
         # last: what the start needs is not a pause of the window
         _run_logged('the watch for pauses', lambda: _watch_pauses(self))
+        _run_logged('the watch for the pace', lambda: _watch_pace(self))
 
     def _attach_built_window(self):
         """Everything the window is given once it and the components both exist: the providers

@@ -41,7 +41,7 @@ from whisperwriter.transcripts import live_session  # noqa: E402
 from whisperwriter.ui import app_window, block_glide, capture_label, motion  # noqa: E402
 from whisperwriter.ui import ratio_bar, rec_indicator, theme  # noqa: E402
 from whisperwriter.ui.widgets import (  # noqa: E402
-    fold_slide, form_state, leaving_rows, scrollbar, table, vertical_tabs,
+    fold_slide, form_state, leaving_rows, screen_beat, scrollbar, table, vertical_tabs,
 )
 
 DURATION_MS = 40
@@ -174,6 +174,13 @@ def aside(window):
     return window.small.glide
 
 
+def beat(window):
+    """The timer of a movement that a widget draws from its own clock (#407)."""
+    window.beat = screen_beat.ScreenBeat(window)
+    window.beat.start()
+    return window.beat.animation
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -193,7 +200,7 @@ def timer(window):
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
         'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'block': block,
-        'aside': aside, 'timer': timer}
+        'aside': aside, 'beat': beat, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
          '_step', '_glided', '_timer_slot', 'slot'}
 
@@ -209,9 +216,11 @@ def loop(ms, done=lambda: False):
 
 
 def collect_at(animation):
-    """Run the collector at the entry of the first slot Qt calls at the animation's last frame."""
+    """Run the collector at the entry of the first slot called at the animation's last frame: by Qt in
+    `loop` (a QTimer), or by the frame clock of fomantic-qt in its `_move`."""
     def entered(frame, event, _arg):
-        if event != 'call' or frame.f_code.co_name not in SLOTS or frame.f_back.f_code is not loop.__code__:
+        if event != 'call' or frame.f_code.co_name not in SLOTS or not (
+                frame.f_back.f_code is loop.__code__ or frame.f_back.f_code.co_name == '_move'):
             return
         if animation is not None and animation.currentTime() < animation.duration():
             return

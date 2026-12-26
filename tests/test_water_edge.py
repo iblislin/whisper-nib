@@ -316,7 +316,7 @@ class C_TheLabel(Case):
     def test_it_adds_no_timer_of_its_own(self):
         from PySide6.QtCore import QTimer
         before = {id(t) for t in self.badge.findChildren(QTimer)}
-        self.assertIn(id(self.badge._level_timer), before)      # control: the search finds timers
+        self.assertIn(id(self.badge._level_timer._slow), before)    # control: the search finds timers
         self.open()
         self.badge.updateStatus('transcribing')
         after = {id(t) for t in self.badge.findChildren(QTimer)}

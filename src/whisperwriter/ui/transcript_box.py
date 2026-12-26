@@ -52,13 +52,14 @@ from whisperwriter.ui.theme import (
     PARTIAL_TEXT_OPACITY, SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
 from whisperwriter.ui.tokens import (
-    DURATION_BASE_MS, SPINNER_FRAME_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
+    DURATION_BASE_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
 )
 
 # #234 round 3: how long a take's final text stays whole after its last step before the box
 # closes. WhisperNib's own choice (the scale's base step), so the last settled character is seen.
 CLOSE_DWELL_MS = DURATION_BASE_MS
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.screen_beat import ScreenBeat
 from whisperwriter.ui.widgets.spinner import NibSpinnerPainter
 
 
@@ -199,8 +200,7 @@ class TranscriptBox(QWidget):
         self._clock = time.monotonic            # seconds; tests replace it
         self._spin_started = 0.0                # the clock when the spinner came on
         self._painted_phase = None              # the phase of the last frame the timer asked for
-        self._spin_timer = QTimer(self)         # repaints the turn; runs only while it is seen
-        self._spin_timer.setInterval(SPINNER_FRAME_MS)
+        self._spin_timer = ScreenBeat(self)     # repaints the turn; runs only while it is seen
         self._spin_timer.timeout.connect(self._tick_spinner)
 
     # -- what it holds ---------------------------------------------------------------------------

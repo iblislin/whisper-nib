@@ -10,12 +10,14 @@ other, as the width allows.
 
 The picture is the real label's painting: a `RecIndicator` that is never shown, drawn into the card
 at a size that fits. All of them hear the same invented speech (`preview_wave`), never the
-microphone. One timer moves them, only while the cards can be seen in the active window: with another
+microphone. One timer moves them, at the pace of the screen, only while the cards can be seen in the active window: with another
 program in front they stand on the picture of that moment. With less motion asked for there is no
 timer and each card has one still picture. Only the pictures are painted again, on a
 background of their own, so nothing behind them is.
 """
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+import time
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -27,9 +29,11 @@ from whisperwriter.ui.round_label import DIAMETER_EM
 from whisperwriter.ui.tokens import px, scaled
 from whisperwriter.ui.voice_ripples import reach
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.screen_beat import ScreenBeat
 
 SPEECH_SEED = 5
-FRAME_MS = 33                   # a level is 30 ms of speech: one per frame, as in the maintainer's draft
+LEVEL_MS = 33                   # from one level (30 ms of speech) to the next, as in the maintainer's draft
+LONGEST_MS = 3 * LEVEL_MS       # a beat later than this has not moved the pictures by more
 STILL_AFTER = 24                # levels before the still picture: in the middle of a word
 FAR_AWAY = QPoint(-10 ** 6, -10 ** 6)       # no pointer ever fades a picture
 
@@ -118,7 +122,9 @@ class StyleCards(QWidget):
         self._options = list(options)
         self.compositor = compositor    # False: the pictures show what a label without ripples does
         self._custom = None             # the parts the user combined, shown in the chosen card
-        self._frames = 0                # the pictures' own time: it stands still while they do
+        self._ms = 0.0                  # the pictures' own time: it stands still while they do
+        self._level_due = 0.0           # when, in that time, the next level comes
+        self._clock, self._beaten_at = time.perf_counter, None
         self._cards = []                # where each card is
         self._index = -1
         self.setFocusPolicy(Qt.StrongFocus)
@@ -130,9 +136,8 @@ class StyleCards(QWidget):
         for picture in self.pictures:       # they are windows: they go when the cards go
             label = picture.label
             self.destroyed.connect(lambda *_, gone=label: _delete_later(gone))
-        self._timer = QTimer(self)
-        self._timer.setInterval(FRAME_MS)
-        self._timer.timeout.connect(self.step)
+        self._timer = ScreenBeat(self)
+        self._timer.timeout.connect(self._beat)
         self._speech = None
         values = self.options()
         self.set_value(value if value in values else values[0])
@@ -214,21 +219,36 @@ class StyleCards(QWidget):
     # -- the pictures move ---------------------------------------------------------------------
 
     def _time(self):
-        return self._frames * FRAME_MS / 1000
+        return self._ms / 1000
 
     def moving(self):
         return self._timer.isActive()
 
-    def step(self):
-        """One frame: the next bit of speech for every label. Nothing while the window is
-        minimised; a card scrolled out of sight is not painted by Qt."""
-        if self.window().isMinimized():
-            return
-        self._frames += 1
+    def _beat(self):
+        """A frame of the screen (#407). Nothing while the window is minimised."""
+        now = self._clock()
+        gone = 0.0 if self._beaten_at is None else (now - self._beaten_at) * 1000
+        self._beaten_at = now
+        if not self.window().isMinimized():
+            self.step(min(gone, LONGEST_MS))
+
+    def step(self, ms=LEVEL_MS):
+        """`ms` later. The bars follow the speech, a level at a time; a ripple is on its way in every
+        frame. A card scrolled out of sight is not painted by Qt."""
+        self._ms += ms
+        heard = False
+        while self._level_due <= self._ms:
+            self._hear_next()
+            heard = True
+        for picture in self.pictures:
+            if heard or picture.label.face().rippling():
+                picture.update()
+
+    def _hear_next(self):
+        self._level_due += LEVEL_MS
         level = next(self._speech)
         for picture in self.pictures:
             picture.label.hear(level)
-            picture.update()
 
     def _restart(self):
         """Every picture from the same first word."""
@@ -236,10 +256,8 @@ class StyleCards(QWidget):
         for picture in self.pictures:
             picture.fit()
         for _ in range(WAVE_PEAKS + STILL_AFTER):
-            self._frames += 1
-            level = next(self._speech)
-            for picture in self.pictures:
-                picture.label.hear(level)
+            self._ms = self._level_due
+            self._hear_next()
 
     def _catch_up(self, label):
         """A label that has just changed its style does not start from an empty picture."""
@@ -263,6 +281,7 @@ class StyleCards(QWidget):
         """Run the timer while the cards are shown in the active window and motion is wanted."""
         if self.isVisible() and self.isActiveWindow() and not motion.motion_reduced():
             if not self._timer.isActive():
+                self._beaten_at = None
                 self._timer.start()
         else:
             self._timer.stop()

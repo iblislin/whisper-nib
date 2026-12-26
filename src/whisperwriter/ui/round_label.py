@@ -119,6 +119,10 @@ class RoundFace:
     def shows_wave(self):
         return self.style.wave and not self.still
 
+    def rippling(self):
+        """Whether a ripple is on its way: its front moves by the clock, not with the levels (#407)."""
+        return self.outward and bool(self.ripples)
+
     def shows_level_ring(self):
         return not self.shows_wave() and not self.outward
 
