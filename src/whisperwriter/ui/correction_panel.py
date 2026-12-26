@@ -1278,7 +1278,9 @@ class CorrectionState(CorrectionSource):
         self.unsaved = {}       # the same for each key whose label could not be written
         self._handed_over, self._held_ms = None, 0.0    # for the log: see _window_goes_on
         self._save_relay = WorkerRelay()
-        self._save_relay.ready.connect(self._take_answers)
+        # always queued: a write that is over before `_hand_over` asks to be told is told of at once, on this
+        # thread, and the answer must not come before the view has shown the label
+        self._save_relay.ready.connect(self._take_answers, Qt.QueuedConnection)
 
     def update_waiting(self, waiting):
         """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run

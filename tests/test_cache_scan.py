@@ -91,6 +91,7 @@ NO_LIMIT_NEEDED = {
             'ui/correction_panel.py:_CANDIDATE_ENGINE': 'one object',
             'ui/correction_panel.py:_CANDIDATE_POOL': 'one pool',
             'ui/correction_panel.py:_CLIP_POOL': 'one pool',
+            'ui/correction_panel.py:_LABEL_POOL': 'one pool',
             'ui/widgets/buttons.py:_registered_from': 'the icons of assets/phosphor',
             'ui/widgets/modal.py:Modal._running': 'the dialogs open now; each takes itself out',
             'ui/widgets/scrollbar.py:_fades': 'one for each scroll bar alive; destroyed takes it out',
