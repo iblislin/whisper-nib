@@ -133,7 +133,9 @@ class Preview(unittest.TestCase):
     def test_at_the_minimum_width_the_button_wraps_under_the_group_when_it_does_not_fit(self):
         # #56: the control and the buttons beside it share one row while they fit; otherwise the
         # buttons go on a line of their own under it, left-aligned, and are never clipped. At the
-        # minimum width, with the dropdown and #254's 「調整位置」: English wraps, zh-TW does not.
+        # minimum width, with the dropdown and #254's 「調整位置」: both languages wrap since the
+        # button is a labeled icon one, about 20 px wider (#450; before it only English did). The
+        # same row in a wider window: test_the_button_follows_the_dropdown_in_a_wide_window.
         from i18n_support import use_language
         from test_settings_conformance import minimum_control_width, themed
         themed(self)
@@ -159,7 +161,7 @@ class Preview(unittest.TestCase):
                 self.assertEqual(button.left(), group.left(), language)      # left-aligned under it
             else:
                 self.assertLess(group.right(), button.left(), language)
-        self.assertEqual(wrapped, {'en': True, 'zh_TW': False})
+        self.assertEqual(wrapped, {'en': True, 'zh_TW': True})
 
     # nothing happens without a click -------------------------------------------------------
     def test_changing_the_selection_alone_shows_nothing(self):
