@@ -160,8 +160,11 @@ second half was seen, so only the reserved clips can judge it.
 - Fused syllables stay as they are. They are rare: 9 of 2,442 places [M].
 
 **Built, a small form of it** (2026-12-26, #406): one part of one syllable may be another one, for the exchanges in
-`close_sounds.PRICES`. No numpy, no file. **The counted exchanges are built and switched off** (`close_sounds.OFFERED`) until #406 is decided, because of
-the two limits below that they do not keep. The narrow case is on.
+`close_sounds.PRICES`. No numpy, no file.
+
+**Judged by a click, the measure named before: passed** (2 of 156 right words of rows 4 to 9 fell out, 8 came in; the limit was 1 in 50). **Not shown that it keeps
+the limit for a word selected by hand:** there 5 of 157 fell out and 7 came in. After 0.5.0-rc.1 it is counted again on new corrections. The counted
+exchanges are still switched off (`close_sounds.OFFERED`): the loss in the first five rows, below, was found after they had been accepted. The narrow case is on.
 
 - **The table is counted** from r7.1 and r8.1, each alone, with `tools/sound_exchanges.py`; its docstring has the rule, written before the
   count. 72,646 syllables of Common Voice zh-TW, FormosaSpeech and NTUML2021; 269 and 273 cases. Six exchanges came in, said > written:
@@ -194,9 +197,10 @@ the two limits below that they do not keep. The narrow case is on.
   selected loses 1 of 845 and wins 53. By frequency nothing is lost, 0 and 8 are won. It speaks in 1,413 of 12,865 selected words. Alone it was not judged on `test`.
 - **The fifth condition of #229 is NOT met by the counted pairs with the trigram:** "of the errors that today's list puts right, no fewer are in the first five". Same sound, a click, first five:
   671 before and 666 after on `test`; −0.45 points [−0.96, −0.15] on `dev`. Rows 4 and 5 may hold a close word. Ordered by frequency nothing is lost. The rule of #406 did not have this
-  condition: it was overlooked and found only after `test` had been opened.
-- **Time,** one process on one core of a busy test host, 95 % of the lists: a click 90.7 ms with the trigram (83.9 without close words), 74.4 ms with the frequencies (65.7).
-  On a slow computer it is not measured.
+  condition: it was overlooked and found only after `test` had been opened. In places on `dev`, trigram, a click: both together lose 43 of 5,630, the narrow case alone 5.
+- **Time,** one process on one core of a busy test host, median and 95 % of the lists: a click 36 and 91 ms with the trigram (34 and 84 without close words), 27 and 74 ms
+  with the frequencies (26 and 66). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
+  thread of the window. The window goes on meanwhile: during 300 lists made one after the other, the longest stop of a timer of 2 ms was 10 ms in the median and 40 ms at most.
 
 ### (d) The table of confusion costs
 
