@@ -202,6 +202,7 @@
   {"name": "keep_a_mountain", "input": "十八尖山很好走", "expected": "十八尖山很好走"},
   {"name": "keep_urgent_behind_pr", "input": "PR 十萬火急", "expected": "PR 十萬火急"},
   {"name": "keep_thirty_behind_mr", "input": "MR 三十而立", "expected": "MR 三十而立"},
+  {"name": "keep_the_only_millionaire", "input": "他是唯一百萬富翁", "expected": "他是唯一百萬富翁"},
   {"name": "keep_a_school_class", "input": "他在國三十五班", "expected": "他在國三十五班"},
   {"name": "rule3_a_month_each", "input": "十萬一個月", "expected": "十萬一個月"},
   {"name": "rule3_three_for_a_hundred", "input": "一百三個", "expected": "一百三個"},
