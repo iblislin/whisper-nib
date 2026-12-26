@@ -1,0 +1,614 @@
+From 26077cb547d4f41c22f7679910848344d577807b Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 22:02:00 +0800
+Subject: [PATCH 40/40] server : several requests are decoded at the same time
+ (--states)
+
+--states N makes N decoding states on the one set of weights, and N requests
+are decoded at the same time. A short recording then does not wait behind a
+long one, and each further speaker needs a state and not another model.
+
+- `auto` finds N: 1 without a card, 4 on a card at least as fast as a V100,
+  else 2, and fewer when not enough memory is free. A self-test of the
+  encoder tells how fast the card is. The V100's own time is not measured
+  yet, so until then `auto` gives a card 2.
+- Each state is warmed at the start: voice detection, text cache for the
+  beam, language detection. A decode then needs no new memory.
+- A state whose request failed is made again; when that fails there is one
+  less.
+- --states-waiting N: more than N waiting requests get 503
+  {"status":"busy"}.
+- The log says on lines with "whispernib-states: " what was found.
+
+One crash ends every running request: one process has one fate.
+
+The default is --states 1: one state, made as before, no limit, no warm-up,
+no line in the log.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/CMakeLists.txt |   2 +-
+ examples/server/server.cpp     | 207 +++++++++++++++++++++++++++----
+ examples/server/state-pool.h   | 215 +++++++++++++++++++++++++++++++++
+ 3 files changed, 402 insertions(+), 22 deletions(-)
+ create mode 100644 examples/server/state-pool.h
+
+diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
+index f84b5fa..22f68c8 100644
+--- a/examples/server/CMakeLists.txt
++++ b/examples/server/CMakeLists.txt
+@@ -2,7 +2,7 @@ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
+ set(TARGET whisper-server)
+-add_executable(${TARGET} server.cpp compute-pool.h httplib.h stream-routes.h)
++add_executable(${TARGET} server.cpp compute-pool.h httplib.h state-pool.h stream-routes.h)
+ 
+ include(DefaultTargetOptions)
+ 
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 147b9f5..63e4d7c 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -5,6 +5,7 @@
+ #include "compute-pool.h"
+ #include "httplib.h"
+ #include "json.hpp"
++#include "state-pool.h"
+ #include "stream-routes.h"
+ 
+ #include <cfloat>
+@@ -71,6 +72,9 @@ struct server_params
+     int32_t read_timeout  = 600;
+     int32_t write_timeout = 600;
+ 
++    int32_t states         = 1;  // decoding states; 0: auto
++    int32_t states_waiting = -1; // requests that may wait for one; -1: any number
++
+     bool ffmpeg_converter = false;
+ };
+ 
+@@ -183,7 +187,9 @@ void whisper_print_usage(int /*argc*/, char ** argv, const whisper_params & para
+     fprintf(stderr, "  --tmp-dir,                             [%-7s] Temporary directory for ffmpeg transcoded files\n",         sparams.tmp_dir.c_str());
+     fprintf(stderr, "  --stream-adapter FILE,                 [%-7s] LoRA adapter (GGUF) of the streaming preview; turns on the /stream routes\n", sparams.stream_adapter.c_str());
+     fprintf(stderr, "  --stream-language LANG,                [%-7s] language of the streaming preview\n",                       sparams.stream_language.c_str());
+-    fprintf(stderr, "  -sns,      --suppress-nst              [%-7s] suppress non-speech tokens\n",                              params.suppress_nst ? "true" : "false");
++    fprintf(stderr, "  --states N,                            [%-7s] requests that are decoded at the same time, 1 to %d, or auto: by a self-test of the card\n", sparams.states == 0 ? "auto" : std::to_string(sparams.states).c_str(), state_pool::MAX_STATES);
++    fprintf(stderr, "  --states-waiting N,                    [%-7s] requests that may wait for their turn; one more is answered 503. Default with one state: any number, else 8\n", sparams.states_waiting < 0 ? "any" : std::to_string(sparams.states_waiting).c_str());
++    fprintf(stderr, "  -sns,      --suppress-nst            [%-7s] suppress non-speech tokens\n",                              params.suppress_nst ? "true" : "false");
+     fprintf(stderr, "  -nth N,    --no-speech-thold N         [%-7.2f] no speech threshold\n",                                   params.no_speech_thold);
+     fprintf(stderr, "  -ng,       --no-gpu                    [%-7s] do not use gpu\n",                                          params.use_gpu ? "false" : "true");
+     fprintf(stderr, "  -dev N,    --device N                  [%-7d] GPU device ID (default: 0)\n",                              params.gpu_device);
+@@ -265,6 +271,15 @@ bool whisper_params_parse(int argc, char ** argv, whisper_params & params, serve
+         else if (                   arg == "--tmp-dir")         { sparams.tmp_dir     = argv[++i]; }
+         else if (                   arg == "--stream-adapter")  { sparams.stream_adapter  = argv[++i]; }
+         else if (                   arg == "--stream-language") { sparams.stream_language = argv[++i]; }
++        else if (                   arg == "--states") {
++            const std::string n = argv[++i];
++            sparams.states = n == "auto" ? 0 : std::stoi(n);
++            if (n != "auto" && (sparams.states < 1 || sparams.states > state_pool::MAX_STATES)) {
++                fprintf(stderr, "error: --states is 1 to %d, or auto\n", state_pool::MAX_STATES);
++                exit(1);
++            }
++        }
++        else if (                   arg == "--states-waiting")  { sparams.states_waiting = std::max(0, std::stoi(argv[++i])); }
+ 
+         // Voice Activity Detection (VAD)
+         else if (                   arg == "--vad")                         { params.vad                         = true; }
+@@ -658,6 +673,129 @@ void get_req_parameters(const Request & req, whisper_params & params)
+     }
+ }
+ 
++// the decoding states (--states). The context has none of its own: a function that is not given one then
++// fails at the first call, and does not mix two requests
++struct whisper_states : state_pool {
++    whisper_states(whisper_context *& ctx, const whisper_params & params, const whisper_context_params & cparams)
++        : ctx(ctx), params(params), cparams(cparams) {}
++
++    ~whisper_states() override { drop_all(); }
++
++    whisper_state * at(int i) const { return states[i]; }
++
++    void drop_all() {
++        for (int i = 0; i < MAX_STATES; ++i) {
++            drop(i);
++        }
++    }
++
++protected:
++    bool make(int i) override {
++        try {
++            states[i] = whisper_init_state(ctx);
++            if (states[i]) {
++                // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
++                whisper_ctx_init_openvino_encoder_with_state(ctx, states[i], nullptr, params.openvino_encode_device.c_str(), nullptr);
++                if (!pooled() || warm(states[i])) {
++                    return true;
++                }
++            }
++        } catch (...) {
++            if (!pooled()) {
++                throw;
++            }
++        }
++        drop(i);
++        return false;
++    }
++
++    void drop(int i) override {
++        whisper_free_state(states[i]);
++        states[i] = nullptr;
++    }
++
++    void clean(int i) override {
++        if (states[i]) { // none: /load ran on this worker and left fewer states
++            whisper_clear_state(states[i]);
++        }
++    }
++
++    void none_left() override {
++        fprintf(stderr, "error: no decoding state left, must exit\n");
++        fflush(stderr);
++        std::_Exit(4); // other threads still run
++    }
++
++    bool has_card() override { return card() != nullptr; }
++
++    int64_t free_memory() override {
++        ggml_backend_dev_t dev = card();
++        if (dev == nullptr) {
++            return -1;
++        }
++        size_t free = 0, total = 0;
++        ggml_backend_dev_memory(dev, &free, &total);
++        return total == 0 ? -1 : (int64_t) free;
++    }
++
++    int64_t encode_us() override {
++        if (whisper_n_len_from_state(states[0]) == 0) { // the first pass
++            const std::vector<float> silence(WHISPER_CHUNK_SIZE*WHISPER_SAMPLE_RATE, 0.0f);
++            if (whisper_pcm_to_mel_with_state(ctx, states[0], silence.data(), (int) silence.size(), params.n_threads) != 0) {
++                return -1;
++            }
++        }
++        const auto start = std::chrono::steady_clock::now();
++        if (whisper_encode_with_state(ctx, states[0], 0, params.n_threads) != 0) {
++            return -1;
++        }
++        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
++    }
++
++private:
++    // Makes all the memory that a request needs later: the voice detection, the text cache for a beam, the card's own
++    // buffers. An allocation that fails beside other decodes can end the process, here it only costs this state.
++    bool warm(whisper_state * ws) const {
++        const std::vector<float> silence(WHISPER_SAMPLE_RATE, 0.0f);
++        whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
++        wp.print_progress        = false;
++        wp.print_timestamps      = false;
++        wp.n_threads             = params.n_threads;
++        wp.beam_search.beam_size = std::max({stream_routes::INFERENCE_BEAMS, params.beam_size, params.best_of});
++        wp.temperature_inc       = 0.0f;
++        wp.language              = whisper_is_multilingual(ctx) ? "auto" : "en"; // the detection runs too
++        if (!params.vad_model.empty()) {
++            wp.vad            = true;
++            wp.vad_model_path = params.vad_model.c_str();
++            if (whisper_full_vad_with_state(ctx, ws, wp, silence.data(), (int) silence.size()) != 0) {
++                fprintf(stderr, "warning: the voice detection does not work\n"); // each request with it will say so
++            }
++            wp.vad = false; // it finds no speech in silence, so nothing was decoded
++        }
++        const int rc = whisper_full_vad_with_state(ctx, ws, wp, silence.data(), (int) silence.size());
++        whisper_clear_state(ws);
++        return rc == 0;
++    }
++
++    // the one that whisper.cpp takes: whisper_backend_init_gpu
++    ggml_backend_dev_t card() const {
++        int n = 0;
++        for (size_t i = 0; cparams.use_gpu && i < ggml_backend_dev_count(); ++i) {
++            ggml_backend_dev_t dev = ggml_backend_dev_get(i);
++            const auto type = ggml_backend_dev_type(dev);
++            if ((type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) && n++ == cparams.gpu_device) {
++                return dev;
++            }
++        }
++        return nullptr;
++    }
++
++    whisper_context              *& ctx;
++    const whisper_params         & params;
++    const whisper_context_params & cparams;
++    whisper_state                * states[MAX_STATES] = {};
++};
++
+ }  // namespace
+ 
+ int main(int argc, char ** argv) {
+@@ -683,6 +821,16 @@ int main(int argc, char ** argv) {
+         exit(0);
+     }
+ 
++    if (sparams.states != 1) {
++        if (params.n_processors > 1) {
++            fprintf(stderr, "error: --processors makes more states for each request, so it does not go with --states\n");
++            return 1;
++        }
++        if (sparams.states_waiting < 0) {
++            sparams.states_waiting = 8;
++        }
++    }
++
+     if (sparams.ffmpeg_converter) {
+         check_ffmpeg_availibility();
+     }
+@@ -754,20 +902,18 @@ int main(int argc, char ** argv) {
+     }
+ 
+     struct whisper_context * ctx = nullptr;
+-    struct whisper_state   * ws  = nullptr;
+ 
+-    // The model, and the state that decodes for /inference apart from it. The context has none of its own: a
+-    // function that is not given the state then fails at the first call, and does not mix two requests.
++    whisper_states states(ctx, params, cparams);
++    states.wanted = sparams.states;
++
++    // the model with the first state
+     const auto load_model = [&](const std::string & path) -> bool {
+         ctx = whisper_init_from_file_with_params_no_state(path.c_str(), cparams);
+-        ws  = ctx ? whisper_init_state(ctx) : nullptr;
+-        if (ws == nullptr) {
++        if (ctx == nullptr || !states.first()) {
+             whisper_free(ctx);
+             ctx = nullptr;
+             return false;
+         }
+-        // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+-        whisper_ctx_init_openvino_encoder_with_state(ctx, ws, nullptr, params.openvino_encode_device.c_str(), nullptr);
+         return true;
+     };
+ 
+@@ -782,12 +928,13 @@ int main(int argc, char ** argv) {
+     if (stream.enabled()) {
+         stream_routes::log_step("allocated", "model");
+     }
+-    if (!stream.start(ctx, ws)) {
++    if (!stream.start(ctx, states.at(0))) {
+         fprintf(stderr, "error: the model cannot transcribe\n");
+-        whisper_free_state(ws);
++        states.drop_all();
+         whisper_free(ctx);
+         return 4;
+     }
++    const int n_states = states.rest(params.model);
+     state.store(SERVER_STATE_READY);
+ 
+ 
+@@ -868,7 +1015,14 @@ int main(int argc, char ** argv) {
+     )";
+ 
+     // all that computes for /inference and /load goes through here, whichever thread took the request
+-    compute_pool compute(1); // there is one state
++    // worker i computes with state i
++    compute_pool compute(states.most(), sparams.states_waiting, [&](int i) { return states.settle(i); });
++    compute.use_workers(n_states);
++    if (states.pooled()) {
++        // each request holds one of httplib's threads while it waits, and /health needs one too
++        const size_t n_threads = std::max<size_t>(CPPHTTPLIB_THREAD_POOL_COUNT, states.most() + sparams.states_waiting + 4);
++        svr->new_task_queue = [n_threads] { return new httplib::ThreadPool(n_threads); };
++    }
+ 
+     // store default params so we can reset after each inference request
+     whisper_params default_params = params;
+@@ -966,7 +1120,8 @@ int main(int argc, char ** argv) {
+         res.set_content("{\"error\":\"client disconnected\"}", "application/json");
+     };
+ 
+-    const auto inference = [&](const Request &req, Response &res, inference_input & in) {
++    // false: whisper.cpp reported an error, so the state may be spoilt
++    const auto inference = [&](const Request &req, Response &res, inference_input & in, struct whisper_state * ws) -> bool {
+         whisper_params & params      = in.params;
+         const std::string & filename = in.filename;
+         const auto & pcmf32          = in.pcmf32;
+@@ -1085,13 +1240,13 @@ int main(int argc, char ** argv) {
+                 // handle failure or early abort
+                 if (req.is_connection_closed()) {
+                     client_left(res);
+-                    return;
++                    return true;
+                 }
+                 fprintf(stderr, "%s: failed to process audio\n", argv[0]);
+                 res.status = 500; // Internal Server Error
+                 const std::string error_resp = "{\"error\":\"failed to process audio\"}";
+                 res.set_content(error_resp, "application/json");
+-                return;
++                return false;
+             }
+         }
+ 
+@@ -1259,17 +1414,26 @@ int main(int argc, char ** argv) {
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+         }
++        return true;
+     };
+     svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
+         inference_input in;
+         if (read_input(req, res, in)) {
+-            const auto outcome = compute.run([&](int) {
+-                // also after an error: nobody's text and sound stay for the next request
+-                std::unique_ptr<whisper_state, decltype(&whisper_clear_state)> used(ws, whisper_clear_state);
+-                inference(req, res, in);
++            const auto outcome = compute.run([&](int i) {
++                try {
++                    if (!inference(req, res, in, states.at(i))) {
++                        states.spoil(i);
++                    }
++                } catch (...) {
++                    states.spoil(i);
++                    throw;
++                }
+             }, req.is_connection_closed);
+             if (outcome == compute_pool::GONE) {
+                 client_left(res);
++            } else if (outcome == compute_pool::BUSY) {
++                res.status = 503;
++                res.set_content("{\"status\":\"busy\"}", "application/json");
+             }
+         }
+     });
+@@ -1295,7 +1459,7 @@ int main(int argc, char ** argv) {
+ 
+         // clean up
+         stream.stop();
+-        whisper_free_state(ws);
++        states.drop_all();
+         whisper_free(ctx);
+ 
+         // TODO perhaps load prior model here instead of exit
+@@ -1304,10 +1468,11 @@ int main(int argc, char ** argv) {
+             exit(1);
+         }
+ 
+-        if (!stream.start(ctx, ws)) {
++        if (!stream.start(ctx, states.at(0))) {
+             fprintf(stderr, "error: the model cannot transcribe\n");
+             exit(4);
+         }
++        compute.use_workers(states.rest(model));
+ 
+         state.store(SERVER_STATE_READY);
+         const std::string success = "Load was successful!";
+@@ -1424,7 +1589,7 @@ int main(int argc, char ** argv) {
+     auto clean_up = [&]() {
+         whisper_print_timings(ctx);
+         stream.stop();
+-        whisper_free_state(ws);
++        states.drop_all();
+         whisper_free(ctx);
+     };
+ 
+diff --git a/examples/server/state-pool.h b/examples/server/state-pool.h
+new file mode 100644
+index 0000000..09f5235
+--- /dev/null
++++ b/examples/server/state-pool.h
+@@ -0,0 +1,215 @@
++#pragma once
++
++// How many decoding states whisper-server has (--states), and what becomes of one that failed. State i belongs
++// to worker i of the compute_pool. The weights are in memory once; a state is what one speaker needs besides.
++//
++// Nothing here knows whisper or HTTP. The server makes the states and measures the card (server.cpp,
++// whisper_states); tools/streaming-d/state_pool_test.cpp of WhisperNib pretends both.
++//
++//   --states 1      (default) one state, made and kept as ever: no warm-up, no line in the log
++//   --states N      N states. Fewer only if the memory is really not there
++//   --states auto   no card: 1. A card at least as fast as a V100: 4, a slower one: 2; fewer if not enough
++//                   memory is free. A self-test of the encoder tells how fast the card is
++//
++// The log, for the program that runs the server: one line on stderr each, flushed.
++//   whispernib-states: self-test begins
++//   whispernib-states: self-test done: 78.1 ms, V100 77.0 ms, fast[, uneven]     fast, near, slow or no-reference
++//   whispernib-states: self-test failed: REASON
++//   whispernib-states: ready 4, wanted 4 (auto), 404 MiB each                    (auto), (auto, no card) or (set)
++//   whispernib-states: ready 3, wanted 4 (auto), 404 MiB each, not enough memory
++//   whispernib-states: ready 3, one could not be made again
++
++#include <algorithm>
++#include <atomic>
++#include <cstdint>
++#include <cstdio>
++#include <string>
++
++class state_pool {
++public:
++    static constexpr int MAX_STATES  = 16; // only a stop for typing errors, the memory is the real limit
++    static constexpr int FAST_STATES = 4;
++    static constexpr int SLOW_STATES = 2;
++
++    static constexpr int64_t MIB     = 1024*1024;
++    static constexpr int64_t RESERVE = 500*MIB; // --states auto leaves this much free on the card
++
++    // The best time of the self-test on a V100, in microseconds; 0: not measured, then `auto` gives a card 2.
++    // To be set by the measurement on a V100 of section 4 of docs/superpowers/plans/
++    // 2026-12-25-whispercpp-state-pool.md (WhisperNib): `--states auto` on the free card, with the final
++    // large-v3-turbo q8_0 file, prints it as "self-test done: X ms". Write the file's hash, the build, the driver
++    // and the clocks here. It is right only for the engine that it was measured with.
++    // Looked at for whisper.cpp 96ec4d9: not measured.
++    static constexpr int64_t V100_ENCODE_US = 0;
++
++    // 0: auto
++    int wanted = 1;
++
++    explicit state_pool(int64_t v100_encode_us = V100_ENCODE_US) : v100_us(v100_encode_us) {}
++    virtual ~state_pool() = default;
++
++    // false: --states 1, which changes nothing
++    bool pooled() const { return wanted != 1; }
++
++    // the most that there can be
++    int most() const { return wanted == 0 ? FAST_STATES : wanted; }
++
++    int size() const { return n_states; }
++
++    // makes state 0. False: not even one fits
++    bool first() {
++        const int64_t before = pooled() ? free_memory() : -1;
++        n_states = 0;
++        if (!make(0)) {
++            return false;
++        }
++        n_states = 1;
++        spoilt[0] = false;
++        // too high, for the first state brings what the card needs only once: a later one corrects it
++        cost = before < 0 ? 0 : std::max<int64_t>(0, before - free_memory());
++        return true;
++    }
++
++    // makes the others, when all else has its memory. model: the file; it is tested once
++    int rest(const std::string & model) {
++        if (!pooled()) {
++            return n_states;
++        }
++        int want = wanted;
++        const char * how = "set";
++        if (want == 0) {
++            how = "auto";
++            if (!has_card()) {
++                want = 1;
++                how  = "auto, no card";
++            } else {
++                if (model != tested_model) {
++                    tested_states = self_test();
++                    tested_model  = model;
++                    clean(0);
++                }
++                want = tested_states;
++            }
++        }
++        const int64_t reserve = wanted == 0 ? RESERVE : 0;
++        while (n_states < want) {
++            const int64_t before = free_memory();
++            if (before >= 0 && before < cost + reserve) {
++                break;
++            }
++            if (!make(n_states)) {
++                break;
++            }
++            const int64_t after = free_memory();
++            if (before > after && after >= 0) {
++                cost = before - after;
++            }
++            spoilt[n_states] = false;
++            n_states++;
++        }
++        log("ready " + std::to_string(n_states) + ", wanted " + std::to_string(want) + " (" + how + ")" +
++            (cost > 0 ? ", " + std::to_string(cost/MIB) + " MiB each" : "") + // not known on the processor
++            (n_states < want ? ", not enough memory" : ""));
++        return n_states;
++    }
++
++    // after each request, on the thread of worker i. A state whose request failed is made again, for nobody knows
++    // what is in it; the others are cleaned. False: there is no state i any more.
++    // The one state of --states 1 is kept whatever happens: a process with no state is of no use.
++    bool settle(int i) {
++        try {
++            if (!spoilt[i] || !pooled()) {
++                spoilt[i] = false;
++                clean(i);
++                return true;
++            }
++            spoilt[i] = false;
++            drop(i);
++            if (make(i)) {
++                return true;
++            }
++        } catch (...) {
++        }
++        n_states--;
++        log("ready " + std::to_string(n_states) + ", one could not be made again");
++        if (n_states == 0) {
++            none_left();
++        }
++        return false;
++    }
++
++    // by worker i: its request failed
++    void spoil(int i) { spoilt[i] = true; }
++
++protected:
++    virtual bool    make(int i)   = 0; // makes state i, warm if pooled(); false: no memory
++    virtual void    drop(int i)   = 0;
++    virtual void    clean(int i)  = 0;
++    virtual void    none_left()   = 0;
++    virtual bool    has_card()    = 0;
++    virtual int64_t free_memory() = 0; // of the card, in bytes; -1: not known
++    virtual int64_t encode_us()   = 0; // one encoder pass of 30 s of silence on state 0; -1: it failed
++
++    virtual void log(const std::string & text) {
++        fprintf(stderr, "whispernib-states: %s\n", text.c_str());
++        fflush(stderr);
++    }
++
++private:
++    // how many states the card is worth
++    int self_test() {
++        constexpr int     N_FIRST  = 3; // do not count: the card wakes up
++        constexpr int     N_PASSES = 5; // the best one counts, so a short disturbance does not
++        constexpr int64_t MOST_US  = 10*1000*1000;
++
++        log("self-test begins");
++        int64_t total = 0;
++        int64_t best  = INT64_MAX;
++        int64_t worst = 0;
++        for (int pass = 0; pass < N_FIRST + N_PASSES; ++pass) {
++            int64_t us = -1;
++            try {
++                us = encode_us();
++            } catch (...) {
++            }
++            if (us < 0) {
++                log("self-test failed: the encoder failed");
++                return SLOW_STATES;
++            }
++            total += us;
++            if (total > MOST_US) {
++                log("self-test failed: it took over 10 s");
++                return SLOW_STATES;
++            }
++            if (pass >= N_FIRST) {
++                best  = std::min(best, us);
++                worst = std::max(worst, us);
++            }
++        }
++
++        // The limit is 1.25 times the V100's time. 4 need at most 90 % of it: the best passes of one card differ
++        // by 6 % from start to start, and a card near the limit shall not have another number each time.
++        const char * result = "slow";
++        if (v100_us <= 0) {
++            result = "no-reference";
++        } else if (best*8 <= v100_us*9) {
++            result = "fast";
++        } else if (best*4 <= v100_us*5) {
++            result = "near";
++        }
++        char text[160];
++        snprintf(text, sizeof(text), "self-test done: %.1f ms, V100 %.1f ms, %s%s",
++                best/1000.0, v100_us/1000.0, result, worst*5 > best*6 ? ", uneven" : "");
++        log(text);
++        return result == std::string("fast") ? FAST_STATES : SLOW_STATES;
++    }
++
++    const int64_t v100_us;
++
++    std::atomic<int> n_states{0};
++    int64_t cost = 0; // of one state, as measured last
++    bool spoilt[MAX_STATES] = {}; // each used by its worker only
++
++    std::string tested_model;
++    int tested_states = 0;
++};
+-- 
+2.56.1
+
