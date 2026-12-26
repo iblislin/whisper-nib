@@ -245,11 +245,6 @@ name = "src/{package}/gone.py"
 why = "a file that is gone, made up by the test"
 
 [[leads_nowhere]]
-path = "tests/test_early_notice.py"
-name = "{package}.config_manager"
-why = "in a list of modules that must not be loaded; there is no such module, so this entry of the list tests nothing"
-
-[[leads_nowhere]]
 path = "tests/test_fomantic_theme.py"
 name = "{package}.semantic?qt"
 why = "the test holds that it is gone, and written with its _ anywhere else (hence the ?)"

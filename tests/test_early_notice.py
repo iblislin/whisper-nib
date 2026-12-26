@@ -594,7 +594,7 @@ shown = set(sys.modules) - before - quiet            # what showing it costs on 
 print(json.dumps({'quiet': sorted(quiet), 'shown': sorted(shown), 'all': sorted(sys.modules)}))
 '''
 HEAVY = ('PySide6', 'shiboken6', 'yaml', 'ctypes', 'whisperwriter.i18n', 'whisperwriter.main',
-         'whisperwriter.config_manager', 'numpy')
+         'whisperwriter.utils', 'numpy')        # (utils: ConfigManager)
 
 
 class ImportSpec(unittest.TestCase):
