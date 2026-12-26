@@ -48,6 +48,7 @@ import weakref
 from collections import namedtuple
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
+from operator import itemgetter
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QRectF, QSignalBlocker, Qt, QTimer, Signal
@@ -129,6 +130,7 @@ NOT_TRANSCRIBED = QT_TRANSLATE_NOOP('correction_popup', 'could not be transcribe
 ANOTHER_RUNS = QT_TRANSLATE_NOOP('correction_popup', 'Another recording is being transcribed.')
 NOT_SAVED_TIP = QT_TRANSLATE_NOOP(
     'correction_popup', 'This label could not be saved. Your text is still here: label it again.')
+SAVING_TIP = QT_TRANSLATE_NOOP('correction_popup', 'This label is being saved.')
 VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
 # The right-click menu of a record (#186)
 MENU_NO_SPEECH = QT_TRANSLATE_NOOP('correction_popup', 'No speech in this segment')
@@ -496,9 +498,13 @@ STATUS_ICONS = {
     'waiting': ('clock', theme.GREY),
     # #373: its label could not be written; no label either, and never written to a file
     'unsaved': ('warning-circle', theme.RED),
+    # its label is being written: only shown (`shown_status`); it counts as labelled already
+    'saving': ('dots-three-circle', theme.GREY),
 }
 WAITING_STATUS = 'waiting'
 UNSAVED_STATUS = 'unsaved'
+SAVING_STATUS = 'saving'
+STATUS_TIPS = {UNSAVED_STATUS: NOT_SAVED_TIP, SAVING_STATUS: SAVING_TIP}
 # The corrections.jsonl actions of the right-click menu (#186). SILENCE is a strong label with an
 # empty text; CLEAR undoes one when the record had no earlier strong label: it reads as "no
 # strong label", so the weak file shows through again.
@@ -1203,6 +1209,10 @@ class CorrectionSource(QObject):
         """How many labels are not on the disk yet, for a source that writes them later (#373)."""
         return 0
 
+    def shown_status(self, key):
+        """The status that the row shows; `statuses` says what it counts as."""
+        return self.statuses.get(key)
+
     def is_silent(self, key):
         """Whether the row is marked 「這段沒有說話」."""
         return False
@@ -1274,6 +1284,7 @@ class CorrectionState(CorrectionSource):
         self.transcriber = None         # callable(wav): starts it; None: nothing can yet
         self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
         self._saves = []        # #373: the _Saves without an answer, the oldest first
+        self._saving = set()    # the keys in them
         self._stored = {}       # key -> (status, submitted text) in the files, of the keys in `_saves`
         self.unsaved = {}       # the same for each key whose label could not be written
         self._handed_over, self._held_ms = None, 0.0    # for the log: see _window_goes_on
@@ -1523,6 +1534,7 @@ class CorrectionState(CorrectionSource):
         picks = {key: list(self.picks[key]) for key in rows if self.picks.get(key)}
         future = _label_pool().submit(write_labels, recordings_dir(), labels)
         self._saves.append(_Save(future, rows, picks))
+        self._saving.update(rows)
         future.add_done_callback(functools.partial(_tell, self._save_relay))
         self._handed_over = time.perf_counter()
         QTimer.singleShot(0, self, self._window_goes_on)
@@ -1535,7 +1547,12 @@ class CorrectionState(CorrectionSource):
 
     def saving(self):
         """How many labels are not known to be on the disk yet, without those that could not be written."""
-        return len({key for save in self._saves for key in save.rows})
+        return len(self._saving)
+
+    def shown_status(self, key):
+        """Nothing looks saved before it is."""
+        status = self.statuses.get(key)
+        return SAVING_STATUS if key in self._saving and status != EXCLUDE_ACTION else status
 
     def settle(self, limit=LABEL_WAIT_S):
         """Wait until the labels are written, at most `limit` seconds. Whether none is left."""
@@ -1558,6 +1575,7 @@ class CorrectionState(CorrectionSource):
 
     def _answered(self, save):
         written = save.future.result()
+        self._saving = {key for later in self._saves for key in later.rows}
         if max(written.ms, self._held_ms) >= SLOW_SAVE_MS:
             log.info('ui: a label took %d ms to write, and held the window for %d ms',
                      round(written.ms), round(self._held_ms))
@@ -1565,7 +1583,7 @@ class CorrectionState(CorrectionSource):
         for key, row in save.rows.items():
             if key in written.saved:
                 self._stored[key] = _with_label(self._stored[key], row)
-            if any(key in later.rows for later in self._saves):
+            if key in self._saving:
                 continue                    # the newer label is on its way, and says what is shown
             stored = self._stored.pop(key)
             if key in written.excluded:     # elsewhere, since the list was read
@@ -1604,7 +1622,7 @@ class CorrectionState(CorrectionSource):
 
     def _lay_over(self, wavs):
         """The labels of `wavs` were just read from the files: the ones that are not there yet count too."""
-        fresh = {key for save in self._saves for key in save.rows}.intersection(wavs)
+        fresh = self._saving.intersection(wavs)
         for key in fresh:
             self._stored[key] = self.statuses.get(key), self.committed.get(key)
         for save in self._saves:
@@ -1772,6 +1790,7 @@ class CorrectionPanel(QWidget):
         # changed (#320), and what the icons in them were drawn for.
         self._row_specs = []
         self._listed_from = None    # the state's `entries` that they were made from
+        self._edited_listed = False     # a labelled entry is among the unlabelled, because it is being edited
         self._icons = {}            # (action, size, pixel ratio) -> QIcon, for this filling
         self._icons_for = None
         self._unlabelled_only = False   # #322: see set_unlabelled_only
@@ -1939,6 +1958,7 @@ class CorrectionPanel(QWidget):
         self.state.views.add(self)
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
+        self.state.labelsWritten.connect(self._labels_written)
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
         self.state.waitingChanged.connect(self._show_waiting)
@@ -2047,8 +2067,11 @@ class CorrectionPanel(QWidget):
         # #373: a label given while only the unlabelled are listed takes rows away and changes nothing else,
         # so what is listed is filtered on, and only rows that changed are described anew
         goes_on = (labelled_now is not None and self._unlabelled_only and not self._stale
-                   and self._listed_from is self.state.entries and not select_newest)
-        self._stale = False     # so that showEvent does not fill the list a second time
+                   and self._listed_from is self.state.entries and not select_newest
+                   and self._icons_for == self._drawn_for())
+        # nearly always it is this one row, and all the others are unlabelled: then none of them is looked at
+        one = self._only_row_to_go(labelled_now) if goes_on else None
+        self._stale = False    # so that showEvent does not fill the list a second time
         self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
         # Only a deletion is animated (#346). Until the next entry is on the screen a label would take
@@ -2068,11 +2091,18 @@ class CorrectionPanel(QWidget):
         def unlabelled(index):
             return self.state.statuses.get(entries[index][0]) not in GIVEN_LABELS
 
-        if self._unlabelled_only:
+        if one is not None:
+            layout = old_layout[:one] + old_layout[one + 1:]
+        elif self._unlabelled_only:
+            self._edited_listed = False
+
             def listed(index):
                 wav = entries[index][0]
-                return unlabelled(index) or (
-                    wav == selected and wav != labelled_now and wav in self.state.drafts)
+                if unlabelled(index):
+                    return True
+                edited = wav == selected and wav != labelled_now and wav in self.state.drafts
+                self._edited_listed |= edited
+                return edited
             layout = filtered_layout(layout, unlabelled, listed)
         self._empty = not layout
         if self._unlabelled_only:       # else the source's own text stays (逐字稿 sets one)
@@ -2087,8 +2117,12 @@ class CorrectionPanel(QWidget):
         self._entry_rows = {value: row for row, (kind, value, _extra)
                             in enumerate(self._layout_rows) if kind == 'entry'}
         self._listed_from = entries
-        specs = (self._specs_left(old_layout, old_specs, layout) if goes_on
-                 else [self._row_spec(*row) for row in layout])
+        if one is not None:
+            specs = old_specs[:one] + old_specs[one + 1:]
+        elif goes_on:
+            specs = self._specs_left(old_layout, old_specs, layout)
+        else:
+            specs = [self._row_spec(*row) for row in layout]
         # Comparing thousands of rows that come or go costs more than making all new. Where the
         # recordings stay whole (#344) few do, and those that stay are cheaper kept.
         if switched and abs(len(specs) - len(self._row_specs)) > len(specs) // 10:
@@ -2096,13 +2130,17 @@ class CorrectionPanel(QWidget):
         wavs = [wav for wav, _ in entries]
         listed_keys = {wavs[index]: index for index in self._entry_rows}
         gap = self._rows_that_go(listed_keys) if goes else None
-        self._fill_list(specs)
+        if one is not None:
+            self.list.takeItem(one)
+            self._row_specs = specs
+        else:
+            self._fill_list(specs)
         follow = selected is not None and not select_newest and not was_empty
         keep = follow and selected in listed_keys and not (
             self._unlabelled_only and selected == labelled_now)
         # what a selection goes to, if there is one
         wanted = listed_keys
-        if self._unlabelled_only:
+        if self._unlabelled_only and (one is None or self._sessions_listed(layout)):
             wanted = {wav: index for wav, index in listed_keys.items() if unlabelled(index)}
         after = None
         if follow and not keep:
@@ -2281,8 +2319,9 @@ class CorrectionPanel(QWidget):
 
     def unlabelled_count(self):
         """How many entries of the history have no label (GIVEN_LABELS)."""
-        return sum(1 for wav, _ in self.state.entries
-                   if self.state.statuses.get(wav) not in GIVEN_LABELS)
+        entries = self.state.entries
+        statuses = map(self.state.statuses.get, map(itemgetter(0), entries))    # (at each label: no Python loop)
+        return len(entries) - sum(map(GIVEN_LABELS.__contains__, statuses))
 
     def _label_changed(self, wav):
         self.leaving_rows.finish()
@@ -2297,14 +2336,24 @@ class CorrectionPanel(QWidget):
             labelled = self.state.statuses.get(wav) in GIVEN_LABELS
             self._rebuild(labelled_now=wav if labelled else None)
             return
-        for row in range(self.list.count()):
-            item = self.list.item(row)
-            if self._entries_wav(row) == wav:
-                action = self.state.statuses.get(wav)
-                self._set_status(item, action)
-                self._row_specs[row] = self._row_specs[row][:3] + (action,) + self._row_specs[row][4:]
+        self._show_status([row for row, spec in enumerate(self._row_specs)
+                           if spec[0] == 'entry' and spec[1] == wav])
         self.listed.emit()
         # the top box is the recognition, which a label does not change (#106)
+
+    def _show_status(self, rows):
+        """Draw the status of these list rows again."""
+        for row in rows:
+            spec = self._row_specs[row]
+            action = self.state.shown_status(spec[1])
+            self._set_status(self.list.item(row), action)
+            self._row_specs[row] = spec[:3] + (action,) + spec[4:]
+
+    def _labels_written(self):
+        """A row that said that its label is being saved says now what it is (#373)."""
+        self._show_status([row for row, spec in enumerate(self._row_specs)
+                           if spec[0] == 'entry' and spec[3] == SAVING_STATUS
+                           and self.state.shown_status(spec[1]) != SAVING_STATUS])
 
     def _entries_wav(self, row):
         """The wav of list row `row`; None for a header (or no such row)."""
@@ -2817,29 +2866,48 @@ class CorrectionPanel(QWidget):
             return ('header', session_header(value, extra))
         key, text = self.state.entries[value]
         label = self.state.row_label(key, self.state.display_text(key, text))
-        return ('entry', key, label, self.state.statuses.get(key), bool(extra))
+        return ('entry', key, label, self.state.shown_status(key), bool(extra))
+
+    def _only_row_to_go(self, wav):
+        """The list row of `wav`, which has a label now, when no other row changes by that: it is no part of
+        a continuous recording, and no labelled entry is listed because it is being edited. Else None."""
+        if self._edited_listed or self.state.multi_select or self.list.count() != len(self._row_specs):
+            return None
+        rows = (self.list.currentRow(), *range(len(self._row_specs)))       # nearly always the first look
+        row = next((row for row in rows if self._row_specs[row:row + 1] and self._row_specs[row][0] == 'entry'
+                    and self._row_specs[row][1] == wav), None)
+        return None if row is None or self._row_specs[row][4] else row
+
+    @staticmethod
+    def _sessions_listed(layout):
+        """Whether a continuous recording is listed: whole, so also those of its rows that have a label."""
+        return any(row[0] == 'header' for row in layout)
 
     def _specs_left(self, old_layout, old_specs, layout):
         """The _row_spec of each row of `layout`, which is `old_layout` without some of its rows: the old
         ones, but for a status or a header's count that changed."""
-        statuses, specs = self.state.statuses, []
+        shown, specs = self.state.shown_status, []
         for old, spec in zip(old_layout, old_specs):
             if len(specs) == len(layout):
                 break
             row = layout[len(specs)]
             if row[:2] != old[:2]:
                 continue                # it is gone
-            if row != old or (row[0] == 'entry' and spec[3] != statuses.get(spec[1])):
+            if row != old or (row[0] == 'entry' and spec[3] != shown(spec[1])):
                 spec = self._row_spec(*row)
             specs.append(spec)
         return specs
+
+    def _drawn_for(self):
+        """What the icons in the list depend on."""
+        return self._icon_px, self.devicePixelRatioF() if self.isVisible() else 1.0
 
     def _fill_list(self, specs):
         """Make the list show `specs`. Rows that are there already stay (#320: thousands of
         rows made again after each dictation held the window for a quarter of a second); only
         new, gone and changed ones are touched. A source with a range selection gets all of
         them new, which drops its selection, as it expects."""
-        drawn_for = (self._icon_px, self.devicePixelRatioF() if self.isVisible() else 1.0)
+        drawn_for = self._drawn_for()
         if (self.state.multi_select or drawn_for != self._icons_for
                 or self.list.count() != len(self._row_specs)):
             self.list.clear()
@@ -2886,8 +2954,8 @@ class CorrectionPanel(QWidget):
             icon = self._icons[key] = status_icon(action, self._icon_px, ratio)
         item.setIcon(icon)
         item.setData(Qt.UserRole, action)
-        if action == UNSAVED_STATUS or item.toolTip():
-            item.setToolTip(tr(NOT_SAVED_TIP) if action == UNSAVED_STATUS else '')
+        if action in STATUS_TIPS or item.toolTip():
+            item.setToolTip(tr(STATUS_TIPS[action]) if action in STATUS_TIPS else '')
 
     # -- #242: pick a candidate instead of typing (dev mode only) -------------------------------
     #

@@ -240,6 +240,21 @@ class InTheOrderOfTheClicks(Saving):
         self.assertEqual(panel.state.committed[wav_name(4)], '第二次')
         self.assertEqual(panel.edit.toPlainText(), '第二次')
 
+    def test_nothing_looks_saved_before_it_is(self):
+        self.write_index(10)
+        panel = self.panel(10)
+        item = panel.list.item(panel._row_of_entry(5))      # entry 4, the newest is the first
+        self.hold_the_disk()
+        self.say(panel, 4, '改了')
+        for _ in range(2):
+            self.assertEqual((item.data(Qt.UserRole), item.toolTip()), ('saving', cpn.tr(cpn.SAVING_TIP)))
+            self.assertEqual(panel.unlabelled_count(), 9)
+            panel.state.reload()
+            item = panel.list.item(panel._row_of_entry(5))
+        self.gate.set()
+        workers_done()
+        self.assertEqual((item.data(Qt.UserRole), item.toolTip()), ('edit', ''))
+
     def test_a_dictation_that_comes_in_meanwhile_takes_no_label_back(self):
         panel = self.ten()
         self.hold_the_disk()

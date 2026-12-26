@@ -205,6 +205,7 @@ class SharedLabels(Case):
         wav = self.state.entries[0][0]
         self.popup.edit.setPlainText('corrected text')
         self.popup.verify_button.click()
+        workers_done()
         icon_panel = self.panel.list.item(0).data(Qt.UserRole)
         icon_popup = self.popup.list.item(0).data(Qt.UserRole)
         self.assertEqual((icon_panel, icon_popup), ('edit', 'edit'))
@@ -216,6 +217,7 @@ class SharedLabels(Case):
         self.open_both()
         self.panel.edit.setPlainText('fixed in the main window')
         self.panel.verify_button.click()
+        workers_done()
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
         self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')   # the recognition
 
@@ -228,6 +230,7 @@ class SharedLabels(Case):
         # does arrive through the same timer)
         wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
         self.assertEqual(self.pasted, [])
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
         self.assertEqual(read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))[0]['corrected'],
                          'typed in the main window')
@@ -238,6 +241,7 @@ class SharedLabels(Case):
         self.popup.submit()
         assert_within(self, lambda: self.pasted, 'the delayed paste of the popup')
         self.assertEqual(self.pasted, [('typed in the popup', '0xACTIVE')])
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
 
     def test_a_weak_enter_never_downgrades_a_strong_label_in_either_view(self):
@@ -250,6 +254,7 @@ class SharedLabels(Case):
         self.popup.edit.setPlainText(self.state.entries[0][1].rstrip())    # back to the transcript
         self.popup.submit()
         self.assertEqual(self.state.statuses[self.state.entries[0][0]], 'edit')
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
 
 

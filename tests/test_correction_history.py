@@ -247,8 +247,8 @@ class ALongList(Shown):
         panel.list.setCurrentRow(self.COUNT - 1)
         self.assertEqual(panel.edit.toPlainText(), '句子0')
         panel.label_only()
-        self.assertEqual(last.data(cpn.Qt.UserRole), 'accept')
         workers_done()
+        self.assertEqual(last.data(cpn.Qt.UserRole), 'accept')
         self.assertEqual(cpn.label_statuses([wav_name(0)]), {wav_name(0): 'accept'})
 
     def test_a_dictation_builds_one_row_and_keeps_the_selection_and_what_is_typed(self):

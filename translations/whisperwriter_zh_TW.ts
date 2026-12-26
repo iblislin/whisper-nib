@@ -2255,6 +2255,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>這筆標註沒有存下來。你的文字還在，請再標註一次。</translation>
     </message>
     <message>
+        <source>This label is being saved.</source>
+        <translation>這筆標註正在儲存。</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>標註</translation>
     </message>

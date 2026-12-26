@@ -207,6 +207,7 @@ class AContinuousRecording(Filtered):
         self.assertEqual(self.chosen(panel), 6)                  # not 5, which has its label
         self.assertEqual(panel.edit.toPlainText(), '句子6')
         row = panel._row_of_entry([wav for wav, _ in panel.entries].index(wav_name(4)))
+        workers_done()
         self.assertEqual(panel._row_specs[row][3], 'accept')     # the mark
         self.assertEqual(panel.unlabelled_count(), 8)
 

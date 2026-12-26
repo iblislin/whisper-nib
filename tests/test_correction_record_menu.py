@@ -181,6 +181,7 @@ class ExcludeFromTraining(Case):
         self.panel.list.setCurrentRow(0)
         self.panel.edit.setPlainText('a correction')
         self.panel.label_only()
+        workers_done()
         self.assertEqual(self.status(self.panel, NEWEST), 'edit')
         self.exclude(self.panel)
         self.assertEqual(self.status(self.panel, NEWEST), 'exclude')
@@ -278,6 +279,7 @@ class NoSpeech(Case):
         self.popup.list.setCurrentRow(0)
         self.popup.panel.edit.setPlainText('there was speech')
         self.submit(self.popup.panel, True)
+        workers_done()
         self.assertEqual(self.status(self.panel, NEWEST), 'edit')
         assert_within(self, lambda: self.pasted == ['there was speech'], 'the paste')
 
