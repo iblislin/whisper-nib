@@ -2220,6 +2220,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>貼上失敗，請按 Ctrl+V</translation>
     </message>
     <message>
+        <source>the paste failed; the text is in the correction window</source>
+        <translation>貼上失敗，文字在「修正」視窗裡</translation>
+    </message>
+    <message>
         <source>not replaced, only pasted</source>
         <translation>沒有取代，只貼上修正後的文字</translation>
     </message>

@@ -31,6 +31,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import error_log, simulate  # noqa: E402
 from whisperwriter import main  # noqa: E402
+from whisperwriter.i18n import translate  # noqa: E402
+from whisperwriter.notice import TEXT_IN_THE_WINDOW  # noqa: E402
 from whisperwriter.ui import tokens  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
@@ -105,7 +107,7 @@ class Reporting(Scene):
         self.host.result_thread = None
         self.log.report(raised(OSError('no paste')), stage='paste')
         pump(lambda: self.indicator.updateStatus.called)
-        self.indicator.set_error_reason.assert_called_once_with(error_log.category_label('paste'))
+        self.indicator.set_error_reason.assert_called_once_with(translate('correction_paste', TEXT_IN_THE_WINDOW))
         self.indicator.updateStatus.assert_called_once_with('error')
         self.indicator.show_notice.assert_not_called()
 
@@ -119,7 +121,7 @@ class Reporting(Scene):
         self.indicator.updateStatus.assert_not_called()
         self.indicator.set_error_reason.assert_not_called()
         self.indicator.show_notice.assert_called_once_with(
-            error_log.category_label('paste'), tokens.RED, icon='warning-circle')
+            translate('correction_paste', TEXT_IN_THE_WINDOW), tokens.RED, icon='warning-circle')
 
     def test_a_retry_on_the_cpu_is_a_toast_and_no_error_label(self):
         self.log.report(raised(RuntimeError(OOM)), stage='transcribe', fallback='cpu')

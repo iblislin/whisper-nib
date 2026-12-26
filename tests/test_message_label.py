@@ -30,7 +30,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 import test_capture_label as small  # noqa: E402
 from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
-from whisperwriter import correction_paste, main, server_version  # noqa: E402
+from whisperwriter import correction_paste, error_log, main, server_version  # noqa: E402
 from whisperwriter.i18n import translate  # noqa: E402
 from whisperwriter.ui import rec_indicator, tokens  # noqa: E402
 from whisperwriter.ui.label_place import PLACES  # noqa: E402
@@ -208,6 +208,14 @@ class WhereItStands(Case):
             self.recording.begin()
             self.assert_clear()
             self.clean()
+
+    def test_the_object_of_the_screen_is_gone(self):
+        """A QScreen can die during a take (RecIndicator._live_screen); the message was lost then."""
+        self.take()
+        self.status._screen = None
+        self.assertIsNone(self.status.stands_on(), 'control')
+        self.say()
+        self.assert_clear()
 
     def test_the_next_take_is_on_another_screen(self):
         self.still = False
@@ -473,6 +481,9 @@ class TheShortSentences(Case):
         """Every message, as (name, Notice), in the language of now."""
         for source in correction_paste.MESSAGES:
             yield source, correction_paste.notice(source, count=1000, reason='not-newest-row (only the newest)')
+        for code in (error_log.OWN_WINDOW, error_log.PASTE_OVERTAKEN, error_log.PASTE_KEY_LATE,
+                     error_log.PROGRAM_BUSY):
+            yield code, error_log.entry_label({'category': error_log.PASTE, 'code': code})
         yield 'loading', translate('main', main.ENGINE_LOADING)
         yield 'older', translate('server_version', server_version.OLDER_SERVER)
 
@@ -483,7 +494,7 @@ class TheShortSentences(Case):
                 messages = list(self.said())
             finally:
                 i18n_support.use_language('zh_TW')
-            self.assertEqual(len(messages), 14)     # (the fifteenth is a reason inside another one)
+            self.assertEqual(len(messages), 18)
             for source, text in messages:
                 with self.subTest(language=language, playful=self.playful, source=source):
                     self.take()
@@ -503,7 +514,7 @@ class TheShortSentences(Case):
             try:
                 for source, text in self.said():
                     if 'Ctrl+V' in text:
-                        self.assertIn('Ctrl+V', text.short, source)
+                        self.assertIn('Ctrl+V', getattr(text, 'short', text), source)
                     self.assertNotIn('{', getattr(text, 'short', text))
             finally:
                 i18n_support.use_language('zh_TW')

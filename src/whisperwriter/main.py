@@ -1746,8 +1746,10 @@ class WhisperWriterApp(QObject):
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
         engine load has no such status, so the label is shown here. While a recording is on, the
-        REC label is not taken away: the reason stands beside it, in red (#434). A take retried on
-        the CPU went through: a toast, no error label."""
+        REC label is not taken away: the reason stands beside it, in red (#434). A failed paste says
+        what to do, not only that it failed (error_log.entry_label). Of a correction that had deleted
+        the old text already, paste_correction() has said it (`told`). A take retried on the CPU went
+        through: a toast, no error label."""
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
@@ -1760,9 +1762,9 @@ class WhisperWriterApp(QObject):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
         if (quiet or not indicator or entry.get('fallback') or entry.get('category') == error_log.EXPORT
-                or entry.get('code') in error_log.WARNING_CODES):
+                or entry.get('code') in error_log.WARNING_CODES or entry.get('told')):
             return          # a failed save (#67) says nothing to the recording label
-        reason = error_log.category_label(entry['category'])
+        reason = error_log.entry_label(entry)
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
             indicator.set_error_reason(reason)
         elif not _thread_running(getattr(self, 'result_thread', None)):
@@ -2688,6 +2690,8 @@ class WhisperWriterApp(QObject):
         if indicator:
             if kind == 'replaced':
                 indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+            elif kind == 'failed':
+                indicator.show_notice(message, theme.RED, icon='warning-circle')
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 

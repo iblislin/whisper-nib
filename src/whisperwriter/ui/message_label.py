@@ -63,7 +63,7 @@ class MessageLabel(SmallLabel):
     def say(self, text, color, icon, ms, comes_out=False):
         """Show `text` for `ms`; `comes_out`: the status label has shown it until now."""
         label = self._status_label()
-        if label is None or label.stands_on() is None:
+        if label is None or label.area() is None:
             return
         self._said = (' '.join(short_form(text).split()), color, icon)
         self.setAccessibleName(self._said[0])
@@ -113,10 +113,7 @@ class MessageLabel(SmallLabel):
                 self._go(self._beside(place, room.united(company), room.center(), above, None), glide=True)
                 self._refresh()
             return
-        screen = label.stands_on()
-        if screen is None:
-            return
-        same_screen = screen.availableGeometry() == self._measures.area
+        same_screen = label.area() == self._measures.area
         if same_screen and self._may_stay(label):
             return
         if not same_screen:             # it appears there, without a way across the desktop
@@ -135,7 +132,8 @@ class MessageLabel(SmallLabel):
 
     def _find(self, label):
         """The QRect where the message belongs beside `label`; lays its text out for that."""
-        self._measures = measures(label.stands_on(), label.playful())
+        # (not of its QScreen: the object can be gone during a take, and the message would be lost)
+        self._measures = measures(label.area(), label.scale(), label.playful())
         self._scale, self._solid = self._measures.scale, not label.style().round
         self._stood_by = label.stands_at(), label.room_ahead(), not label.box_is_above()
         company = label.company_stands()

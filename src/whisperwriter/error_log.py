@@ -39,6 +39,7 @@ import time
 import traceback
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.notice import PRESS_CTRL_V, TEXT_IN_THE_WINDOW
 
 LIMIT = 50                     # failures kept
 MERGE_WINDOW_S = 60            # the same category within this is one toast (x N)
@@ -490,6 +491,22 @@ def category_label(category):
     return tr(_LABELS[category])
 
 
+# Pastes that may have arrived all the same: Ctrl+V could bring the text a second time, so the label says the
+# toast's hint. And those after which nobody knows that the text is on the clipboard.
+_PERHAPS_PASTED = (PASTE_KEY_LATE, PROGRAM_BUSY)
+_NOT_ON_THE_CLIPBOARD = (PASTE_OVERTAKEN, 'paste')
+
+
+def entry_label(entry):
+    """What the floating label says of a failure: the short reason, and of a failed paste what to do (#434)."""
+    if entry['category'] != PASTE:
+        return category_label(entry['category'])
+    if entry['code'] in _PERHAPS_PASTED:
+        return code_hint(entry['code'])
+    return translate('correction_paste',
+                     TEXT_IN_THE_WINDOW if entry['code'] in _NOT_ON_THE_CLIPBOARD else PRESS_CTRL_V)
+
+
 def category_name(category):
     """The diagnostics table's category column ('GPU')."""
     return tr(_NAMES[category])
@@ -749,14 +766,17 @@ class ErrorLog:
         return entry
 
     def report(self, exc, stage=None, fallback=None):
-        """Record one failure and tell the listeners; returns the entry. Never raises."""
+        """Record one failure and tell the listeners; returns the entry. Never raises.
+
+        The listeners' copy has `told` when whoever raised `exc` has already said on the label what
+        happened and what to do (correction_paste, #434). It is not kept."""
         try:
             entry = self.make_entry(exc, stage, fallback)
         except Exception:
             entry = {'time': self._wall(), 'category': TRANSCRIBE, 'code': 'transcribe',
                      'stage': stage, 'error_type': type(exc).__name__, 'message': '', 'traceback': '',
                      'fallback': fallback}
-        return self._keep(entry)
+        return self._keep(entry, told=getattr(exc, 'told', False) is True)
 
     def report_transcript(self, error):
         """Record a transcript that failed, from the text that the store keeps of it
@@ -768,7 +788,7 @@ class ErrorLog:
             'traceback': _cut(getattr(error, 'trace', ''), TRACEBACK_LIMIT, keep_end=True),
             'fallback': None})
 
-    def _keep(self, entry):
+    def _keep(self, entry, told=False):
         with self._lock:
             self._load()
             self._entries.append(entry)
@@ -777,7 +797,7 @@ class ErrorLog:
             listeners = list(self._listeners)
         for listener in listeners:
             try:
-                listener(dict(entry))
+                listener({**entry, 'told': True} if told else dict(entry))
             except Exception:
                 traceback.print_exc()
         return entry

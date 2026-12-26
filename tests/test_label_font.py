@@ -75,6 +75,7 @@ NOTICE_SOURCES = (
     ('correction_paste', 'check the text; the corrected one is on the clipboard'),
     ('correction_paste', 'stopped while deleting; check the text, then press Ctrl+V'),
     ('correction_paste', 'the paste failed; press Ctrl+V'),
+    ('correction_paste', 'the paste failed; the text is in the correction window'),
     ('correction_paste', 'not replaced, only pasted'),
 )
 

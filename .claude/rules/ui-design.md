@@ -839,7 +839,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 
 - Never the bare word "error": the floating label says the short reason (`error_log.category_label`:
-  「GPU 錯誤」, 「模型載入失敗」 ...), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
+  「GPU 錯誤」, 「模型載入失敗」 ...; **a failed paste is ONE red message that says what to do**,
+  「貼上失敗，請按 Ctrl+V」, maintainer 2026-12-27, `error_log.entry_label`; of a correction that had
+  deleted the old text, `correction_paste` says it and marks the error `told`), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
   says the reason in plain words, what to do and a 「［詳細］」 link, and the 診斷 page lists the last 50
   with the traceback (`ui/recent_errors.py`: a model over the log and an item view whose delegate
   paints the table, `ui/error_list.py` (#110); a row expands in place, 「詳細」 and 「複製」 are painted

@@ -19,7 +19,6 @@ from PySide6.QtWidgets import QApplication, QWidget
 from whisperwriter import icons
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.joined_shape import rounded_path, rounded_region
-from whisperwriter.ui.label_scale import label_scale
 from whisperwriter.ui.rec_indicator import plain_label_font, playful_label_font
 from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 
@@ -32,8 +31,8 @@ Line = namedtuple('Line', 'size font em cells icon_x')
 Measures = namedtuple('Measures', 'area margin scale font height')
 
 
-def measures(screen, playful):
-    area, full = screen.availableGeometry(), label_scale(screen.geometry())
+def measures(area, full, playful):
+    """`area`: the screen's free area; `full`: the status label's scale there (label_scale)."""
     margin = round(tokens.BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * full)
     scale = max(tokens.LABEL_SCALE_MIN, full * SIZE)
     plain = plain_label_font(scale)

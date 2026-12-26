@@ -12,7 +12,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
                                             INTERRUPTED, NO_WINDOW, PasteOvertaken, ReplaceRequest)
 from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
-from whisperwriter.notice import Notice
+from whisperwriter.notice import PRESS_CTRL_V, Notice
 
 PART_MISSING = QT_TRANSLATE_NOOP(
     'correction_paste', 'a part of this continuous recording is missing; the rest was pasted')
@@ -58,7 +58,7 @@ MESSAGES = {
     OVERTAKEN: _IN_THE_WINDOW,
     DELETED_TEXT_GONE: _IN_THE_WINDOW,
     STOPPED: QT_TRANSLATE_NOOP('correction_paste', 'stopped while deleting; check the text, then press Ctrl+V'),
-    DELETED: QT_TRANSLATE_NOOP('correction_paste', 'the paste failed; press Ctrl+V'),
+    DELETED: PRESS_CTRL_V,
     PLAIN: QT_TRANSLATE_NOOP('correction_paste', 'not replaced, only pasted'),
 }
 
@@ -90,8 +90,9 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         `session_id` is set) has its spaces already, those of its segments, and may replace the last
         paste only when that was this very recording with exactly this text. When a part of it is
         `missing`, the user is told.
-    announce(kind, message): kind is 'replaced' or 'plain'; on any thread. Called only for Shift+Enter,
-        the one path that tries to replace, so Enter stays quiet as it always was.
+    announce(kind, message): kind is 'replaced', 'plain' or 'failed' (the old text is gone and the new one
+        did not arrive; the message says what to do); on any thread. Called only for Shift+Enter, the one
+        path that tries to replace, so Enter stays quiet as it always was.
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
 
@@ -107,7 +108,8 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     what is left when nothing is known about it.
 
     PasteNotSent and TargetWindowGone go on to the caller, which tells the user as it does for a dictation; the
-    text is on the clipboard then.
+    text is on the clipboard then. An error whose message was announced here is marked `told`: only here are
+    both known, why it failed and that the old text is gone, so the label needs no second message (#434).
     """
     session = None if submission is None else submission.session_id
     space = ' ' if add_trailing_space and session is None else ''
@@ -128,6 +130,10 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         announce('plain', message)
         if report is not None:
             report(ReplaceRefused(reason))
+
+    def failed(count, error):
+        error.told = True
+        announce('failed', _deleted_only(count, error))
 
     if submission is None or not submission.verified:
         remember_correction(typewrite(text))
@@ -163,7 +169,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     except Exception as error:
         # (#352) The caller tells of the failure; only here is it known that the old text is gone.
         if getattr(error, 'replaced', 0):
-            announce('plain', _deleted_only(error.replaced, error))
+            failed(error.replaced, error)
         raise
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
@@ -182,7 +188,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             if error is None:
                 announce('replaced', notice(REPLACED, count=result.replaced))
             else:
-                announce('plain', _deleted_only(result.replaced, error))
+                failed(result.replaced, error)
         if result.ending is None:
             ended(None)
         else:
@@ -192,7 +198,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         refused(reason, notice(PLAIN, reason=result.note or translate('correction_paste',
                                                                       'replace was not attempted')))
     else:
-        announce('plain', notice(NOTHING_PASTED))
+        announce('failed', notice(NOTHING_PASTED))
 
 
 def _window_for(simulator, text, submission, target):

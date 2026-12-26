@@ -7,8 +7,9 @@ and the real transcript box on an invented screen of 1920 x 1080. It records not
 
     ~/venv/whisper-nib-314/bin/python tools/message_label_pictures.py --out build/message-pictures
 
-writes eight sheets, bar and round: the look, each place, near an edge, with the small label of a window's
-recording, a take that begins and ends during a message, and the short sentence of a long message. It stops
+writes nine sheets, bar and round: the look, each place, near an edge, with the small label of a window's
+recording, a take that begins and ends during a message, the short sentence of a long message, and a failed
+paste. It stops
 when a message covers another label or leaves the screen.
 """
 import argparse
@@ -203,6 +204,25 @@ def draw(out):
         for style, called in STYLES for small in (False, True)])
 
 
+def failed_paste(out, app):
+    """A failed paste, of a dictation and of a correction, in both languages: it says what to do."""
+    from whisperwriter import correction_paste as paste
+    from whisperwriter import error_log, i18n
+    from whisperwriter.ui import tokens
+    cells = []
+    for language, spoken in (('zh_TW', '中文'), ('en', 'English')):
+        i18n.install(language, app, [os.path.join(REPO, 'translations')])
+        own = error_log.entry_label({'category': error_log.PASTE, 'code': error_log.OWN_WINDOW})
+        for what, text in (('口述', own), ('修正', paste.notice(paste.DELETED, count=12))):
+            for take in (True, False):
+                for style, called in STYLES:
+                    scene = Scene(style=style, box=False, dictate=take)
+                    scene.status.show_notice(text, tokens.RED, 60000, 'warning-circle')
+                    cells.append((f'{spoken}，{what}，{called}，' + ('錄音時' if take else '沒有人說話'), scene,
+                                  (320, 0)))
+    sheet(os.path.join(out, '9-failed-paste.png'), 2, (W - 320, 160), .6, cells)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--out', required=True, help='the folder the PNGs go to')
@@ -224,6 +244,7 @@ def main(argv=None):
         with mock.patch.object(motion, 'motion_reduced', return_value=True), \
                 mock.patch.object(seasonal, 'today', lambda: datetime.date(2026, 6, 15)):
             draw(out)
+            failed_paste(out, app)
         theme.remove_theme_helpers(app)
         i18n.uninstall(app)
     finally:

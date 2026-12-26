@@ -987,6 +987,10 @@ class RecIndicator(QWidget):
         """The QScreen the label is on; None before the first one, or when it is gone."""
         return self._live_screen()
 
+    def area(self):
+        """The free area (QRect) of that screen, as it was when the label was shown last; None before."""
+        return self._screen_rect
+
     def middle(self):
         """The middle of the bar or of the disc, in global px."""
         if self._style.round and self._layout is not None:

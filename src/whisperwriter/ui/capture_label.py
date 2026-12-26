@@ -46,6 +46,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import tokens
 from whisperwriter.ui.capture_block import SILENT_AFTER_S, clock_text, silent_for
 from whisperwriter.ui.label_place import beside, place_for, read_place, spot
+from whisperwriter.ui.label_scale import label_scale
 from whisperwriter.ui.rec_indicator import RecIndicator, needs_mask, x11_compositor_running
 from whisperwriter.ui.small_label import (  # noqa: F401 (GLIDE_MS, SIZE: re-exported)
     GLIDE_MS, SIZE, Line, SmallLabel, icon_and_text, measures,
@@ -236,7 +237,9 @@ class CaptureLabel(SmallLabel):
 
     def _place(self, glide=False):
         """Lay the text out and stand where the label belongs now; `glide`: on the way there."""
-        area, margin, self._scale, font, height = measures(self._its_screen(), self._playful_source())
+        screen = self._its_screen()
+        area, margin, self._scale, font, height = measures(
+            screen.availableGeometry(), label_scale(screen.geometry()), self._playful_source())
 
         def line(room=None):
             return lay_out(*self._said[:2], font, height, room)
