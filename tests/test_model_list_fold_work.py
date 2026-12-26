@@ -49,6 +49,14 @@ class OneOpening(unittest.TestCase):
             for name in ('blurred_px', 'table_layouts', 'refreshes', 'file_calls'):
                 self.assertGreater(result['control'].get(name, 0), 0, f'{present}: {name}')
 
+    def test_a_count_that_comes_late_does_not_end_the_slide(self):
+        for present, result in self.results.items():
+            late = result['late']
+            self.assertGreater(late['page_grew'], 0, f'{present}: control, the count is a line of its own')
+            self.assertGreaterEqual(late['heights'], FRAMES, present)
+            self.assertEqual(late['phase'], 'open', present)
+            self.assertLessEqual(late['table_layouts'], 5, present)
+
     def test_no_frame_blurs_the_shadow_of_the_page(self):
         for which, slide in self.slides:
             self.assertLess(slide.get('blurred_px', 0), slide['segment_px'],

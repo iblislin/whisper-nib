@@ -5,7 +5,7 @@ Child process of tests/test_model_list_fold_work.py (#328): the settings window 
 whisper.cpp, with none, two or all of the model files on the disk. The group of older rounds is
 opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py).
 Prints one JSON line: {'first': {...}, 'open': {...}, 'close': {...}, 'control': {...}}, what each
-did; 'control' is a refresh and another width.
+did; 'control' is a refresh and another width, 'late' an opening during which the page gets a line.
 
     python tests/fixtures/model_list_fold_probe.py <repo> <none|reported|all>
 
@@ -16,6 +16,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from unittest import mock
 
 repo, present = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -32,7 +33,7 @@ from fomantic_qt import table as fomantic_table  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter import app_paths, i18n, models, update_ui  # noqa: E402
+from whisperwriter import app_paths, i18n, models, prompt_budget, update_ui  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
@@ -70,6 +71,17 @@ for key in keys:
 ConfigManager.set_config_value('whispercpp', 'model_options', 'local', 'backend')
 
 motion.motion_reduced = lambda: False      # else Linux asks the desktop
+# The tokens of the word list are counted on a worker, whose answer adds a line to the page. It waits for
+# the slide 'late': by itself it came in the middle of any of them on a slow computer.
+may_count, tokenizer_for = threading.Event(), prompt_budget.tokenizer_for
+
+
+def late_tokenizer(*args, **named):
+    may_count.wait()
+    return tokenizer_for(*args, **named)
+
+
+prompt_budget.tokenizer_for = late_tokenizer
 clock = FrameClock(app)
 clock.__enter__()
 window = AppWindow()
@@ -96,8 +108,13 @@ METHODS = {
 }
 
 
-def slide():
-    """One opening or closing, and what it did."""
+def count_the_tokens():
+    may_count.set()
+    window.token_budget.flush()
+
+
+def slide(meanwhile=None):
+    """One opening or closing, and what it did. `meanwhile()` is called after its fifth frame."""
     heights = set()
     with WorkCounter(app, METHODS) as work:
         table.toggle_group(row)
@@ -105,6 +122,8 @@ def slide():
         while panel.fold_phase() in ('opening', 'closing'):
             clock.frame()
             frames += 1
+            if frames == 5 and meanwhile is not None:
+                meanwhile()
             heights.add(area.verticalScrollBar().maximum())     # it follows the height that is shown
             assert frames < 100, 'the slide did not end'
         clock.run()
@@ -122,6 +141,11 @@ result = {'first': slide()}
 slide()
 result['open'] = slide()
 result['close'] = slide()
+page = area.widget().height()
+result['late'] = slide(count_the_tokens)
+table.close_group(row, animate=False)
+clock.run()
+result['late']['page_grew'] = area.widget().height() - page
 # the control: each counter does count (another width has a shadow and a layout of its own)
 with WorkCounter(app, METHODS) as work:
     panel.refresh()
