@@ -6,14 +6,15 @@
 //
 //   evidence_decode --model M.bin --vad V.bin --jobs JOBS.jsonl --out OUT.jsonl [--arm N|G|P|GP|E|GE]
 //                   [--ngram LM.klm] [--personal T.tsv] [--gap 1.5] [--weight 0.2] [--threshold 4.605] [--most 5]
-//                   [--mu 4] [--floor 5e-5] [--beta 2] [--from-loser] [--trace TRACE.jsonl]
+//                   [--mu 4] [--floor 5e-5] [--beta 2] [--to-winner] [--trace TRACE.jsonl]
 //                   [--threads 4] [--cpu] [--no-flash-attn] [--no-previous-text]
 //   evidence_decode --compare --arm G|P|GP [--ngram ...] [--personal ... --known K]
 //                   stdin "<text before>\t<best>\t<other>" -> d = ln P(other) - ln P(best) or "none", one for each line
 //
 // The arms: N nothing, G a general n-gram, P the user's own, GP the own one on top of the general one (rule P of #224),
 // E pairs from corrections, GE pairs and G. Between the best token and another less than `gap` behind it, the side that
-// d speaks for gets weight*min(|d|, most) when |d| >= threshold (natural logarithm).
+// d speaks against pays weight*min(|d|, most) when |d| >= threshold (natural logarithm; evidence_hook.h, from_loser).
+// --to-winner: the other side gets it instead.
 //
 // A job: {"id": "1", "sound": "a.wav", "language": "zh", "prompt": "", "start": "", "known": 0, "evidence": [{"from":
 // "A", "to": "B", "weight": 0.13}]}; all but `sound` may be left out. `prompt` is the list of words (arm L is N with
@@ -24,7 +25,9 @@
 //
 // A row of OUT: id, text (the segments joined, as the program does), segments [begin, end, text] in seconds, sound_s,
 // ms (whisper_full), hook_ms (inside the hook, added up over its threads, and the counting for `known`), gates (places on
-// the path of the text where two candidates were compared), moved (places where the text has the one that got a bonus).
+// the path of the text where two candidates were compared), moved (places where the text has the candidate that got a
+// bonus or that the best token paid for), third (places where the best token paid and another text than the two sides
+// came out on top), guard_end (places left as they were, because the end or a time stamp would have come out on top).
 // Both files hold text: the caller sets the umask. stderr gets counts and job numbers, never a text or a file name.
 //
 // whisper.cpp itself is included, not linked: the hook has to change a path's sum of log probabilities
@@ -160,7 +163,7 @@ void Hook::run(whisper_context & ctx, whisper_state & state, float * logits) {
     const bool text_allowed = !time_comes_next(v, logits, n_logits);
     evidence::Plan plan = evidence::plan(*vocab, pairs, *rule, likelihood, before, run, open, logits, scale, text_allowed, logits[v.token_eot]);
     if (!plan.idle()) {
-        const double shift = evidence::apply(plan, *vocab, logits, n_logits);
+        const double shift = evidence::apply_guarded(plan, *vocab, logits, n_logits, [&](const float * x) { return time_comes_next(v, x, n_logits); });
         decoder->sequence.sum_logprobs_all += shift; // orders the paths of the beam search
         tokens.back().plog += shift;                 // what whisper_sequence_score adds up at the end
     }
@@ -289,9 +292,9 @@ static json traced(const Hook & hook, const std::string & text) {
         for (const auto & s : e.plan.seen) {
             const std::string & t = hook.vocab->text(s.id);
             seen.push_back({ { "text", t }, { "gap", s.gap }, { "weight", s.weight }, { "ngram", s.ngram }, { "bonus", s.bonus },
-                             { "best", s.best }, { "written", text.compare(e.before.size(), t.size(), t) == 0 } });
+                             { "best", s.best }, { "wins", s.wins }, { "written", text.compare(e.before.size(), t.size(), t) == 0 } });
         }
-        out.push_back({ { "before", e.before }, { "best", e.plan.best < 0 ? "" : hook.vocab->text(e.plan.best) }, { "open", e.plan.open }, { "seen", seen } });
+        out.push_back({ { "before", e.before }, { "best", e.plan.best < 0 ? "" : hook.vocab->text(e.plan.best) }, { "open", e.plan.open }, { "third", e.plan.third }, { "guard_end", e.plan.stopped }, { "seen", seen } });
     }
     return out;
 }
@@ -354,7 +357,8 @@ static int decode(std::map<std::string, std::string> & o) {
     rule.beta_ngram  = known.likelihood() ? std::stod(o["weight"]) : 0;
     rule.ngram_least = std::stod(o["threshold"]);
     rule.ngram_most  = std::stod(o["most"]);
-    rule.from_loser  = o.count("from-loser") > 0;
+    rule.from_loser  = !o.count("to-winner");
+    rule.look        = known.likelihood() != nullptr;
     auto jobs = read_jobs(o["jobs"]);
     for (auto & j : jobs) {
         if (!j.start.empty()) { j.start = " " + j.start; }
@@ -418,15 +422,18 @@ static int decode(std::map<std::string, std::string> & o) {
             text += s;
         }
         const json seen = traced(hook, text);
-        std::set<std::string> gates, moved;
+        std::set<std::string> gates, moved, third, guard_end;
         for (const auto & e : seen) {
             gates.insert(e["before"].get<std::string>());
+            if (e["third"]) { third.insert(e["before"].get<std::string>()); }
+            if (e["guard_end"]) { guard_end.insert(e["before"].get<std::string>()); }
             for (const auto & s : e["seen"]) {
-                if (s["written"] && !s["best"] && s["bonus"] > 0) { moved.insert(e["before"].get<std::string>()); }
+                if (s["written"] && !s["best"] && (s["bonus"] > 0 || s["wins"])) { moved.insert(e["before"].get<std::string>()); }
             }
         }
         out << dump({ { "id", job.id }, { "text", text }, { "segments", segments }, { "sound_s", pcm.size()/16000.0 }, { "ms", ms },
-                      { "hook_ms", hook.us/1000.0 }, { "gates", gates.size() }, { "moved", moved.size() } }) << std::endl;
+                      { "hook_ms", hook.us/1000.0 }, { "gates", gates.size() }, { "moved", moved.size() },
+                      { "third", third.size() }, { "guard_end", guard_end.size() } }) << std::endl;
         if (trace.is_open()) { trace << dump({ { "id", job.id }, { "places", seen } }) << std::endl; }
         if ((n + 1) % 50 == 0) { fprintf(stderr, "%d of %d\n", (int) n + 1, (int) jobs.size()); }
     }
@@ -452,7 +459,7 @@ static int compare(std::map<std::string, std::string> & o) {
 int main(int argc, char ** argv) {
     std::map<std::string, std::string> o = { { "arm", "N" }, { "gap", "1.5" }, { "beta", "2" }, { "weight", "0.2" }, { "threshold", "4.605170186" },
         { "most", "5" }, { "mu", "4" }, { "floor", "5e-5" }, { "known", "0" }, { "threads", "4" } };
-    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "from-loser", "compare" };
+    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "to-winner", "compare" };
     const std::set<std::string> values = { "model", "vad", "jobs", "out", "arm", "ngram", "personal", "known", "gap", "weight", "threshold", "most", "mu", "floor",
         "beta", "trace", "threads" };
     try {

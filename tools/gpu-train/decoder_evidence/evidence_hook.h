@@ -327,10 +327,13 @@ struct Rule {
     double beta_ngram  = 0;             // 0: arm without the n-gram
     double ngram_least = std::log(100.0);
     double ngram_most  = 5;
-    // When the n-gram agrees with the best token: false adds the bonus to it, as the rule of #224 says. It then moves
-    // away from ALL others, also from one that the n-gram holds nearly as likely. true takes the bonus from the loser,
-    // so that only the two that were compared move against each other.
+    // false: the side that the n-gram prefers gets the bonus. It then moves against ALL others, also against one that it
+    // was never compared with. true: the loser of the pair pays the same amount, whichever of the two it is, and the
+    // winner keeps the model's own number. A best token that loses against several pays the largest amount, once.
+    // Then a third text may come out on top, one that the model itself holds higher than the winner (third_on_top). The
+    // end or a time stamp may not: then nobody pays at that place (apply_guarded).
     bool from_loser    = false;
+    bool look          = false;         // compare although beta_ngram is 0 (the control "weight 0")
 
     virtual ~Rule() = default;
     virtual double word(const Candidate & c) const { return beta*c.weight; }
@@ -338,11 +341,12 @@ struct Rule {
         Piece out;
         if (beta_ngram > 0 && std::fabs(c.ngram) >= ngram_least) {
             const double bonus = beta_ngram*std::min(std::fabs(c.ngram), ngram_most);
-            if (c.ngram > 0) { out.to_candidate = bonus; } else if (from_loser) { out.to_candidate = -bonus; } else { out.to_best = bonus; }
+            const bool wins = c.ngram > 0;
+            if (from_loser) { (wins ? out.to_best : out.to_candidate) = -bonus; } else { (wins ? out.to_candidate : out.to_best) = bonus; }
         }
         return out;
     }
-    virtual bool wants_pieces() const { return beta_ngram > 0; }
+    virtual bool wants_pieces() const { return beta_ngram > 0 || look; }
 };
 
 // ---- the vocabulary -----------------------------------------------------------------------------------------------
@@ -433,6 +437,7 @@ struct Seen { // for the trace
     int id;
     double gap, weight, ngram, bonus;
     bool best;
+    bool wins = false; // the best token paid because of this one
 };
 
 struct Plan {
@@ -441,8 +446,12 @@ struct Plan {
     std::map<int, Next> next;  // tokens that keep, get or finish a word
     std::map<int, double> piece;
     std::vector<Seen> seen;
+    std::vector<int> payers;   // the best token and those with the same text, when they paid
+    std::vector<int> winners;  // the tokens that they lost against
     int best = -1;
     bool gate = false;         // two candidates were compared
+    bool stopped = false;      // by the guard of apply_guarded
+    bool third = false;        // another text came out on top
     bool idle() const { return open == 0 && next.empty() && piece.empty(); }
 };
 
@@ -560,13 +569,15 @@ inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, cons
                 const Piece got = rule.piece({ before, best, vocab.text(id), gap, weight, c.ratio });
                 out.gate = true;
                 if (got.to_candidate != 0) { out.piece[id] += got.to_candidate/scale; }
-                to_best = std::max(to_best, got.to_best);
-                out.seen.push_back({ id, gap, weight, c.ratio, got.to_candidate, false });
+                if (std::fabs(got.to_best) > std::fabs(to_best)) { to_best = got.to_best; }
+                if (got.to_best < 0) { out.winners.push_back(id); }
+                out.seen.push_back({ id, gap, weight, c.ratio, got.to_candidate, false, got.to_best < 0 });
             }
-            if (to_best > 0) {
+            if (to_best != 0) {
                 as_best.push_back(out.best);
                 for (const int id : as_best) { out.piece[id] += to_best/scale; }
                 out.seen.push_back({ out.best, 0, 0, 0, to_best, true });
+                if (to_best < 0) { out.payers = as_best; }
             }
         }
     }
@@ -611,6 +622,39 @@ inline double apply(const Plan & p, const Vocabulary & vocab, float * logits, in
         for (const auto & at : p.piece) { if (!p.next.count(at.first)) { logits[at.first] += (float) at.second; } }
     }
     return log_sum_exp(logits, n_logits) - was - p.open;
+}
+
+// After `apply`, when the best token paid: who is on top now? 0: one of the two sides (or nobody paid), 1: a third text,
+// 2: the end or a time stamp. `time_next`: the decoder will take a time stamp whatever the text tokens say.
+inline int third_on_top(const Plan & p, const Vocabulary & vocab, const float * logits, int n_logits, bool time_next) {
+    if (p.payers.empty()) { return 0; }
+    if (time_next) { return 2; }
+    const int top = (int) (std::max_element(logits, logits + n_logits) - logits);
+    if (top >= vocab.size()) { return 2; }
+    const auto in = [&](const std::vector<int> & ids) { return std::find(ids.begin(), ids.end(), top) != ids.end(); };
+    return in(p.payers) || in(p.winners) ? 0 : 1;
+}
+
+// `apply` with a guard: the n-gram speaks about characters and says nothing about where a text ends. When the end or a
+// time stamp would come out on top because the best token paid, the n-gram's part is dropped at this place. (`plan` pays
+// only where a text token was on top.) `time_next(logits)`: the decoder will take a time stamp in any case.
+template <typename F>
+double apply_guarded(Plan & p, const Vocabulary & vocab, float * logits, int n_logits, F time_next) {
+    if (p.payers.empty()) { return apply(p, vocab, logits, n_logits); }
+    const std::vector<float> model(logits, logits + n_logits);
+    const double shift = apply(p, vocab, logits, n_logits);
+    const int third = third_on_top(p, vocab, logits, n_logits, time_next(logits));
+    p.third = third == 1;
+    if (third != 2) { return shift; }
+    std::copy(model.begin(), model.end(), logits);
+    p.stopped = true;
+    p.piece.clear();
+    p.payers.clear();
+    p.winners.clear();
+    for (Seen & s : p.seen) {
+        if (s.best || s.ngram != 0) { s.bonus = 0; s.wins = false; }
+    }
+    return apply(p, vocab, logits, n_logits);
 }
 
 } // namespace evidence

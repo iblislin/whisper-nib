@@ -42,6 +42,7 @@ struct Path { // one path of the beam search, as evidence_decode.cpp leads it
     const Likelihood * likelihood = nullptr; // or this
     double scale = 1;
     bool text_allowed = true;
+    float times = -1000;                // how much more all time stamps have together than the first one
     std::string before;
     size_t run = 0;
     std::vector<Live> live;
@@ -55,7 +56,7 @@ struct Path { // one path of the beam search, as evidence_decode.cpp leads it
         model = logits;
         const std::unique_ptr<General> general(ngram ? new General(*ngram) : nullptr);
         p = plan(VOCAB, pairs, other_rule ? *other_rule : rule, likelihood ? likelihood : general.get(), before, run, live, logits.data(), scale, text_allowed, logits[END]);
-        sum = start + apply(p, VOCAB, logits.data(), N);
+        sum = start + apply_guarded(p, VOCAB, logits.data(), N, [&](const float * x) { return x[TIME] + times > highest(x, END); });
     }
     double own_score(int t) const { return own + model[t] - log_sum_exp(model.data(), N); }
     // how much more the path has with token `t` than the model alone gives it
@@ -322,6 +323,89 @@ static void the_ngram_agrees_with_the_best() {
     NEAR(a.bonus("不"), -2.0);
 }
 
+struct Table : Ngram { // ln P of the first character
+    std::map<std::string, double> of;
+    double ln_p(const std::vector<std::string> &, const std::vector<std::string> & u) const override { return of.at(u[0]); }
+};
+
+static int on_top(const Path & a) { return third_on_top(a.p, VOCAB, a.logits.data(), N, false); }
+
+static void taken_from_the_best() {
+    Table t;
+    t.of = { { "他", -9 }, { "她", -4 }, { "不", -8 } };
+    Path a;
+    a.ngram = &t;
+    a.rule.beta_ngram = 0.4;
+    a.rule.from_loser = true;
+    a.rule.ngram_least = std::log(10.0);
+    a.step({ { "他", 0 }, { "她", -1 } });
+    NEAR(a.bonus("他"), -2.0);           // the best one loses: it pays, the winner gets nothing
+    NEAR(a.bonus("她"), 0.0);
+    CHECK(on_top(a) == 0);
+    a.step({ { "他", 0 }, { "不", -0.5f }, { "她", -1 } });
+    NEAR(a.bonus("他"), -2.0);
+    NEAR(a.bonus("不"), 0.0);            // only 1 nat likelier than 他: not compared for a bonus
+    CHECK(on_top(a) == 1);               // and it comes out on top, although nobody compared it with 她
+    a.rule.from_loser = false;
+    a.step({ { "他", 0 }, { "不", -0.5f }, { "她", -1 } });
+    NEAR(a.bonus("她"), 2.0);
+    CHECK(on_top(a) == 0);
+    a.rule.from_loser = true;
+
+    t.of = { { "他", -9 }, { "她", -4 }, { "不", -6.5 } }; // it loses against two: the larger amount, once
+    a.step({ { "他", 0 }, { "不", -0.5f }, { "她", -1 } });
+    NEAR(a.bonus("他"), -2.0);
+    NEAR(a.bonus("不"), 0.0);
+    NEAR(a.bonus("她"), 0.0);
+    CHECK(on_top(a) == 0);
+    a.step({ { "他", 0 }, { "她", -0.5f }, { "不", -1 } });
+    NEAR(a.bonus("他"), -2.0);
+
+    t.of = { { "部", -9 }, { "她", -4 } };  // 部 and 部署 are the same text so far: 部署 is no way round
+    a.step({ { "部", 0 }, { "部署", -0.5f }, { "她", -1 } });
+    NEAR(a.bonus("部"), -2.0);
+    NEAR(a.bonus("部署"), -2.0);
+    CHECK(on_top(a) == 0);
+}
+
+static void the_end_does_not_win_by_the_ngram() {
+    Table t;
+    t.of = { { "他", -9 }, { "她", -4 }, { "不", -14 } };
+    Path a;
+    a.ngram = &t;
+    a.rule.beta_ngram = 0.4;
+    a.rule.from_loser = true;
+    a.rule.ngram_least = std::log(10.0);
+    const auto untouched = [&]() { return a.p.stopped && a.p.idle() && !a.p.third && a.sum == a.start && a.logits == a.model; };
+    a.step({ { "他", 0 }, { "END", -0.5f }, { "不", -0.8f }, { "她", -1 } });
+    CHECK(untouched());                  // nobody pays, 不 neither, although it lost against 他
+    a.step({ { "他", 0 }, { "TIME", -0.5f }, { "她", -1 } });
+    CHECK(untouched());
+    a.times = 0.5f;                      // no time stamp is above 她, but all together are
+    a.step({ { "他", 0 }, { "TIME", -1.2f }, { "她", -1 } });
+    CHECK(untouched());
+    a.times = -1000;
+    a.step({ { "他", 0 }, { "END", -1.2f }, { "她", -1 } });
+    CHECK(!a.p.stopped);                 // 她 comes out on top: the guard has no say
+    NEAR(a.bonus("他"), -2.0);
+    a.step({ { "他", 0 }, { "END", -0.5f }, { "不", -1 } });
+    CHECK(!a.p.stopped);                 // 他 stays on top and 不 pays
+    NEAR(a.bonus("不"), -2.0);
+    a.step({ { "他", -0.5f }, { "END", 0 }, { "她", -1 } });
+    CHECK(!a.p.stopped && a.p.idle());   // the end was on top before: nothing is compared
+}
+
+static void weight_nought_looks_and_changes_nothing() {
+    Table t;
+    t.of = { { "他", -9 }, { "她", -4 } };
+    Path a;
+    a.ngram = &t;
+    a.rule.look = true;
+    a.step({ { "他", 0 }, { "她", -1 } });
+    CHECK(a.p.gate && a.p.idle());
+    CHECK(memcmp(a.logits.data(), a.model.data(), N*sizeof(float)) == 0);
+}
+
 static Contest contest(const Ngram * ngram, const std::string & before, const std::string & best, const std::string & other) {
     const General general(*ngram);
     return Contests(&general, before, best).with(other);
@@ -444,6 +528,7 @@ static void a_strong_word_of_the_user() {
     a.likelihood = &t;
     a.rule.beta_ngram = 0.4;
     a.rule.gap = 3;
+    a.rule.from_loser = true;
     a.before = "部";
     for (const int known : { 0, 3 }) {               // it stands in text 3 only
         t.know(known);
@@ -452,8 +537,9 @@ static void a_strong_word_of_the_user() {
     }
     t.know(4);
     a.step({ { "屬", 0 }, { "署", -1 } });
-    NEAR(a.bonus("署"), 2.0);
-    NEAR(a.bonus("屬"), 0.0);
+    NEAR(a.bonus("署"), 0.0);
+    NEAR(a.bonus("屬"), -2.0);
+    CHECK(on_top(a) == 0);
 }
 
 struct Cache : Rule { // as C of the public twin could be: a bonus for a token that a function likes
@@ -503,8 +589,9 @@ int main() {
 #define T(f) { #f, f }
         T(text_in_pieces), T(the_gate), T(a_common_beginning), T(characters_cut_into_bytes), T(a_word_goes_on),
         T(a_begun_word_is_given_back), T(a_whole_word_keeps_it), T(words_in_latin_letters), T(words_that_share_a_token),
-        T(at_a_temperature), T(the_ngram), T(the_ngram_agrees_with_the_best), T(contests), T(the_units),
-        T(the_users_own_ngram), T(a_word_that_is_not_finished), T(both_ngrams), T(a_strong_word_of_the_user), T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
+        T(at_a_temperature), T(the_ngram), T(the_ngram_agrees_with_the_best), T(taken_from_the_best), T(the_end_does_not_win_by_the_ngram), T(weight_nought_looks_and_changes_nothing),
+        T(contests), T(the_units), T(the_users_own_ngram), T(a_word_that_is_not_finished), T(both_ngrams), T(a_strong_word_of_the_user),
+        T(a_rule_of_your_own), T(both_together), T(nothing_that_fits),
     };
     int failed = 0;
     for (const auto & t : tests) {
