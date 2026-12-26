@@ -458,8 +458,10 @@ python tools/python_currency.py image --base python:3.14-slim [--mode release|wa
 
 0.3.0 起 release 的 tag 是 `vX.Y.Z`／`vX.Y.Z-rc.N`（一個 release 涵蓋 Windows、Linux 與伺服器，「win」不再適用）。
 
-- **0.3.0-rc.2 以前的程式只認 `win-vX.Y.Z`**。0.3.x 的每個 release 都有一個 `win-v` 鏡像給它們用；**0.4.0 起不再做鏡像**，所以它們的程式內更新最多到 0.3.6（`win-v0.3.6`），更新到 0.3.6 之後就認得 `v…` tag，可以再更新到 0.4.0 以後的版本。
-- **已經發佈的 `win-v0.3.6` release 不要刪**：它是舊版唯一的踏板。舊版只讀 release 清單的前 20 筆，之後發佈的 release 夠多時，它會從清單裡消失，舊版就會回報「已是最新版」，要手動下載安裝檔。
+- **0.3.0-rc.2 以前的程式只認 `win-vX.Y.Z`**，而且只讀 release 清單的前 20 筆。最後一個這種 tag 是 `win-v0.3.6`。
+  - 它在 2026-12-27 已經排到第 27 筆，所以舊版找不到更新，會回報「已是最新版」（#470）。
+  - 舊版要分兩步更新：先手動安裝 0.4.3，再從程式裡更新。步驟在[安裝說明](guide-install-windows.md#從很舊的版本更新)。
+- 已經發佈的 `win-v…` release 都留著。
 - 0.3.0-rc.3 以後的更新程式把 `v…` 與 `win-v…` 視為同一版本，只提供一次，資產取 `v…` release 的（`updater.pick_update`）。
 - 手動推 `win-v…` tag 仍然會跑整個 workflow，但沒有理由這樣做。
 
