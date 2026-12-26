@@ -964,10 +964,11 @@ def _finish_labels(host):
 
 def _confirm_labels_exit(host):
     """True to go on with an exit or restart: every label is on the disk, or the user gives up those that
-    are not (#373)."""
+    are not (#373). Not when a mark given just before could not be written: its toast has only come up now."""
     state = _correction_state(host)
     if not isinstance(state, CorrectionState):
         return True
+    failed_marks = state.failed_marks
     while not state.settle(LABELS_END_WAIT_S) or state.unsaved:
         slow = state.saving()
         text = tr(LABELS_EXIT_SLOW if slow else LABELS_EXIT_FAILED)
@@ -988,7 +989,7 @@ def _confirm_labels_exit(host):
             return True
         if answer != 'retry':
             return False
-    return True
+    return state.failed_marks == failed_marks
 
 
 def _end_recording(host):

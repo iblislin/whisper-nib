@@ -545,10 +545,13 @@ def _last_row_by_wav(path, wavs):
     """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about (every
     wav when `wavs` is None)."""
     found = {}
+    one = next(iter(wavs)) if wavs is not None and len(wavs) == 1 else ''
     try:
         # #354: a line that was cut off, also inside a character, is skipped
         with open(path, encoding='utf-8', errors='replace') as f:
             for line in f:
+                if one not in line:     # not even parsed: a worker asks for one record after a mark (#373)
+                    continue
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
@@ -562,14 +565,14 @@ def _last_row_by_wav(path, wavs):
     return found
 
 
-def _last_rows(wavs=None):
+def _last_rows(wavs=None, directory=None):
     """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps. `wavs`
     None means every labelled wav in the recordings (the label statistics, #105)."""
     if wavs is not None:
         wavs = set(wavs)
-    rows = _last_row_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
-    for wav, row in _last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'),
-                                     wavs).items():
+    directory = directory or recordings_dir()
+    rows = _last_row_by_wav(os.path.join(directory, 'corrections-weak.jsonl'), wavs)
+    for wav, row in _last_row_by_wav(os.path.join(directory, 'corrections.jsonl'), wavs).items():
         if row['action'] != CLEAR_ACTION:   # a clear row lets the weak one show through (#186)
             rows[wav] = row
     return rows
@@ -612,9 +615,9 @@ def utc_ts():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def append_jsonl(filename, row):
+def append_jsonl(filename, row, directory=None):
     """Open-append-close per row, so a crash never leaves a half-written buffer behind."""
-    append_rows(filename, [row])
+    append_rows(filename, [row], directory)
 
 
 def append_rows(filename, rows, directory=None):
@@ -718,7 +721,8 @@ def record_weak(wav, draft):
     append_jsonl(*weak_label(wav, draft))
 
 
-Written = namedtuple('Written', 'saved excluded error ms')
+# `label`: only of a mark, see write_mark
+Written = namedtuple('Written', 'saved excluded error ms label', defaults=(None,))
 
 
 def write_labels(directory, labels):
@@ -746,25 +750,56 @@ def write_labels(directory, labels):
     return Written(saved, excluded, error, (time.perf_counter() - started) * 1000)
 
 
-def record_silence(wav, draft):
+# The marks of the right-click menu (#186)
+NO_SPEECH, SPEECH, EXCLUDE, INCLUDE = 'no_speech', 'speech', 'exclude', 'include'
+
+
+def write_mark(directory, wav, mark, draft):
+    """Worker thread (#373): write one of the marks above. As write_labels (an excluded record gets no mark
+    about its speech), and `label` is what the files say of the record now, (status, submitted text): only
+    they know which label it has when a mark is taken back."""
+    started = time.perf_counter()
+    saved, excluded, error, label = set(), set(), None, None
+    try:
+        simulate.fire('label-save')
+        if mark in (EXCLUDE, INCLUDE):
+            training_exclusion.set_excluded(directory, wav, mark == EXCLUDE)
+        elif training_exclusion.is_excluded(directory, wav):
+            excluded.add(wav)
+        elif mark == NO_SPEECH:
+            record_silence(wav, draft, directory)
+        else:
+            undo_silence(wav, directory)
+        saved.update({wav} - excluded)
+        rows = _last_rows([wav], directory)
+        out = training_exclusion.excluded_wavs(directory, (wav,))
+        label = label_statuses([wav], rows, out).get(wav), committed_texts([wav], rows).get(wav)
+    except Exception as e:      # as in write_labels
+        error = e
+    return Written(saved, excluded, error, (time.perf_counter() - started) * 1000, label)
+
+
+def record_silence(wav, draft, directory=None):
     """「這段沒有說話」 (#186): the right text of this recording is nothing. A strong label with an
     empty `corrected`, so the audio is protected like any other labelled clip."""
-    protect_labeled_wav(wav)
+    protect_labeled_wav(wav, directory)
     append_jsonl('corrections.jsonl', {
         'wav': wav, 'draft': draft, 'corrected': '',
         'action': SILENCE_ACTION, 'source': 'inline-no-speech', 'ts': utc_ts(),
-    })
+    }, directory)
 
 
-def undo_silence(wav):
+def undo_silence(wav, directory=None):
     """Undo 「這段沒有說話」: append a copy of the record's last strong label before it (that
     label is current again), else a clear row (no strong label; a weak one shows through).
     Returns the action now in force for corrections.jsonl ('edit', 'accept', ... or 'clear')."""
     previous = None
+    directory = directory or recordings_dir()
     try:
-        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8',
-                  errors='replace') as f:
+        with open(os.path.join(directory, 'corrections.jsonl'), encoding='utf-8', errors='replace') as f:
             for line in f:
+                if wav not in line:
+                    continue
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
@@ -779,11 +814,11 @@ def undo_silence(wav):
         pass
     if previous is not None:
         restored = dict(previous, ts=utc_ts(), restored=True)
-        append_jsonl('corrections.jsonl', restored)
+        append_jsonl('corrections.jsonl', restored, directory)
         return restored['action']
     append_jsonl('corrections.jsonl', {
         'wav': wav, 'action': CLEAR_ACTION, 'source': 'inline-no-speech-undone', 'ts': utc_ts(),
-    })
+    }, directory)
     return CLEAR_ACTION
 
 
@@ -1226,6 +1261,9 @@ class CorrectionSource(QObject):
         """The status that the row shows; `statuses` says what it counts as."""
         return self.statuses.get(key)
 
+    def before_submit(self):
+        """The user submits the shown row: called before anything of it is read."""
+
     def is_silent(self, key):
         """Whether the row is marked 「這段沒有說話」."""
         return False
@@ -1305,6 +1343,7 @@ class CorrectionState(CorrectionSource):
         self._late_timer.timeout.connect(self._some_are_late)
         self._stored = {}       # key -> (status, submitted text) in the files, of the keys in `_saves`
         self.unsaved = {}       # the same for each key whose label could not be written
+        self.failed_marks = 0   # how many marks could not be, since the start
         self._handed_over, self._held_ms = None, 0.0    # for the log: see _window_goes_on
         self._save_relay = WorkerRelay()
         # always queued: a write that is over before `_hand_over` asks to be told is told of at once, on this
@@ -1408,44 +1447,43 @@ class CorrectionState(CorrectionSource):
         return key in self.excluded
 
     def set_excluded(self, key, excluded):
-        """「不要用於訓練」 / 「用於訓練」: write the choice, then show the record's status (its own
-        label again when it is included). May raise OSError."""
-        self._settled()
-        training_exclusion.set_excluded(recordings_dir(), key, excluded)
-        self.unsaved.pop(key, None)
-        if excluded:
-            self.excluded.add(key)
-        else:
-            self.excluded.discard(key)
-        self.statuses.pop(key, None)
-        self.statuses.update(label_statuses([key]))
-        self.labelChanged.emit(key)
+        """「不要用於訓練」 / 「用於訓練」, written on the worker of the labels (#373). An exclusion counts at
+        once; which label the record has when it is included again comes with the answer."""
+        self._mark(key, EXCLUDE if excluded else INCLUDE)
 
     def set_no_speech(self, key, original, on):
-        """「這段沒有說話」 on (a silence label) or off (undone). Nothing is recorded for an
-        excluded record. Returns the status now shown. May raise OSError."""
-        self._settled()
-        if training_exclusion.is_excluded(recordings_dir(), key):
-            return self.statuses.get(key)
-        if on:
-            record_silence(key, original)
+        """「這段沒有說話」 on (a silence label, counts at once) or off (undone: its label comes with the
+        answer), written likewise. Nothing is recorded for an excluded record."""
+        if key not in self.excluded:
+            self._mark(key, NO_SPEECH if on else SPEECH, original)
+
+    def _mark(self, key, mark, original=''):
+        before = _Before(self.unsaved.get(key), self.drafts_before_mark.get(key))
+        self._hand_over([key], write_mark, key, mark, original, mark=mark, before=before)
+        if mark == NO_SPEECH:
             self.drafts_before_mark.pop(key, None)
             if key in self.drafts:
                 self.drafts_before_mark[key] = self.drafts[key]
-        else:
-            undo_silence(key)
-        self.unsaved.pop(key, None)
-        self.statuses.pop(key, None)
-        self.statuses.update(label_statuses([key]))
-        self.committed.pop(key, None)
-        self.committed.update(committed_texts([key]))
-        self.labelChanged.emit(key)
-        return self.statuses.get(key)
+        elif mark == EXCLUDE:
+            self.excluded.add(key)
+        elif mark == INCLUDE:
+            self.excluded.discard(key)
+        if mark in (NO_SPEECH, EXCLUDE):
+            self._show_stored(key, _with_mark((self.statuses.get(key), self.committed.get(key)), mark))
+
+    def before_submit(self):
+        """What a record is again when a mark was taken back is known when that is written. Nothing is sent or
+        labelled before (a few ms, unless the disk hangs): its box may still show the mark's text."""
+        if any(save.mark in (SPEECH, INCLUDE) for save in self._saves):
+            self.settle()
 
     def is_silent(self, key):
         """Whether the row is marked 「這段沒有說話」, also while its exclusion hides that status."""
         if self.statuses.get(key) != EXCLUDE_ACTION:
             return self.statuses.get(key) == SILENCE_ACTION
+        waiting = [mark for mark in self._marks_waiting(key) if mark not in (EXCLUDE, INCLUDE)]
+        if waiting:
+            return waiting[-1] == NO_SPEECH
         return _last_rows([key]).get(key, {}).get('action') == SILENCE_ACTION
 
     def delete(self, key):
@@ -1515,16 +1553,20 @@ class CorrectionState(CorrectionSource):
     # -- writing the labels, on a worker (#373) --------------------------------------------------
     #
     # A label is four files opened, on Windows up to 50 ms each. So the view shows it at once and
-    # write_labels stores it, one save after the other in the order they were made. Until its answer is here,
-    # a save is in `_saves`: whoever reads the files meanwhile lays it over what they say (_lay_over), and
-    # whoever writes them otherwise waits for it first (_settled).
+    # write_labels, or write_mark for the menu, stores it, one after the other in the order of the clicks.
+    # Until its answer is here, a save is in `_saves`: whoever reads the files meanwhile lays it over what
+    # they say (_lay_over), and whoever writes them otherwise waits for it first (_settled).
 
     def record_together(self, submissions):
         """`record` for several rows, [(key, original, new, verified, choices)], in one write for each
         file, the corrections first. Returns their label actions."""
         labels = [self._label_for(key, original, new, verified, choices)
                   for key, original, new, verified, choices in submissions]
-        self._hand_over([label for label in labels if label is not None])
+        given = [label for label in labels if label is not None]
+        if given:
+            rows = {row['wav']: row for _file, row in given}
+            picks = {key: list(self.picks[key]) for key in rows if self.picks.get(key)}
+            self._hand_over(rows, write_labels, given, rows=rows, picks=picks)
         return [None if label is None else label[1]['action'] for label in labels]
 
     def record(self, key, original, new, verified, strong, choices=None):
@@ -1541,18 +1583,16 @@ class CorrectionState(CorrectionSource):
             return edit_label(key, original, new, choices)      # an edit outranks "verified"
         return (verified_label if verified else weak_label)(key, original)
 
-    def _hand_over(self, labels):
-        if not labels:
-            return
-        rows = {row['wav']: row for _file, row in labels}
-        for key in rows:
+    def _hand_over(self, keys, write, *args, **about):
+        """Have the worker do write(<the recordings folder>, *args), which is about the records `keys`;
+        `about`: what _Save keeps of it."""
+        for key in keys:
             self._saving.setdefault(key, (self.statuses.get(key), self._clock()))
             # a label that is waiting or could not be written was laid over what the files say
             self._stored.setdefault(
                 key, self.unsaved.pop(key, (self.statuses.get(key), self.committed.get(key))))
-        picks = {key: list(self.picks[key]) for key in rows if self.picks.get(key)}
-        future = _label_pool().submit(write_labels, recordings_dir(), labels)
-        self._saves.append(_Save(future, rows, picks))
+        future = _label_pool().submit(write, recordings_dir(), *args)
+        self._saves.append(_Save(future, set(keys), **about))
         if not self._late_timer.isActive():
             self._late_timer.start(SAVING_SHOWN_AFTER_MS)
         future.add_done_callback(functools.partial(_tell, self._save_relay))
@@ -1572,9 +1612,8 @@ class CorrectionState(CorrectionSource):
     def shown_status(self, key):
         """Nothing looks saved before it is: the row keeps the look it had before the label, and says that it
         is being saved when that takes long. So a normal save changes it once."""
-        status = self.statuses.get(key)
-        if key not in self._saving or status == EXCLUDE_ACTION:
-            return status
+        if key not in self._saving:
+            return self.statuses.get(key)
         return SAVING_STATUS if key in self._late else self._saving[key][0]
 
     def _some_are_late(self):
@@ -1610,8 +1649,8 @@ class CorrectionState(CorrectionSource):
 
     def _answered(self, save):
         written = save.future.result()
-        for key in save.rows:
-            if not any(key in later.rows for later in self._saves):
+        for key in save.keys:
+            if not any(key in later.keys for later in self._saves):
                 del self._saving[key]
                 self._late.discard(key)
         if not self._saving:
@@ -1619,47 +1658,100 @@ class CorrectionState(CorrectionSource):
         if max(written.ms, self._held_ms) >= SLOW_SAVE_MS:
             log.info('ui: a label took %d ms to write, and held the window for %d ms',
                      round(written.ms), round(self._held_ms))
+        if save.mark is None:
+            self._labels_answered(save, written)
+        else:
+            self._mark_answered(save, written)
+        self.statusShown.emit(set(save.keys))
+        self.labelsWritten.emit()
+
+    def _mark_answered(self, save, written):
+        (key,) = save.keys
+        if written.label is not None:
+            self._stored[key] = written.label
+        if key in written.saved:
+            self.unsaved.pop(key, None)     # a label that failed while the mark was waiting
+        else:                               # all is as it was
+            if save.before.unsaved is not None:
+                self.unsaved[key] = self._stored[key]
+            if save.mark == NO_SPEECH and NO_SPEECH not in self._marks_waiting(key):
+                self.drafts_before_mark.pop(key, None)
+                if save.before.draft is not None:
+                    self.drafts_before_mark[key] = save.before.draft
+        if key not in self._saving:         # else a newer one is on its way, and says what is shown
+            shown = self._stored.pop(key)
+            if key in self.unsaved:
+                self.unsaved[key] = shown
+                if shown[0] != EXCLUDE_ACTION:
+                    shown = UNSAVED_STATUS, shown[1]
+            (self.excluded.add if shown[0] == EXCLUDE_ACTION else self.excluded.discard)(key)
+            if shown != (self.statuses.get(key), self.committed.get(key)):
+                self._show_stored(key, shown)
+        if written.error is not None:
+            print(f'correction popup: could not record the mark: {written.error}')
+            self.failed_marks += 1
+            error_log.report(written.error, stage=error_log.MARK)
+
+    def _labels_answered(self, save, written):
         failed = []
         for key, row in save.rows.items():
             if key in written.saved:
                 self._stored[key] = _with_label(self._stored[key], row)
-            if key in self._saving:
+                self.unsaved.pop(key, None)
+            marks = self._marks_waiting(key)
+            if None in marks:
                 continue                    # the newer label is on its way, and says what is shown
-            stored = self._stored.pop(key)
+            stored = self._stored[key]
+            if not marks:
+                del self._stored[key]
             if key in written.excluded:     # elsewhere, since the list was read
-                self.excluded.add(key)
-                self._not_saved(key, row, save, (EXCLUDE_ACTION, stored[1]))
+                if not marks:
+                    self.excluded.add(key)
+                self._not_saved(key, row, save, (EXCLUDE_ACTION, stored[1]), marks)
             elif key not in written.saved:
                 if row['action'] == 'weak' and stored[0] in GIVEN_LABELS:
-                    self._show_stored(key, stored)      # nothing is lost: the label it has says more
+                    if not marks:
+                        self._show_stored(key, stored)      # nothing is lost: the label it has says more
                 else:
                     self.unsaved[key] = stored
-                    self._not_saved(key, row, save, (UNSAVED_STATUS, stored[1]))
+                    self._not_saved(key, row, save, (UNSAVED_STATUS, stored[1]), marks)
                     failed.append(key)
+            elif not marks and self.statuses.get(key) == EXCLUDE_ACTION != stored[0]:
+                self._show_stored(key, stored)      # read again before 「用於訓練」 was written (_lay_over)
         if written.error is not None:
             print(f'correction popup: could not record the label: {written.error}')
         if failed:
             error_log.report(written.error, stage=error_log.LABEL)
-        self.statusShown.emit(set(save.rows))
-        self.labelsWritten.emit()
 
-    def _not_saved(self, key, row, save, shown):
+    def _marks_waiting(self, key):
+        """What is still to be written for `key`: its marks, None for a label."""
+        return [save.mark for save in self._saves if key in save.keys]
+
+    def _not_saved(self, key, row, save, shown, marks):
         """The label is not in the files: its text is a draft again, unless something was typed since, and
-        its row shows `shown`, (status, submitted text)."""
+        its row shows `shown`, (status, submitted text), or the `marks` given after it."""
         original = next((self.display_text(key, text) for wav, text in self.entries if wav == key), row['draft'])
-        if row['corrected'].strip() != (shown[1] or original).strip():
-            self.drafts.setdefault(key, row['corrected'])
+        if key not in self.drafts and row['corrected'].strip() != (shown[1] or original).strip():
+            self.drafts[key] = row['corrected']
+            if NO_SPEECH in marks:          # older than the mark, so it is not sent in its place
+                self.drafts_before_mark[key] = row['corrected']
+                self.draftTyped.emit(key, row['corrected'], None)       # the mark took it out of the box
         if save.picks.get(key):
             self.picks[key] = save.picks[key] + self.picks.get(key, [])
+        for mark in marks:
+            shown = _with_mark(shown, mark)
         self._show_stored(key, shown)
 
     def _show_stored(self, key, shown):
+        self._put(key, shown)
+        self.labelChanged.emit(key)
+
+    def _put(self, key, shown):
         for known, value in zip((self.statuses, self.committed), shown):
             if value is None:
                 known.pop(key, None)
             else:
                 known[key] = value
-        self.labelChanged.emit(key)
 
     def _lay_over(self, wavs):
         """The labels of `wavs` were just read from the files: the ones that are not there yet count too."""
@@ -1667,18 +1759,25 @@ class CorrectionState(CorrectionSource):
         for key in fresh:
             self._stored[key] = self.statuses.get(key), self.committed.get(key)
         for save in self._saves:
-            for key in fresh.intersection(save.rows):
-                if self.statuses.get(key) != EXCLUDE_ACTION:
-                    self.statuses[key], self.committed[key] = _with_label(
-                        (self.statuses.get(key), self.committed.get(key)), save.rows[key])
+            for key in fresh.intersection(save.keys):
+                if save.mark in (EXCLUDE, INCLUDE):
+                    (self.excluded.add if save.mark == EXCLUDE else self.excluded.discard)(key)
+                shown = self.statuses.get(key), self.committed.get(key)
+                if save.mark is not None:
+                    shown = _with_mark(shown, save.mark)
+                elif shown[0] != EXCLUDE_ACTION:
+                    shown = _with_label(shown, save.rows[key])
+                self._put(key, shown)
         for key in set(self.unsaved).intersection(wavs) - fresh:
             self.unsaved[key] = self.statuses.get(key), self.committed.get(key)
             if self.statuses.get(key) != EXCLUDE_ACTION:
                 self.statuses[key] = UNSAVED_STATUS
 
 
-# A save: the Future of write_labels, {key: its row}, and the candidates picked for them (`picks`).
-_Save = namedtuple('_Save', 'future rows picks')
+# A save: its Future and the keys it is about. Of labels: {key: its row}, and the candidates picked for them
+# (`picks`). Of a mark: which one, and what was there before, for the case that it fails.
+_Save = namedtuple('_Save', 'future keys rows picks mark before', defaults=(None, None, None, None))
+_Before = namedtuple('_Before', 'unsaved draft')
 _LABEL_POOL = []
 
 
@@ -1694,6 +1793,16 @@ def _label_pool():
 def _tell(relay, _future):
     """Worker thread: an answer is there."""
     relay.deliver(None)
+
+
+def _with_mark(shown, mark):
+    """(status, submitted text) of a record once the mark counts. One that is taken back changes nothing
+    here: what comes out is known when the files have been asked."""
+    if mark == EXCLUDE:
+        return EXCLUDE_ACTION, shown[1]
+    if mark == NO_SPEECH and shown[0] != EXCLUDE_ACTION:
+        return SILENCE_ACTION, None
+    return shown
 
 
 def _with_label(shown, row):
@@ -1977,6 +2086,7 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
+        self.list.selectionModel().selectionChanged.connect(self._follow_selection)
         # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
         # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
@@ -2430,8 +2540,19 @@ class CorrectionPanel(QWidget):
     def _chosen(self, *_item):
         self._not_chosen = False
 
+    def _follow_selection(self, added, _removed):
+        """The text box, and so the correction, belongs to the row that is marked. A screen reader marks a row
+        and leaves the current one where it was (#442); the mouse, the keys and setCurrentRow move that one
+        first, so there is nothing to do for them. Nor when rows were only taken out: moving the current row
+        inside a Ctrl+click would mark the clicked one again."""
+        if added.isEmpty() or self.list.signalsBlocked():       # blocked: _rebuild
+            return
+        marked = self.list.selectedIndexes()
+        if len(marked) == 1 and marked[0].row() != self.list.currentRow():
+            self.list.setCurrentRow(marked[0].row())
+
     def _on_row_changed(self, row):
-        self._chosen()          # (_rebuild takes it back)
+        self._chosen()         # (_rebuild takes it back)
         entries = self.state.entries
         if 0 <= row < len(self._layout_rows) and self._layout_rows[row][0] == 'header':
             # A header is never selected (it is not selectable); should a key or a click land
@@ -2711,6 +2832,7 @@ class CorrectionPanel(QWidget):
         """The 標註 (check) button: record a strong label for the selected row, but neither paste nor
         close — the user may be going through several rows (user, 2026-10-23). Changed
         text is an edit; unchanged text is verified. An emptied box records nothing."""
+        self.state.before_submit()
         row = self._current_entry()
         if self._empty or not self.state.can_verify or not (0 <= row < len(self.state.entries)):
             return
@@ -2836,21 +2958,13 @@ class CorrectionPanel(QWidget):
         if original is None:
             return
         on = self.state.statuses.get(key) != SILENCE_ACTION
-        try:
-            self.state.set_no_speech(key, original, on)
-        except OSError as e:
-            print(f'correction popup: could not record the label: {e}')
-            error_log.report(e, stage=error_log.MARK)
+        self.state.set_no_speech(key, original, on)
 
     def _menu_exclude(self):
         key = self._menu_key
         if self._original_of(key) is None:      # and is_excluded does not know it any more
             return
-        try:
-            self.state.set_excluded(key, not self.state.is_excluded(key))
-        except OSError as e:
-            print(f'correction popup: could not change the training exclusion: {e}')
-            error_log.report(e, stage=error_log.MARK)
+        self.state.set_excluded(key, not self.state.is_excluded(key))
 
     def _menu_delete(self):
         if self._menu_key is not None:
@@ -3473,6 +3587,7 @@ class CorrectionPanel(QWidget):
         if now - self._last_submit < SUBMIT_DEBOUNCE_S:
             return
         self._last_submit = now
+        self.state.before_submit()
         row = self._current_entry()
         if self._empty or not (0 <= row < len(self.state.entries)):
             self.closeRequested.emit()

@@ -145,7 +145,7 @@ class ExcludeFromTraining(Case):
     def exclude(self, view, row=0):
         self.right_click(view, row)
         view.exclude_action.trigger()
-        APP.processEvents()
+        workers_done()
 
     def test_it_is_written_and_shown_in_both_views(self):
         self.exclude(self.panel)
@@ -188,6 +188,7 @@ class ExcludeFromTraining(Case):
         menu = self.right_click(self.panel, 0)
         self.assertEqual(self.entries(menu)[1], '用於訓練')
         self.panel.exclude_action.trigger()
+        workers_done()
         self.assertEqual(self.status(self.panel, NEWEST), 'edit')
         self.assertEqual(training_exclusion.excluded_wavs(self.tmp), set())
 
@@ -212,7 +213,7 @@ class NoSpeech(Case):
     def mark(self, view, row=0):
         self.right_click(view, row)
         view.no_speech_action.trigger()
-        APP.processEvents()
+        workers_done()
 
     def test_it_records_an_empty_label_of_its_own_kind(self):
         self.mark(self.panel)
@@ -250,6 +251,7 @@ class NoSpeech(Case):
         self.right_click(self.panel, 0)
         self.assertFalse(self.panel.no_speech_action.isEnabled())
         self.state.set_no_speech(NEWEST, 'x', True)    # even when asked directly
+        workers_done()
         self.assertEqual(read_jsonl(self.file('corrections.jsonl')), [])
 
     def submit(self, view, verified):
