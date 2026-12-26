@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
@@ -235,6 +236,89 @@ class Keyboard(Base):
             self.skipTest('offscreen platform gave no focus')
         self.assertEqual(order, [no, yes, no, yes])
         self.assertNotIn(outside, order)
+
+
+class KeysBesideTheBox(Base):
+    """A click on the title or on the dimmed page takes the focus from the box. The window behind the
+    question then got the next key: Esc closed it, Enter was its "OK"."""
+
+    class Window(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.keys = []
+            self.field = QLineEdit(self)        # where Tab would go
+
+        def keyPressEvent(self, event):
+            self.keys.append(event.key())
+
+    def ask(self, *keys, click='title', blocking=True):
+        """(window, modal, phase after the keys) of a question that gets `click`, then `keys` as the
+        window system sends them: to the window, and Qt chooses the widget."""
+        window = self.Window()
+        window.resize(900, 600)
+        window.show()
+        window.activateWindow()
+        self.addCleanup(dispose, window)
+        loop_until(lambda: QApplication.activeWindow() is window)
+        m = self.modal('t', 'x', window, blocking=blocking)
+        m.add_action('取消', REJECT)
+        yes = m.add_action('刪除', ACCEPT, primary=True)
+        m.show_modal()
+        loop_until(lambda: m.phase() == 'shown')
+        self.assertIs(QApplication.focusWidget(), yes)
+        box = m.box_geometry().toRect()
+        at = {'title': QPoint(box.center().x(), box.top() + 12), 'dimmer': QPoint(5, 5), None: None}[click]
+        if at is not None:
+            QTest.mouseClick(window.windowHandle(), Qt.LeftButton, Qt.NoModifier, m.mapTo(window, at))
+            self.assertIsNone(QApplication.focusWidget())       # (control: the click does what is told above)
+        for key in keys:
+            QTest.keyClick(window.windowHandle(), key)
+        return window, m, m.phase()
+
+    def test_escape_answers_the_question_and_not_the_window(self):
+        for click in ('title', 'dimmer'):
+            with self.subTest(click=click):
+                window, m, phase = self.ask(Qt.Key_Escape, click=click)
+                self.assertEqual((window.keys, m.result()), ([], Modal.Rejected))
+                self.assertIn(phase, ('out', 'hidden'))     # (at once with less motion)
+
+    def test_enter_and_other_keys_do_nothing(self):
+        window, m, phase = self.ask(Qt.Key_Return, Qt.Key_Enter, Qt.Key_F5, Qt.Key_A)
+        self.assertEqual((window.keys, phase), ([], 'shown'))
+
+    def test_tab_goes_back_into_the_box(self):
+        _window, m, _phase = self.ask(Qt.Key_Tab)
+        self.assertIn(QApplication.focusWidget(), m.actions())
+
+    def test_a_held_escape_does_not_answer(self):
+        window, m, _phase = self.ask()
+        QApplication.sendEvent(window, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.NoModifier, '', True))
+        self.assertEqual((window.keys, m.phase()), ([], 'shown'))
+
+    def test_a_shortcut_of_the_window_waits_too(self):
+        """Qt looks for a shortcut before it sends the key press (the correction window has Ctrl+0)."""
+        for click in (None, 'title'):       # None: the focus is still on a button of the box
+            with self.subTest(click=click):
+                window, m, _phase = self.ask(click=click)
+                fired = []
+                shortcut = QShortcut(QKeySequence('Ctrl+0'), window)
+                shortcut.activated.connect(lambda fired=fired: fired.append(1))
+                QTest.keyClick(window.windowHandle(), Qt.Key_0, Qt.ControlModifier)
+                self.assertEqual((fired, m.phase()), ([], 'shown'))
+                m.reject()
+                QTest.keyClick(window.windowHandle(), Qt.Key_0, Qt.ControlModifier)
+                self.assertEqual(fired, [1])        # (control: it works when nothing waits)
+
+    def test_the_window_has_its_keys_again_when_the_question_is_answered(self):
+        window, m, _phase = self.ask(Qt.Key_Escape)
+        loop_until(lambda: m.phase() == 'hidden')
+        QTest.keyClick(window, Qt.Key_F5)
+        self.assertEqual(window.keys, [Qt.Key_F5])
+
+    def test_a_notice_that_blocks_nothing_leaves_the_keys_to_the_window(self):
+        window, m, _phase = self.ask(click=None, blocking=False)
+        QTest.keyClick(window, Qt.Key_F5)
+        self.assertEqual((window.keys, m.phase()), ([Qt.Key_F5], 'shown'))
 
 
 class Text(Base):
