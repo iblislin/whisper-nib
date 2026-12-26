@@ -2396,11 +2396,11 @@ This cannot be undone.</source>
     </message>
     <message>
         <source>The dictionary cannot be downloaded. Check the network. Try again in one minute.</source>
-        <translation>下載不到讀音字典。請檢查網路，一分鐘後再試。</translation>
+        <translation>讀音字典下載失敗。請檢查網路，一分鐘後再試。</translation>
     </message>
     <message>
         <source>The dictionary cannot be read. Install WhisperNib again.</source>
-        <translation>讀不到讀音字典。請重新安裝 WhisperNib。</translation>
+        <translation>讀音字典打不開。請重新安裝 WhisperNib。</translation>
     </message>
     <message>
         <source>everything here has a label</source>

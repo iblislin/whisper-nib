@@ -14,6 +14,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gzip
+import pathlib
 import tempfile
 import threading
 import unittest
@@ -961,6 +963,66 @@ class NoDownload(NoDictionary):
 
     def test_the_two_reasons_have_two_texts(self):
         self.assertNotEqual(cpn.tr(cpn.CANDIDATES_NO_DOWNLOAD), cpn.tr(cpn.CANDIDATES_FAILED))
+
+
+class TheProgramsDictionaryIsRefused(Case):
+    """In this order: another one is made from the download, and nobody is told; without a network the text says
+    so; "install again" comes only when the way out cannot be tried."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.folder = os.path.join(self.tmp, 'dictionaries')
+        damaged = os.path.join(self.tmp, 'damaged.bin')
+        with open(hc.shipped_lexicon_path(), 'rb') as f:
+            data = bytearray(f.read())
+        data[-1] ^= 1           # the head is right
+        with open(damaged, 'wb') as f:
+            f.write(data)
+        self.page = os.path.join(self.tmp, 'cedict.txt.gz')     # what the network gives, when it is there
+        for name, value in (('shipped_lexicon_path', lambda: damaged), ('dictionary_dir', lambda: self.folder)):
+            patch = mock.patch.object(hc, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        fetch = hc.ensure_cedict
+        self.said = []
+        said = mock.patch('builtins.print', lambda *words, **_: self.said.append(' '.join(map(str, words))))
+        said.start()
+        self.addCleanup(said.stop)
+        return hc.CandidateEngine(
+            lambda: hc.load_lexicon(cedict=lambda: fetch(url=pathlib.Path(self.page).as_uri())),
+            can_warm=lambda: False)
+
+    def network(self):
+        with gzip.open(self.page, 'wt', encoding='utf-8') as f:
+            f.write('\n'.join(CEDICT_LINES) + '\n')
+
+    def messages(self):
+        """Double-click, wait for the answer; every message that was shown on the way."""
+        shown, open_list = [], self.panel._open_candidates
+
+        def note(rows, message='', **more):
+            shown.append(message)
+            return open_list(rows, message, **more)
+        with mock.patch.object(self.panel, '_open_candidates', note):
+            self.drag(3, 5)
+            self.settle()
+        self.assertTrue(any('cannot be read' in line for line in self.said), 'control: it was refused')
+        return [m for m in shown if m and m != cpn.tr(cpn.CANDIDATES_LOADING)]
+
+    def test_the_download_works_a_list_and_no_message(self):
+        self.network()
+        self.assertEqual(self.messages(), [])
+        self.assertIn('問題', [text for text, _ in self.list_open().rows()])
+        self.assertIn(hc.LEXICON_FILE, os.listdir(self.folder))
+
+    def test_the_download_fails_the_text_is_about_the_network(self):
+        self.assertEqual(self.messages(), [cpn.tr(cpn.CANDIDATES_NO_DOWNLOAD)])
+
+    def test_it_cannot_be_tried_the_text_is_about_the_installation(self):
+        self.network()
+        with open(self.folder, 'w'):        # a file where the folder has to be
+            pass
+        self.assertEqual(self.messages(), [cpn.tr(cpn.CANDIDATES_FAILED)])
 
 
 class InTheCorrectionWindow(Case):

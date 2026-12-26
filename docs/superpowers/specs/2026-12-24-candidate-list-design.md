@@ -213,7 +213,9 @@ of #229 (below), and that was found only after `test` had been opened.
   right word in 42 of 193 cases; the nine rows never changed. It is judged once on 200 recordings of FormosaSpeech that no model of ours had decoded.
 - **Time,** one process on one core of a busy test host (load 60), median and 95 % of the lists: a click 23.5 and 50.7 ms with the trigram (22.3 and 46.9 without close words), 19.7 and
   62.6 ms with the frequencies (18.4 and 55.8). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
-  thread of the window. The window goes on meanwhile: during 300 lists made one after the other, the longest stop of a timer of 2 ms was 10 ms in the median and 40 ms at most.
+  thread of the window. The window goes on meanwhile, a little slower, because the worker holds the interpreter lock (the real correction panel, 2 x 400 lists, load 52): the longest
+  stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
+  took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
 ### (d) The table of confusion costs
 
