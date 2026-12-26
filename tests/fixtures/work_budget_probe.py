@@ -40,7 +40,6 @@ os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, root)
 import numpy  # noqa: E402
 from fomantic_qt import form as fomantic_form, table as fomantic_table  # noqa: E402
 from fomantic_qt.contrib import download  # noqa: E402
-from fomantic_qt.segment import Segment  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QListWidget, QScrollArea  # noqa: E402
@@ -55,9 +54,10 @@ from whisperwriter.ui import model_list, motion, rec_indicator  # noqa: E402
 from whisperwriter.ui import recent_errors, settings_window, status_page, transcripts_view  # noqa: E402
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
-from whisperwriter.ui.widgets import attached_segment, fold_slide, leaving_rows, modal  # noqa: E402
+from whisperwriter.ui.widgets import fold_slide, leaving_rows, modal  # noqa: E402
 from whisperwriter.ui.widgets import table as our_table  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 HISTORY = 5000 if many else 40
@@ -75,7 +75,7 @@ def fault_progress_refreshes():
 
 def fault_page_shadow():
     """#328: each new height of the page blurred its whole shadow."""
-    attached_segment.AttachedSegment.paintEvent = Segment.paintEvent
+    whole_blur.put_back()
 
 
 def fault_fold_layouts():

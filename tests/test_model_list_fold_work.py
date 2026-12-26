@@ -54,6 +54,11 @@ class OneOpening(unittest.TestCase):
             self.assertLess(slide.get('blurred_px', 0), slide['segment_px'],
                             f'{which}: less in the whole slide than the segment once')
 
+    def test_the_old_blur_of_the_page_is_found(self):
+        for present, result in self.results.items():
+            fault = result['fault']
+            self.assertGreaterEqual(fault.get('blurred_px', 0), fault['segment_px'], present)
+
     def test_the_table_is_not_laid_out_on_each_frame(self):
         for which, slide in self.slides:
             self.assertLessEqual(slide['table_layouts'], 5, which)

@@ -3,9 +3,10 @@
 """
 Child process of tests/test_model_list_fold_work.py (#328): the settings window on the Model page,
 whisper.cpp, with none, two or all of the model files on the disk. The group of older rounds is
-opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py).
-Prints one JSON line: {'first': {...}, 'open': {...}, 'close': {...}, 'control': {...}}, what each
-did; 'control' is a refresh and another width.
+opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py),
+and opened once more with the old whole blur put back (whole_blur.py). Prints one JSON line:
+{'first': {...}, 'open': {...}, 'close': {...}, 'fault': {...}, 'control': {...}}, what each did;
+'control' is a refresh and another width, the blur still put back.
 
     python tests/fixtures/model_list_fold_probe.py <repo> <none|reported|all>
 
@@ -36,6 +37,7 @@ app = QApplication(sys.argv)
 from whisperwriter import app_paths, i18n, models, update_ui  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 apply_theme(app)
@@ -132,11 +134,16 @@ result = {'first': slide()}
 slide()
 result['open'] = slide()
 result['close'] = slide()
-# the control: each counter does count (another width has a shadow and a layout of its own)
+# the old fault, put back: the same slide blurs the whole segment, so the count of a slide can fail
+undo = whole_blur.put_back()
+result['fault'] = slide()
+# the control: each counter does count (another width has a shadow and a layout of its own; a shadow
+# is blurred again only with the fault, see whole_blur.py)
 with WorkCounter(app, METHODS) as work:
     panel.refresh()
     window.resize(window.width() + 37, window.height())
     clock.run()
+undo()
 result['control'] = work.totals()
 print(json.dumps(result), flush=True)
 shutil.rmtree(root, ignore_errors=True)
