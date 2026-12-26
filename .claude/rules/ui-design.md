@@ -117,6 +117,19 @@ extend this section rather than styling a page by hand.
   「固定替換」, the x on a chip) is grey at rest and red under the mouse and where the keyboard is. A
   button that clears (「清除紀錄」) destroys too and is red from the start. There is no exception
   (maintainer, 2026-12-25).
+  **A button with an icon AND a text is a labeled icon button** (maintainer, 2026-12-26, #450): the
+  icon stands in a square of its own at the edge, a little darker than the button, as in Fomantic's
+  `ui labeled icon button` (https://fomantic-ui.com/elements/button.html#labeled-icon). In the program
+  `Button(text, icon=..., labeled=True)`, which fomantic-qt draws; on the server's pages the class
+  `ui labeled icon button`. Never the icon and the text together in the middle on one colour. It is an
+  ACCEPTANCE CRITERION of every change that adds or touches such a button: its picture shows the
+  darker square, in Chinese and in English, and the row still fits the smallest window width (such a
+  button is about 20 px wider). A button with only an icon stays `ui icon button`. An exception needs
+  its reason in writing, here or beside the button. The buttons from before this rule are changed
+  together in #450, which also brings the test.
+  **Look for Fomantic's own form first.** The library had this one for months and no place of the
+  program asked for it. Before a control is put together by hand, or the plain form is taken, look
+  whether Fomantic-UI has a form for exactly this and whether fomantic-qt has it already.
   **No ellipsis in a button's text** (maintainer, 2026-12-21, #237) unless a stated reason: the
   button is 「匯出」 / "Export", never 「匯出…」 / "Export…", in both languages, even when it opens a
   dialog. It says what it does; trailing dots are for a status or progress line (「正在載入模型…」)
