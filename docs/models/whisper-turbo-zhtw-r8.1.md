@@ -115,6 +115,7 @@ r7.1 沒有。詞表是 45 或 130 個 token 時，兩個模型都沒有。
 | 講課裡的英文名稱，大小寫正確 | 13.2 % | **92.2 %** | +79.1 [+58.1, +94.5] |
 
 - 名字：1,110 段 Common Voice，每段有一個少見的名字。
+- 其中 678 段的說話者，也有別的錄音在訓練資料裡。只看其他 432 段，結果相同：45 個 token 的詞表，r8.1 寫對 93.8 %，r7.1 是 70.6 %（+23.1 [+18.8, +27.6]）。
 - 難聽清楚的詞：548 段 FormosaSpeech 朗讀。這些地方是特別挑出來的難題，不代表平常的錯誤率。
 - 基底模型 large-v3-turbo 在同一組難題上，詞表幫 +26.8，前文幫 +30.3。r7.1 失去了大部分，r8.1 找回來了。
 - 大小寫的代價：一般的英文單字，r8.1 有 0.8 % 寫成大寫。r7.1 沒有這種情形。
@@ -160,6 +161,9 @@ r7.1 沒有。詞表是 45 或 130 個 token 時，兩個模型都沒有。
 - MER：一個中文字算一個單位，一個英文單字也算一個單位。先做 OpenCC `s2twp`，標點不計。
 - 括號是 95 % 信賴區間，逐段配對的 bootstrap，10,000 次。
 - Common Voice 與 NTUML2021 裡，句子曾出現在訓練文字的片段已經拿掉。所以 r7.1 的數字和它自己的說明頁略有不同。
+- 語音評估集的錄音，沒有一段在 r7.1 或 r8.1 的訓練資料裡。有些說話者在：名字那一組 430 人裡有 199 人，同音詞那一組 455 人裡有 33 人。
+- 同音詞那一組，只看訓練資料裡沒有的說話者，r8.1 在 558 段裡錯 21 段（3.8 % [2.2, 5.5]），r7.1 是 0。
+- NTUML2021 的評估和訓練，用的是不同堂的課，但主要是同一位講課人。
 - 只訓練一次，只用一個種子。不同種子會差多少，沒有量過。
 
 ## 直接輸出繁體中文
@@ -398,7 +402,10 @@ Clips in which it wrote a word of the list that nobody said:
 | Words that are hard to hear: gain from a related text before, against an unrelated one | +17.0 | **+37.4** | +20.4 [+16.1, +24.8] |
 | English names in lectures with the right capitals | 13.2 % | **92.2 %** | +79.1 [+58.1, +94.5] |
 
-The names are 1,110 Common Voice clips. The words that are hard to hear are 548 FormosaSpeech clips, chosen because they are hard.
+The names are 1,110 Common Voice clips. The speakers of 678 of them have other recordings in the training data.
+On the other 432 clips the result is the same: with 45 tokens r8.1 writes 93.8 % right and r7.1 70.6 % (+23.1 [+18.8, +27.6]).
+
+The words that are hard to hear are 548 FormosaSpeech clips, chosen because they are hard.
 The price of the capitals: 0.8 % of ordinary English words get one that they should not have.
 
 ## Without a word list: about the same
@@ -425,6 +432,9 @@ Against the base model large-v3-turbo, with numbers in one form on both sides: C
 
 How it was measured: rows without † are the merged weights with a greedy decoder. Rows with †, and all figures about lists, earlier text and silence, are WhisperNib's default settings with whisper.cpp and the q8_0 file offered here.
 Intervals are 95 %, paired bootstrap, 10,000 draws. Clips whose sentence stands in the training texts are left out of the Common Voice and NTUML2021 comparisons, so r7.1's figures differ a little from its own card. One training run, one seed.
+
+No clip of the speech sets is in the training data of r7.1 or r8.1. Some speakers are: 199 of 430 in the names set, 33 of 455 in the set of similar sounds.
+Among speakers who are not in the training data r8.1 made 21 errors in 558 clips of similar sounds (3.8 % [2.2, 5.5]), r7.1 none. The lectures that test and train are different ones, mostly by the same lecturer.
 
 ## It writes Traditional Chinese by itself
 
