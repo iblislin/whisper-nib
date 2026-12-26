@@ -32,6 +32,7 @@ import test_model_delete  # noqa: E402  (the module, so that its tests do not ru
 
 R6, R6_F16, R7, R7_Q6, R4 = (models.asset_by_key(k) for k in
                              ('r6-q8_0', 'r6-f16', 'r7.1-q8_0', 'r7.1-q6_k', 'r4-q8_0'))
+R81 = models.asset_by_key('r8.1-q8_0')
 R6_PREVIEW = models.asset_by_key('r6-preview')
 REAL_MODEL_DIRS = models.model_dirs         # before a test puts its own in its place
 START = datetime.date(2027, 1, 10)
@@ -156,6 +157,22 @@ class NewerRound(Case):
         self.options['whispercpp']['model_path'] = self.new
         self.start(400, self.new)
         self.assertEqual(self.names(430), [R6.file])
+
+    def test_a_round_offered_beside_the_recommended_one_is_no_older_one(self):
+        """#293: r8.1 and r7.1 are a choice. Neither is named because the other is used; r6 is, by both."""
+        for used, resting in ((self.new, R81), (self.put(R81.file), R7)):
+            with self.subTest(resting=resting.key):
+                self.put(resting.file)
+                self.start(0, self.old)
+                self.start(0, used)
+                self.assertEqual(self.names(400), [R6.file])
+
+    def test_one_that_is_no_longer_offered_is_judged_like_every_other(self):
+        self.put(R81.file)
+        self.start(0, self.new)
+        self.assertNotIn(R81.file, self.names(400))
+        with mock.patch.object(models, 'BESIDE', ()):
+            self.assertIn(R81.file, self.names(400))
 
     def test_a_record_of_0_4_with_turns_of_faster_whisper(self):
         """Its names are no files of the list now: another model, from which the time begins again."""
