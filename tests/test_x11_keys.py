@@ -323,15 +323,22 @@ class ThePasteKey(OnAnXServer):
         """What xdotool had not sent when it was ended never comes: 9 of 30 times it went into the window that the
         user had clicked meanwhile."""
         self.addCleanup(self.server.send_signal, signal.SIGCONT)
-        real = subprocess.run
+        real, ended = subprocess.run, threading.Event()
 
         def run(command, **named):
-            if command[:2] == ['xdotool', 'key']:
-                self.server.send_signal(signal.SIGSTOP)     # it cannot even connect
-            return real(command, **named)
+            if command[:2] != ['xdotool', 'key']:
+                return real(command, **named)
+            self.server.send_signal(signal.SIGSTOP)         # it cannot even connect
+            try:
+                return real(command, **named)
+            finally:
+                ended.set()
         with mock.patch.object(input_simulation.subprocess, 'run', run), \
                 mock.patch.object(input_simulation, '_KEY_TIMEOUT_S', 0.3):
             self.assertFalse(input_simulation._press_with_xdotool('ctrl+v'))
+            # xdotool's own limit began a moment later, when it had started: until then it is there, and types
+            # when the server goes on (5 of 150 times, 85 of 150 on a busy computer)
+            self.assertTrue(ended.wait(20))
             self.server.send_signal(signal.SIGCONT)
             self.assertTrue(input_simulation._xdotool_is_through(20))
         self.assertEqual(self.typed(), [])
