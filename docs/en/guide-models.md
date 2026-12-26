@@ -26,6 +26,7 @@ The character error rates were 4.49% and 5.01%.
 ### Another choice: r8.1
 
 r8.1 is for people with a word list of their own: names, products, terms. It makes better use of the list.
+
 That is also its weakness. When a listed word sounds like the word you said, it may write the listed one.
 Without a word list, or for the live preview while you speak, use r7.1.
 
