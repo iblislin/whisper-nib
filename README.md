@@ -7,7 +7,8 @@
 
 **繁體中文** | [English](README.en.md)
 
-[![Release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=release)](https://github.com/iblislin/whisper-nib/releases)
+[![正式版](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&label=stable&color=blue)](https://github.com/iblislin/whisper-nib/releases/latest)
+[![測試版](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=beta&color=orange)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
 [![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
