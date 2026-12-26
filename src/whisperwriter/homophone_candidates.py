@@ -17,8 +17,8 @@ Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on
 - What the user replaced the same text with before (learned_corrections.py). Such a replacement
   need not sound alike or be Han: it is how a Latin name written in Han characters gets fixed.
 - The user's own terms, by their sound (own_terms.py): names that the dictionary does not have.
-- ONE word whose sound is only close (#406), in a row of its own behind the others (`CLOSE_RANK`): one part of
-  one syllable is another one (close_sounds.py has the exchanges and their prices).
+- ONE word whose sound is only close (#406), in a row of its own behind the others (`CLOSE_RANK`), when the
+  selected text is no word: one syllable differs in aspiration (close_sounds.NARROW).
 
 **What one list replaces.** All candidates of a list replace ONE span, which holds what the box shows
 as selected (`CandidateEngine.suggest`). A double click selects the word, as in a browser: the
@@ -383,17 +383,17 @@ class CandidateEngine:
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `own` is a terms.TermSource (None: none): its terms are candidates by their sound, its weights
     count, and its blocked words are never offered.
-    `close`: the exchanges of sounds that may give the row of a close word ({}: none); `narrow`: the ones that
-    do so only when the text to replace is no word (`_no_word`).
+    `narrow`: the exchanges of sounds that may give the row of a close word when the text to replace is no word
+    (`_no_word`); `close`: the ones that may do so always. None of those in the program: they did not pass
+    (close_sounds.PRICES); a measurement gives them.
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
 
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True, own=None, close=close_sounds.PRICES,
-                 narrow=close_sounds.NARROW):
-        self.close, self.narrow = close, narrow
+                 can_warm=lambda: True, own=None, close=None, narrow=close_sounds.NARROW):
+        self.close, self.narrow = close or {}, narrow
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
         self._learned = learned
