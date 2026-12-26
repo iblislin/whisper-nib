@@ -298,6 +298,14 @@ personal dictionary.
   with the class of the error. `ChewingWords.terms()` and `state()` never raise. A reading that failed is tried again at the next call.
 - **Not measured with the words of real people.** The numbers above are for invented words. A person may have taught many more than 100.
 
+**Words that somebody taught Microsoft Bopomofo** (#439; `bopomofo_export.py`, `ui/bopomofo_block.py`). Beside Chewing's, joined by `input_method_words.TaughtWords`. Windows only.
+
+- **From a file that the person exported and chose.** The input method is never asked: that disturbed the person's own typing. No file chosen: nothing is read.
+- **The form is known from one version** (the tool of Windows Server 2022, in the text of the module). A line that does not fit is counted and shown as a number, never guessed at.
+- **The sound of the file stands alone** (`Term.sounds_only_so`), for the person taught it. Other terms keep the sounds of their characters too.
+- **The tool writes into the old file.** While that looks cut, the words read before stay, until nothing has moved for 10 s. They also stay when the file is gone or cannot be opened.
+- **The disk is touched by a thread of its own,** for the person chooses the place and a network drive can hang. The list waits 0.1 s at most, the window not at all.
+
 ### (d) The table of confusion costs
 
 The best form in #229: costs of whole syllable pairs over patterns of their changed parts, and **no cost for the tone**. The file has to

@@ -7,15 +7,17 @@ app's source. No Qt, no file access here.
 """
 from collections import namedtuple
 
-Term = namedtuple('Term', 'text weight readings origin used', defaults=(None,))
+Term = namedtuple('Term', 'text weight readings origin used sounds_only_so', defaults=(None, False))
 # text      as the user writes it
 # weight    nats >= 0, a prior: how much the user uses the term and corrects to it, older evidence
 #           counting less. 0: nothing is known but the term itself
 # readings  extra readings the user typed; mostly (). A reading that can be computed is the reader's
 # origin    the strongest one: 'user', 'settings', 'correction' or 'text', for a measurement by source; or
-#           'input method' (input_method_words.py)
+#           'input method' (input_method_words.py, bopomofo_export.py)
 # used      when it was last used, seconds since the epoch; None: not known. A counter of another program
 #           is no such time
+# sounds_only_so  True: `readings` are all its sounds, for the user taught them with the word (#439). The
+#           reader computes no others from its characters
 
 
 class TermSource:
