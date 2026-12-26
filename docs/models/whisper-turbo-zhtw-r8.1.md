@@ -52,7 +52,13 @@ r8.1 是**另一種選擇，不是預設**。WhisperNib 建議的模型仍然是
 
 我們為此做了 600 段測試，它錯了 22 段。r7.1 一段都沒有錯。
 
-訓練之前，我們先寫好了發佈的條件。r8.1 有兩項沒有達到，都和這個弱點有關。
+訓練之前，我們先寫好了發佈的條件。r8.1 有兩項沒有達到，都和這個弱點有關：
+
+| 條件 | 上限 | r8.1 |
+|---|---|---|
+| 詞表裡有音近的詞時，寫出沒有人說的詞 | 2.0 % | **3.67 %**（600 段裡 22 段） |
+| 詞表裡都是名字時，寫出沒有人說的名字 | 2 段 | **4 段**（1,110 段，詞表 200 個 token） |
+
 照那份條件，它不該發佈。
 
 維護者看過結果後，決定把它當成多一種選擇放出來，因為它重新學會了使用詞表和前文。
@@ -193,7 +199,8 @@ r7.1 訓練時附的詞表和前文，幾乎都和錄音無關。模型因此學
 
 ## 使用方式
 
-**WhisperNib**：r8.1 在「設定 › 模型」的清單裡，標題是「另一種選擇」。按「下載」，再按「使用」。
+**WhisperNib 0.5.0 起**：r8.1 在「設定 › 模型」的清單裡，標題是「另一種選擇」。按「下載」，再按「使用」。
+**更早的版本**：清單裡沒有 r8.1。請自己下載 q8_0 檔，再到「設定 › 模型」，在「模型路徑」選它。
 詞表在「詞庫」頁。安裝檔內附的仍是 r7.1。
 
 **whisper.cpp**：
@@ -345,7 +352,13 @@ r8.1 的 q6_k 和 q8_0 的準確度比較：（等量測結果）
 **Its weakness: it trusts the word list too much.** When a listed word sounds exactly like the word that was said, it may write the listed one.
 In 600 clips made for this it did so 22 times. r7.1 never did.
 
-We had written our conditions for publishing before the training. r8.1 missed two of them, both about this weakness.
+We had written our conditions for publishing before the training. r8.1 missed two of them, both about this weakness:
+
+| Condition | Limit | r8.1 |
+|---|---|---|
+| Words that nobody said, with a similar-sounding word on the list | 2.0 % | **3.67 %** (22 of 600 clips) |
+| Names that nobody said, with a list of names | 2 clips | **4 clips** (of 1,110, list of 200 tokens) |
+
 By those conditions it would not be published.
 The maintainer has seen the results and offers it as one more choice, because it uses word lists and earlier text again.
 
@@ -455,6 +468,6 @@ The first of these is probably where the weakness comes from: the model never sa
 
 ## Use, licence, take-down
 
-Files, sizes and SHA-256 are in the table 「檔案」 above. In WhisperNib r8.1 stands in the model list under "Another choice".
+Files, sizes and SHA-256 are in the table 「檔案」 above. In WhisperNib 0.5.0 and later r8.1 stands in the model list under "Another choice". Older versions do not list it: download the q8_0 file and choose it at Settings › Model, "Model path".
 **Weights: Apache-2.0**, the base model's MIT notice (Copyright (c) 2022 OpenAI) kept. Data licences: [`train-data-licences.md`](../train-data-licences.md) (in Chinese).
 To have your voice, text or work removed from later training, or an attribution corrected, open an issue at <https://github.com/iblislin/whisper-nib/issues>. Weights that are already trained cannot drop single rows.
