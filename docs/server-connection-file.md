@@ -1,7 +1,7 @@
 # The server connection file
 
 Status: written with #112 (0.3.x). The writer is the server setup skill's
-`server/skill/whisper-server-setup/scripts/write-connection.sh`; the reader is Settings → API →
+`server/skill/whisper-server-setup/scripts/write-connection.sh`; the reader is Settings › Model options (API) →
 「匯入連線設定」 (Import connection), `src/whisperwriter/connection_file.py`
 (`ui/setting_actions.py`, action `import_connection`). The tests that pin this page are
 `tests/test_connection_file.py` and `tests/test_settings_install_import.py`.
@@ -34,7 +34,7 @@ still presses Apply or OK as for any edit; importing only fills the form.
 |---|---|---|---|
 | `format` | string | yes | always `whispernib-connection`; anything else is "not a connection file" |
 | `version` | integer | yes | the format's version, `1`; a file with another one is refused and says which |
-| `server_url` | string | yes | the Base URL for Settings → API, with its `/v1` (`https://host/v1`, `http://localhost:18182/v1`) |
+| `server_url` | string | yes | the Base URL for Settings › Model options (Recognition: API), with its `/v1` (`https://host/v1`, `http://localhost:18182/v1`) |
 | `sign_in` | boolean | yes | the server has the account service, so the app's 「登入」 is offered |
 | `models` | list of strings | no | model names the server serves |
 | `created` | string, ISO 8601 | no | when the skill wrote the file |
@@ -80,7 +80,7 @@ the reader cannot drift apart.
 
 ## Installing the skill itself
 
-Settings → API → 「安裝到 Claude Code」 (Install for Claude Code) copies the bundled skill to
+Settings › Model options (API) → 「安裝到 Claude Code」 (Install for Claude Code) copies the bundled skill to
 `$CLAUDE_CONFIG_DIR/skills/whisper-server-setup/` (`~/.claude/skills/whisper-server-setup/` when
 the variable is not set; the user's profile folder on Windows). A folder already there is only
 replaced after one confirmation, atomically: the new copy is written to a hidden sibling first,

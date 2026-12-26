@@ -526,7 +526,7 @@ Errors from the SDK (network, HTTP status, timeout after retries) propagate to t
   own gets that server's 401 marked `server_needs_key` **and** `env_key_withheld` when the variable
   is set, which error_log words as code `server-needs-key-env`: the server needs a key and none is
   set for it, `OPENAI_API_KEY` is only sent to api.openai.com, and the server's key is entered in
-  Settings > API (no new environment variable). The diagnostics page's "API key" row says the same
+  Settings › Model options (Recognition: API) (no new environment variable). The diagnostics page's "API key" row says the same
   (value not set, source: only sent to api.openai.com); the settings window and the account panel
   speak of the environment variable only for an address where it applies
   (`credentials.env_key_applies`, `credentials.env_key_withheld`).

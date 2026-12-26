@@ -226,7 +226,7 @@ spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the 
   "Cannot create {path}: {error}", "Cannot open {path}", "The correction popup has no hotkey",
   "No hotkey could be registered; open the correction popup from the tray icon menu.",
   "Correction popup hotkey: {hotkey}", "{explanation}. See why, or make it available, in
-  Settings → Correction popup.". Placeholders are filled with `str.format` keywords.
+  Settings › Correction.". Placeholders are filled with `str.format` keywords.
 - `tr(text)` translates `text` in context `main`. The definitions use the `QT_TRANSLATE_NOOP`
   marker so the lupdate tool finds them.
 - Static scans (`tests/test_i18n_coverage.py`) read the source of this file: every user-visible

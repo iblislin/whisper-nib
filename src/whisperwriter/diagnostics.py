@@ -42,7 +42,7 @@ NO_SOURCE = '—'
 # #132: OPENAI_API_KEY is set, but this server is not api.openai.com and has no key of its own
 ENV_KEY_NOT_SENT = QT_TRANSLATE_NOOP(
     'diagnostics', 'OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server '
-    'in Settings > API')
+    'in Settings › Model options (Recognition: API)')
 
 
 def tr(text):

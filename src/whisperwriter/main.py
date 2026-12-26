@@ -248,7 +248,7 @@ LABELS_EXIT_SLOW = QT_TRANSLATE_NOOP(
     'main', '{count} of your corrections are still being written. The disk is slow, or another program '
             'has the file open.\n\nWait a moment, then try again.')
 LABELS_EXIT_FAILED = QT_TRANSLATE_NOOP(
-    'main', '{count} of your corrections could not be saved. Their rows on the Corrections page are marked. '
+    'main', '{count} of your corrections could not be saved. Their rows on the Correction page are marked. '
             'They are lost when the program ends.\n\nTo keep them, cancel and label those rows again.')
 LABELS_EXIT_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the corrections')
 # #159: a click on the elevated-window notice (offer_run_as_admin).
@@ -274,7 +274,7 @@ HOTKEY_NONE_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'No hotkey could be registered; open the correction popup from the tray icon menu.')
 HOTKEY_FALLBACK_TITLE = QT_TRANSLATE_NOOP('main', 'Correction popup hotkey: {hotkey}')
 HOTKEY_FALLBACK_MESSAGE = QT_TRANSLATE_NOOP(
-    'main', '{explanation}. See why, or make it available, in Settings → Correction popup.')
+    'main', '{explanation}. See why, or make it available, in Settings › Correction.')
 # A second launch found a WhisperWriter that holds the single-instance lock but did not answer
 # (docs/single-instance-design.md §6.1). The other process is never killed.
 NOT_RESPONDING_TITLE = QT_TRANSLATE_NOOP(

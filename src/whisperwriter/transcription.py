@@ -145,7 +145,7 @@ def _proxy_options(base_url):
 # treats it as one.
 NO_KEY_PLACEHOLDER = 'no-key-needed'
 API_KEY_MISSING = ('An API key is needed for api.openai.com, and none is set. '
-                   'Enter one in Settings > API.')
+                   'Enter one in Settings › Model options (Recognition: API).')
 
 
 class ApiKeyMissing(Exception):

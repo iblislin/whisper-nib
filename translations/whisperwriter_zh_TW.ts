@@ -2173,7 +2173,7 @@ A new version is only announced (a notification and a tray menu item); nothing i
     </message>
     <message>
         <source>deleted {count} chars but the paste failed; something else is on the clipboard, the corrected text is in the correction window</source>
-        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「更正」視窗裡</translation>
+        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「修正」視窗裡</translation>
     </message>
     <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
@@ -2575,8 +2575,8 @@ This cannot be undone.</source>
         <translation>預設</translation>
     </message>
     <message>
-        <source>OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server in Settings &gt; API</source>
-        <translation>OPENAI_API_KEY 只會送給 api.openai.com；請到「設定 › API」輸入這個伺服器的金鑰</translation>
+        <source>OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server in Settings › Model options (Recognition: API)</source>
+        <translation>OPENAI_API_KEY 只會送給 api.openai.com；請到「設定 › 模型」（辨識方式：API）輸入這個伺服器的金鑰</translation>
     </message>
     <message>
         <source>Environment variable {name}</source>
@@ -3680,15 +3680,15 @@ This cannot be undone.</source>
     </message>
     <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it</source>
-        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
+        <translation>文字已放進剪貼簿，也在「修正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
         <source>The text is on the clipboard and in the correction window. Wait a moment before you paste it yourself</source>
         <translation>文字在剪貼簿和修正視窗裡。請先等一下，再自己貼上</translation>
     </message>
     <message>
-        <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
-        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings › Recording options › Wayland and allow it in the window GNOME opens</source>
+        <translation>文字已放進剪貼簿，也在「修正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
     </message>
     <message>
         <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
@@ -3751,16 +3751,16 @@ This cannot be undone.</source>
         <translation>磁碟可能太慢或已滿，或有別的程式正在使用那個檔案。請稍等一下，再試一次</translation>
     </message>
     <message>
-        <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
-        <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
+        <source>Enter your API key in Settings › Model options (Recognition: API), or point the Base URL at a server of your own</source>
+        <translation>請到「設定 › 模型」（辨識方式：API）輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
     <message>
-        <source>Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
-        <translation>請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+        <source>Enter the key this server gave you in Settings › Model options (Recognition: API), or sign in if the server has sign-in, then try again</source>
+        <translation>請到「設定 › 模型」（辨識方式：API）輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
     </message>
     <message>
-        <source>OPENAI_API_KEY from the environment is only sent to api.openai.com, never to another server. Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
-        <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+        <source>OPENAI_API_KEY from the environment is only sent to api.openai.com, never to another server. Enter the key this server gave you in Settings › Model options (Recognition: API), or sign in if the server has sign-in, then try again</source>
+        <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › 模型」（辨識方式：API）輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
     </message>
     <message>
         <source>Try again later. If it happens again, tell the person who runs the server</source>
@@ -3771,7 +3771,7 @@ This cannot be undone.</source>
         <translation>請錄短一點再試。如果又發生，請告訴管理伺服器的人：伺服器前面的 proxy 時間限制可能太短</translation>
     </message>
     <message>
-        <source>Make shorter recordings, or use the continuous mode. If the program keeps your recordings, this one is on the Corrections page, where you can send it all the same</source>
+        <source>Make shorter recordings, or use the continuous mode. If the program keeps your recordings, this one is on the Correction page, where you can send it all the same</source>
         <translation>請錄短一點，或改用連續模式。如果程式有保留錄音，這一段就在「修正」頁，你還是可以在那裡送出</translation>
     </message>
     <message>
@@ -3823,7 +3823,7 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿，等一下還可能會貼上</translation>
     </message>
     <message>
-        <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
+        <source>The text is on the clipboard; press &quot;Set up&quot; in Settings › Recording options › Wayland</source>
         <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
     </message>
     <message>
@@ -3883,8 +3883,8 @@ This cannot be undone.</source>
         <translation>請在設定輸入它的金鑰</translation>
     </message>
     <message>
-        <source>Enter its key in Settings &gt; API; OPENAI_API_KEY is only sent to OpenAI</source>
-        <translation>請到「設定 › API」輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
+        <source>Enter its key in Settings › Model options (Recognition: API); OPENAI_API_KEY is only sent to OpenAI</source>
+        <translation>請到「設定 › 模型」（辨識方式：API）輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
     </message>
     <message>
         <source>Try again later</source>
@@ -4016,12 +4016,12 @@ This cannot be undone.</source>
 <context>
     <name>key_health</name>
     <message>
-        <source>The API key is no longer valid (revoked or expired). Open Settings &gt; API and sign in again.</source>
-        <translation>這把金鑰已失效（被撤銷或已到期），請到「設定 › API」重新登入。</translation>
+        <source>The API key is no longer valid (revoked or expired). Open Settings › Model options (Recognition: API) and sign in again.</source>
+        <translation>這把金鑰已失效（被撤銷或已到期），請到「設定 › 模型」（辨識方式：API）重新登入。</translation>
     </message>
     <message>
-        <source>The API key expires in {days} days ({date}). Open Settings &gt; API and sign in again before then.</source>
-        <translation>這把 API 金鑰將在 {days} 天後（{date}）到期，請在那之前到「設定 › API」重新登入。</translation>
+        <source>The API key expires in {days} days ({date}). Open Settings › Model options (Recognition: API) and sign in again before then.</source>
+        <translation>這把 API 金鑰將在 {days} 天後（{date}）到期，請在那之前到「設定 › 模型」（辨識方式：API）重新登入。</translation>
     </message>
 </context>
 <context>
@@ -4293,7 +4293,7 @@ Wait a moment, then try again.</source>
 請稍等一下，再試一次。</translation>
     </message>
     <message>
-        <source>{count} of your corrections could not be saved. Their rows on the Corrections page are marked. They are lost when the program ends.
+        <source>{count} of your corrections could not be saved. Their rows on the Correction page are marked. They are lost when the program ends.
 
 To keep them, cancel and label those rows again.</source>
         <translation>有 {count} 筆修正沒有存下來，「修正」頁已經標出。程式結束後，這些修正就不見了。
@@ -4361,8 +4361,8 @@ To keep them, cancel and label those rows again.</source>
         <translation>修正視窗快捷鍵：{hotkey}</translation>
     </message>
     <message>
-        <source>{explanation}. See why, or make it available, in Settings → Correction popup.</source>
-        <translation>{explanation}。可在「設定 → 修正視窗」查看原因或讓它可以使用。</translation>
+        <source>{explanation}. See why, or make it available, in Settings › Correction.</source>
+        <translation>{explanation}。可在「設定 › 修正」查看原因或讓它可以使用。</translation>
     </message>
     <message>
         <source>WhisperNib is already running but not responding</source>
@@ -4741,7 +4741,7 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>改用 {model}</translation>
     </message>
     <message>
-        <source>Put this model into Model path on the Model page; it is used once you apply the settings</source>
+        <source>Put this model into Model path on the Model options page; it is used once you apply the settings</source>
         <translation>把這個模型填進「模型」頁的「模型路徑」，套用設定後就會使用</translation>
     </message>
     <message>
@@ -4934,7 +4934,7 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下次刪除逐字稿時會失敗，像資料夾正在使用中一樣，什麼都不會刪除。</translation>
     </message>
     <message>
-        <source>The next deletion on the corrections page fails as a file that is in use does, and removes nothing.</source>
+        <source>The next deletion on the Correction page fails as a file that is in use does, and removes nothing.</source>
         <translation>下次在「修正」頁刪除時會失敗，像檔案正在使用中一樣，什麼都不會刪除。</translation>
     </message>
     <message>
@@ -6307,8 +6307,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>檢視</translation>
     </message>
     <message>
-        <source>No model downloaded yet. Download one in Settings → Model download</source>
-        <translation>尚未下載模型，請到設定 → 模型下載</translation>
+        <source>No model downloaded yet. Download one in Settings › Model options</source>
+        <translation>尚未下載模型，請到「設定 › 模型」下載</translation>
     </message>
     <message>
         <source>Go to model download</source>
@@ -7946,7 +7946,7 @@ Reason: {error}</source>
         <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
     </message>
     <message>
-        <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>
+        <source>The live preview only works for Chinese, and Language on the Model options page is set to another one.</source>
         <translation>即時預覽只支援中文，而「模型」頁的「語言」設定成另一種。</translation>
     </message>
     <message>
