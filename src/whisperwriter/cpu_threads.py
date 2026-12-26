@@ -23,6 +23,7 @@ from typing import NamedTuple, Optional
 
 FALLBACK = 4            # what every computer had until the setting could be automatic
 MOST = 8
+MOST_STORED = 64        # the most that the setting itself takes (config_models `threads`)
 LEFT_FOR_DESKTOP = 2    # only where there are fast and slow cores
 
 
@@ -63,6 +64,47 @@ def automatic():
     """This computer's automatic number. Read once per process, so that the server is not
     restarted because the answer moved under it."""
     return resolve(read_facts)
+
+
+# -- the most that makes sense on this computer (#435) ---------------------------------------------
+
+def limit_of(usable):
+    """The most threads for `usable` logical processors; None where that number is not known."""
+    return min(usable, MOST_STORED) if usable else None
+
+
+@functools.lru_cache(maxsize=None)
+def known_limit():
+    """This computer's limit, or None when it cannot be read. Read once per process."""
+    try:
+        import psutil
+        return limit_of(usable_processors(psutil))
+    except Exception as e:
+        print(f'whisper.cpp: the processors could not be counted ({type(e).__name__}); '
+              'the threads are not limited.')
+        return None
+
+
+def limit():
+    return known_limit() or MOST_STORED
+
+
+def limited(threads):
+    """A stored number of threads as whisper-server gets it: never above the limit. The stored
+    number stays, for the day the settings are on a bigger computer again."""
+    most = known_limit()
+    return most if most is not None and threads > most else threads
+
+
+@functools.lru_cache(maxsize=None)
+def system_facts():
+    """This computer's Facts, read once per process for the settings page; None when they
+    cannot be read."""
+    try:
+        return read_facts()
+    except Exception as e:
+        print(f'whisper.cpp: the processor cores could not be counted ({type(e).__name__}).')
+        return None
 
 
 # -- reading the system ------------------------------------------------------------------------
