@@ -31,8 +31,8 @@ APP = QApplication.instance() or QApplication([])
 
 from whisperwriter.ui import motion, style_cards  # noqa: E402
 from whisperwriter.ui.label_style import STYLES, LabelStyle  # noqa: E402
-from whisperwriter.ui.preview_wave import stressed_speech_stream  # noqa: E402
-from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.preview_wave import InventedBands, stressed_speech_stream  # noqa: E402
+from whisperwriter.ui.style_cards import PaintedLabel, StyleCards  # noqa: E402
 from whisperwriter.ui.voice_ripples import CALM_START, RippleTrigger  # noqa: E402
 
 OPTIONS = [(name, name.title(), f'What {name} looks like, in one or two lines.') for name in STYLES]
@@ -185,6 +185,43 @@ class Moving(Case):
         self.assertFalse(self.cards.moving())
         ring = self.cards.pictures[1].label
         self.assertGreater(ring.face()._level, 0.3)
+
+    def heard(self, act):
+        """How many levels the labels hear, and how many spectra are invented, while `act` runs."""
+        levels, spectra = [], []
+        push, bands = PaintedLabel.push_level, InventedBands.next
+
+        def push_level(label, level):
+            levels.append(label)
+            return push(label, level)
+
+        def next_bands(voice, level):
+            spectra.append(voice)
+            return bands(voice, level)
+        with mock.patch.object(PaintedLabel, 'push_level', push_level), \
+                mock.patch.object(InventedBands, 'next', next_bands):
+            act()
+            APP.processEvents()
+        return len(levels), len(spectra)
+
+    def test_the_voice_of_before_is_heard_once_and_not_at_every_opening(self):
+        """#409: 45 ms each time the page was opened, and at each step while the window was made larger."""
+        self.less_motion = True         # no frames of the timer among them
+        levels, spectra = self.heard(self.page.show)
+        self.assertEqual(levels, len(OPTIONS) * (style_cards.WAVE_PEAKS + style_cards.STILL_AFTER))
+        # a spectrum forgets in a few levels, so the old ones are not invented
+        self.assertLessEqual(spectra, len(OPTIONS) * style_cards.STILL_AFTER)
+        shown = self.pictures()
+        self.page.hide()
+        self.assertEqual(self.heard(self.page.show), (0, 0))
+        self.assertEqual(self.pictures(), shown)
+
+    def test_a_wider_window_starts_only_the_label_that_gets_larger(self):
+        self.less_motion = True
+        self.page.show()
+        APP.processEvents()
+        levels, _spectra = self.heard(lambda: self.page.resize(940, 400))
+        self.assertEqual(levels, style_cards.WAVE_PEAKS + style_cards.STILL_AFTER)      # the bar's
 
     def test_a_frame_paints_the_pictures_and_not_the_page(self):
         self.page.show()

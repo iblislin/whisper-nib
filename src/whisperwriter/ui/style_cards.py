@@ -15,6 +15,8 @@ program in front they stand on the picture of that moment. With less motion aske
 timer and each card has one still picture. Only the pictures are painted again, on a
 background of their own, so nothing behind them is.
 """
+from itertools import islice
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -85,22 +87,30 @@ class Picture(QWidget):
     def __init__(self, label, parent):
         super().__init__(parent)
         self.label = label
+        self._fits = None       # what the label was fitted to
         self.setAttribute(Qt.WA_OpaquePaintEvent)       # nothing behind it is painted for it
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.NoFocus)
 
     def fit(self):
-        """The label as large as the picture takes, the three round ones all the same size."""
-        label = self.label
-        if label.picture_style.round:
-            room = min(self.width(), self.height())
-            full = DIAMETER_EM * label._base_px() / label.scale() * reach(1.0)
+        """The label as large as the picture takes, the three round ones all the same size. Whether it was
+        started again for that: it is empty then. One that fits already goes on (#409)."""
+        label, style = self.label, self.label.picture_style
+        room = min(self.width(), self.height()) if style.round else 0.92 * self.width()
+        base = round(label._base_px() / label.scale(), 3)       # the text size, whatever the label's scale
+        fits = (style, room, base)
+        if fits == self._fits:
+            return False
+        self._fits = fits
+        if style.round:
+            full = DIAMETER_EM * base * reach(1.0)
         else:
             label.picture_scale = 1.0
             label.record()
-            room, full = 0.92 * self.width(), label.width()
+            full = label.width()
         label.picture_scale = max(0.05, room / full)
         label.record()
+        return True
 
     def paintEvent(self, event):    # noqa: N802
         painter = QPainter(self)
@@ -230,16 +240,22 @@ class StyleCards(QWidget):
             picture.label.hear(level)
             picture.update()
 
-    def _restart(self):
-        """Every picture from the same first word."""
-        self._speech = stressed_speech_stream(SPEECH_SEED)
-        for picture in self.pictures:
-            picture.fit()
-        for _ in range(WAVE_PEAKS + STILL_AFTER):
+    def _fill(self):
+        """Fit the labels to their pictures. Those that started again for it hear the first words, so that
+        none is empty; the others go on from where they are. Only the wave remembers the old levels: a
+        spectrum, a ripple and a ring have forgotten them after a few, so they hear the last ones only."""
+        started = [picture.label for picture in self.pictures if picture.fit()]
+        if not started:
+            return
+        speech = stressed_speech_stream(SPEECH_SEED)
+        for n, level in enumerate(islice(speech, WAVE_PEAKS + STILL_AFTER)):
             self._frames += 1
-            level = next(self._speech)
-            for picture in self.pictures:
-                picture.label.hear(level)
+            for label in started:
+                if n < WAVE_PEAKS:
+                    label.push_level(level)
+                else:
+                    label.hear(level)
+        self._speech = speech
 
     def _catch_up(self, label):
         """A label that has just changed its style does not start from an empty picture."""
@@ -248,7 +264,7 @@ class StyleCards(QWidget):
 
     def showEvent(self, event):         # noqa: N802
         super().showEvent(event)
-        self._restart()
+        self._fill()
         self._move_or_stand()
 
     def event(self, event):             # noqa: N802
@@ -337,7 +353,7 @@ class StyleCards(QWidget):
             picture.setGeometry(card.left() + padding, card.top() + 2 * padding + title,
                                 max(1, width - 2 * padding), picture_height)
         if self.isVisible():
-            self._restart()
+            self._fill()
 
     def paintEvent(self, event):        # noqa: N802
         padding, _gap, picture_height, _least = self._metrics()
