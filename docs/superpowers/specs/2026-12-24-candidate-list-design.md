@@ -238,6 +238,35 @@ What follows is the way there. "Both kinds" is the form that did not pass.
   stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
+**A word of the person in the same row** (#440, for #439 too; `CandidateEngine._taught_row`). A name that somebody added by hand was mostly not among the nine rows. The n-gram
+has never seen it and puts it far down: four invented names stood at 5, 30, 35 and 197. After a double click none of them was offered, because the list then replaces one or two
+characters of a wrong name.
+
+- **When it is there.** The word has two to four Han characters and is not in our dictionary. It has the sound of a whole piece of the text, under the mergers of the list. Tones may differ.
+- **The piece.** The whole selection, or, on a click, any row of two to four characters that holds the character. The row replaces its own piece, which may be longer than that of the nine rows.
+- **Not there** when the piece is a word of the person already, when the word is blocked, or when one of the nine rows gives the same text.
+- **At most one,** the key 0, before a close word. Of several: the longer one, the same sound without the mergers, the same tones, the later used, then by the text. Only the personal
+  dictionary knows a time that can be compared; a word without one comes after a word with one.
+- **No limit in nats.** The model cannot judge a name that it has never seen. What keeps the row rare is the sound of the whole piece.
+
+Measured on development data with `tools/taught_row_measure.py`; the rule was written before the first count. 200 invented names in 200 public sentences; other invented words as the
+person's; 2,000 places where nothing is wrong and half of the real errors of `dev`. Trigram:
+
+| | 100 words | 1,000 words | limit (100 / 1,000) |
+|---|---|---|---|
+| lists whose nine rows changed | 0 of 24,055 | 0 of 24,055 | 0 |
+| needless on right text, a click / a selected word | 0.15 / 0.00 % | 1.90 / 0.80 % | 1 / 5 % |
+| needless on a real error, a click / a selected word | 0.22 / 0.05 % | 2.02 / 0.54 % | 2 / 10 % |
+| the right name in a visible row, a click / selected | – | 98.8 / 98.5 % | 90 / 95 % |
+
+- **"The right name is found" is nearly true by construction:** the wrong text is made with characters of the same sound. A real recogniser also writes other sounds. What could fail were the
+  needless rows.
+- **The limits, and 100 words for an ordinary person, are our choice.** Nobody has counted.
+- Nearly all needless rows are words of two characters: 315 of 321 with 1,000 words. With 5,000 words a click on right text has one in 9.7 % of the lists.
+- Not to begin or end a piece inside a dictionary word halves the needless rows of a click, and costs names: 90.2 % instead of 98.8 %. It is not used.
+- The time: 18.9 ms in the median instead of 18.5, 58 ms for 95 % of the lists, on one core of a busy test host.
+- For information: 7 of 157 words that a person adds and that ARE in our dictionary were not among the nine rows. The row does not help there.
+
 ### (d) The table of confusion costs
 
 The best form in #229: costs of whole syllable pairs over patterns of their changed parts, and **no cost for the tone**. The file has to

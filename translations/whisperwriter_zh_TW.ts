@@ -2307,6 +2307,10 @@ This cannot be undone.</source>
         <translation>合音</translation>
     </message>
     <message>
+        <source>my word</source>
+        <translation>我的詞</translation>
+    </message>
+    <message>
         <source>corrected before</source>
         <translation>改過</translation>
     </message>
