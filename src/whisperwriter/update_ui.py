@@ -1075,6 +1075,19 @@ def _load_stores(cache, release_cache):
     return models.stored_expected(release_cache)
 
 
+def _tells_checking(step):
+    """A step of ModelController that can start or end a check: `checkingChanged` after it.
+    Every time, not only when `checking()` turned: a list that drew itself in the middle of a
+    step read the answer of that moment."""
+    @functools.wraps(step)
+    def told(self, *args):
+        try:
+            return step(self, *args)
+        finally:
+            self.checkingChanged.emit()
+    return told
+
+
 class ModelController(QObject):
     """
     The state behind the settings' model list (0.2.1 #65, ui/model_list.py): the models release
@@ -1086,6 +1099,7 @@ class ModelController(QObject):
 
         listingChanged   the listing arrived, or failed (`list_error`)
         rowChanged(key)  a row's check, progress, download or error changed
+        checkingChanged  `checking()` may say something else now (#432)
 
     After a verified download `on_installed(path)` gets the file (main.py rebuilds the engine
     when that model becomes the one in use). `redownload()` (#62) downloads a catalogue model
@@ -1107,6 +1121,7 @@ class ModelController(QObject):
     listingChanged = Signal()
     rowChanged = Signal(str)
     stateChanged = Signal()
+    checkingChanged = Signal()
     _listFinished = Signal(object, object)          # listing, error
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
     _downloadRetrying = Signal(str)                 # key: its connection broke (#274)
@@ -1184,6 +1199,13 @@ class ModelController(QObject):
         not the one being read (#233)."""
         return self._percent.get(key) if self._checks.get(key) == VERIFYING else None
 
+    def checking(self):
+        """Whether a check runs (#432): a file waits to be hashed or is being hashed, or the
+        checksums are being asked for (the stored ones, the listing that names them, the sums).
+        Not read off the rows: one can stay on 「檢查中」 with nothing left to do."""
+        return (self._stores == 'loading' or self.listing_busy or self._sums == 'busy'
+                or bool(self._waiting))
+
     def progress(self, key):
         """(done, total) bytes while `key` downloads, else None."""
         return self._progress.get(key) if key == self.download_key else None
@@ -1254,6 +1276,7 @@ class ModelController(QObject):
     def _cache(self):
         return self.digests or models.DIGESTS
 
+    @_tells_checking
     def on_list_finished(self, listing, error):
         self.listing_busy = False
         queued, self._queued = self._queued, None
@@ -1302,6 +1325,7 @@ class ModelController(QObject):
             return self.listing.files
         return [models.RemoteModel(spec, None, 0) for spec in models.downloadable_assets()]
 
+    @_tells_checking
     def start_checks(self):
         """Bring every row's check up to date with what is on disk (the list is shown, a
         download ended). Cheap when nothing changed (#233): a stat per file and a look into the
@@ -1398,6 +1422,7 @@ class ModelController(QObject):
         updater.Worker(lambda: models.fetch_expected(client, listing, cache),
                        functools.partial(self._relay.send, '_sumsFinished', token)).start()
 
+    @_tells_checking
     def _on_sums_finished(self, token, expected, error):
         if token is not self._sums_token:
             return                          # a re-check asked again meanwhile
@@ -1426,6 +1451,7 @@ class ModelController(QObject):
             self._checks[key] = VERIFYING
         self.rowChanged.emit(key)
 
+    @_tells_checking
     def _on_hash_done(self, cancel, key):
         if cancel is not self.check_cancel:
             return

@@ -52,6 +52,8 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
   fires at two writes.
 - `record-delete` (#354): the same for a dictation (record_delete.delete_record).
 - `copy-delete` (#369): the same for the kept copies of transcripts (TranscriptStore.delete_copies).
+- `label-save` (#373): the next label of a dictation (correction_panel.write_labels) fails as a full disk
+  does; its row in the list is marked, and the text stays there.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -77,7 +79,7 @@ import threading
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
          'font', 'export', 'skill', 'skill-remove', 'screen-locked', 'own-window', 'model-delete',
          'clipboard-not-kept', 'another-window', 'transcript-delete', 'record-delete',
-         'transcript-save', 'copy-delete')
+         'transcript-save', 'copy-delete', 'label-save')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -103,6 +105,7 @@ _SHAPES = {
     'record-delete': (PermissionError, 'Access is denied: the recording is in use (simulated)'),
     'transcript-save': (OSError, 'No space left on device (simulated)'),
     'copy-delete': (PermissionError, 'Access is denied: the copy is in use (simulated)'),
+    'label-save': (OSError, 'No space left on device (simulated)'),
 }
 
 _armed = []

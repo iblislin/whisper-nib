@@ -50,6 +50,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from app_timer_support import stop_timers  # noqa: E402
+from idle_queue_support import no_waiting  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
@@ -590,6 +591,7 @@ class InitializeSpec(Base):
             p.start()
             self.addCleanup(p.stop)
         self.window.correction_state = 'not a state object'
+        no_waiting(self)
 
     def init(self, platform=None, wait_for_engine=True):
         """initialize_components(), then (by default) process events until the engine, built on
@@ -600,8 +602,8 @@ class InitializeSpec(Base):
             self.host_obj.initialize_components()
         if wait_for_engine:
             self.assertTrue(pump(lambda: not self.host_obj._engine_loading))
-            # #69: the popup is built once the engine has arrived
-            self.assertTrue(pump(lambda: self.host_obj.correction_popup is not None))
+            # #69, #409: the popup is built once the engine has arrived, in a quiet moment
+            self.assertTrue(pump(lambda: getattr(self.host_obj, 'correction_popup', None) is not None))
         return self.host_obj
 
     def test_state_fields_start_clean(self):
@@ -2493,7 +2495,7 @@ class CorrectionHelpersSpec(Base):
     def test_replaced_paste_is_green_with_arrows(self):
         host = self.announce('replaced')
         host.rec_indicator.show_notice.assert_called_once_with(
-            'MESSAGE', tokens.GREEN, icon='arrows-clockwise')
+            'MESSAGE', tokens.GREEN, icon='arrows-clockwise', waits=False)
 
     def test_every_other_kind_is_orange_with_a_copy_icon(self):
         for kind in ('pasted', 'anything'):

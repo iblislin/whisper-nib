@@ -20,6 +20,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from label_writes import workers_done  # noqa: E402
 from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
@@ -109,6 +110,7 @@ class ALabelGiven(Filtered):
         panel = self.ten()
         self.choose(panel, 6)
         panel.submit()
+        workers_done()
         self.assertEqual(cpn.label_statuses([wav_name(6)]), {wav_name(6): 'weak'})
         self.assertEqual(self.chosen(panel), 6)
 
@@ -205,6 +207,7 @@ class AContinuousRecording(Filtered):
         self.assertEqual(self.chosen(panel), 6)                  # not 5, which has its label
         self.assertEqual(panel.edit.toPlainText(), '句子6')
         row = panel._row_of_entry([wav for wav, _ in panel.entries].index(wav_name(4)))
+        workers_done()
         self.assertEqual(panel._row_specs[row][3], 'accept')     # the mark
         self.assertEqual(panel.unlabelled_count(), 8)
 
@@ -462,7 +465,7 @@ class ALongHistory(Filtered):
         panel.set_unlabelled_only(True)
         rows = panel.list.count()
         self.choose(panel, 2)               # a segment in the middle of the list
-        self.assertEqual(self.made_new(panel, panel.label_only), 1)      # its mark
+        self.assertEqual(self.made_new(panel, panel.label_only), 0)      # its mark comes later, in place
         self.assertEqual(panel.list.count(), rows)
 
 

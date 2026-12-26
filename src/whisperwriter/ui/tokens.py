@@ -462,11 +462,9 @@ TYPING_PREVIEW_PAUSE_MS = 3000
 # (LOGO_SPIN_MS, EASE_IN_OUT) and then rests LOGO_SPIN_PAUSE_MS before the next turn, for as long as
 # a segment is in flight. WhisperNib's own, like the rest of the logo's spin: LOGO_SPIN_PAUSE_MS is
 # the duration scale's smallest step; TRANSCRIPT_SPINNER_GAP_EM is the gap between the last
-# character and the spinner; SPINNER_FRAME_MS is how often the turn repaints (about 60 a second,
-# only while the spinner is shown).
+# character and the spinner.
 LOGO_SPIN_PAUSE_MS = DURATION_FAST_MS
 TRANSCRIPT_SPINNER_GAP_EM = 0.25
-SPINNER_FRAME_MS = 16
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

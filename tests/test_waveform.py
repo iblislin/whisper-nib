@@ -19,9 +19,9 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QIcon, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QRegion  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -103,6 +103,38 @@ class WaveformCase(unittest.TestCase):
         self.assertIn(primary.name(), {c.name() for c in played})
         self.assertNotIn(primary.name(), {c.name() for c in unplayed})
         self.assertTrue(any(c.name() != QColor('white').name() for c in unplayed))
+
+    def test_a_step_of_the_playhead_paints_a_strip_and_gives_the_whole_picture(self):
+        """#407: it moves in every frame of the screen, so a frame may not paint all the bars."""
+        asked = []
+        self.wave.update = lambda *region: asked.append(region)
+        for scale in (1.0, 1.25, 1.5):
+            def picture(kept=None, part=None):
+                image = kept.copy() if kept else QImage(round(400 * scale), round(40 * scale),
+                                                        QImage.Format_ARGB32_Premultiplied)
+                image.setDevicePixelRatio(scale)
+                if kept is None:
+                    image.fill(QColor('white'))
+                    part = self.wave.rect()
+                else:               # Qt clears the part before it is painted again
+                    painter = QPainter(image)
+                    painter.fillRect(part, QColor('white'))
+                    painter.end()
+                self.wave.render(image, part.topLeft(), QRegion(part), QWidget.DrawChildren)
+                return image
+            self.wave.setPosition(0)
+            kept = picture()
+            for ms in (120, 260, 5000, 5014, 9990, 10000, 3000):
+                asked.clear()
+                self.wave.setPosition(ms)
+                (region,), = asked
+                kept = picture(kept, region.intersected(self.wave.rect()))
+                self.assertEqual(kept, picture(), (scale, ms))
+            asked.clear()
+            self.wave.setPosition(3014)             # a frame: half a pixel
+            self.assertLess(asked[0][0].width(), 20)
+            self.wave.setPosition(3014)
+            self.assertEqual(len(asked), 1, 'the same place again asks for nothing')
 
     def test_peaks_for_bars_keeps_the_loudest_peak_of_each_bar(self):
         self.assertEqual(peaks_for_bars([0.1, 0.9, 0.2, 0.3], 2), [0.9, 0.3])

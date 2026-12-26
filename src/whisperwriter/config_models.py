@@ -1147,7 +1147,7 @@ class Local(Section):
     # one engine since faster-whisper went (#272), so the window has nothing to choose; the key
     # stays for the next one (#383)
     backend: Literal['whispercpp'] = Field(
-        'whispercpp', title='Backend',
+        'whispercpp', title='Engine',
         description=(
             'The engine that runs the local model: whisper-server of whisper.cpp, on any graphics '
             'card its build supports, or on the processor.'),

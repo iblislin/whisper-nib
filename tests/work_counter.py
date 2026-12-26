@@ -28,6 +28,7 @@ import threading
 from collections import Counter
 from unittest import mock
 
+from fomantic_qt import frames
 from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QVariantAnimation
 
 from whisperwriter.cursor_trace import describe
@@ -125,6 +126,7 @@ class FrameClock:
     def __init__(self, app):
         self.app, self.now_ms = app, 0
         self._held, self._patches = [], []
+        self._owed = {}         # animation -> the ms of the frames it left out
 
     def __enter__(self):
         start, state = QAbstractAnimation.start, QAbstractAnimation.state
@@ -148,11 +150,13 @@ class FrameClock:
                 patch.start()
                 self._patches.append(patch)
         self._state = state
+        frames._hold(True)      # (the clock that moves them otherwise, #407)
         return self
 
     def __exit__(self, *_):
         while self._patches:
             self._patches.pop().stop()
+        frames._hold(False)
 
     def _moving(self):
         """The held animations that still wait for a frame."""
@@ -170,7 +174,13 @@ class FrameClock:
         """One frame: every animation moves on, then the events of it."""
         self.now_ms += ms
         for animation in self._moving():
-            total, now = animation.totalDuration(), animation.currentTime() + ms
+            step = ms
+            if getattr(animation, '_soft', None) is not None:       # fewer frames on purpose (the sheen)
+                step += self._owed.pop(animation, 0)
+                if step + 2 < 1000 / animation.rate():      # (2 frames of 16 ms are one of 30 a second)
+                    self._owed[animation] = step
+                    continue
+            total, now = animation.totalDuration(), animation.currentTime() + step
             animation.setCurrentTime(now if total < 0 else min(now, total))     # (at its end it stops)
         self.settle()
 

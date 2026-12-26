@@ -15,7 +15,8 @@ too late. fomantic-qt had the same fault (fixed in its 0.17.0).
 
 So there are two halves, and an animation needs both:
 
-- `live_animation(owner)` makes a QVariantAnimation whose parent is not the widget but the owner's
+- `live_animation(owner)` makes a FrameAnimation of fomantic-qt (a QVariantAnimation at the pace of the
+  owner's screen, `.claude/rules/ui-design.md`) whose parent is not the widget but the owner's
   stage, a small child of the application. Qt deletes the stage with `deleteLater` once the owner is
   destroyed: a moment later, never inside a tick.
 - `while_alive(owner, function)` is what to connect to it. It does nothing once the owner's widget is
@@ -34,7 +35,8 @@ tests/test_live_animation.py fails on an animation made or connected in any othe
 import weakref
 
 import shiboken6
-from PySide6.QtCore import QAbstractAnimation, QCoreApplication, QObject, QVariantAnimation
+from fomantic_qt.frames import FrameAnimation
+from PySide6.QtCore import QAbstractAnimation, QCoreApplication, QObject
 from PySide6.QtWidgets import QWidget
 
 _STAGE = '_live_animation_stage'
@@ -54,9 +56,9 @@ def _stage(owner):
 
 
 def live_animation(owner):
-    """A new QVariantAnimation for `owner` (a widget, or a QObject below one); connect its signals
-    through `while_alive` only."""
-    return QVariantAnimation(_stage(owner))
+    """A new animation for `owner` (a widget, or a QObject below one), at the pace of its screen (#407);
+    connect its signals through `while_alive` only."""
+    return FrameAnimation(owner, _stage(owner))
 
 
 def animations_of(owner):

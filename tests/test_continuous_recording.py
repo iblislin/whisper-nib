@@ -719,6 +719,53 @@ class E_Context_only_when_the_setting_is_on(Base):
             self.finish(recorder)
         self.assertEqual(real.contexts[key(seg3)], f'T{key(seg1)}')
 
+    def test_a_piece_without_words_does_not_replace_the_context(self):             # #424
+        """Words, a piece without words, words: the third piece gets the first one's text."""
+        self.cm.config['recording_options']['use_previous_context'] = True
+        for without_words in (' ', '\n ', '。 ', '... '):
+            with self.subTest(without_words=without_words):
+                s = Stream()
+                seg1, seg2, seg3 = s.segment(), s.segment(), s.segment()
+                real = self.transcriber
+
+                def second_has_no_words(audio, model, context=None, session=None):
+                    text = real(audio, model, context, session)
+                    return without_words if int(audio[0]) == key(seg2) else text
+
+                with mock.patch.object(rt_mod, 'transcribe', second_has_no_words):
+                    recorder = self.start(seg1 + seg2 + seg3)
+                    wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+                    recorder.stop_recording()
+                    self.finish(recorder)
+                self.assertEqual(real.contexts[key(seg3)], f'T{key(seg1)}')
+
+    def test_a_deleted_text_is_not_sent_past_a_piece_without_words(self):          # #424, #354
+        self.cm.config['recording_options']['use_previous_context'] = True
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(record_delete._deleted_segments.clear)
+        s = Stream()
+        segs = [s.segment() for _ in range(3)]
+        real, seen = self.transcriber, {}
+
+        def transcribes(audio, model, context=None, session=None):
+            seen[session.number] = context
+            text = real(audio, model, context, session)
+            if session.number == 2:     # silence; the first is deleted while it is on its way
+                record_delete.delete_record(tmp.name, '20261201-100000-001.wav')
+                return ' '
+            name = f'20261201-100000-00{session.number}.wav'
+            tr.log_session_segment(name, session.session_id, session.number, context)
+            tr.log_recording(name, 1.0, text)
+            return text
+        with mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': tmp.name}), \
+                mock.patch.object(rt_mod, 'transcribe', transcribes):
+            recorder = self.start(sum(segs, []))
+            wait_until(lambda: recorder.segments_cut == 3, 'three segments')
+            recorder.stop_recording()
+            self.finish(recorder)
+        self.assertEqual(seen, {1: None, 2: f'T{key(segs[0])}', 3: None})
+
 
 class F_The_recorder_is_a_drop_in_for_ResultThread(Base):
     def test_same_signals_and_control_methods(self):

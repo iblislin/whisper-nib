@@ -33,6 +33,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_correction_popup import FakeStream, read_jsonl  # noqa: E402
 from test_replace_paste import FakeClock, Rig  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 from whisperwriter import error_log, input_simulation, main  # noqa: E402
@@ -68,6 +69,7 @@ class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.addCleanup(workers_done)
         self.tmp = tmp.name
         self.rig = Rig(self, FakeClock())
         self.limit, self.running, self.reported = 100, None, []
@@ -162,6 +164,7 @@ class Case(unittest.TestCase):
             QTest.keyClick(self.popup.edit, Qt.Key_Return,
                            Qt.ShiftModifier if verified else Qt.NoModifier)
         assert_within(self, lambda: len(self.sent) > before, 'the paste')
+        workers_done()
         self.rig.clock.advance(1.0)
         return self.rig.sends()
 
@@ -567,7 +570,7 @@ class Labels(Case):
         self.select(1, '第一段化')
         self.select(3, '第三段畫')
 
-        def protect(name):
+        def protect(name, _directory):
             if name == wav(3):
                 raise OSError('no link')
         with mock.patch.object(cpn, 'protect_labeled_wav', protect):

@@ -207,7 +207,6 @@ class Appearance(IndicatorCase):
             self.badge.updateStatus('recording')
             self.badge.updateStatus(status)
             self.assertFalse(self.badge.waveform_visible(), status)
-        self.badge.updateStatus('recording')
         self.badge.show_notice('x', '#21BA45', hide_ms=5000)
         self.assertFalse(self.badge.waveform_visible(), 'notice')
 
@@ -380,7 +379,7 @@ class Coalescing(IndicatorCase):
         self.assertFalse(self.badge._level_timer.isActive())
         self.badge.updateStatus('recording')
         self.assertTrue(self.badge._level_timer.isActive())
-        self.assertGreaterEqual(self.badge._level_timer.interval(), 1000 // 30)
+        self.assertLessEqual(self.badge._level_timer.rate(), 31)
         self.badge.updateStatus('transcribing')
         self.assertTrue(self.badge._level_timer.isActive())
         self.badge.updateStatus('idle')

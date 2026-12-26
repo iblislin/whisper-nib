@@ -82,7 +82,8 @@ def find(app):
         or transcription.writing_recordings(),
         'clipboard': unpasted is not None and unpasted.waits(),
         'settings': window is not None and window.has_unsaved_changes(),
-        'correction': any(panel.has_draft_in_view() for panel in panels),
+        # typed and not submitted, or submitted and not on the disk yet (#373)
+        'correction': any(panel.has_draft_in_view() or panel.state.saving() for panel in panels),
         # a question of ours that waits for its answer is no modal window of Qt (#375)
         'dialog': (Modal.running() or QApplication.activeModalWidget()) is not None,
         'recording': program is not None and program.recording(),       # of a window's sound (#376)

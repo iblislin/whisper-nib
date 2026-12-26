@@ -13,6 +13,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
+import functools
 import logging
 import os
 import time
@@ -37,6 +38,7 @@ from whisperwriter import shipped_files
 from whisperwriter import simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import logo_light
+from whisperwriter.ui import prepared_page
 from whisperwriter.ui.widgets.clipboard_calls import copy_text
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
@@ -609,8 +611,8 @@ log = logging.getLogger('app_window')
 
 class PageSwitchTimer(QObject):
     """Logs a page switch that is slow to show: `ui: page '<name>' shown in N ms (first
-    visit|revisit)`, one line in the application log, when the time from the click (the tab
-    column's `switching` signal, before the page is switched in) to the end of the page's first
+    visit|first visit, prepared|revisit)`, one line in the application log, when the time from the
+    click (the tab column's `switching` signal, before the page is switched in) to the end of the page's first
     paint is over `THRESHOLD_MS`. For measuring on a machine the developers do not have
     (tools/tab_switch_probe.py is the Linux counterpart). A switch of a window nobody sees never
     paints, so it is dropped at the next one."""
@@ -622,6 +624,7 @@ class PageSwitchTimer(QObject):
         self.clock = clock
         self.logger = logger if logger is not None else log
         self.visited = set()
+        self.prepared = set()       # the pages that were laid out before anybody opened them (#409)
         self.pending = None         # (index, started, first visit, the widget watched)
         tabs.switching.connect(self.begin)
 
@@ -632,6 +635,9 @@ class PageSwitchTimer(QObject):
         self.pending = (index, self.clock(), index not in self.visited, target)
         self.visited.add(index)
         target.installEventFilter(self)
+
+    def was_visited(self, page):
+        return self.tabs.indexOf(page) in self.visited
 
     def cancel(self):
         if self.pending is not None:
@@ -654,7 +660,8 @@ class PageSwitchTimer(QObject):
         elapsed = (self.clock() - started) * 1000
         if elapsed > self.THRESHOLD_MS:
             self.logger.info("ui: page '%s' shown in %d ms (%s)", self.tabs.tabText(index),
-                             round(elapsed), 'first visit' if first else 'revisit')
+                             round(elapsed), 'revisit' if not first else 'first visit, prepared'
+                             if self.tabs.widget(index) in self.prepared else 'first visit')
 
 
 # -- the window --------------------------------------------------------------------------------
@@ -675,16 +682,19 @@ class AppWindow(SettingsWindow):
     simulateErrorRequested = Signal(str)
     shippedFileChosen = Signal()    # #252: main.py rebuilds the engine
 
-    def __init__(self, environment=None):
-        super().__init__(environment)
+    def _build(self):
+        yield from super()._build()
+        yield
         self.setWindowTitle(WINDOW_TITLE)
         base = _base(self)
 
         # The status group goes in front of the settings tabs (item 21), a dividing header
         # 「設定」 between the two groups.
         self.status_page = StatusPage()
+        yield
         # spin: an easter egg (#75); the lamp's light (#273) is on this page only
         add_logo(self.status_page, spin=True, light=logo_light.FOLLOWS_THE_WINDOW)
+        yield
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
@@ -694,12 +704,16 @@ class AppWindow(SettingsWindow):
         self.status_index = self.tabs.insertTab(
             0, _scrolling(self.status_page), translate('status_page', STATUS_TITLE),
             tab_icon('gauge', base))
+        yield
         # 「修正」: the correction view, over a state the floating popup shares (main.py)
         self.correction_state = CorrectionState(self)
+        yield
         self.correction_page = CorrectionPage(self.correction_state)
+        yield
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
+        yield
         # 「詞庫」 (#224): next to 「修正」, where most of its words come from (maintainer, 2026-12-24); read
         # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
         # the settings pages open its tabs. The switch for the words of the input method (#439) is there only
@@ -707,10 +721,12 @@ class AppWindow(SettingsWindow):
         self.dictionary_page = DictionaryPage(
             personal_dictionary.default_dictionary, self.hotwords_context,
             taught=input_method_words.default_words() if candidates_enabled() else None)
+        yield
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)
         self.dictionary_index = self.tabs.insertTab(
             2, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
+        yield
         # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, in the first group; its
         # content is handed in on the first visit (set_transcripts_view)
         self.transcripts_page = TranscriptsPage()
@@ -720,17 +736,21 @@ class AppWindow(SettingsWindow):
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
         self.diagnostics_page = DiagnosticsPage()
+        yield
         self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
         self.diagnostics_page.shippedFileChosen.connect(self.shippedFileChosen)
         add_logo(self.diagnostics_page, spin=True)
         self.diagnostics_index = self.tabs.insertTab(
             4, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
+        yield
         self.about_page = AboutPage(facts)
+        yield
         self.about_page.updatesRequested.connect(self.check_for_updates)
         add_logo(self.about_page, spin=True)
         self.about_index = self.tabs.insertTab(
             5, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
+        yield
 
         # 「更新」: version, channel and the check on top of the update settings
         self.updates_block = UpdatesBlock(facts[:2])
@@ -957,6 +977,29 @@ class AppWindow(SettingsWindow):
 
     def set_log_folder_opener(self, opener):
         self.diagnostics_page.set_log_folder_opener(opener)
+
+    def quiet_jobs(self):
+        """[(name, function)] for the IdleQueue (#409): the window itself with the page it opens on, while it
+        waits in the tray, then the pages that are slow to open for the first time. Not here: 「逐字稿」,
+        whose content is built on the first visit, and 「詞庫」 and 「修正」, whose rows are read on it."""
+        settings = [self.tab_pages.get(category) for category in ('model_options', 'recording_options')]
+        rest = [self.tab_pages.get(category) for category in ('post_processing', 'misc')]
+        pages = [*settings, self.tabs.widget(self.diagnostics_index), *rest, self.tabs.widget(self.about_index)]
+        return [('window', self._prepare_window)] + [
+                (self.tabs.tabText(self.tabs.indexOf(page)), functools.partial(self._prepare, page))
+                for page in pages if page is not None and self.tabs.isTabVisible(self.tabs.indexOf(page))]
+
+    def _prepare_window(self):
+        return None if self.isVisible() else prepared_page.pieces(self, self.size())
+
+    def _prepare(self, page):
+        if page.isVisible() or page is self.tabs.currentWidget() or self.page_timer.was_visited(page):
+            return
+        if page is self.tabs.widget(self.diagnostics_index):
+            self.diagnostics_page.refresh()     # makes its tables; a visit looks again and changes the cells
+            yield
+        yield from prepared_page.pieces(page, self.tabs.page_room())
+        self.page_timer.prepared.add(page)
 
     def show_section(self, title):
         """Switch to the tab titled `title` (shown text, or one of the source texts above)."""

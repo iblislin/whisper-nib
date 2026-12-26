@@ -31,8 +31,8 @@ APP = QApplication.instance() or QApplication([])
 
 from whisperwriter.ui import motion, style_cards  # noqa: E402
 from whisperwriter.ui.label_style import STYLES, LabelStyle  # noqa: E402
-from whisperwriter.ui.preview_wave import stressed_speech_stream  # noqa: E402
-from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.preview_wave import InventedBands, stressed_speech_stream  # noqa: E402
+from whisperwriter.ui.style_cards import PaintedLabel, StyleCards  # noqa: E402
 from whisperwriter.ui.voice_ripples import CALM_START, RippleTrigger  # noqa: E402
 
 OPTIONS = [(name, name.title(), f'What {name} looks like, in one or two lines.') for name in STYLES]
@@ -138,8 +138,8 @@ class Moving(Case):
         self.activate()
         self.assertTrue(self.cards.moving())
         first = self.pictures()
-        frames = self.cards._frames
-        assert_within(self, lambda: self.cards._frames >= frames + 5, 'five frames')
+        then = self.cards._ms
+        assert_within(self, lambda: self.cards._ms >= then + 5 * style_cards.LEVEL_MS, 'five levels')
         for before, after, (name, *_rest) in zip(first, self.pictures(), OPTIONS):
             self.assertNotEqual(before, after, name)
         self.page.hide()
@@ -157,12 +157,39 @@ class Moving(Case):
         APP.processEvents()
         self.assertFalse(self.cards.isActiveWindow())
         self.assertFalse(self.cards.moving())
-        still, frames = self.pictures(), self.cards._frames
-        wait_out_timers(self, 3 * style_cards.FRAME_MS, 'the frames that must not come')
-        self.assertEqual((self.cards._frames, self.pictures()), (frames, still))
+        still, then = self.pictures(), self.cards._ms
+        wait_out_timers(self, 3 * style_cards.LEVEL_MS, 'the frames that must not come')
+        self.assertEqual((self.cards._ms, self.pictures()), (then, still))
         self.activate()
         self.assertTrue(self.cards.moving())
-        assert_within(self, lambda: self.cards._frames > frames, 'a frame more')
+        assert_within(self, lambda: self.cards._ms > then, 'a frame more')
+        self.assertLess(self.cards._ms - then, 3 * style_cards.LEVEL_MS + 1, 'they go on where they stood')
+
+    def test_a_ripple_is_painted_in_every_frame_and_the_bars_with_their_levels(self):
+        """#407: a ripple's front moves by the clock, so it has the pace of the screen. The others show
+        the levels, and those come each LEVEL_MS."""
+        self.page.show()
+        self.activate()             # (it starts the timer: not in the middle of the frames below)
+        self.cards._timer.stop()
+        APP.processEvents()
+        counts = []
+        for picture in self.cards.pictures:
+            counts.append(Paints())
+            picture.installEventFilter(counts[-1])
+            self.addCleanup(picture.removeEventFilter, counts[-1])
+        rippling = [0] * len(counts)
+        frames, levels = 144, 0
+        for _ in range(frames):                 # two seconds on a screen of 144 Hz
+            before = self.cards._level_due
+            self.cards.step(1000 / 72)
+            levels += self.cards._level_due > before
+            for i, picture in enumerate(self.cards.pictures):
+                rippling[i] += picture.label.face().rippling() or self.cards._level_due > before
+            APP.processEvents()
+        self.assertTrue(59 <= levels <= 62, levels)
+        self.assertEqual([paints.count for paints in counts], rippling)
+        self.assertGreater(max(rippling), 1.8 * levels, 'control: a card with ripples')
+        self.assertIn(levels, rippling, 'control: a card without')
 
     def test_hidden_cards_stay_still_when_their_window_becomes_active(self):
         other = QWidget()
@@ -185,6 +212,43 @@ class Moving(Case):
         self.assertFalse(self.cards.moving())
         ring = self.cards.pictures[1].label
         self.assertGreater(ring.face()._level, 0.3)
+
+    def heard(self, act):
+        """How many levels the labels hear, and how many spectra are invented, while `act` runs."""
+        levels, spectra = [], []
+        push, bands = PaintedLabel.push_level, InventedBands.next
+
+        def push_level(label, level):
+            levels.append(label)
+            return push(label, level)
+
+        def next_bands(voice, level):
+            spectra.append(voice)
+            return bands(voice, level)
+        with mock.patch.object(PaintedLabel, 'push_level', push_level), \
+                mock.patch.object(InventedBands, 'next', next_bands):
+            act()
+            APP.processEvents()
+        return len(levels), len(spectra)
+
+    def test_the_voice_of_before_is_heard_once_and_not_at_every_opening(self):
+        """#409: 45 ms each time the page was opened, and at each step while the window was made larger."""
+        self.less_motion = True         # no frames of the timer among them
+        levels, spectra = self.heard(self.page.show)
+        self.assertEqual(levels, len(OPTIONS) * (style_cards.WAVE_PEAKS + style_cards.STILL_AFTER))
+        # a spectrum forgets in a few levels, so the old ones are not invented
+        self.assertLessEqual(spectra, len(OPTIONS) * style_cards.STILL_AFTER)
+        shown = self.pictures()
+        self.page.hide()
+        self.assertEqual(self.heard(self.page.show), (0, 0))
+        self.assertEqual(self.pictures(), shown)
+
+    def test_a_wider_window_starts_only_the_label_that_gets_larger(self):
+        self.less_motion = True
+        self.page.show()
+        APP.processEvents()
+        levels, _spectra = self.heard(lambda: self.page.resize(940, 400))
+        self.assertEqual(levels, style_cards.WAVE_PEAKS + style_cards.STILL_AFTER)      # the bar's
 
     def test_a_frame_paints_the_pictures_and_not_the_page(self):
         self.page.show()

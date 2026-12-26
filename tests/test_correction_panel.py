@@ -38,6 +38,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
 from test_correction_popup import (  # noqa: E402
     WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
@@ -69,6 +70,7 @@ class Case(unittest.TestCase):
 
     def tearDown(self):
         close_and_delete(self.popup, self.panel)
+        workers_done()
         cp.active_window_id = self._orig_active
         os.environ.pop(cpn.RECORDINGS_DIR_ENV, None)
         if self._orig_appdata is None:
@@ -203,6 +205,7 @@ class SharedLabels(Case):
         wav = self.state.entries[0][0]
         self.popup.edit.setPlainText('corrected text')
         self.popup.verify_button.click()
+        workers_done()
         icon_panel = self.panel.list.item(0).data(Qt.UserRole)
         icon_popup = self.popup.list.item(0).data(Qt.UserRole)
         self.assertEqual((icon_panel, icon_popup), ('edit', 'edit'))
@@ -214,6 +217,7 @@ class SharedLabels(Case):
         self.open_both()
         self.panel.edit.setPlainText('fixed in the main window')
         self.panel.verify_button.click()
+        workers_done()
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
         self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')   # the recognition
 
@@ -226,6 +230,7 @@ class SharedLabels(Case):
         # does arrive through the same timer)
         wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
         self.assertEqual(self.pasted, [])
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
         self.assertEqual(read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))[0]['corrected'],
                          'typed in the main window')
@@ -236,6 +241,7 @@ class SharedLabels(Case):
         self.popup.submit()
         assert_within(self, lambda: self.pasted, 'the delayed paste of the popup')
         self.assertEqual(self.pasted, [('typed in the popup', '0xACTIVE')])
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
 
     def test_a_weak_enter_never_downgrades_a_strong_label_in_either_view(self):
@@ -248,6 +254,7 @@ class SharedLabels(Case):
         self.popup.edit.setPlainText(self.state.entries[0][1].rstrip())    # back to the transcript
         self.popup.submit()
         self.assertEqual(self.state.statuses[self.state.entries[0][0]], 'edit')
+        workers_done()
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
 
 
@@ -435,6 +442,7 @@ class LabeledClipFallback(Case):
         APP.processEvents()
         self.panel.list.setCurrentRow(self.panel._row_of_entry(
             [w for w, _ in self.state.entries].index(wav)))
+        workers_done()
 
     def test_top_level_present_plays_it(self):
         write_wav(os.path.join(self.tmp, 'labeled', self.top), frames=100)   # also linked
@@ -526,6 +534,7 @@ class DataSourceInterface(unittest.TestCase):
         with mock.patch.object(cpn, 'record_edit', boom), \
                 mock.patch.object(cpn, 'record_verified', boom), \
                 mock.patch.object(cpn, 'record_weak', boom), \
+                mock.patch.object(cpn, '_label_pool', boom), \
                 mock.patch.object(cpn, 'append_jsonl', boom):
             self.show()
             self.panel.edit.setPlainText('line 0, fixed')
@@ -645,17 +654,16 @@ class DictationSourceFlags(unittest.TestCase):
     def test_record_picks_edit_accept_or_weak_like_the_panel_used_to(self):
         from unittest import mock
         state = cpn.CorrectionState()
-        with mock.patch.object(cpn, 'record_edit') as edit, \
-                mock.patch.object(cpn, 'record_verified') as ok, \
-                mock.patch.object(cpn, 'record_weak') as weak:
+        with mock.patch.object(state, '_hand_over') as given:
             self.assertEqual(state.record('a.wav', 'x', 'y', False, False), 'edit')
             self.assertEqual(state.record('a.wav', 'x', 'x', True, False), 'accept')
             self.assertEqual(state.record('a.wav', 'x', 'x', True, True), 'accept')
             self.assertEqual(state.record('a.wav', 'x', 'x', False, True), 'accept')
             self.assertEqual(state.record('a.wav', 'x', 'x', False, False), 'weak')
-        edit.assert_called_once_with('a.wav', 'x', 'y')
-        self.assertEqual(ok.call_count, 3)
-        weak.assert_called_once_with('a.wav', 'x')
+        labels = [label for call in given.call_args_list for label in call.args[0]]
+        self.assertEqual([(file, row['action'], row['draft'], row['corrected']) for file, row in labels], [
+            ('corrections.jsonl', 'edit', 'x', 'y'), *[('corrections.jsonl', 'accept', 'x', 'x')] * 3,
+            ('corrections-weak.jsonl', 'weak', 'x', 'x')])
 
 
 class TextAreasShareTheHeight(Case):

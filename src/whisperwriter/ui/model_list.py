@@ -21,7 +21,8 @@ page never scrolls sideways. The states, strongest first:
     failed       「下載失敗」, the reason in its tooltip       「下載」
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
-                 with no path set the newest model of the models folder)   no button
+                 with no path set the newest model of the models folder); no button
+                 for a preview file: the live preview uses it (#427, the trash button's reason)
     verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
                  release's checksums)                         「使用」, disabled
     queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
@@ -125,6 +126,9 @@ FELL_BACK = QT_TRANSLATE_NOOP('model_list', 'Packed file unusable, downloading t
 RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
 RECHECK_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'Read every model file again and compare it with the release\'s checksums')
+# #432: its tooltip while it is disabled for this reason
+RECHECK_BUSY_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'The models are being checked. Wait until this is done.')
 # the download row's: the word in front of 「49.5 / 109.8 MB」
 DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
 MISMATCH_TIP = QT_TRANSLATE_NOOP(
@@ -305,9 +309,17 @@ class ModelList(QWidget):
 
     useRequested = Signal(str)
 
-    def __init__(self, path_value=None, parent=None):
+    def __init__(self, path_value=None, parent=None, at_once=True):
+        """at_once False: whoever makes the list runs `building` to its end before anything else asks the
+        list something (#409: a row at a time, so that the start of the program stands still nowhere)."""
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
+        self.building = self._build()
+        if at_once:
+            for _ in self.building:
+                pass
+
+    def _build(self):
         self._seen = None           # what one refresh has found on the disk (_once)
         self.controller = None
         self.specs = self.catalogue()
@@ -362,7 +374,9 @@ class ModelList(QWidget):
                 # the state fills its cell and wraps at a space in a narrow window (a block)
                 rows.append([self.name_cell(spec), DASH, Block(cell),
                              Block(self._make_actions(spec, button))])
+                yield
         self.table.set_rows(rows)
+        yield
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
             self.table.set_column_width(column, 1)
@@ -416,6 +430,7 @@ class ModelList(QWidget):
         folder_row.addWidget(self.recheck_button, 0, Qt.AlignVCenter)
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
+        yield
         self.refresh()
         self._settled = True
 
@@ -529,21 +544,43 @@ class ModelList(QWidget):
         if old is not None:
             for signal, slot in ((old.listingChanged, self._changed),
                                  (old.rowChanged, self._row_changed),
-                                 (old.stateChanged, self._changed)):
+                                 (old.stateChanged, self._changed),
+                                 # #432: the CT2 controller has no checks, so no such signal
+                                 (getattr(old, 'checkingChanged', None), self._show_recheck)):
                 try:
                     signal.disconnect(slot)
-                except (RuntimeError, TypeError):
+                except (AttributeError, RuntimeError, TypeError):
                     pass
         if controller is not None:
             controller.listingChanged.connect(self._changed)
             controller.rowChanged.connect(self._row_changed)
             controller.stateChanged.connect(self._changed)
+            if hasattr(controller, 'checkingChanged'):
+                controller.checkingChanged.connect(self._show_recheck)
             if self.isVisible():
                 controller.ensure_listing()
         self.refresh()
 
     def _changed(self, *_):
         self.refresh()
+
+    def _show_recheck(self):
+        """「重新檢查」 waits for a download and, saying so, for a check that runs (#432: a second
+        press would throw it away and begin again)."""
+        controller = self.controller
+        checking = getattr(controller, 'checking', None)
+        busy = checking is not None and checking()
+        self.recheck_button.setEnabled(
+            controller is not None and not controller.downloading and not busy)
+        self.recheck_button.setToolTip(tr(RECHECK_BUSY_TIP if busy else RECHECK_TIP))
+
+    def engine_changed(self):
+        """What the program holds is another thing now, which a preview file's row says (#427)."""
+        self.refresh()
+
+    def _settings_applied(self, *_):
+        # after every listener: the one that rebuilds the engine was connected after this one
+        QTimer.singleShot(0, self, self.refresh)
 
     def _row_changed(self, key):
         """The controller has news of one row. A report of progress (ten a second while a model
@@ -564,7 +601,9 @@ class ModelList(QWidget):
         if controller.download_key == key:
             return shown == 'downloading'
         # a row in use says so while its file is hashed (it shows no percentage)
+        # a preview file (#427) in use does say it: only a model's row may stay as it is
         return (shown in ('verifying', 'in_use') and controller.check(key) == 'verifying'
+                and not (shown == 'in_use' and models.is_adapter(self._spec(key)))
                 and not controller.error(key))
 
     def _spec(self, key):
@@ -722,16 +761,13 @@ class ModelList(QWidget):
         return model_delete.why_not(spec, self.held_files() if held is None else held)
 
     def _show_deletes(self):
-        held = None             # asked once, and only when some row has a file
         for spec in self.specs:
             trash, state = self._deletes[spec.key], self._states[spec.key]
             if (not self.can_delete() or state in ('downloading', 'waiting')
                     or not model_delete.files_of(spec)):
                 trash.hide()
                 continue
-            if held is None:
-                held = self.held_files()
-            reason = self.why_not(spec, held)
+            reason = self.why_not(spec, self._held())
             if state == 'in_use':
                 reason = reason or model_delete.IN_USE
             if reason == model_delete.IN_USE:
@@ -750,6 +786,10 @@ class ModelList(QWidget):
             trash.setEnabled(not tip)
             trash.setToolTip(tip or tr(DELETE))
             trash.show()
+
+    def _held(self):
+        """`held_files`, asked once in a `refresh`, and only when some row has a file."""
+        return self._once('held', self.held_files)
 
     def _companion(self, spec):
         """The preview file that has no use left once the model `spec` is gone, or None."""
@@ -829,9 +869,15 @@ class ModelList(QWidget):
             return check
         if models.is_adapter(spec) and self._outdated(spec):
             return 'outdated'
-        if self.local_files(spec):
-            return 'downloaded'
-        return 'absent'
+        found = self.local_files(spec)
+        if not found:
+            return 'absent'
+        # #427: a preview file is used when the trash button would say so (one question for
+        # both); asked about every copy, as the package's own has no trash button
+        if (models.is_adapter(spec) and self.can_delete()
+                and model_delete.why_not(spec, self._held(), paths=found) == model_delete.PREVIEW):
+            return 'in_use'
+        return 'downloaded'
 
     def _outdated(self, spec):
         """Whether the preview file row `spec` has only an older file, and the model in the field
@@ -912,7 +958,7 @@ class ModelList(QWidget):
         self.message.setText(notice or '')
         self.message.setVisible(bool(notice))
         self.recheck_button.setVisible(hasattr(controller, 'recheck'))
-        self.recheck_button.setEnabled(controller is not None and not controller.downloading)
+        self._show_recheck()
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
             self.set_cell_text(spec.key, 1, self.size_text(spec))
@@ -1066,14 +1112,22 @@ def attach_model_list(setting):
     edit, and the list follows every change of the field. The settings window places it right
     after the field, as a block of its own (it is not part of the field, so the field's hover
     and focus highlight stays on the path input), and shows or hides it with the field."""
-    panel = ModelList(path_value=setting.peek)
+    panel = ModelList(path_value=setting.peek, at_once=False)
     panel.setObjectName(f'{setting.prefix}_model_list')
-    margins = setting.field.layout().contentsMargins()
-    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
-    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
-    for signal in setting.changed_signals():
-        signal.connect(panel.refresh)
-    panel.set_controller(getattr(setting.window, 'model_controller', None))
+
+    def rest():
+        yield from panel.building
+        margins = setting.field.layout().contentsMargins()
+        panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
+        panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
+        for signal in setting.changed_signals():
+            signal.connect(panel.refresh)
+        applied = getattr(setting.window, 'settings_applied', None)
+        if applied is not None:
+            applied.connect(panel._settings_applied)    # #427: the live preview on or off
+        yield
+        panel.set_controller(getattr(setting.window, 'model_controller', None))
+    setting.window.unfinished.append(rest())
     return panel
 
 

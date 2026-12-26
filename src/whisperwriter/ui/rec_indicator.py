@@ -43,9 +43,10 @@ only the ring's band); a take that has shown a value and ends successfully fills
 (DURATION_FAST_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before
 the label goes, and anything that comes next ends that at once.
 
-The repaint timer has two paces (#297): WAVE_FPS, and the pace of the label's screen (frame_rate) while
-the arc turns, a fill is on its way or a round label changes its colour. Each of them is placed by the
-clock, never by counting ticks. The bar label's own change of width and colour is Qt's animation.
+The repaint timer has two paces (#297, ui/widgets/screen_beat.py): WAVE_FPS, and the pace of the label's
+screen while something moves by itself (`_moves`): the arc, a fill, a ripple, a round label's change of
+colour. Each of them is placed by the clock, never by counting ticks. The bar
+label's own change of width and colour is an animation of its own.
 
 A transcription of a recording longer than one Whisper window (30 s) shows a progress bar along the
 label's bottom edge (0.3.0): the groove and its rim are painted INSIDE the bottom padding, so the
@@ -115,6 +116,7 @@ import shiboken6
 from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
+from whisperwriter import pace_watch
 from whisperwriter import seasonal
 from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -134,6 +136,7 @@ from whisperwriter.ui.tokens import (
 )
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
+from whisperwriter.ui.widgets.screen_beat import ScreenBeat
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.transcript_box import (  # noqa: F401 (wrap_lines is re-exported)
@@ -279,15 +282,11 @@ SPECTRUM_RISE, SPECTRUM_FALL = 0.7, 0.8
 SPECTRUM_BAR_SHARE = 0.6
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
+NOTICE_WAITS_S = 30    # a notice that waited longer for the end of a take says nothing useful any more
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
 METERS_PER_INCH = 0.0254  # QImage stores its resolution in dots per metre
-# What moves on the label is stepped at its screen's refresh rate, divided by a whole number so that
-# each picture stays for the same number of refreshes and there are at most FRAMES_MAX a second.
-FRAMES_MAX = 90
-FRAMES_DEFAULT = 60                 # for a screen that says nothing, or nonsense
-REFRESH_RATES = (30, 500)           # what is believed
 # The progress bar's fill glides to each value in PROGRESS_GLIDE_MS (#297; Fomantic's `.bar` takes .1s:
 # whisper.cpp reports once a window, a quarter of the bar at a time, which was a jump). It stays `ease` where the program's other animations are EASE_IN_OUT, for the reason of
 # `progress.width` in theme.configure_fomantic: it follows real progress, and each new value starts
@@ -298,21 +297,6 @@ PROGRESS_EASING = motion.cubic_bezier_curve(*EASE)
 # places of ui/label_place.py, which has the arithmetic.
 POSITIONS = ('top', 'bottom', 'left', 'right')
 DEFAULT_POSITION = 'top'
-
-
-def frame_rate(refresh_rate):
-    """How many frames a second to step a movement at, on a screen that refreshes `refresh_rate` times a
-    second (QScreen.refreshRate(); None or nonsense counts as FRAMES_DEFAULT)."""
-    low, high = REFRESH_RATES
-    if not refresh_rate or not low <= refresh_rate <= high:     # (NaN is in no range)
-        return FRAMES_DEFAULT
-    rate = round(refresh_rate)          # 59.94 and 143.98 are 60 and 144
-    return rate / math.ceil(rate / FRAMES_MAX)
-
-
-def frame_ms(refresh_rate):
-    """frame_rate as the interval of a QTimer, which takes whole ms: 17 for 60 frames, 14 for 72."""
-    return round(1000 / frame_rate(refresh_rate))
 
 
 def _rgba(css):
@@ -460,6 +444,8 @@ class RecIndicator(QWidget):
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
+        self._of_take = False                       # the label belongs to a take (#433, show_notice)
+        self._waiting = None                        # (clock seconds it came, show_notice's arguments)
         self._held_check = QTimer(self)             # see set_preview (#234)
         self._held_check.setSingleShot(True)
         self._held_check.timeout.connect(self._check_held)
@@ -510,7 +496,6 @@ class RecIndicator(QWidget):
         self._still = False                          # less motion asked for, as the label was shown
         self._leaving = ((), ())                     # (bar heights, bands) that fade while a round label morphs
         self._morph_started = 0.0                    # clock seconds a round label's morph began
-        self._frame_ms = frame_ms(None)              # one frame of what moves, on the label's screen
         self._transcribing_since = 0.0               # clock seconds: a round label's arc turns from here
         self._transcribed = False                    # a round label's transcription has ended
         self._closing = False                        # a round label fills its ring, then hides
@@ -541,9 +526,8 @@ class RecIndicator(QWidget):
         self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)
         self._bands = [0.0] * BANDS                  # the spectrum's bars (#255), as drawn
         self._levels_dirty = False
-        self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
-        self._level_timer.setTimerType(Qt.PreciseTimer)     # evenly: a coarse one is not, on Windows (#297)
-        self._level_timer.setInterval(round(1000 / WAVE_FPS))
+        self._level_timer = ScreenBeat(self, round(1000 / WAVE_FPS))   # the one repaint a tick
+        pace_watch.follow('label', self, self._level_timer.animation)
         self._level_timer.timeout.connect(self._repaint_levels)
         self._water = WaterEdge()                    # the drifting join edge (#192): caches only
         self._water_origin = None                    # clock seconds the box was shown; None: no box
@@ -583,6 +567,7 @@ class RecIndicator(QWidget):
         self._end_closing()
         if status not in STYLES:
             fill_first = status == 'idle' and self._ring_to_fill()
+            self._of_take = False
             self._status = None
             self._error_reason = None
             self._take_icon = None
@@ -594,6 +579,8 @@ class RecIndicator(QWidget):
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
+        if status != 'error':       # (an error is of whatever the label showed: the take, or nothing)
+            self._of_take = True
         if recording:
             if self._take_icon is None:     # a take starts: draw once, keep it until it ends (#82)
                 self._take_icon = seasonal.take_icon(self._today_source(), self._random_source)
@@ -669,17 +656,42 @@ class RecIndicator(QWidget):
         self._last_phrase = self._phrase
         return self._phrase
 
-    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
+    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None, waits=True):
         """Flash a one-off message in the badge (what a correction paste just did).
 
         Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
+
+        What the microphone does goes first (#433): from 'recording' until 'idle', or until the error
+        of the take has had its time, the label is the take's, and a message changes nothing on it. With
+        `waits` it is shown when the take is over, only the newest one and none older than
+        NOTICE_WAITS_S; without, it is dropped.
         """
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
+        if self._of_take:
+            if waits:
+                self._waiting = (self._clock(), (text, color, hide_ms, icon))
+            return
+        if waits:       # (it takes the place of an older one that still waits)
+            self._waiting = None
         self._hide_timer.stop()
         self._end_closing()
         self._status = None
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
+
+    def _show_waiting(self):
+        """Show the notice that waited for the end of a take (#433), once the label is off the screen
+        and the text of the take has settled in its box, which a notice would cut short."""
+        if self._waiting is None or self.isVisible() or self._box.isVisible():
+            return
+        (came, notice), self._waiting = self._waiting, None
+        if self._clock() - came <= NOTICE_WAITS_S:
+            self.show_notice(*notice)
+
+    def _look_at_waiting(self):
+        """The label or its box may have gone: look once the caller is through (a hide event shows nothing)."""
+        if self._waiting is not None:
+            QTimer.singleShot(0, self, self._show_waiting)
 
     # -- live waveform -------------------------------------------------------------------
 
@@ -1015,16 +1027,16 @@ class RecIndicator(QWidget):
 
     def _moves(self):
         """Whether something moves that the eye follows, so that the timer keeps the screen's pace:
-        the turning arc, a fill on its way, or a round label's change of colour."""
-        return (self._arc_shows() or self._progress_started is not None
-                or self._style.round and self.morph.state() == QAbstractAnimation.Paused)
+        the turning arc, a fill on its way, a ripple, or a round label's change of colour. (Not the fade
+        under the pointer: 0.3 s of opacity, without an edge that moves.)"""
+        return (self._arc_shows() or self._progress_started is not None or self._style.round
+                and (self._wave and self._face.rippling()
+                     or self.morph.state() == QAbstractAnimation.Paused))
 
     def _set_pace(self):
-        """The repaint timer runs at the screen's pace (frame_rate) while something _moves, and at WAVE_FPS
-        otherwise: levels come no faster, and the pointer's check needs no more."""
-        ms = self._frame_ms if self._moves() else round(1000 / WAVE_FPS)
-        if self._level_timer.interval() != ms:
-            self._level_timer.setInterval(ms)       # (a running timer starts again with it)
+        """The repaint timer runs at the screen's pace while something _moves, and at WAVE_FPS otherwise:
+        levels come no faster, and the pointer's check needs no more."""
+        self._level_timer.set_moving(self._moves())
 
     def _tick_morph(self):
         """A round label's change of colour, moved on by the clock: its animation is held (_present),
@@ -1717,6 +1729,7 @@ class RecIndicator(QWidget):
         elif self._water_origin is None:
             self._water_origin = self._clock()
         self.update()
+        self._look_at_waiting()     # (every change of the box comes here)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1747,6 +1760,8 @@ class RecIndicator(QWidget):
         self._transcribed = self._closing = False
         self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
+        self._of_take = False   # also after the error of a take, which no 'idle' follows (#433)
+        self._look_at_waiting()
         super().hideEvent(event)
         self.placed.emit()
 
@@ -1860,7 +1875,6 @@ class RecIndicator(QWidget):
         # the size goes with the place: both are read from the label's screen at every presentation,
         # so a screen that changed its resolution or was removed meanwhile gives a matching pair
         self._set_scale(self._size_on(chosen))
-        self._frame_ms = frame_ms(chosen.refreshRate())
         # what a round label showed of the voice, which fades while it morphs
         self._leaving = ((tuple(self._shown), tuple(self._bands)) if morph and style == self._style
                          else ((), ()))

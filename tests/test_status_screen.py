@@ -104,7 +104,7 @@ class TheLabelKeepsItsScreen(unittest.TestCase):
             self.assertTrue(self.on(SCREEN_A), progress)
 
     def test_a_notice_while_visible_stays_too(self):
-        self.badge.updateStatus('recording')
+        self.badge.updateStatus('error')
         self.pointer = QPoint(3000, 100)
         self.badge.show_notice('notice', '#21BA45')
         self.assertTrue(self.on(SCREEN_A))

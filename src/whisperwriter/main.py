@@ -85,6 +85,8 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
+from whisperwriter import idle_queue  # noqa: E402
+from whisperwriter import pace_watch  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import record_delete  # noqa: E402
 from whisperwriter import server_details  # noqa: E402
@@ -115,6 +117,7 @@ from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETT
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
+from whisperwriter.ui import correction_panel  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
@@ -143,6 +146,9 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# How long the end of the program waits for the labels that are being written (#373). Windows ends a program
+# that does not answer for 5 s at the end of the session.
+LABELS_END_WAIT_S = 3.0
 # #247: how long it waits for recordings that are still being written (normally a few ms)
 RECORDINGS_EXIT_WAIT_S = 5.0
 # #285: how long it waits for a dictation that it has cancelled. A recording ends within a second; a
@@ -236,6 +242,15 @@ UNSAVED_RESTART = QT_TRANSLATE_NOOP('main', 'Restart')
 UNSAVED_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel')
 UNSAVED_RETRY = QT_TRANSLATE_NOOP('main', 'Try again')
 UNSAVED_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the changes')
+# #373: Exit or a restart while labels of the Corrections page are still being written, or could not be
+LABELS_EXIT_TITLE = QT_TRANSLATE_NOOP('main', 'Corrections are not saved')
+LABELS_EXIT_SLOW = QT_TRANSLATE_NOOP(
+    'main', '{count} of your corrections are still being written. The disk is slow, or another program '
+            'has the file open.\n\nWait a moment, then try again.')
+LABELS_EXIT_FAILED = QT_TRANSLATE_NOOP(
+    'main', '{count} of your corrections could not be saved. Their rows on the Corrections page are marked. '
+            'They are lost when the program ends.\n\nTo keep them, cancel and label those rows again.')
+LABELS_EXIT_DISCARD = QT_TRANSLATE_NOOP('main', 'Lose the corrections')
 # #159: a click on the elevated-window notice (offer_run_as_admin).
 RUN_AS_ADMIN_TITLE = QT_TRANSLATE_NOOP('main', 'Run WhisperNib as administrator?')
 RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
@@ -486,6 +501,35 @@ def _watch_pauses(host):
         return window.tabs.tabText(window.tabs.currentIndex())
     host.pause_watch = pause_watch.PauseWatch(host.app, page)
     return host.pause_watch
+
+
+def _watch_pace(host):
+    """#407: from now on a line in the log when a movement was not smooth."""
+    watch = pace_watch.PaceWatch().start()
+    host.app.aboutToQuit.connect(watch.stop)
+    return watch
+
+
+def _start_idle_queue(host):
+    """#409: the settings window, the correction popup and the first layout of the window's pages, each piece
+    only while the user is not in the middle of anything. The window does not wait for a quiet time: before it
+    there is no window of ours that somebody could touch. Last, a worker begins to read what the first list of
+    candidates needs (#373). The host keeps the queue."""
+    def the_popup():
+        host._ensure_correction_popup()
+        pages = getattr(host.settings_window, 'quiet_jobs', None)
+        if pages is not None:           # the window exists only now
+            host.idle_queue.add(pages())
+        host.idle_queue.add([('dictionary of the candidates', correction_panel.prepare_candidates)])
+    jobs = [('settings window', host._settings_window_in_pieces), ('correction popup', the_popup)]
+
+    def busy():
+        if getattr(host, '_shutting_down', False):
+            host.idle_queue.stop()
+            return True
+        return bool(update_blockers.find(host))
+    host.idle_queue = idle_queue.IdleQueue(host.app, busy, jobs, first_at_once=True)
+    return host.idle_queue
 
 
 def _tray_status_if_any(host, status):
@@ -896,12 +940,54 @@ def _save_open_text(host):
     first (#376), which says in the store how long it is."""
     _end_recording(host)
     _write_open_text(host)
+    _run_logged('the labels', lambda: _finish_labels(host))
     transcripts = getattr(host, 'transcripts_store', None)
     if transcripts is not None and transcripts.unsaved():
         _run_logged('the unsaved transcripts', lambda: print(
             'transcripts: not saved in their place; copies: '
             + ', '.join(f'{tid}: {copy or "NONE, the last changes are lost"}'
                         for tid, copy in transcripts.save_copies().items())))
+
+
+def _finish_labels(host):
+    """The program ends: wait for the labels that are being written (#373), once."""
+    state = _correction_state(host)
+    if not isinstance(state, CorrectionState) or getattr(host, '_labels_given_up', False):
+        return
+    if not state.settle(LABELS_END_WAIT_S):
+        host._labels_given_up = True
+        print(f'Exit: {state.saving()} labels were still being written after {LABELS_END_WAIT_S:.0f} s')
+    if state.unsaved:
+        print(f'Exit: {len(state.unsaved)} labels could not be saved and are lost')
+
+
+def _confirm_labels_exit(host):
+    """True to go on with an exit or restart: every label is on the disk, or the user gives up those that
+    are not (#373)."""
+    state = _correction_state(host)
+    if not isinstance(state, CorrectionState):
+        return True
+    while not state.settle(LABELS_END_WAIT_S) or state.unsaved:
+        slow = state.saving()
+        text = tr(LABELS_EXIT_SLOW if slow else LABELS_EXIT_FAILED)
+        window = host.settings_window
+        modal = Modal(tr(LABELS_EXIT_TITLE), text.format(count=slow or len(state.unsaved)),
+                      window if window.isVisible() else None)
+        modal.add_action(tr(LABELS_EXIT_DISCARD), 'discard', variant='red')
+        modal.add_action(tr(UNSAVED_CANCEL), REJECT, primary=not slow)
+        if slow:
+            modal.add_action(tr(UNSAVED_RETRY), 'retry', primary=True)
+        try:
+            modal.exec()
+            answer = modal.clicked_role()
+        finally:
+            modal.dispose()
+        if answer == 'discard':
+            host._labels_given_up = True        # so the clean-up does not wait for them again
+            return True
+        if answer != 'retry':
+            return False
+    return True
 
 
 def _end_recording(host):
@@ -1498,7 +1584,10 @@ class WhisperWriterApp(QObject):
         if window is not None:
             return window
         steps = StartupSteps(min_s=0)
-        window = self.settings_window = AppWindow()
+        begun, self._begun_window = getattr(self, '_begun_window', None), None
+        if begun is not None:
+            begun.finish()              # #409: the idle queue was at it
+        window = self.settings_window = begun if begun is not None else AppWindow()
         # #120: Windows only, a no-op elsewhere; the host keeps the filter alive.
         self.client_cursor = win_cursor.install(window, getattr(self, 'app', None))
         steps.mark('settings window')
@@ -1510,6 +1599,23 @@ class WhisperWriterApp(QObject):
         steps.mark('wiring')
         log_startup_phase('settings window ready', steps.detail())
         return window
+
+    def _settings_window_in_pieces(self):
+        """For the idle queue (#409): all of the window at once keeps the GUI thread for 1 to 4 s, and the
+        label of a dictation and the tray wait (the recording does not, see on_activation). Nobody sees it
+        before it is complete: `settings_window` stays None, and `_ensure_settings_window()` ends what was
+        begun."""
+        if getattr(self, 'settings_window', None) is not None:
+            return
+        window = self._begun_window = AppWindow(at_once=False)
+        try:
+            yield
+            while self._begun_window is window and window.build_piece():
+                yield
+        except Exception:
+            self._begun_window = None       # half a window is of no use: the next one is built anew
+            raise
+        self._ensure_settings_window()
 
     def _ensure_correction_popup(self):
         """The correction popup, built now when it does not exist yet (after the settings
@@ -1530,14 +1636,14 @@ class WhisperWriterApp(QObject):
         return popup
 
     def _build_deferred(self):
-        """What start-up leaves until after the tray and the first engine: the window and the
-        popup (#69)."""
+        """What start-up leaves until after the tray and the first engine (#69), for quiet moments (#409):
+        the window, the correction popup and the pages of the window."""
         if getattr(self, '_shutting_down', False):
             return
-        self._ensure_settings_window()
-        self._ensure_correction_popup()
-        # last: what the start needs is not a pause of the window
+        # not before: what the start itself needs is not a pause of the window
         _run_logged('the watch for pauses', lambda: _watch_pauses(self))
+        _run_logged('the watch for the pace', lambda: _watch_pace(self))
+        _run_logged('the work for a quiet moment', lambda: _start_idle_queue(self))
 
     def _attach_built_window(self):
         """Everything the window is given once it and the components both exist: the providers
@@ -2579,7 +2685,8 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+                # (nothing to tell after a take: the user sees the text)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 
@@ -2853,6 +2960,7 @@ class WhisperWriterApp(QObject):
         self._unsaved_given_up = False
         if (not self._confirm_transcripts_exit()
                 or not self._confirm_unsaved_exit(go_on)
+                or not _confirm_labels_exit(self)
                 or not self._confirm_settings_exit()):
             return False
         queue = getattr(self, 'transcripts_queue', None)

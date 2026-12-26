@@ -306,7 +306,7 @@ Reads the `post_processing` section, then applies, **in this order**:
 6. if `cjk_latin_spacing`: that pass;
 7. if `remove_trailing_period` and the text ends with an ASCII `.`: remove that one character
    (`。` is not removed; `..` loses only one dot);
-8. if `add_trailing_space`: append one space;
+8. if `add_trailing_space` and the text is not empty: append one space;
 9. if `remove_capitalization`: lower-case the whole text.
 
 The three keys of steps 7–9 are required: a missing one raises `KeyError`. The others default to

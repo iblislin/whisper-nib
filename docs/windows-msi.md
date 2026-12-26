@@ -329,7 +329,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 - `Scope="perUser"`，裝到 `%LOCALAPPDATA%\Programs\WhisperNib`，不跳 UAC。
 - UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 `app`／`q8_0`／`f16` 互相取代；下載的模型在安裝資料夾之外、不是任何 component，所以不受影響。
 - 產品名稱與檔名帶 variant（0.2.2 改名，#44）：`WhisperNib (q8_0)`、`WhisperNib (app)`，檔名 `WhisperNib-0.2.2-app.msi`；0.2.1 以前叫 `WhisperWriter zh-TW (q8_0)` 等、`WhisperWriter-zhTW-0.2.0-app.msi`。f16 MSI（只建到 0.2.1 以下）與為舊更新程式另附的 app-only 副本維持舊檔名 `WhisperWriter-zhTW-<版本>-…`（`ci.py release-assets`）。UpgradeCode 不變，所以舊產品會被升級掉。
-- Cabinet 內嵌、`mszip`；`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
+- Cabinet 內嵌。只有程式的 MSI（`app`）用 LZX（`CompressionLevel="high"`，#429）。附模型的 MSI 用 `mszip`：LZX 讓它的建置多約 4 分鐘。`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
 - 解除安裝不動 `%APPDATA%\WhisperNib`，也不動 `DisabledHotkeys`。
 - 每次建置都以 `wix msi validate -wx` 跑 Windows Installer 的一致性檢查（ICE），兩種 MSI 都要零發現。只抑制五項，都是 #139 之前就有、刻意如此的：ICE38（打包進來的檔案以檔案本身當 KeyPath，不是 HKCU 的值；那是為漫遊設定檔訂的規則，`%LOCALAPPDATA%` 不漫遊）、ICE60（附帶的檔案有版本、沒有語言）、ICE61（允許同版本互相取代）、ICE64（使用者設定檔裡的資料夾沒有 RemoveFolder：模型與使用者的檔案要留下）、ICE91（這個套件只有 per-user）。
 

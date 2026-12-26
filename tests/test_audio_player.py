@@ -35,7 +35,7 @@ from whisperwriter.audio_player import AudioPlayer
 APP = QApplication.instance() or QApplication(sys.argv)
 
 RATE = 16000
-TICK_MS = 5
+TICK_MS = 17            # a frame of a screen that says nothing
 
 
 def write_wav(path, samples, rate=RATE, channels=1, sampwidth=2):
@@ -81,7 +81,7 @@ class PlayerCase(unittest.TestCase):
             self.streams.append(stream)
             return stream
 
-        self.player = AudioPlayer(stream_factory=factory, tick_ms=TICK_MS)
+        self.player = AudioPlayer(stream_factory=factory)
         self.events = []
         self.player.positionChanged.connect(lambda ms: self.events.append(('position', ms)))
         self.player.durationChanged.connect(lambda ms: self.events.append(('duration', ms)))
@@ -103,7 +103,7 @@ class PlayerCase(unittest.TestCase):
         """Let the player's poll timer run until `done()`. A fixed six ticks was not enough on a
         loaded machine (#66: a parallel full run once saw the player still playing after the end
         of the data)."""
-        QTest.qWait(TICK_MS * 6)
+        QTest.qWait(TICK_MS * 2)
         assert_within(self, done, 'the player\'s poll timer to report', step_ms=TICK_MS)
 
     # -- loading ---------------------------------------------------------------------
@@ -224,9 +224,32 @@ class PlayerCase(unittest.TestCase):
         self.player.setSource(self.wav)
         self.player.play()
         self.streams[0].pump(RATE // 10)    # 100 ms
-        self.tick(lambda: self.player.position() == 100)
         self.assertEqual(self.player.position(), 100)
-        self.assertIn(('position', 100), self.events)
+        self.tick(lambda: ('position', 100) in self.events)
+
+    def test_the_playhead_moves_evenly_inside_a_block(self):
+        """#407: the device asks for 40 ms at a time, and each frame of the screen moves the playhead on
+        by its own time. It never goes back and never past what was handed over."""
+        now = [10.0]
+        self.player._clock = lambda: now[0]
+        self.player.setSource(self.wav)
+        self.player.play()
+        self.player._timer.stop()               # the frames below are its beats
+        shown, asked = [], [10.0 + 0.04 * n for n in range(20)]
+        asked[3] += 0.02                        # one block is asked for late
+        self.player.positionChanged.connect(shown.append)
+        for n in range(1, 25):
+            frame = 10.0 + n / 72
+            while asked[0] <= frame:
+                now[0] = asked.pop(0)
+                self.streams[0].pump(RATE // 25)
+            now[0] = frame
+            self.player._tick()
+            self.assertLessEqual(shown[-1], self.player.position())
+        steps = [b - a for a, b in zip(shown, shown[1:])]
+        self.assertGreaterEqual(min(steps), 0)
+        self.assertLessEqual(max(steps), 15 + 20)       # (the late block: it stood, then went on)
+        self.assertGreater(sum(1 for step in steps if 13 <= step <= 15), 18, steps)
 
     def test_pause_keeps_the_position_and_play_resumes_there(self):
         self.player.setSource(self.wav)
@@ -297,7 +320,7 @@ class PlayerCase(unittest.TestCase):
     def test_a_device_that_will_not_open_is_reported(self):
         def broken(samplerate, channels, callback):
             raise OSError('no output device')
-        player = AudioPlayer(stream_factory=broken, tick_ms=TICK_MS)
+        player = AudioPlayer(stream_factory=broken)
         errors = []
         player.errorOccurred.connect(errors.append)
         player.setSource(self.wav)

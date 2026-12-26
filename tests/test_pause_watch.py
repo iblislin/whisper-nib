@@ -240,7 +240,7 @@ class ALine(Base):
             self.after(100)
         self.assertEqual(len(self.lines), pause_watch.LINES + 1)
         self.assertEqual(self.lines[-1], 'ui: the window stood still 47 more times in that minute, '
-                                         '23500 ms together, the longest 500 ms (computing 0 ms)')
+                                         "23500 ms together, the longest 500 ms (computing 0 ms); pages: 'Model' 23500 ms")
         self.after(600)                             # a new minute has lines of its own again
         self.assertIn('at least 500 ms', self.lines[-1])
 
@@ -249,10 +249,12 @@ class ALine(Base):
         self.watch()
         for ms, computing_s in ((600, 0),) * 3 + ((700, 0.5), (4605, 0.9), (800, 0.7)):
             self.cpu += computing_s
+            self.w._page = lambda ms=ms: 'Model' if ms < 4000 else 'Updates'
             self.after(ms)
         self.app.become(INACTIVE)
         self.assertEqual(self.lines[-1], 'ui: the window stood still 3 more times in that minute, '
-                                         '5805 ms together, the longest 4505 ms (computing 900 ms)')
+                                         '5805 ms together, the longest 4505 ms (computing 900 ms); '
+                                         "pages: 'Model' 1300 ms, 'Updates' 4505 ms")      # #409: which pages
 
     def test_the_sum_is_not_lost_when_the_window_loses_the_keyboard(self):
         self.watch()
@@ -320,18 +322,13 @@ class InTheProgram(unittest.TestCase):
         class Host:
             _build_deferred = main.WhisperWriterApp._build_deferred
             app = FakeApp(INACTIVE)
-
-            def _ensure_settings_window(self):
-                order.append('window')
-
-            def _ensure_correction_popup(self):
-                order.append('popup')
         host = Host()
-        with mock.patch.object(main, '_watch_pauses', lambda h: order.append('watch')):
+        with mock.patch.object(main, '_watch_pauses', lambda h: order.append('watch')), \
+                mock.patch.object(main, '_start_idle_queue', lambda h: order.append('quiet work')):
             host._build_deferred()
             for _ in range(5):
                 APP.processEvents()
-        self.assertEqual(order, ['window', 'popup', 'watch'])
+        self.assertEqual(order, ['watch', 'quiet work'])
 
     def test_the_page_named_is_the_one_in_view(self):
         window = mock.MagicMock()

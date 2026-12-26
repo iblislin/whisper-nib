@@ -43,6 +43,7 @@ from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
 from whisperwriter.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
+from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_correction_popup import FakeStream, read_jsonl, write_wav  # noqa: E402
 from test_homophone_candidates import CEDICT_LINES, FakeRanker  # noqa: E402
@@ -114,7 +115,7 @@ class Case(unittest.TestCase):
         QApplication.processEvents()        # the mouse's own zero timer
         QApplication.processEvents()
         cpn._candidate_pool().submit(lambda: None).result(10)
-        QApplication.processEvents()
+        workers_done()
         QApplication.processEvents()
 
     # -- what the user does ------------------------------------------------------------------
@@ -166,6 +167,34 @@ class Case(unittest.TestCase):
 
     def rows(self, name='corrections.jsonl'):
         return read_jsonl(os.path.join(self.tmp, name))
+
+
+class BeforeTheIdleQueue(Case):
+    """#373: a list that is opened before the idle queue came to read the dictionary."""
+    dictionary_is_read = False
+
+    def make_engine(self):
+        self.read = []
+
+        def lexicon():
+            self.read.append(1)
+            return hc.Lexicon(hc.parse_cedict(CEDICT_LINES))
+        return hc.CandidateEngine(lexicon, lambda: FakeRanker(('問題',)), None)
+
+    def test_it_opens_and_the_queue_changes_nothing_on_it(self):
+        self.select(3, 5)
+        self.panel.ask_candidates()
+        rows = self.list_open().rows()
+        self.assertEqual(rows[0], ('問題', cpn.tr('same sound')))
+        with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
+                mock.patch.object(cpn, 'default_candidate_engine', lambda: self.panel.candidates):
+            cpn.prepare_candidates()
+        self.settle()
+        self.assertTrue(self.is_open())
+        self.assertEqual(self.panel.candidate_popup.rows(), rows)
+        self.assertEqual(self.read, [1], 'the dictionary is read once')
+        self.key(Qt.Key_1)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
 
 
 class Opening(Case):
@@ -269,8 +298,7 @@ class Picking(Case):
     def test_enter_takes_the_highlighted_row_and_the_next_enter_submits(self):
         self.key(Qt.Key_Return)
         self.assertEqual(self.edit.toPlainText(), FIXED)
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections.jsonl')),
-                         'the first Enter submits nothing')
+        self.assertEqual(self.rows(), [], 'the first Enter submits nothing')
         self.key(Qt.Key_Return)
         self.assertEqual(self.rows()[-1]['corrected'], FIXED)
 
@@ -438,8 +466,10 @@ class Recording(Case):
 
     def test_a_label_that_could_not_be_written_keeps_the_pick_for_the_next_try(self):
         shown = self.pick()
-        with mock.patch.object(cpn, 'record_edit', side_effect=OSError('disk full')):
+        with mock.patch.object(cpn, 'append_rows', side_effect=OSError('disk full')), \
+                mock.patch.object(cpn.error_log, 'report'):
             self.panel.label_only()
+            workers_done()
         self.panel.label_only()
         self.assert_recorded(shown)
 

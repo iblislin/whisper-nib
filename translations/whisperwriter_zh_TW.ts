@@ -2266,6 +2266,14 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>正在轉寫另一段。</translation>
     </message>
     <message>
+        <source>This label could not be saved. Your text is still here: label it again.</source>
+        <translation>這筆標註沒有存下來。你的文字還在，請再標註一次。</translation>
+    </message>
+    <message>
+        <source>This label is being saved.</source>
+        <translation>這筆標註正在儲存。</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>標註</translation>
     </message>
@@ -3550,6 +3558,14 @@ This cannot be undone.</source>
         <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>A correction could not be saved. Its row in the list is marked</source>
+        <translation>有修正沒有存下來，清單裡已經標出那一筆</translation>
+    </message>
+    <message>
+        <source>Your text is still there while WhisperNib runs. Check the space on the disk, or close the program that has the file open. Then label the marked rows again; the details say which file</source>
+        <translation>WhisperNib 執行時，你的文字都還在。請檢查磁碟空間，或關閉正在使用那個檔案的程式，再重新標註標出的那幾筆。詳細資料會寫是哪個檔案</translation>
+    </message>
+    <message>
         <source>Something else was copied before the program in front took the text, so the text was not pasted</source>
         <translation>前面的程式還沒取走文字，剪貼簿就換成了別的內容，所以沒有貼上文字</translation>
     </message>
@@ -3568,6 +3584,10 @@ This cannot be undone.</source>
     <message>
         <source>The engine did not start</source>
         <translation>轉寫引擎沒有啟動</translation>
+    </message>
+    <message>
+        <source>The mark was not saved</source>
+        <translation>標記沒有存下來</translation>
     </message>
     <message>
         <source>The transcription engine stood still while it started, twice, and was stopped</source>
@@ -3634,8 +3654,8 @@ This cannot be undone.</source>
         <translation>逐字稿「{name}」無法存檔</translation>
     </message>
     <message>
-        <source>Not all labels of this continuous recording could be saved</source>
-        <translation>這次連續錄音的標註沒有全部存下來</translation>
+        <source>&quot;No speech&quot; or &quot;Exclude from training&quot; could not be saved. The dictation is as it was</source>
+        <translation>「這段沒有說話」或「不要用於訓練」沒有存下來。那一筆和原來一樣</translation>
     </message>
     <message>
         <source>The OpenAI API needs an API key, and none is set</source>
@@ -3774,8 +3794,8 @@ This cannot be undone.</source>
         <translation>WhisperNib 開著時，文字都還在，程式會自己再試。請檢查磁碟空間，以及資料夾能不能寫入；詳細內容寫著是哪個資料夾</translation>
     </message>
     <message>
-        <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
-        <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
+        <source>The disk may be slow or full, or another program has the file open. Wait a moment, then try again</source>
+        <translation>磁碟可能太慢或已滿，或有別的程式正在使用那個檔案。請稍等一下，再試一次</translation>
     </message>
     <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
@@ -3892,6 +3912,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the space on the disk</source>
         <translation>請檢查磁碟空間</translation>
+    </message>
+    <message>
+        <source>Wait a moment, then try again</source>
+        <translation>請稍等一下，再試一次</translation>
     </message>
     <message>
         <source>{name}: the text is still there; check the disk</source>
@@ -4304,6 +4328,30 @@ Free some space on the disk, then try again. Or cancel, and export the subtitles
         <translation>放棄這些修改</translation>
     </message>
     <message>
+        <source>Corrections are not saved</source>
+        <translation>有修正還沒存下來</translation>
+    </message>
+    <message>
+        <source>{count} of your corrections are still being written. The disk is slow, or another program has the file open.
+
+Wait a moment, then try again.</source>
+        <translation>還有 {count} 筆修正正在寫入。磁碟太慢，或有別的程式正在使用那個檔案。
+
+請稍等一下，再試一次。</translation>
+    </message>
+    <message>
+        <source>{count} of your corrections could not be saved. Their rows on the Corrections page are marked. They are lost when the program ends.
+
+To keep them, cancel and label those rows again.</source>
+        <translation>有 {count} 筆修正沒有存下來，「修正」頁已經標出。程式結束後，這些修正就不見了。
+
+要保留的話，請按「取消」，再重新標註那幾筆。</translation>
+    </message>
+    <message>
+        <source>Lose the corrections</source>
+        <translation>放棄這些修正</translation>
+    </message>
+    <message>
         <source>Run WhisperNib as administrator?</source>
         <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
     </message>
@@ -4527,6 +4575,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Read every model file again and compare it with the release&apos;s checksums</source>
         <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
+    </message>
+    <message>
+        <source>The models are being checked. Wait until this is done.</source>
+        <translation>正在檢查模型，請等檢查完成。</translation>
     </message>
     <message>
         <source>The file does not match the release; downloading it again is recommended</source>
@@ -4917,6 +4969,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>copy-delete：留下的逐字稿副本無法刪除</translation>
     </message>
     <message>
+        <source>label-save: a correction cannot be saved</source>
+        <translation>label-save：修正無法存檔</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
     </message>
@@ -4935,6 +4991,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next deletion of the kept copies fails as a file that is in use does, and removes nothing.</source>
         <translation>下次刪除留下的副本會失敗，如同檔案正在使用中。不會刪除任何東西。</translation>
+    </message>
+    <message>
+        <source>The next correction you save fails as a full disk does. Its text stays in the list.</source>
+        <translation>下次儲存修正會失敗，如同磁碟已滿。文字會留在清單裡。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>

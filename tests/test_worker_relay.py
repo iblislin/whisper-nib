@@ -67,6 +67,7 @@ class State(QObject):
     """What LabelStats needs of the shared CorrectionState."""
     labelChanged = Signal(str)
     historyChanged = Signal()
+    labelsWritten = Signal()
 
 
 class Receiver(QObject):

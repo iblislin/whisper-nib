@@ -29,6 +29,7 @@ import shutil
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -526,6 +527,137 @@ class ListShows(ControllerBase):
         assert_within(self, lambda: self.state(ctl, 'q8_0') == 'verified', 'the first verdict')
         panel.recheck_button.click()
         assert_within(self, lambda: len(self.hasher.calls) == 2, 'hashed again')
+
+
+class CheckAgainWaits(ControllerBase):
+    """#432: 「重新檢查」 is disabled while a check runs, and never stays so."""
+    BUSY = '正在檢查模型，請等檢查完成。'
+    panel = ListShows.panel
+
+    def reading(self, ctl):
+        assert_within(self, lambda: ctl.check_percent('q8_0'), 'a part of the file is read')
+
+    def held_hash(self):
+        """The next hash waits for the returned gate."""
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        self.hasher.gate, self.hasher.calls[:] = gate, []
+        return gate
+
+    def held_sums(self, fails=False):
+        """The SHA256SUMS.txt answer waits for the returned gate."""
+        gate, real = threading.Event(), models.fetch_expected
+        self.addCleanup(gate.set)
+
+        def fetch(*args, **kwargs):
+            gate.wait(20)
+            if fails:
+                raise updater.UpdateError('no answer')
+            return real(*args, **kwargs)
+        patcher = mock.patch.object(models, 'fetch_expected', fetch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return gate
+
+    def checked(self, factory=None):
+        """A panel whose first check is done."""
+        self.put(Q8, self.gh.model)
+        ctl = self.make(factory)
+        panel = self.panel(ctl)
+        ctl.ensure_listing()
+        self.wait_enabled(panel)
+        return ctl, panel
+
+    def wait_enabled(self, panel):
+        assert_within(self, panel.recheck_button.isEnabled, 'the check is done')
+        self.assertNotEqual(panel.recheck_button.toolTip(), self.BUSY)
+
+    def assert_disabled(self, panel):
+        self.assertEqual((panel.recheck_button.isEnabled(), panel.recheck_button.toolTip()),
+                         (False, self.BUSY))
+
+    def test_two_presses_make_one_check(self):
+        ctl, panel = self.checked()
+        gate = self.held_hash()
+        panel.recheck_button.click()
+        self.reading(ctl)
+        self.assert_disabled(panel)
+        panel.recheck_button.click()
+        gate.set()
+        self.wait_enabled(panel)
+        self.assertEqual(len(self.hasher.calls), 1)
+
+    def test_the_check_that_begins_by_itself(self):
+        gate = self.held_hash()
+        self.put(Q8, self.gh.model)
+        ctl = self.make()
+        panel = self.panel(ctl)
+        ctl.ensure_listing()
+        self.reading(ctl)
+        self.assert_disabled(panel)
+        gate.set()
+        self.wait_enabled(panel)
+
+    def test_disabled_while_the_first_sums_are_asked_for(self):
+        # the list draws itself anew when the listing arrives, before the sums are asked for
+        gate = self.held_sums()
+        ctl = self.make()
+        panel = self.panel(ctl)
+        ctl.ensure_listing()
+        assert_within(self, lambda: ctl.listing is not None, 'the listing')
+        self.assert_disabled(panel)
+        gate.set()
+        self.wait_enabled(panel)
+
+    def test_disabled_until_the_sums_are_there_though_no_row_changes(self):
+        ctl, panel = self.checked()
+        gate = self.held_sums()
+        panel.recheck_button.click()
+        assert_within(self, lambda: len(self.hasher.calls) == 2 and not ctl._waiting, 'hashed')
+        self.assertEqual(self.state(ctl, 'q8_0'), 'verified')     # by the sums of before
+        self.assert_disabled(panel)
+        gate.set()
+        self.wait_enabled(panel)
+
+    def test_enabled_after_checksums_that_did_not_come(self):
+        ctl, panel = self.checked()
+        gate = self.held_sums(fails=True)
+        panel.recheck_button.click()
+        self.assert_disabled(panel)
+        gate.set()
+        self.wait_enabled(panel)
+
+    def test_enabled_with_no_network_at_all(self):
+        self.gh.close()
+        self.checked()
+
+    def test_enabled_in_a_build_that_cannot_ask(self):
+        ctl, panel = self.checked(lambda: (None, 'no token'))
+        panel.recheck_button.click()
+        self.wait_enabled(panel)
+
+    def test_enabled_after_a_file_that_vanished(self):
+        ctl, panel = self.checked()
+        gate = self.held_hash()
+        panel.recheck_button.click()
+        self.reading(ctl)
+        self.assert_disabled(panel)
+        os.remove(os.path.join(self.dir, Q8))
+        gate.set()
+        self.wait_enabled(panel)
+
+    def test_the_page_opened_again_during_a_check(self):
+        ctl, panel = self.checked()
+        gate = self.held_hash()
+        panel.recheck_button.click()
+        other = self.panel(ctl)                 # built during the check
+        self.assert_disabled(other)
+        panel.set_controller(None)
+        panel.set_controller(ctl)
+        self.assert_disabled(panel)
+        gate.set()
+        self.wait_enabled(panel)
+        self.wait_enabled(other)
 
 
 if __name__ == '__main__':
