@@ -28,6 +28,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QListWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
+from label_writes import workers_done  # noqa: E402
 from subpixel_text import coloured_pixels, environment  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
@@ -232,6 +233,9 @@ class WhatIsSeen(Leaving):
         panel = self.shown()
         self.stand(panel, 100, 95)
         self.delete(panel)
+        # The sound of the next entry is read by a worker. Its answer shows another length or message under the
+        # list, which lays the panel out once, whenever it comes: no work of the rows that move.
+        workers_done()
         self.clock.settle()
         with WorkCounter(APP, {'list_layouts': [(QListWidget, 'doItemsLayout')],
                                'rows_painted': [(cpn._RowDelegate, 'paint')]}) as work:
