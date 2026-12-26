@@ -74,9 +74,11 @@ class Resolution(unittest.TestCase):
     def test_the_list_names_the_apps_rounds_in_the_apps_order(self):
         with open(os.path.join(REPO, newest_round.CATALOGUE), encoding='utf-8') as f:
             rounds = json.load(f)['rounds']
-        # the list begins with r4: the round with the old file names was never in it
+        # the list begins with r4: the round with the old file names was never in it. Nor is one that
+        # is offered beside the recommended round (r8.1, #293): nobody trains on it without saying so
         self.assertEqual([(r['name'], r['tag']) for r in rounds],
-                         [(r.name, r.tag) for r in models.ROUNDS if r.key != models.LEGACY_ROUND])
+                         [(r.name, r.tag) for r in models.ROUNDS
+                          if r.key != models.LEGACY_ROUND and r.key not in models.BESIDE])
 
     def test_the_first_entry_wins_and_nothing_is_hard_coded(self):
         for labels in (['r9', 'r7.1', 'r6'], ['r7.1', 'r6'], ['r6']):
