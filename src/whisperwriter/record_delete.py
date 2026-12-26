@@ -48,7 +48,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished, utils
+from whisperwriter import audio_clip, decode_log, line_files, simulate, training_exclusion, unfinished
 
 WRITE_LOCK = threading.RLock()
 
@@ -66,6 +66,9 @@ WORK_FILES = (('evalset/evalset.jsonl', ('source_wav', 'skipped'), 'created'),
 # back shows too.
 CHOICE_FILES = ((training_exclusion.EXCLUSIONS_FILE, ('wav',), 'ts'),)
 REWRITE_ATTEMPTS = 5
+# Windows does not replace a file that another program has open, a virus scanner for a moment. The waits of
+# _rewrite(..., patient=True): short, because WRITE_LOCK is held, for which labels and a deletion wait.
+REPLACE_WAITS_S = (0.05, 0.1, 0.2)
 TMP_SUFFIX = '.tmp-delete'
 NOTE_PREFIX, NOTE_SUFFIX = '.deleting-', '.open'    # not .wav at the end: it would count as a recording
 _STARTED = time.time()      # of this run: main.py loads this module with the program
@@ -90,10 +93,22 @@ def _read_stat(path):
     return st.st_size, st.st_mtime_ns
 
 
-def _rewrite(path, transform):
+def _replace(tmp, path, patient):
+    for wait in REPLACE_WAITS_S if patient and not line_files.LOCKS else ():
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(tmp, path)
+
+
+def _rewrite(path, transform, patient=False):
     """Replace `path` with `transform(lines)` (lines as bytes without their b'\\n'), through a
     sibling temporary file with the same mode. Returns what `transform` returned second (its
-    count of removed or changed lines); nothing is written when that is 0. A missing file is 0."""
+    count of removed or changed lines); nothing is written when that is 0. A missing file is 0.
+    `patient`: for a text that would be lost. A deletion rewrites many files with the lock held and does not
+    wait: the next start finishes it."""
     for _attempt in range(REWRITE_ATTEMPTS):
         try:
             source = open(path, 'rb')
@@ -126,7 +141,7 @@ def _rewrite(path, transform):
                 if _read_stat(path) != before:
                     os.unlink(tmp)
                     continue        # someone who takes no lock appended: read again
-                utils._rename(tmp, path)        # Windows: again, when somebody reads it just now (review-050)
+                _replace(tmp, path, patient)
             except BaseException:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
