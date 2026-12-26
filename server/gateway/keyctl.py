@@ -95,6 +95,8 @@ def _table(rows):
 
 
 def _when(epoch):
+    if epoch is not None and epoch > keys.MAX_EXPIRES:      # made by an older version
+        return 'after 9999'
     return '-' if epoch is None else time.strftime('%Y-%m-%d', time.gmtime(epoch))
 
 

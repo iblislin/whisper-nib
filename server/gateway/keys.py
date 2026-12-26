@@ -55,7 +55,14 @@ class OwnerChangedError(ValueError):
     """The owner's sessions were ended after the caller looked (issue(generation=...))."""
 
 
+class KeyExpiredError(ValueError):
+    """The end asked for is not in the future (any more) when the key is written."""
+
+
 CACHE_TTL_S = 30
+# The latest end a key may get: 9999-12-30T00:00:00Z. Dates stop with the year 9999, and this
+# leaves room for the time zone it is shown in and for the day after it (a calendar file's DTEND).
+MAX_EXPIRES = 253402128000
 KEY_PREFIX = 'wn_'
 _KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
 ROLES = ('user', 'admin')
@@ -146,6 +153,12 @@ def owner_generation(db, owner):
     """The owner's generation as `db` sees it: for a caller that compares it inside the
     transaction that writes what must not outlive the owner's access."""
     return _owner_access(db, owner)[0]
+
+
+def access_holds(db, owner, generation, now):
+    """True while `owner`'s sessions made under `generation` count: neither ended nor suspended."""
+    current, valid_until = _owner_access(db, owner)
+    return current == generation and (valid_until is None or valid_until > now)
 
 
 def _hash(key):
@@ -243,7 +256,7 @@ class KeyStore:
     # ---- writing ---------------------------------------------------------------------------
 
     def issue(self, owner, name, expires=None, allowed_models=None, role='user',
-              max_active=None, generation=None, attach=None):
+              max_active=None, generation=None, check=None, attach=None):
         """Create a key and return its plaintext, the only time it exists outside the caller.
         `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
         `allowed_models` a list of model ids or None for every model.
@@ -257,9 +270,12 @@ class KeyStore:
         still this one (same transaction): a request that was let in just before the owner's
         access was cut must not leave a new key behind.
 
-        `attach`: called as attach(key id, open connection) in the same transaction. When it
-        returns False the key is not written and OwnerChangedError is raised, and a process that
-        ends in between leaves neither (#370)."""
+        `check(db)`: called in that transaction before the insert; what it raises leaves the store
+        unchanged. For a rule that may change while the request runs.
+
+        `attach`: called as attach(key id, open connection) in the same transaction, after the
+        insert. When it returns False the key is not written and OwnerChangedError is raised, and a
+        process that ends in between leaves neither (#370)."""
         provider, subject = owner
         if not provider or not subject or not isinstance(provider, str) \
                 or not isinstance(subject, str):
@@ -267,8 +283,11 @@ class KeyStore:
         if not isinstance(name, str) or not name.strip():
             raise ValueError('a key needs a name')
         now = int(self._clock())
+        if expires is not None and not expires <= MAX_EXPIRES:     # `not`: nan is refused too
+            raise ValueError('a key cannot end after the year 9999; leave the end out for a key '
+                             'that has none')
         if expires is not None and expires <= now:
-            raise ValueError('expires must be in the future')
+            raise KeyExpiredError('expires must be in the future')
         if allowed_models is not None:
             if isinstance(allowed_models, (str, bytes)) or \
                     not all(isinstance(m, str) and m for m in allowed_models):
@@ -281,6 +300,8 @@ class KeyStore:
             db.execute('BEGIN IMMEDIATE')       # the write lock before the count is read
             if generation is not None and _owner_access(db, owner)[0] != generation:
                 raise OwnerChangedError('the sessions of the owner were ended')
+            if check is not None:
+                check(db)
             if max_active is not None:
                 held = db.execute('SELECT COUNT(*) FROM keys WHERE owner_provider = ? AND '
                                   'owner_subject = ? AND revoked IS NULL AND '
@@ -299,9 +320,13 @@ class KeyStore:
                 raise OwnerChangedError('what the key was made for is gone')
         return key
 
-    def revoke(self, key_id):
-        """Revoke a key. True when the id exists (revoking twice keeps the first time)."""
+    def revoke(self, key_id, check=None):
+        """Revoke a key. True when the id exists (revoking twice keeps the first time).
+        `check(db)`: as for issue(), for who may revoke it."""
         with closing(self._connect()) as db, db:
+            if check is not None:
+                db.execute('BEGIN IMMEDIATE')       # nobody changes what it reads before the write
+                check(db)
             exists = db.execute('SELECT 1 FROM keys WHERE id = ?', (key_id,)).fetchone()
             db.execute('UPDATE keys SET revoked = ? WHERE id = ? AND revoked IS NULL',
                        (int(self._clock()), key_id))

@@ -190,7 +190,8 @@ one. To end those, revoke them. The setting does not touch app keys (`APP_KEY_DA
 below suspends and revokes a key without an end like any other.
 
 **The end of a key in a calendar** (#342, `accounts/key_calendar.py`). "Add to calendar" beside a key
-downloads an iCalendar file (`GET /keys/<id>/calendar`, the owner only). No mail is sent. The file has
+downloads an iCalendar file (`GET /keys/<id>/calendar?zone=<zone>`, the owner only). No mail is sent.
+The zone is the one the page shows its dates in, and the file names it. The file has
 all-day events 30 and 14 days before the last day and on it, each with an alarm at 9 o'clock the day
 before. They are separate events because Outlook takes only the first alarm of one. A reminder whose
 day is past is left out. The file holds the key's name, its last day and the service's address, never

@@ -57,16 +57,19 @@ def _summary(name, lead, last_day):
     return _('Renew the WhisperNib key "{name}": it ends on {day}').format(name=name, day=last_day)
 
 
-def key_events(record, last_day, today, now, address):
+def key_events(record, last_day, today, now, address, zone):
     """The .ics file (bytes) for the key `record`, whose last day is `last_day` in the calendar of
-    the person for whom it is `today`. `address` is the service's own, without a path. A reminder
-    whose day is not after today is left out; the event of the last day is always there."""
+    the person for whom it is `today`. `zone` names the time zone that day is counted in, as the
+    pages write it: the file says it, so that a zone nobody chose is not taken silently. `address`
+    is the service's own, without a path. A reminder whose day is not after today is left out; the
+    event of the last day is always there."""
     page = address + '/keys'
     # the address stands on a line of its own: a calendar makes a link of it, and of a comma after it
-    about = _('The key works until {day}. To renew it, create a new key on this page and put it into '
-              'WhisperNib under Settings > API:\n{page}\nIf the app got this key by signing in, press '
-              'Sign in there again instead.\nAfter you renew or revoke the key, delete these events: '
-              'they do not change by themselves.').format(day=last_day, page=page)
+    about = _('The key works until {day} ({zone}). To renew it, create a new key on this page and put '
+              'it into WhisperNib under Settings > API:\n{page}\nIf the app got this key by signing '
+              'in, press Sign in there again instead.\nAfter you renew or revoke the key, delete '
+              'these events: they do not change by themselves.').format(day=last_day, zone=zone,
+                                                                        page=page)
     lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//WhisperNib//Account service//EN',
              'CALSCALE:GREGORIAN']
     for lead in LEAD_DAYS:
