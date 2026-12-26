@@ -57,6 +57,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication([])
 os.unlink(handle.name)
 
+from fomantic_qt import frames  # noqa: E402
 from work_counter import FrameClock  # noqa: E402
 from whisperwriter import streaming_partials  # noqa: E402
 from whisperwriter.ui import motion, rec_indicator, round_label  # noqa: E402
@@ -126,8 +127,8 @@ if args.fault:
 class HandTimer:
     """A QTimer that the drive fires."""
 
-    def __init__(self, timer, fire):
-        self._fire, self._single, self._ms, self.left = fire, timer.isSingleShot(), timer.interval(), None
+    def __init__(self, single, ms, fire):
+        self._fire, self._single, self._ms, self.left = fire, single, ms, None
 
     def start(self, ms=None):
         self._ms = self._ms if ms is None else ms
@@ -156,6 +157,18 @@ class HandTimer:
             self._fire()
 
 
+class HandBeat(HandTimer):
+    """A ScreenBeat that the drive fires."""
+
+    def __init__(self, beat, fire):
+        self._paces = {False: round(1000 / beat.rate()), True: round(1000 / frames.FRAMES_DEFAULT)}
+        super().__init__(False, self._paces[False], fire)
+
+    def set_moving(self, moving):
+        if self._ms != self._paces[moving]:
+            self.setInterval(self._paces[moving])
+
+
 rng = random.Random(args.seed)
 clock = FrameClock(app)
 clock.__enter__()
@@ -165,9 +178,10 @@ label = rec_indicator.RecIndicator(
     position_source=lambda: want['position'], playful_source=lambda: False,
     opacity_source=lambda: want['opacity'], clock=lambda: clock.now_ms / 1000,
     transcript_typing_source=lambda: 0, style_source=lambda: want['style'])
-label._hide_timer = HandTimer(label._hide_timer, label.hide)
-label._held_check = HandTimer(label._held_check, label._check_held)
-label._level_timer = HandTimer(label._level_timer, label._repaint_levels)
+label._hide_timer, label._held_check = (
+    HandTimer(timer.isSingleShot(), timer.interval(), fire)
+    for timer, fire in ((label._hide_timer, label.hide), (label._held_check, label._check_held)))
+label._level_timer = HandBeat(label._level_timer, label._repaint_levels)
 TIMERS = (label._hide_timer, label._held_check, label._level_timer)
 
 

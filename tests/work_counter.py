@@ -28,6 +28,7 @@ import threading
 from collections import Counter
 from unittest import mock
 
+from fomantic_qt import frames
 from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QVariantAnimation
 
 from whisperwriter.cursor_trace import describe
@@ -148,11 +149,13 @@ class FrameClock:
                 patch.start()
                 self._patches.append(patch)
         self._state = state
+        frames._hold(True)      # (the clock that moves them otherwise, #407)
         return self
 
     def __exit__(self, *_):
         while self._patches:
             self._patches.pop().stop()
+        frames._hold(False)
 
     def _moving(self):
         """The held animations that still wait for a frame."""
