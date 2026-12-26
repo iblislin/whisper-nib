@@ -40,6 +40,7 @@ CT2_FILES = ('model.bin', 'config.json', 'preprocessor_config.json', 'tokenizer.
 
 IN_USE = 'in_use'           # the model the program runs, or would on its next start
 PREVIEW = 'preview'         # the adapter the live preview uses
+STANDBY = 'standby'         # the file the live preview goes on with when it cannot start (#464)
 PROFILE = 'profile'         # a profile selects it; the reason is (PROFILE, its name)
 PROFILE_PREVIEW = 'profile_preview'     # the live preview needs it with a profile: (PROFILE_PREVIEW, its name)
 BELOW_PROFILE = 'below_profile'         # the settings need it when the active profile is gone
@@ -270,7 +271,7 @@ def profile_selections(environ=None, below=None):
 
 
 def in_use(model_options, preview_on, engine=None, environ=None):
-    """{normalised path: IN_USE or PREVIEW} of what the saved settings
+    """{normalised path: IN_USE, PREVIEW or STANDBY} of what the saved settings
     `model_options` and the running `engine` (None: none, or still being built) hold."""
     from whispernib import whispercpp_preview
     options = model_options or {}
@@ -285,17 +286,24 @@ def in_use(model_options, preview_on, engine=None, environ=None):
     hold(selected)
     facts = whispercpp_preview.engine_facts(engine)
     if facts is not None:
-        for name in ('model_path', 'selected_model', 'stream_fallback'):
-            hold(facts.opts.get(name))
-        hold(getattr(engine, 'running_model', None))
+        running = getattr(engine, 'running_model', None)
+        hold(facts.opts.get('selected_model'))
+        # a stand-in (#308) that was given up is loaded no more (#464)
+        if not facts.opts.get('stream_earlier') or running in (None, facts.opts.get('model_path')):
+            hold(facts.opts.get('model_path'))
+        hold(running)
         hold(facts.opts.get('stream_adapter'), PREVIEW)
+        standby = facts.opts.get('stream_fallback')
+        if standby:
+            found.setdefault(_norm(standby), STANDBY)
     elif preview_on and selected:
         # no engine to ask: what the next one would be started with
         plan = _preview_plan(options, selected, environ)
         if plan is not None:
             hold(plan.model)
-            hold(plan.fallback)
             hold(plan.adapter, PREVIEW)
+            if plan.fallback:
+                found.setdefault(_norm(plan.fallback), STANDBY)
     return found
 
 

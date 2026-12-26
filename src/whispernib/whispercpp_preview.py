@@ -52,7 +52,7 @@ CRASHED = 'crashed'                         # the process died in State.step
 TIMED_OUT = 'timed_out'
 FAILED = 'failed'
 DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
-# Another model file may help against these, so f16 and q6_k are followed by q8_0.
+# A smaller model file may help against these, so f16 is followed by q8_0, or q6_k (#464).
 MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
 # Everything was there and the server failed: an error, not something that is missing (#235).
 TRIED_AND_FAILED = MEMORY_REASONS | {ADAPTER_REFUSED, DIED_IN_USE}
@@ -85,7 +85,7 @@ def fixed_language(language):
 class Plan(NamedTuple):
     model: str                          # the model file to start the server with
     adapter: Optional[str] = None       # None: no preview, for `reason`
-    fallback: Optional[str] = None      # the small file to go on with when the stream fails
+    fallback: Optional[str] = None      # the small file an f16 stream is followed by when it fails
     reason: Optional[str] = None
     file: Optional[str] = None          # the name of the file that is missing
     earlier: Optional[tuple] = None     # the State of what was asked for, when q8_0 stands in
@@ -135,7 +135,8 @@ def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, lang
         return Plan(selected, reason=MODEL_FILE_MISSING, file=specs[precision].file)
     path = models.find_adapter(adapter, environ, variant=precision)
     if path is not None:
-        fallback = file_of('q8_0') if precision != 'q8_0' else None
+        # Only a smaller file can help when this one does not fit: a small file has none (#464).
+        fallback = file_of('q8_0') if precision == 'f16' else None
         # f16 is followed by q6_k where there is no q8_0 and this adapter lists q6_k
         if (fallback is None and precision == 'f16' and 'q6_k' in specs
                 and path == models.find_adapter(adapter, environ, variant='q6_k')):
