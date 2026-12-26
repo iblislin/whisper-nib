@@ -136,6 +136,7 @@ class Loan:
         self.lent_at = time.monotonic()
         self.sent = False                       # the key was sent
         self.over = False                       # nobody waits for a reader any more
+        self.left = False                       # the program ends, and the text stays there (Clipboard.leave())
         self._target = Target(self._api, None)
         self._early = set()                     # who has read the text before the key
         self._names = {}                        # process -> its program (it may have ended since)
@@ -210,7 +211,7 @@ class Loan:
         (#301). From then on an echo excuses nothing: there may be no old content to make room for, and the
         text would go without a word."""
         end, echo = self.key_at + seconds, False
-        while (verdict := self.verdict()) != READ and time.monotonic() < end:
+        while (verdict := self.verdict()) != READ and time.monotonic() < end and not self.left:
             if not self.ours() and (not echo or self._clipboard.is_empty()):
                 if self._clipboard.echo(self) is not None:
                     echo = True
@@ -377,6 +378,15 @@ class Clipboard:
         except Busy:
             return False
 
+    def echo_ended(self, loan):
+        """The program that had the clipboard has ended, and so soon after the paste of `loan`, the last one, that it
+        may have offered the text of it: then what that paste kept is still what the user had (#386)."""
+        return loan is self._loan and self._in_echo_time(loan) and self.owner_ended()
+
+    @staticmethod
+    def _in_echo_time(loan):
+        return time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S
+
     def echo(self, loan, seconds=None, found=None):
         """Has another program than the target taken the clipboard to offer the text of `loan`, the last one?
         The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
@@ -384,7 +394,8 @@ class Clipboard:
         would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
         somebody has read there already."""
         end = time.monotonic() + (seconds or ECHO_READ_S)
-        while loan is self._loan and time.monotonic() <= (loan.key_at or loan.lent_at) + ECHO_S:
+        # (left: the tool we have started for it offers it)
+        while loan is self._loan and not loan.left and self._in_echo_time(loan):
             try:
                 moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
             except Busy:
@@ -401,15 +412,34 @@ class Clipboard:
             return moment if _same_text(found, loan.dictated) else None
         return None
 
-    def text_to_leave(self):
+    def text_to_leave(self, read=False):
         """The text that should be on the clipboard once this program has ended; None: it is not ours, or
-        there is none."""
+        there is none. `read`: somebody has read it, from the other selection of the same paste."""
         loan = self.loan()
         if loan is None:
             return None
-        if loan.back or loan.saved is not LOST and loan.sent and loan.verdict() == READ:
+        if loan.back or loan.saved is not LOST and loan.sent and (read or loan.verdict() == READ):
             return loan.saved if isinstance(loan.saved, str) else None
         return loan.dictated
+
+    def leave(self, read=False):
+        """The program ends: text_to_leave(), for a tool that stays. When that is the dictation, nothing of ours
+        takes it off the clipboard any more. The end may take long, and the thread that waits for the reader
+        would see the same text in the tool's hands, an echo, and put the old content over it (#380). It may be
+        in the middle of that: so this is decided on the clipboard's thread, as _give_back() is. When there is
+        nothing of ours, no connection is made for the answer."""
+        if self.loan() is None:
+            return None
+        try:
+            return self._ask(self._leave, read)
+        except Busy:
+            return self.text_to_leave(read)
+
+    def _leave(self, _given_up, read):
+        text, loan = self.text_to_leave(read), self.loan()
+        if loan is not None and not loan.back and text == loan.dictated:
+            loan.left = True
+        return text
 
     def wait_for_the_last(self, seconds):
         """Until the program the last key went to has read its text, or the wait for it is over (at most
@@ -505,7 +535,7 @@ class Clipboard:
     def _take_again(self, given_up, loan):
         """(whether our text is there again, whether the owner before had ended)."""
         # (after a lost connection there is another _x: nobody has emptied anything then)
-        if given_up() or loan is not self._loan or loan.back or loan._api is not self._x:
+        if given_up() or loan is not self._loan or loan.back or loan.left or loan._api is not self._x:
             return False, False
         moment = self._x.now()          # first: a copy made after it makes the server refuse
         if self._x.owner() is not None:
@@ -521,7 +551,7 @@ class Clipboard:
     def _give_back(self, given_up, loan, moment):
         """`moment`: when the clipboard was seen in the hands of an echo; None: it is ours. The server
         refuses when anybody has copied since."""
-        if given_up() or loan is not self._loan or moment is None and not self._owner:
+        if given_up() or loan is not self._loan or loan.left or moment is None and not self._owner:
             return False
         if loan.saved is None and self.anybody:     # (a compositor hands on what has an owner, types or not)
             self._owner = False

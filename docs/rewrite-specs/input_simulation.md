@@ -446,6 +446,19 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   the waiting ends and our text is put there again; when another program does, or the same one has taken it
   anew, the owner is asked again. A user who copies the very same text in a third program within those 10 s
   gets the older content back instead: nobody can tell the two apart. In the target or in our own window it counts as a copy.
+- **A reading that gives up does not harm the owner (#386).** The window that asked stays open on a thread
+  `clipboard-late` until the late answer has come, all pieces of a large one too, at most 10 s (`LATE_S`). An answer to a
+  window that is gone is an X error, and `xclip` ends by that, with what the user had copied. A content that is too large
+  (`MAX_BYTES`) is given up in the same way.
+  - When 16 such windows are open (`MOST_LATE`), nobody is asked any more, and the content is `LOST`.
+  - When our program ends first, the window stays in the X server (`RetainTemporary`), until the session ends.
+  - Each window gets a number by chance: the server gives the numbers of a closed connection to the next one, and an
+    answer that comes after the 10 s must not pass for the answer to a new question.
+  - Not covered: `xclip -o`, the second way to read, which is ended after `CLIPBOARD_READ_TIMEOUT_S`. It is used only for an
+    owner that does not list its types.
+- When the owner ENDS while step 2 reads, within 10 s of the last paste, what that paste kept is still what the user had
+  (#386): it may have offered our text. When it had a new copy of the user's, that is gone with it, and the older content
+  goes back. When somebody EMPTIES the clipboard meanwhile, there is nothing to put back, as directly before the key.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
   this text twice. The GUI's thread (a correction) waits for `X11_GUI_WAITS_S` only, and then no key is sent,
@@ -494,6 +507,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   or that somebody else was faster than, is ended. It would take it later, from the next dictation.
 - `cleanup()` hands the text we still hold to such a tool: the old content when the target has read the
   text, else the text. Several types at once end with the program.
+  - When it is the text, `clipboard-later` puts nothing back any more and reports nothing (#380): the end may take
+    longer than its wait, and it would take our own tool for an echo.
+  - When another program has the clipboard at that moment, there is nothing to hand over, and the thread goes on
+    for as long as the process lives.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)
 

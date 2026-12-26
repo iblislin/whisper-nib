@@ -407,6 +407,11 @@ def _first_look_s():
     return x11_loan.ECHO_FIRST_READ_S
 
 
+def _got_no_answer(content):
+    """`content` was just read from the clipboard: is it empty, or was its owner silent?"""
+    return content is None or content is LOST and x11_clipboard.lost_because.startswith(x11_clipboard.NO_ANSWER)
+
+
 def _say_how_it_was_asked():
     """A line of its own when x11_clipboard.read() had to ask again: an owner that is still fetching may be
     taken for empty, and that must be found in the log later."""
@@ -712,7 +717,7 @@ class X11Route:
         deletion stays down either (#405). An xdotool that is still at a paste key goes on without us, and the
         tool that stays has its text."""
         x11_keys.leave(X11_LOOK_S)
-        text = _x11_clipboard.text_to_leave()
+        text = _x11_clipboard.leave()       # (after the keys: the text may be read while we wait for them)
         if text is not None and _start_a_tool(text) is None:
             ConfigManager.console_print('Clipboard: there is no tool to take it over; it ends with the program.')
 
@@ -730,16 +735,19 @@ class X11Route:
     def read_selections(self):
         """What the user had copied, for restore(); None when there is nothing to put back. LOST: there
         is something, and it cannot be kept. Our own last text is never it (#263): then what that paste
-        kept is still what the user had."""
+        kept is still what the user had. So it is when the program that had the clipboard ends while it is read
+        (#386), but not when somebody empties it (_right_before_the_key)."""
         self._since = _x11_clipboard.moment()       # (first: what is copied from now on is newer)
         self._lending, last = True, _x11_clipboard.last()
+        had_ended = last is None or self._since is None or _x11_clipboard.owner_ended()
         ours = last is not None and (
             last.ours() or _x11_clipboard.echo(last, _first_look_s()) is not None)
         if not ours:
             self._saved, self._why = read_clipboard_for_restore(), x11_clipboard.lost_because
-            # an echo that needed longer than that first look at it
+            # an echo that needed longer than that first look at it, or that has ended
             ours = (last is not None and isinstance(self._saved, str)
-                    and _x11_clipboard.echo(last, found=self._saved) is not None)
+                    and _x11_clipboard.echo(last, found=self._saved) is not None
+                    or not had_ended and _got_no_answer(self._saved) and _x11_clipboard.echo_ended(last))
         if ours:
             self._saved, self._why = last.saved, last.why
             if last.told:           # it is gone, and the user knows
@@ -822,6 +830,9 @@ class X11Route:
             # (not when somebody has copied something else meanwhile)
             ours = loan.still_there() if unread else (
                 loan.ours() or not back and _x11_clipboard.echo(loan) is not None)
+            if loan.left:           # (asked last: it may have come at any time before)
+                ConfigManager.console_print(_LEFT)
+                return
             loan.told = ours and not unread and loan.saved is LOST
             loan.over = True
             ConfigManager.console_print(_what_became_of(loan, verdict, back, ours))
@@ -943,6 +954,7 @@ class X11Route:
 
 # The tools that hold a clipboard text for us now; kept until they end, when somebody else copies.
 _tools = []
+_LEFT = 'Clipboard: the program ends; the text stays on the clipboard, nobody is known to have read it.'
 
 
 def _start_a_tool(text, selection=CLIPBOARD):
@@ -1437,8 +1449,10 @@ class WaylandRoute(X11Route):
     def leave(self):
         """What is set through the compositor ends with this program (data_control.py). A text that is still
         lent through XWayland goes to a tool that stays."""
+        # (a program pastes from one of the two selections, and the other one is over then as well)
+        read = any(loan.was_read() for loan in (self._xwayland or {}).values())
         for which, clipboard in _xwayland_clipboards.items():
-            text = clipboard.text_to_leave()
+            text = clipboard.leave(read)
             if text is not None:
                 _start_a_tool(text, which)
 
@@ -1598,6 +1612,9 @@ class WaylandRoute(X11Route):
             for loan in loans:
                 loan.over = True
             back = self._give_xwayland_back(xwayland) if xwayland else self._give_back(loans[0], saved)
+            if any(loan.left for loan in (xwayland or {}).values()):
+                ConfigManager.console_print(_LEFT)
+                return
             lost = saved[CLIPBOARD] is LOST and ours
             if lost:
                 report(ClipboardNotKept())
@@ -1663,6 +1680,8 @@ class WaylandRoute(X11Route):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
                 raise PasteNotSent(self._not_sent if self._press is None else _why_no_key())
+            for loan in (self._xwayland or {}).values():
+                loan.sent = True        # text_to_leave() asks; it was never said here (#380)
             typist.last_paste.arm(text, target)
         return True, 0, note
 
@@ -1702,10 +1721,13 @@ def _read_through_xwayland(which):
     """A content in data-control's form, None or LOST; what our own last paste kept, when that is there."""
     clipboard = _xwayland_clipboards[which]
     last = clipboard.last()
+    had_ended = last is None or clipboard.owner_ended()
     if last is not None and (last.ours() or clipboard.echo(last, _first_look_s()) is not None):
         return None if last.told else _from_x11(last.saved)
     content = x11_clipboard.read(CLIPBOARD_READ_TIMEOUT_S, which.upper())
     _say_how_it_was_asked()
+    if not had_ended and _got_no_answer(content) and clipboard.echo_ended(last):    # (as in X11Route)
+        return None if last.told else _from_x11(last.saved)
     if content == {}:       # an owner that gives nothing
         return None
     if content is None:

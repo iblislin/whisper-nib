@@ -611,8 +611,8 @@ class ReplaceSequenceTests(unittest.TestCase):
         for verdict, ours, wanted in ((x11_loan.READ, False, None), (x11_loan.UNREAD, True, False),
                                       (x11_loan.UNREAD, False, True)):
             with self.subTest(verdict=verdict, ours=ours):
-                loan, ending, told = mock.Mock(sent=True, saved='OLD'), input_simulation.Ending(), []
-                reported = []
+                loan = mock.Mock(sent=True, saved='OLD', left=False)
+                ending, told, reported = input_simulation.Ending(), [], []
                 loan.wait_read.return_value, loan.ours.return_value = verdict, ours
                 loan.still_there.return_value, loan.give_back.return_value = ours, False
                 ending.then(told.append)

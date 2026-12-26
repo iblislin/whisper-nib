@@ -49,7 +49,7 @@ REAL_GUARD_S = x11_loan.GUARD_S         # (Case switches it off)
 # was asked, as on a busy computer (a word after LATE is printed when it is asked). With --refill it only reads, and
 # takes the clipboard with the last text when nobody owns it any more, as seven clipboard managers do (#298). With
 # --hang it owns the clipboard and answers nobody. With --again TEXT it owns it, never answers the first who asks,
-# takes it anew 0.5 s later, and answers from then on.
+# takes it anew 0.5 s later, and answers from then on. With --slow TEXT it owns it and needs 0.2 s for each answer.
 PROGRAM = r'''
 import select, subprocess, sys, time
 from Xlib import X, XK, Xatom, display
@@ -69,11 +69,12 @@ echo, refill, held = sys.argv[1] == '--echo', sys.argv[1] == '--refill', None
 once = echo and sys.argv[3:] == ['once']
 late = float(sys.argv[3]) if echo and not once and len(sys.argv) > 3 else 0
 watch = echo or refill or sys.argv[1] == '--watch'
-if sys.argv[1] == '--again':
+slow = sys.argv[1] == '--slow'
+if slow or sys.argv[1] == '--again':
     w.set_selection_owner(clipboard, X.CurrentTime)
     d.sync()
     print('window', w.id, flush=True)
-    ignored = False
+    ignored = slow
     while True:
         event = d.next_event()
         if event.type != X.SelectionRequest:
@@ -84,6 +85,8 @@ if sys.argv[1] == '--again':
             w.set_selection_owner(clipboard, X.CurrentTime)
             d.sync()
             continue
+        if slow:
+            time.sleep(0.2)
         targets, place = d.intern_atom('TARGETS'), event.property
         if event.target == targets:
             event.requestor.change_property(place, Xatom.ATOM, 32, [targets, utf8])
@@ -1074,6 +1077,112 @@ class TheOldContent(Case):
         self.assertEqual(self.on_the_clipboard(), OLD)
 
 
+class TheProgramEnds(Case):
+    """#380: the end hands the text to a tool that stays, and may take long after that (a transcription still
+    runs). The thread that waits for the reader took that tool for an echo, and put the old content over it."""
+    WAIT_S = 3.0                # (the end has to come before it is over, on a busy computer too)
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', self.WAIT_S)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def end(self, selection='CLIPBOARD'):
+        self.typist.cleanup()
+        self.within(lambda: x11_user.owner_of(selection) in [tool.pid for tool in sim_mod._tools],
+                    'a tool to have the clipboard')
+
+    def test_before_the_text_was_read(self):
+        self.paste(Program(self, 'never'))
+        self.end()
+        self.join()                                         # the end takes longer than the wait for the reader
+        self.assertEqual((self.on_the_clipboard(), self.reported), (NEW, []))
+        self.assertIn('the program ends; the text stays', self.verdicts()[0])
+
+    def test_a_slow_program_gets_the_text_from_the_tool(self):
+        program = Program(self, str(self.WAIT_S + 1))
+        self.paste(program)
+        self.end()
+        self.within(lambda: program.pasted, 'the paste')
+        self.assertEqual(program.pasted, [NEW])
+
+    def test_when_that_thread_has_made_up_its_mind(self):
+        """It has seen that the time is over, and the end comes before it puts the old content back."""
+        decided, go_on, real = threading.Event(), threading.Event(), x11_loan.Loan.give_back
+        self.addCleanup(go_on.set)
+
+        def give_back(loan):
+            decided.set()
+            go_on.wait(LONG_S)
+            return real(loan)
+        with mock.patch.object(x11_loan.Loan, 'give_back', give_back), \
+                mock.patch.object(x11_loan.Loan, 'wait_read', lambda *_: x11_loan.UNSURE):
+            self.paste(Program(self, 'never'))
+            self.within(decided.is_set, 'the thread to decide')
+            self.end()
+            go_on.set()
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (NEW, []))
+
+    def test_when_that_thread_is_just_reading(self):
+        """Another program has the clipboard with our text, an echo, and the thread reads it at that moment. There is
+        nothing of ours to hand over then, and it goes on as without the end: the old content goes back."""
+        reading, go_on, real = threading.Event(), threading.Event(), x11_clipboard.read_text
+        self.addCleanup(go_on.set)
+
+        def read_text(*arguments):
+            if threading.current_thread().name == 'clipboard-later':
+                reading.set()
+                go_on.wait(LONG_S)
+            return real(*arguments)
+        self.paste(Program(self, 'never'))
+        with mock.patch.object(x11_clipboard, 'read_text', read_text):
+            self.copy(NEW)                                  # xclip as the echo
+            self.within(reading.is_set, 'the thread to look at it')
+            self.typist.cleanup()
+            go_on.set()
+            self.join()
+        self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
+
+    def test_when_the_text_was_read_the_old_content_goes_back(self):
+        # before the thread has got to it: the target is not through yet
+        program = Program(self, '0')
+        with mock.patch.object(x11_loan, 'QUIET_S', LONG_S), mock.patch.object(x11_loan, 'QUIET_TIMEOUT_S', LONG_S):
+            self.paste(program)
+            self.within(lambda: program.pasted, 'the paste')
+            self.end()
+            self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard(), self.reported), ([NEW], OLD, []))
+
+    def test_what_the_user_copied_meanwhile_stays(self):
+        self.paste(Program(self, 'never'))
+        self.copy('newer')
+        self.typist.cleanup()
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+
+    def test_twice(self):
+        self.paste(Program(self, 'never'))
+        self.end()
+        self.end()
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_without_a_paste_no_x_server_is_asked(self):
+        # in a Wayland session that connection could start XWayland, and a server that hangs would hold the end up
+        made = []
+
+        def connect(*arguments):
+            made.append(1)
+            return x11_loan.X11(*arguments)
+        clipboard = x11_loan.Clipboard(connect)
+        self.assertIsNone(clipboard.leave())
+        self.assertEqual(made, [])
+        clipboard.lend(NEW, OLD)
+        self.assertEqual((clipboard.leave(), made), (NEW, [1]), 'control')
+
+
 class AnOwnerThatGivesNothing(Case):
     """An owner that lists types and refuses each of them (a remote desktop client for a picture on the other
     computer): nobody could have pasted anything from it, so nothing is lost by the paste."""
@@ -1336,6 +1445,90 @@ class AnEcho(Case):
         self.assertIsNotNone(sim_mod._x11_clipboard.echo(loan), 'control: another target')
 
 
+class AnAnswerThatComesTooLate(Case):
+    """#386: the first look gives up while the owner stands still, and the second reading asks again. The late answer
+    to the first question must neither end the owner nor pass for the answer to the second."""
+
+    def setUp(self):
+        super().setUp()
+        self.paste(Program(self, '0'))
+        self.join()
+
+    def correct(self, between, seconds=LONG_S):
+        """What a correction finds (it reads on the main thread) when the owner stands still from its first look on.
+        between(the owner's process) comes before the second reading."""
+        owner, real, asked = x11_user.owner_of(), x11_clipboard.read, []
+        os.kill(owner, signal.SIGSTOP)
+
+        def read(*arguments):
+            time.sleep(0.05)            # (for the old fault: the X server sees that the first look has closed)
+            asked.append(1)
+            between(owner)
+            return real(*arguments)
+        with mock.patch.object(x11_clipboard, 'read', read), \
+                mock.patch.object(sim_mod, 'CLIPBOARD_READ_TIMEOUT_S', seconds):
+            found = self.typist.route.read_selections()
+        self.assertEqual(asked, [1], 'control: the first look gave up')
+        return found
+
+    def soon(self, owner, number):
+        """The signal comes when the second reading has asked."""
+        later = threading.Timer(0.3, os.kill, (owner, number))
+        later.start()
+        self.addCleanup(later.join)
+
+    def another_client(self):
+        """It gets the numbers of the connection that was closed last, as on a desktop, where programs come and go."""
+        from Xlib import display
+        other = display.Display()
+        self.addCleanup(other.close)
+
+    def test_a_program_that_an_x_error_ends_keeps_what_the_user_copied(self):
+        for text, wanted in (('newer', 'newer'), (NEW, OLD)):
+            with self.subTest(text):
+                self.copy(text)
+                owner = x11_user.owner_of()
+                found = self.correct(lambda owner: (self.another_client(), self.soon(owner, signal.SIGCONT)))
+                self.assertEqual((found, self.on_the_clipboard()), (wanted, text))
+                self.assertEqual(x11_user.owner_of(), owner, 'it has not ended')
+
+    def test_a_program_that_goes_on_after_one_is_read_right(self):
+        # (nobody connects in between: the second reading had the window number of the first then)
+        Program(self, '--slow', 'newer')
+        self.assertEqual(self.correct(lambda owner: self.soon(owner, signal.SIGCONT)), 'newer')
+
+    def test_a_program_that_ends_while_it_is_read(self):
+        """It had our text, so what the last paste kept is still the user's. One that was emptied stays empty."""
+        def ends(owner):
+            os.kill(owner, signal.SIGKILL)
+            self.within(lambda: x11_user.owner_of() is None, 'its end')
+        for name, between, wanted in (('before the question', ends, OLD),
+                                      ('after it', lambda owner: self.soon(owner, signal.SIGKILL), OLD),
+                                      ('emptied', lambda _owner: self.empty(), None)):
+            with self.subTest(name):
+                self.copy(NEW)
+                self.assertEqual(self.correct(between, seconds=1), wanted)
+
+    def test_a_program_that_ended_before_or_long_after_the_paste_had_the_users_text(self):
+        for name, before, echo_s in (('before', True, x11_loan.ECHO_S), ('long after', False, 0)):
+            with self.subTest(name), mock.patch.object(x11_loan, 'ECHO_S', echo_s):
+                self.copy('newer')
+                owner, real = x11_user.owner_of(), x11_clipboard.read
+
+                def end(owner=owner):
+                    os.kill(owner, signal.SIGKILL)
+                    self.within(lambda: x11_user.owner_of() is None, 'its end')
+
+                def read(*arguments, before=before, end=end, real=real):
+                    if not before:
+                        end()
+                    return real(*arguments)
+                if before:
+                    end()
+                with mock.patch.object(x11_clipboard, 'read', read):
+                    self.assertIsNone(self.typist.route.read_selections())
+
+
 class TheReadingForAnEcho(Case):
     """It lasts as long as the same program has the clipboard, and no longer."""
 
@@ -1539,6 +1732,23 @@ class ThroughXWayland(Case):
         self.join()
         self.assertEqual((self.on_the_clipboard(), self.on_primary()), (OLD, OLD))
 
+    def test_a_program_that_ends_with_our_text_while_it_is_read(self):
+        # (#386, as in AnAnswerThatComesTooLate)
+        self.paste(Program(self, '0'))
+        self.join()
+        for name, end, wanted in (('ended', lambda owner: os.kill(owner, signal.SIGKILL), sim_mod._from_x11(OLD)),
+                                  ('emptied', lambda _owner: self.empty(), None)):
+            self.copy(NEW)
+            owner, real = x11_user.owner_of(), x11_clipboard.read
+            os.kill(owner, signal.SIGSTOP)
+
+            def read(*arguments, end=end, owner=owner, real=real):
+                end(owner)
+                self.within(lambda: x11_user.owner_of() is None, 'its end')
+                return real(*arguments)
+            with self.subTest(name), mock.patch.object(x11_clipboard, 'read', read):
+                self.assertEqual(sim_mod._read_through_xwayland('clipboard'), wanted)
+
     def test_the_word_lost_copied_as_a_text_goes_back_through_xwayland(self):
         # the mark was the string 'lost' here too: _from_x11() handed the word on as the mark
         self.copy('lost')
@@ -1549,6 +1759,26 @@ class ThroughXWayland(Case):
         self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary(), self.reported),
                          ([NEW], 'lost', OLD, []))
         self.assertRegex(self.verdicts()[0], 'the old content is back')
+
+    def test_the_program_ends_before_the_text_was_read(self):
+        # (#380; here that thread did not even wait: another owner ended its wait)
+        self.paste(Program(self, 'never'))
+        self.typist.cleanup()
+        self.join()
+        self.assertEqual((self.on_the_clipboard(), self.on_primary(), self.reported), (NEW, NEW, []))
+
+    def test_the_program_ends_after_the_text_was_read(self):
+        # before the thread has got to it: the target is not through yet
+        program = Program(self, '0')
+        with mock.patch.object(x11_loan, 'QUIET_S', LONG_S), mock.patch.object(x11_loan, 'QUIET_TIMEOUT_S', LONG_S):
+            self.paste(program)
+            self.within(lambda: program.pasted, 'the paste')
+            # (what the tools get: that thread may put the old content back after them, and hide a wrong one)
+            with mock.patch.object(sim_mod, '_start_a_tool', wraps=sim_mod._start_a_tool) as start:
+                self.typist.cleanup()
+            self.join()
+        self.assertEqual([call.args[0] for call in start.call_args_list][:2], [OLD, OLD])
+        self.assertEqual((program.pasted, self.on_the_clipboard(), self.on_primary()), ([NEW], OLD, OLD))
 
     def test_both_old_texts_go_back_to_tools_that_stay(self):
         self.paste(Program(self, '0'))
