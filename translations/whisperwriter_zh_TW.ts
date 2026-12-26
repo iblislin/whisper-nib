@@ -7277,6 +7277,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法啟動安裝程式（{error}）</translation>
     </message>
     <message>
+        <source>The update did not finish. WhisperNib ends now. Please start it again.
+
+Reason: {error}</source>
+        <translation>更新沒有完成，WhisperNib 即將結束。請再開啟一次。
+
+原因：{error}</translation>
+    </message>
+    <message>
         <source>Updating to {version}</source>
         <translation>正在更新到 {version}</translation>
     </message>

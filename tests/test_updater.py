@@ -2338,9 +2338,10 @@ class Controller(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), worker_ends(ctl):
             ctl.on_download_finished('/x/a.msi', None)
             assert_within(self, lambda: self.quits, 'the program to quit')
-        # in a window: the tray icon, which shows the notifications, is gone after the release
+        # in a window: the tray icon, which shows the notifications, is gone after the release. Not that
+        # the current version stays in use: the program ends (#401)
         self.assertEqual([call.args[2] for call in message.call_args_list],
-                         ['更新失敗：refused。仍使用目前的版本。'])
+                         ['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n原因：refused'])
         self.assertNotIn('無法啟動安裝程式', self.notes[-1])
         self.assertEqual(self.quits, [1])
         self.assertFalse(os.path.exists(updater.pending_path(self.tmp.name)))
@@ -2408,7 +2409,8 @@ class Controller(unittest.TestCase):
             with self.subTest(since=since, release=release.__name__):
                 self.install(since, prepare_exit=release)
                 self.assertEqual((self.did, self.pending), (['quit'], False))
-                self.assertEqual(self.said, ['更新失敗：更新發生錯誤（RuntimeError）。仍使用目前的版本。'])
+                self.assertEqual(self.said, ['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n'
+                                             '原因：更新發生錯誤（RuntimeError）'])
                 self.assertEqual(self.notes, [], 'the tray icon is gone by now')
 
     def test_a_look_for_a_dictation_that_fails_keeps_the_program_and_its_dictations(self):

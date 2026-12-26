@@ -916,7 +916,8 @@ class TheTray(unittest.TestCase):
             ctl._handover.released = True           # what the real one is by then
             assert_within(self, lambda: quits, 'the program to quit')
         self.assertEqual(install.call_args.kwargs['install_dir'], FOLDER)
-        self.assertEqual((said, quits), (['更新失敗：使用中。仍使用目前的版本。'], [1]))
+        self.assertEqual((said, quits),
+                         (['更新沒有完成，WhisperNib 即將結束。請再開啟一次。\n\n原因：使用中'], [1]))
 
 
 class TheWindowsBuild(unittest.TestCase):

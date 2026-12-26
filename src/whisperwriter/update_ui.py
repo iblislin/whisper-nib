@@ -882,10 +882,11 @@ class UpdateController(QObject):
         self._fail(html.escape(translate('update_ui', 'Could not start the installer ({error})').format(
             error=error)))
         if released:
-            # the tray icon, and its notifications, are gone by now (#130)
+            # the tray icon, and its notifications, are gone by now (#130), and the program ends after
+            # this box (_quit_half_shut_down), so it must not say that a version stays in use (#401)
             Modal.message(None, tr(DIALOG_TITLE), translate(
-                'update_ui', 'Update failed: {error}. The current version stays in '
-                             'use.').format(error=error))
+                'update_ui', 'The update did not finish. WhisperNib ends now. Please start it again.\n\n'
+                             'Reason: {error}').format(error=error))
             return
         self.notify(tr(DIALOG_TITLE), translate(
             'update_ui', 'Could not start the installer ({error}); the current version '
