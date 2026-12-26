@@ -15,8 +15,12 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
+import subprocess
 import unittest
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROBE = os.path.join(REPO, 'tests', 'fixtures', 'half_made_window_probe.py')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QWidget  # noqa: E402
@@ -76,6 +80,28 @@ class InPieces(unittest.TestCase):
         self.assertEqual(described(window), described(whole))
         self.assertEqual(window.widget_values(), whole.widget_values())
         self.assertEqual(window.size(), whole.size())
+
+    @staticmethod
+    def probe(*arguments):
+        run = subprocess.run([sys.executable, PROBE, REPO, *arguments], capture_output=True, text=True, timeout=280)
+        lines = [line for line in run.stdout.splitlines() if line.startswith('{')]
+        return run, json.loads(lines[-1]) if lines else None
+
+    def test_what_comes_from_outside_between_two_pieces_does_no_harm(self):
+        """Another palette, font, language, screen or size, and the reports of workers, after each piece."""
+        run, found = self.probe()
+        self.assertIsNotNone(found, f'{run.returncode}\n{run.stderr[-3000:]}')
+        self.assertGreater(found['pieces'], 80)
+        self.assertGreater(found['widgets'], 1000)
+        self.assertGreater(found['relays'], 1)      # the reports of workers reached something
+        self.assertEqual(found['errors'], [])
+        self.assertEqual(found['different'], [])
+        self.assertTrue(found['same'])
+
+    def test_a_window_that_reads_too_early_is_found(self):
+        """The control of the test above: found by its error, or by the crash that such an error can be."""
+        run, found = self.probe('early')
+        self.assertIn('reload_overlay', run.stderr if found is None else ' '.join(found['errors']))
 
     def test_who_needs_it_in_the_middle_gets_the_rest_at_once(self):
         whole = self.window()

@@ -165,6 +165,35 @@ class Queue(unittest.TestCase):
         queue.stop()
 
 
+    def test_a_piece_that_ends_the_program_is_closed_after_it(self):
+        """Exit chosen while a piece runs: a generator that runs cannot be closed (ValueError)."""
+        closed = []
+
+        def work():
+            try:
+                yield
+                queue.stop()
+                self.done.append('the rest of the piece')
+                yield
+                self.done.append('never')
+            finally:
+                closed.append(True)
+        queue = self.queue(('a', work), self.pieces('b', 1))
+        self.now = 10
+        for _ in range(3):
+            self.look(queue)
+        self.assertEqual((self.done, closed), (['the rest of the piece'], [True]))
+        self.assertFalse(queue.running())
+
+    def test_a_job_that_ends_the_program_as_it_begins(self):
+        queue = self.queue(('a', lambda: queue.stop()), self.pieces('b', 1))
+        self.now = 10
+        self.look(queue)
+        self.assertEqual(self.done, [])
+        self.assertFalse(queue.running())
+        self.assertIsNone(queue._work)
+
+
 class InTheProgram(unittest.TestCase):
     def host(self, **more):
         host = mock.MagicMock(app=APP, _shutting_down=False, **more)

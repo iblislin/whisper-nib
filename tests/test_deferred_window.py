@@ -292,6 +292,24 @@ class NeededBeforeTheDeferredBuild(Base):
         self.popup.toggle.assert_called_once_with()
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
+    def test_what_the_engine_says_meanwhile_does_not_reach_the_half_made_window(self):
+        """#409: it comes to the complete one, as it does to a window that is built later."""
+        self.pieces = [True] * 10 ** 6
+        host = self.start(settle=False)
+        self.assertTrue(pump(lambda: self.window.build_piece.call_count > 3))
+        host._show_reloading(True, 12.5, first=True)
+        host._follow_model_switch()
+        host.refresh_model_review()
+        main._tell_window_the_engine_changed(host)
+        main._offer_new_model(host)
+        host.engine_notice = 'a notice'
+        with mock.patch('whisperwriter.engine_notice.pending', return_value=True):
+            main._show_engine_notice_line(host)
+            self.assertEqual({call[0] for call in self.window.mock_calls}, {'build_piece'})
+            host.show_window()
+        self.window.set_reloading.assert_called_with(True, 12.5, first=True)
+        self.window.set_engine_notice.assert_called_with('a notice')
+
     def test_a_piece_that_fails_leaves_no_half_window_behind(self):
         self.window.build_piece.side_effect = RuntimeError('a page')
         host = self.start(settle=False)

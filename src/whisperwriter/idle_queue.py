@@ -64,9 +64,12 @@ class IdleQueue(QObject):
         app.removeEventFilter(self)
         app.aboutToQuit.disconnect(self.stop)
         self._jobs = []
+        self._drop()
+
+    def _drop(self):
         work, self._work = self._work, None
-        if work is not None:
-            work.close()
+        if work is not None and not getattr(work, 'gi_running', False):
+            work.close()        # (one that runs is what ended the program: `_piece` closes it)
 
     def eventFilter(self, _obj, event):     # noqa: N802
         if event.type() in INPUT:
@@ -100,14 +103,19 @@ class IdleQueue(QObject):
         started = time.perf_counter()
         done = True
         try:
-            if self._work is None:
+            work = self._work
+            if work is None:
                 self._name, function = self._jobs.pop(0)
                 self._times = []
-                self._work = function()
-                done = self._work is None
+                work = self._work = function()
+                done = work is None
             else:
-                next(self._work)
+                next(work)
                 done = False
+            if self._app is None:           # the piece ended the program, or the queue at least
+                self._work = work
+                self._drop()
+                return
         except StopIteration:
             pass
         except Exception as error:  # noqa: BLE001 - a page that is not ready is made when it is opened
