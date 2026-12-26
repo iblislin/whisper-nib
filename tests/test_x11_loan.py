@@ -891,17 +891,28 @@ class TheOldContent(Case):
         self.join()
         self.assertEqual((self.on_the_clipboard(), self.reported), (OLD, []))
 
+    def a_server_that_stands_still(self):
+        """In place of subprocess.run, and the event that lets it go on: xdotool has sent Ctrl+V when it is ended,
+        but the server only reads that when it goes on, before it answers the xdotool that lifts the keys."""
+        real, go_on = subprocess.run, threading.Event()
+        self.addCleanup(go_on.set)
+
+        def run(command, timeout=None, **named):
+            if command[:2] == ['xdotool', 'key'] and not go_on.wait(timeout):
+                raise subprocess.TimeoutExpired(command, timeout)
+            if command[:2] == ['xdotool', 'keyup']:
+                self.assertEqual(command[1:], ['keyup', 'v', 'keyup', 'Control_L', 'keyup', 'Control_R'])
+                go_on.wait(LONG_S)
+                real(['xdotool', 'key', 'ctrl+v'])
+            return real(command, timeout=timeout, **named)
+        return run, go_on
+
     def test_a_key_that_comes_late(self):
         """#405: the X server does not answer for longer than we wait. The user is told that the text may still
         come; it does, once, and never the old content or the next text in its place."""
-        program, real, go_on = Program(self, '0.3'), subprocess.run, threading.Event()
-        self.addCleanup(go_on.set)
+        program = Program(self, '0.3')
         self.typist.target_window_id = program.window
-
-        def run(command, **named):
-            if command[:2] == ['xdotool', 'key']:
-                go_on.wait(LONG_S)
-            return real(command, **named)
+        run, go_on = self.a_server_that_stands_still()
 
         def refused(text):
             with self.assertRaises(sim_mod.PasteNotSent) as caught:
@@ -923,14 +934,9 @@ class TheOldContent(Case):
 
     def test_the_program_ends_while_the_key_is_late(self):
         """Its text stays with a tool, so the late key does not paste the old content."""
-        program, real, go_on = Program(self, '0'), subprocess.run, threading.Event()
-        self.addCleanup(go_on.set)
+        program = Program(self, '0')
         self.typist.target_window_id = program.window
-
-        def run(command, **named):
-            if command[:2] == ['xdotool', 'key']:
-                go_on.wait(LONG_S)
-            return real(command, **named)
+        run, go_on = self.a_server_that_stands_still()
         with mock.patch.object(sim_mod.subprocess, 'run', run), mock.patch.object(sim_mod, '_KEY_TIMEOUT_S', 0.3):
             with self.assertRaises(sim_mod.PasteNotSent):
                 self.typist.typewrite(NEW)

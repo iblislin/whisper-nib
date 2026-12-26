@@ -387,9 +387,11 @@ The observable sequence, in order:
    ends it here too. Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>`. It was sent
    when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s. That one
-   is not killed (#405: the X server could have read the press of Ctrl and not its release, and Ctrl stayed
-   down). Its key can come late: the reason is `'paste-key-late'` then, the text stays on the clipboard for
-   it, and the next paste first waits until it has ended and its text was read (10 s, on the GUI thread
+   is ended, or its key would come later into whatever window is in front then; and
+   `xdotool keyup v keyup Control_L keyup Control_R` (the keys of the chord, last one first) is started, which
+   is never ended (#405: the X server could have read the press of Ctrl and not its release, and Ctrl stayed
+   down). What had been sent can still come late: the reason is `'paste-key-late'` then, the text stays on the
+   clipboard for it, and the next paste first waits until the keyup has ended and the text was read (10 s, on the GUI thread
    0.5 s; after that `'paste-key-late'` again, with the new text on the clipboard). If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
    cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.

@@ -109,8 +109,8 @@ X11_LOOK_S = 0.5
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
-# So long the paste waits for one that sends keys (#300). Then the user is told, and it goes on by itself
-# (_XdotoolKey): an X server that hangs must not hold up every later dictation.
+# So long the paste waits for one that sends keys (#300). Then it is ended, its keys are lifted, and the user
+# is told (_XdotoolKey): an X server that hangs must not hold up every later dictation.
 _KEY_TIMEOUT_S = 10
 # Pause (s) after raising the target window, before reading focus back or pasting.
 _ACTIVATE_SETTLE_S = 0.05
@@ -1728,9 +1728,14 @@ def _for_x11(content):
 
 
 class _XdotoolKey:
-    """One xdotool that presses `chord`, waited for on a thread of its own. It is never killed (#405): the X
-    server may have read the press of Ctrl and not its release, and Ctrl or V then stays down for good (117 of
-    150 times). It ends by itself when the server goes on."""
+    """One xdotool that presses `chord`, waited for on a thread of its own (#405). After _KEY_TIMEOUT_S it is
+    ended, or its key would come whenever the X server goes on, into whatever window is in front then (9 of 30
+    times into another one). But the server may have read the press of Ctrl and not its release, and Ctrl or V
+    would stay down for good (117 of 150 times). So a second xdotool lifts them; that one is never ended, and
+    does its work when the server goes on."""
+
+    # --clearmodifiers may press the right one again, when the user held that
+    SIDES = {'ctrl': ('Control_L', 'Control_R'), 'shift': ('Shift_L', 'Shift_R')}
 
     def __init__(self, chord):
         self.code = self.ended_at = None
@@ -1740,7 +1745,15 @@ class _XdotoolKey:
 
     def _press(self, chord):
         try:
-            self.code = subprocess.run(['xdotool', 'key', '--clearmodifiers', chord]).returncode
+            self.code = subprocess.run(['xdotool', 'key', '--clearmodifiers', chord],
+                                       timeout=_KEY_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            # (V first: without Ctrl it would be typed)
+            up = [side for name in reversed(chord.split('+')) for side in self.SIDES.get(name, (name,))]
+            try:
+                self.code = subprocess.run(['xdotool', *(word for key in up for word in ('keyup', key))]).returncode
+            except OSError:
+                pass
         except OSError:
             pass
         self.ended_at = time.monotonic()
@@ -1778,7 +1791,7 @@ def _xdotool_is_through(seconds):
 def _press_with_xdotool(chord):
     """Whether xdotool sent `chord`. It does not when it is missing, ends with an error (the X server has no
     room for another program, for example), or does not end within _KEY_TIMEOUT_S (_why_no_key says which). In
-    the last case its key can come later, and until it has ended there is no other one."""
+    the last case the key may have been sent and come later, and until its keys are lifted there is no other."""
     global _pressing
     if not _xdotool_is_through(_KEY_TIMEOUT_S):
         return False

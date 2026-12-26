@@ -291,16 +291,17 @@ class TheServer(OnAnXServer):
 
 
 class ThePasteKey(OnAnXServer):
-    """xdotool presses Ctrl + V. Killed while the server stood still, it left Ctrl or V down (#404)."""
+    """xdotool presses Ctrl + V. Ended while the server stood still, it left Ctrl or V down (#405)."""
 
     def test_the_server_stands_still(self):
         self.addCleanup(self.server.send_signal, signal.SIGCONT)
         real, started = subprocess.run, []
 
         def run(command, **named):
-            started.append(command)
-            # xdotool needs some ms to connect: from then on the server stands still, each time a bit later
-            threading.Timer(0.004 + 0.001 * len(started), self.server.send_signal, (signal.SIGSTOP,)).start()
+            if command[:2] == ['xdotool', 'key']:
+                started.append(command)
+                # xdotool needs some ms to connect: from then on the server stands still, each time a bit later
+                threading.Timer(0.004 + 0.001 * len(started), self.server.send_signal, (signal.SIGSTOP,)).start()
             return real(command, **named)
         inside = 0
         for _ in range(25):
@@ -317,6 +318,25 @@ class ThePasteKey(OnAnXServer):
             self.assertTrue(input_simulation._xdotool_is_through(20))
             self.assertFalse(any(self.user.query_keymap()), 'no key is down')
         self.assertGreater(inside, 5, 'the control: the server stopped while xdotool was at work')
+
+    def test_it_does_not_come_later_into_another_window(self):
+        """What xdotool had not sent when it was ended never comes: 9 of 30 times it went into the window that the
+        user had clicked meanwhile."""
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        real = subprocess.run
+
+        def run(command, **named):
+            if command[:2] == ['xdotool', 'key']:
+                self.server.send_signal(signal.SIGSTOP)     # it cannot even connect
+            return real(command, **named)
+        with mock.patch.object(input_simulation.subprocess, 'run', run), \
+                mock.patch.object(input_simulation, '_KEY_TIMEOUT_S', 0.3):
+            self.assertFalse(input_simulation._press_with_xdotool('ctrl+v'))
+            self.server.send_signal(signal.SIGCONT)
+            self.assertTrue(input_simulation._xdotool_is_through(20))
+        self.assertEqual(self.typed(), [])
+        self.assertTrue(input_simulation._press_with_xdotool('ctrl+v'), 'the control')
+        self.assertIn(ord('v'), self.typed())
 
 
 class TypingAtTheEnd(unittest.TestCase):
