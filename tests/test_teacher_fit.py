@@ -27,6 +27,8 @@ import teacher_fit as tf  # noqa: E402
 import teacher_pilot as tp  # noqa: E402
 import teacher_sentences as ts  # noqa: E402
 
+# Every Chinese sentence in this file is made up for the test (placeholders), never training text.
+
 SIMP = {'这': '這'}
 
 

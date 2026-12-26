@@ -20,6 +20,8 @@ sys.dont_write_bytecode = True
 
 import teacher_sentences as t  # noqa: E402
 
+# Every Chinese sentence in this file is made up for the test, never training text.
+
 # A slice of OpenCC's own tables, in their format: 这 is Simplified-only; 干 lists itself among its
 # Traditional candidates; 群 is not in its own candidates (羣) but is Taiwan's standard form;
 # 霉 is listed as 黴 only, but Taiwan writes 發霉 (TAIWAN_STANDARD).

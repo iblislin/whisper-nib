@@ -22,6 +22,8 @@ sys.dont_write_bytecode = True
 import teacher_pilot as tp  # noqa: E402
 import teacher_sentences as ts  # noqa: E402
 
+# Every Chinese sentence in this file is made up for the test, never training text.
+
 SIMP = {'这': '這'}
 
 
