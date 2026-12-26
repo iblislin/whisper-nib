@@ -67,11 +67,13 @@ jobs:
           xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \
             --shard "${{ matrix.shard }}/$SHARDS" --jobs 4 --log-dir test-logs 2>&1 | tee test-run.txt
 
+      # With the attempt in the name (#422): "Re-run failed jobs" leaves the first one's logs in the run,
+      # and of two artifacts with one name `verify` got the older.
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-logs-shard-${{ matrix.shard }}
+          name: test-logs-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: |
             test-logs
             test-run.txt
@@ -123,7 +125,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-logs-timing
+          name: test-logs-timing-attempt-${{ github.run_attempt }}
           path: |
             test-logs
             test-run.txt
@@ -204,4 +206,5 @@ jobs:
         with:
           name: test-summary
           path: summary
+          overwrite: true       # the summary of the newest attempt, which names what was red before
           retention-days: 14
