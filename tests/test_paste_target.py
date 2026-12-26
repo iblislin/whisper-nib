@@ -438,6 +438,42 @@ class TheCorrectionWindowFromTheTray(Case):
         self.assertEqual(self.from_the_tray(), A)
 
 
+class ATextWithoutWordsAndTheClipboard(Case):                                      # #424
+    """Nothing to insert: what the user had copied stays there, whatever is known about the window."""
+
+    HELD = 'what the user had copied'
+    WITHOUT_WORDS = ('', ' ', '\n')
+
+    def setUp(self):
+        super().setUp()
+        self.clipboard = self.HELD
+        self.sim.route.set_selections = lambda text: setattr(self, 'clipboard', text)
+
+    def test_typewrite_with_every_kind_of_target(self):
+        targets = {'no window is known': {'target': input_simulation.NO_WINDOW}, 'a window': {'target': A},
+                   'the window in front': {'target': None}, 'the remembered window': {}}
+        for text in self.WITHOUT_WORDS:
+            for name, target in targets.items():
+                with self.subTest(text=text, target=name):
+                    self.clipboard = self.HELD
+                    self.assertFalse(self.sim.typewrite(text, **target).pasted)
+                    self.assertEqual(self.clipboard, self.HELD)
+        self.assertEqual(self.pasted, [])
+
+    def test_a_session_whose_window_is_gone(self):
+        for text in self.WITHOUT_WORDS:
+            with self.subTest(text=text), mock.patch.object(input_simulation, 'window_exists', lambda w: False):
+                self.clipboard = self.HELD
+                self.assertFalse(self.sim.paste_into(A, text).pasted)
+                self.assertEqual(self.clipboard, self.HELD)
+
+    def test_words_still_reach_the_clipboard_when_no_window_is_known(self):
+        """The control: the stand-in clipboard does see what is set."""
+        with self.assertRaises(input_simulation.PasteNotSent):
+            self.sim.typewrite('words', target=input_simulation.NO_WINDOW)
+        self.assertEqual(self.clipboard, 'words')
+
+
 class OtherPastesMeanwhile(Case):
     """A correction and a session's text name their own window; the recording under way keeps its."""
 

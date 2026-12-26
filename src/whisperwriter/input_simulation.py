@@ -2000,7 +2000,8 @@ class InputSimulator:
         """
         with _TYPING_LOCK:
             try:
-                if target is NO_WINDOW:
+                # #424: a blank text is left to _typewrite(), which skips it: the clipboard stays as it is
+                if target is NO_WINDOW and text and text.strip():
                     self.route.set_selections(text)
                     raise PasteNotSent(WINDOW_UNKNOWN)
                 if target is REMEMBERED:
@@ -2025,7 +2026,7 @@ class InputSimulator:
             try:
                 # (--simulate-error target-gone spends its kind here: a live window counts as
                 # closed)
-                if target and target != OWN_TARGET \
+                if text and text.strip() and target and target != OWN_TARGET \
                         and (simulate.take('target-gone') or not window_exists(target)):
                     self.route.set_selections(text)
                     raise TargetWindowGone(target)

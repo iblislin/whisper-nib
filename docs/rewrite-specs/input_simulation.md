@@ -281,7 +281,8 @@ correction window notes the window it is opened over through it as well.
 
 `target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
 correction's; `None` is the window in front. Without it, `target_window_id`. `NO_WINDOW` (#296): nobody knows
-the window, so before anything below the text goes to the clipboard and `PasteNotSent('window-unknown')` is raised.
+the window, so before anything below but step 1 the text goes to the clipboard and `PasteNotSent('window-unknown')`
+is raised.
 
 `only_there` (#289, a correction): the `EntryWindow` that `target` is of. After step 1b, when
 `window_identity(target)` is not the one it had then, the text goes to the clipboard and `TargetWindowGone` is
@@ -335,7 +336,8 @@ when the session started (`main.py` keeps it in the session's `SessionBuffer`, s
 `remember_target_window()` cannot change it).
 Holds the same lock as `typewrite`. In order:
 
-1. `target` truthy, not `OWN_TARGET` (#254: §5.3 step 1aa refuses that one) and
+1. `text` not blank (#424; a blank one is left to §5.3 step 1), `target` truthy, not `OWN_TARGET`
+   (#254: §5.3 step 1aa refuses that one) and
    (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The

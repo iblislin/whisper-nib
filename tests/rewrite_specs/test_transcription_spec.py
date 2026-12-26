@@ -484,6 +484,16 @@ class PostProcessSpec(Base):
     def test_strip_happens_only_at_the_start(self):
         self.assertEqual(self.pp_('a x', replacements='x=>', add_trailing_space=True), 'a  ')
 
+    def test_a_text_without_words_gets_no_trailing_space(self):                    # #424
+        self.pp.update(add_trailing_space=True, remove_trailing_period=True,
+                       replacements='嗯=>')
+        for raw in ('', '  ', '\ufffd', '.', '嗯'):
+            with self.subTest(raw=raw):
+                self.assertEqual(tr.post_process_transcription(raw), '')
+
+    def test_an_empty_text_of_a_server_stays_empty(self):                          # #424
+        self.assertEqual(self.pp_(tr.ServerProcessedText('', ''), add_trailing_space=True), '')
+
     def test_missing_trailing_period_key_raises(self):
         del self.pp['remove_trailing_period']
         with self.assertRaises(KeyError):
