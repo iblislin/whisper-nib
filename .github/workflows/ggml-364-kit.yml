@@ -13,6 +13,22 @@ permissions:
   contents: read
 
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [old, new]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The tests of our patches, and the shaders that whisper needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers ninja-build python3-numpy > /dev/null
+          ./tools/ggml-364/linux.sh ${{ matrix.arm }} 9835ebd03ce75497e8c6ab04397d1ef4a5c47ebe
+
   build:
     runs-on: windows-2022
     timeout-minutes: 240

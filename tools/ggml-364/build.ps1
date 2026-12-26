@@ -29,7 +29,10 @@ if ($Arm -eq 'new') {
     Remove-Item -Recurse -Force "$src\ggml"
     Move-Item "$work\l\ggml" "$src\ggml"
 }
-git -C $src @git apply "$PSScriptRoot\clocks.patch"
+# the runner checked the patch out with CRLF, the sources have LF
+$clocks = "$work\clocks.patch"
+[IO.File]::WriteAllText($clocks, [IO.File]::ReadAllText("$PSScriptRoot\clocks.patch").Replace("`r`n", "`n"))
+git -C $src @git apply $clocks
 python "$PSScriptRoot\measure.py" $src
 
 git @git clone -q --depth 1 --branch $env:SPIRV_HEADERS_TAG https://github.com/KhronosGroup/SPIRV-Headers "$work\h"
