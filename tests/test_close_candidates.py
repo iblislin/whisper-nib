@@ -226,10 +226,11 @@ class List(unittest.TestCase):
             sounds = [s.sound for s in engine().suggest(self.SENTENCE, 2, 3, limit=1000)]
             self.assertEqual((sounds.count('homophone'), sounds.count('close')), (min(same, 4), close))
 
-    def test_the_engine_of_the_app_has_the_table_that_ships(self):
+    def test_the_app_offers_the_narrow_case_and_not_the_counted_exchanges(self):
+        # the counted ones wait for a decision (#406): they take right words out of the first five rows
         app = hc.CandidateEngine(lexicon)
-        self.assertEqual((app.close, app.narrow), (cs.PRICES, cs.NARROW))
-        self.assertTrue(cs.PRICES)
+        self.assertEqual((app.close, app.narrow), ({}, cs.NARROW))
+        self.assertTrue(cs.PRICES, 'control: there is a table to switch on')
 
 
 class NoWordSelected(unittest.TestCase):

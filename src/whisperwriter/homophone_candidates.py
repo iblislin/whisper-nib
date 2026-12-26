@@ -386,7 +386,7 @@ class CandidateEngine:
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True, own=None, close=close_sounds.PRICES,
+                 can_warm=lambda: True, own=None, close=close_sounds.OFFERED,
                  narrow=close_sounds.NARROW):
         self.close, self.narrow = close, narrow
         self._lexicon_loader = lexicon_loader

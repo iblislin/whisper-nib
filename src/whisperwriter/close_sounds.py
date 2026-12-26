@@ -26,6 +26,11 @@ PRICES = {
     ('initial', 's', 'c'): -2.65,
 }
 
+# The exchanges that the program offers. NONE for now: with the n-gram, PRICES takes right words out of the first
+# five rows, and out of the nine when a whole word is selected (the design of #275, part (c)). It waits for a
+# decision on #406; `OFFERED = PRICES` switches them on.
+OFFERED = {}
+
 # The NARROW case (the maintainer, 2026-12-26): what is selected is no word (卡出), and a word that differs only in
 # aspiration is one (卡住). Its reason is a report from daily use, NOT the count, which found these pairs no more
 # often than chance or too seldom. So they count only there (`CandidateEngine._narrow_options`), both ways, at the

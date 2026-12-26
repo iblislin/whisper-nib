@@ -160,7 +160,8 @@ second half was seen, so only the reserved clips can judge it.
 - Fused syllables stay as they are. They are rare: 9 of 2,442 places [M].
 
 **Built, a small form of it** (2026-12-26, #406): one part of one syllable may be another one, for the exchanges in
-`close_sounds.PRICES`. No numpy, no file.
+`close_sounds.PRICES`. No numpy, no file. **The counted exchanges are built and switched off** (`close_sounds.OFFERED`) until #406 is decided, because of
+the two limits below that they do not keep. The narrow case is on.
 
 - **The table is counted** from r7.1 and r8.1, each alone, with `tools/sound_exchanges.py`; its docstring has the rule, written before the
   count. 72,646 syllables of Common Voice zh-TW, FormosaSpeech and NTUML2021; 269 and 273 cases. Six exchanges came in, said > written:
@@ -189,6 +190,11 @@ second half was seen, so only the reserved clips can judge it.
 
   The first three rows were the same in every place. The rule decided by clicks for the counted pairs, and there the limit is kept; for a selected word it is **not** kept
   (3.2 %). On `dev` (13,325 places) the counted pairs lost 6 of 766 and won 181 with the trigram, 0 and 42 with the frequencies. So on `test` the gain is small, and so is `test`.
+- **The narrow case alone, on `dev`** (what the program does today), against the list without it. Trigram: a click loses 1 of 766 right words of rows 4 to 9 and wins 16; the word
+  selected loses 1 of 845 and wins 53. By frequency nothing is lost, 0 and 8 are won. It speaks in 1,413 of 12,865 selected words. Alone it was not judged on `test`.
+- **The fifth condition of #229 is NOT met by the counted pairs with the trigram:** "of the errors that today's list puts right, no fewer are in the first five". Same sound, a click, first five:
+  671 before and 666 after on `test`; −0.45 points [−0.96, −0.15] on `dev`. Rows 4 and 5 may hold a close word. Ordered by frequency nothing is lost. The rule of #406 did not have this
+  condition: it was overlooked and found only after `test` had been opened.
 - **Time,** one process on one core of a busy test host, 95 % of the lists: a click 90.7 ms with the trigram (83.9 without close words), 74.4 ms with the frequencies (65.7).
   On a slow computer it is not measured.
 
@@ -619,6 +625,12 @@ development figure.** The new list is judged on the reserved part, **once**, whe
 - **The list** is `reserved.tsv`, 1,683 lines `<set><tab><clip>`, sorted, kept with the report of this task. SHA-256:
   `6ac2124717a61f423ae4fd4fdb487f2e669d8acc03aab8034fd0ed158f8d528b`. It had 1,750 lines at first; 67 clips were taken out on the same day,
   before anything of it was decoded, because the measurement of #283 had fixed them earlier.
+- **255 of these clips are left out (2026-12-26, before the reserved part is opened).** Two test sets of r8.1 held them: 205 clips in the one with
+  look-alike words in its list, 51 in the one with names, one clip in both. r7.1, r8 and r8.1 have decoded them, and figures of those sets were read. So the sentence "never
+  decoded" is not true for them. They judge nothing here. The reserved part is now `reserved-2.tsv`: 1,428 lines, 1,332 clips of Common Voice and the 96 passages, SHA-256
+  `250eb21a8ec1b95dc778b6960162871f455030943243b8ccef5e8dfd0a5172d7`. They were compared by number only. Other clips of the same speakers stay, so some voices were heard
+  before by a recogniser; the list never saw them. The old file stays beside it. The numbers of expected places below were worked out for 1,587 clips: for 1,332 they are about a
+  sixth lower [E].
 - **There are enough.** 930 clips in quiet, 5 dB and 0 dB gave 1,109 cases, so 1,587 should give about 1,900 [E]: a gain of the first five
   is then known to about ± 2.8 points [E]. FormosaSpeech adds about 900 cases in 96 recordings [E].
 - **What is not possible.** No whole speaker of Common Voice 17 test is unused. In Common Voice 25 only 35 clips of 12 speakers are free of
