@@ -297,7 +297,8 @@ def _percent_change(text, start):
     whole = match.group(1)
     value = 100 if whole == '百' else parse_chinese_numeral(whole)
     if (value is None or '萬' in whole or _approximate_or_range(text, match.start(1), match.end(1))
-            or _short_form(text, match.start(1), match.end(1)) or len(match.group(0)) > 4 and _cuts_a_word(text, match.end())
+            or _short_form(text, match.start(1), match.end(1))
+            or len(match.group(0)) > 4 and _cuts_a_word(text, match.end())      # not 百分之一部分
             or whole[-1] == '十' and text[match.end():match.end() + 1] in ('分', '足', '字')):
         return None
     digits = str(value)
