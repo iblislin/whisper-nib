@@ -140,7 +140,7 @@ class Case(unittest.TestCase):
         os.environ[cpn.RECORDINGS_DIR_ENV] = self.recordings
         self.store = TranscriptStore(root=os.path.join(self.tmp, 'transcripts'))
         # the export style is remembered in ui-state.json: a file of this test's own
-        state = mock.patch.object(export_toolbox.app_paths, 'ui_state_path',
+        state = mock.patch.object(export_toolbox.ui_state.app_paths, 'ui_state_path',
                                   return_value=os.path.join(self.tmp, 'ui-state.json'))
         state.start()
         self.addCleanup(state.stop)

@@ -113,6 +113,10 @@ class FakeSimulator:
     def remember_target_window(self):
         pass
 
+    @staticmethod
+    def target_for(window):         # (the correction window asks; without it that is not built)
+        return window
+
     def typewrite(self, text, replace=None):
         started = time.perf_counter()
         for _ in text:

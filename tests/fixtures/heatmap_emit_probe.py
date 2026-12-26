@@ -39,7 +39,7 @@ app = QApplication([])
 from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
 
 state = tempfile.mkdtemp(prefix='wwheatmap-probe')
-ah.app_paths.ui_state_path = lambda *a, **k: os.path.join(state, 'ui-state.json')
+ah.ui_state.app_paths.ui_state_path = lambda *a, **k: os.path.join(state, 'ui-state.json')
 
 read = threading.Event()
 

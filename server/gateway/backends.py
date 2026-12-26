@@ -158,14 +158,22 @@ class _HttpBackend:
         if model:
             form['model'] = model
         form['response_format'] = 'json'
+        steps = []
+
+        async def trace(step, _info):       # what httpcore is doing, for example connection.connect_tcp.started
+            steps.append(step)
         try:
             async with self._client() as client:
                 reply = await client.post(
-                    '/v1/audio/transcriptions', data=form,
+                    '/v1/audio/transcriptions', data=form, extensions={'trace': trace},
                     files={'file': (filename or 'audio.wav', audio, 'application/octet-stream')},
                     # the decode span's `traceparent` when telemetry is on, so a backend that
                     # traces joins this request's trace; nothing otherwise (#44)
                     headers=telemetry.propagation_headers())
+        except asyncio.CancelledError as gone:
+            # The client hung up. As in BackendError: False only when it is proven that nothing was sent
+            gone.processed = not steps or any('send_request' in step for step in steps)
+            raise
         except httpx.HTTPError as err:
             log.warning('%s upstream unreachable (%s)', self.name, type(err).__name__)
             raise BackendError('unavailable', processed=not isinstance(err, _NOT_SENT))

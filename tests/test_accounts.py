@@ -1156,6 +1156,19 @@ class ConfigTest(AccountsCase):
         with self.assertRaises(config.KeyConfigError):
             self.make_app()
 
+    def test_a_start_that_fails_remembers_no_address(self):
+        # #370: a wrong address in a start that failed for another reason, and then the right one is refused
+        new = {'key_db': os.path.join(self.tmp, 'new.db')}      # (setUp has started on the other one)
+        self.move_gitlab()
+        with mock.patch.object(accounts_app.app_codes_mod, 'AppCodes', side_effect=sqlite3.OperationalError), \
+                self.assertRaises(sqlite3.OperationalError):
+            self.make_app(**new)
+        self.write_providers()
+        self.make_app(**new)
+        self.move_gitlab()                      # control: that start did remember it
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app(**new)
+
     def test_the_same_service_at_a_new_address_is_confirmed_with_the_old_one(self):
         self.make_app()
         self.move_gitlab(previous_issuer_url='https://not-the-old-one.idp.test')

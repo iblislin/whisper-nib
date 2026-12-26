@@ -43,7 +43,7 @@ def isolate_state(testcase):
     folder = tempfile.mkdtemp(prefix='wwtokenchart')
     testcase.addCleanup(shutil.rmtree, folder, True)
     path = os.path.join(folder, 'ui-state.json')
-    patch = mock.patch.object(trc.app_paths, 'ui_state_path', return_value=path)
+    patch = mock.patch.object(trc.ui_state.app_paths, 'ui_state_path', return_value=path)
     patch.start()
     testcase.addCleanup(patch.stop)
     return path
@@ -568,7 +568,7 @@ class Length(unittest.TestCase):
         blocked = os.path.join(os.path.dirname(self.state_path), 'file')
         with open(blocked, 'w', encoding='utf-8') as f:
             f.write('x')
-        with mock.patch.object(trc.app_paths, 'ui_state_path',
+        with mock.patch.object(trc.ui_state.app_paths, 'ui_state_path',
                                return_value=os.path.join(blocked, 'ui-state.json')):
             chart = self.build()
             chart.length_group.set_value(500)

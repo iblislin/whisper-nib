@@ -16,7 +16,10 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   whisper_full_with_state does when max_context is too small
     die_times     int: the first N non-probe /inference requests (counted across restarts
                   via `state`) kill the process without answering
-    state         path: counter file for die_times
+    state         path: counter file for die_times, still_starts and still_takes
+    still_starts  int: the first N servers stand still before the model load, and never answer (#340)
+    still_takes   int: the first N non-probe /inference requests never get an answer
+    ignore_term   bool: SIGTERM does not end it
     http_500      answer non-probe /inference requests with 500: true for every server, or a list
                   of the servers that do: 'adapter' (on a GPU with --stream-adapter), 'gpu' (on a
                   GPU without it), 'cpu'
@@ -70,6 +73,7 @@ import hashlib
 import json
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -271,6 +275,20 @@ def main():
         sys.stderr.write(line + '\n')
         sys.stderr.flush()
 
+    def one_of_the_first(name):
+        """Whether this is still one of the first control[name], counted across the servers."""
+        path, before = f"{control.get('state')}.{name}", 0
+        if not control.get(name):
+            return False
+        if os.path.exists(path):
+            with open(path) as f:
+                before = int(f.read() or 0)
+        with open(path, 'w') as f:
+            f.write(str(before + 1))
+        return before < control[name]
+
+    if control.get('ignore_term'):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
     adapter = arg(argv, '--stream-adapter')
     if adapter and 'stream' not in control:
         err('error: unknown argument: --stream-adapter')
@@ -281,6 +299,12 @@ def main():
     flash = 0 if '-nfa' in argv else 1
     for line in control.get('device_lines', []):
         err(line)
+    if one_of_the_first('still_starts'):
+        # the port is held, not opened: a server of another test shard could answer on it
+        with socket.socket() as held:
+            held.bind((arg(argv, '--host', default='127.0.0.1'), int(arg(argv, '--port', default='8080'))))
+            while True:
+                time.sleep(60)
     err(f'whisper_init_with_params_no_state: use gpu    = {int(use_gpu)}')
     err(f'whisper_init_with_params_no_state: flash attn = {flash}')
     if flash and control.get('slow_load_with_fa_s'):
@@ -378,6 +402,8 @@ def main():
                     with open(control['state'], 'w') as f:
                         f.write(str(died + 1))
                     os._exit(3)
+            while one_of_the_first('still_takes'):
+                time.sleep(3600)
             if control.get('infer_while'):
                 while os.path.exists(control['infer_while']):
                     time.sleep(0.01)

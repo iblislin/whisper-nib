@@ -128,6 +128,10 @@ STREAM_INFO_TIMEOUT_S = 5.0
 # within a millisecond or so; a server that does not answer must not hold the take up for longer.
 STREAM_CANCEL_WAIT_S = 0.3
 REQUEST_TIMEOUT_S = 900.0     # a long dictation on the CPU can take minutes
+# A graphics driver can stand still (#340), and nobody waits 15 minutes for that. A card that needs ten
+# times the length of the recording is of no use; the first text also waits for its shaders.
+GPU_TAKE_LIMIT_S, GPU_TAKE_FACTOR = 180.0, 10
+STOP_WAIT_S = 5.0
 PROBE_LOG_WAIT_S = 3.0
 LOG_RING_LINES = 200
 BIND_ATTEMPTS = 3
@@ -197,6 +201,24 @@ class ServerDied(WhisperCppError):
     def __init__(self, message, timed_out=False):
         super().__init__(message)
         self.timed_out = timed_out
+
+
+class ServerStoodStill(ServerDied):
+    """#340: with a GPU no server became ready, twice. The words are for the user; the log has the rest."""
+
+    stood_still = True          # (error_log has advice of its own for it)
+
+    def __init__(self):
+        super().__init__(translate(
+            'whispercpp_backend', 'whisper-server stood still while it started, twice, and was stopped. Please '
+            'restart WhisperNib. If it happens again, restart the computer'), timed_out=True)
+
+
+def take_limit_s(seconds, on_gpu):
+    """How long a take of `seconds` may stay without an answer."""
+    if not on_gpu:
+        return REQUEST_TIMEOUT_S
+    return min(REQUEST_TIMEOUT_S, max(GPU_TAKE_LIMIT_S, GPU_TAKE_FACTOR * seconds))
 
 
 class StreamStartFailed(Exception):
@@ -1150,10 +1172,14 @@ class WhisperCppServer:
         if proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=STOP_WAIT_S)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait(timeout=5)
+                try:
+                    proc.wait(timeout=STOP_WAIT_S)
+                except subprocess.TimeoutExpired:
+                    # inside a call of a driver (#340): it goes when that returns; we go on without it
+                    self._log(f'whisper.cpp: whisper-server (process {proc.pid}) could not be ended.')
         if proc.stdout is not None:
             try:
                 proc.stdout.close()
@@ -1376,7 +1402,11 @@ class WhisperCppBackend:
         adapter, fails too, the file the user selected is started if it is another one (#208): the
         preview's q8_0 file may be damaged beside a good f16. Not when these options have run before:
         their file has loaded then. Otherwise an error without an adapter is raised as it always was.
+
+        A server with a GPU that stood still (#340) gets one more start, unless one of the starts here
+        stood still before it. Another file would not help against that, so none is tried.
         """
+        stood_still = False
         model, adapter, state = self.opts['model_path'], self.opts.get('stream_adapter'), None
         ran_before = self._settled is not None and self._settled[0] == self._stream_key()
         if ran_before:
@@ -1404,6 +1434,14 @@ class WhisperCppBackend:
                 found = e.state
             except ServerDied as e:
                 selected = self.opts.get('selected_model')
+                again, stood_still = stood_still, stood_still or e.timed_out
+                if not adapter and e.timed_out and self._use_gpu():
+                    self.server_log.event(str(e))
+                    if again:
+                        raise ServerStoodStill() from e
+                    self.restarts += 1
+                    self._event('whisper-server stood still while it started; starting it once more')
+                    continue
                 if not adapter:
                     if ran_before or not selected or model == selected:
                         raise
@@ -1625,6 +1663,7 @@ class WhisperCppBackend:
                     reporting = progress is not None and progress.active
                     if reporting:
                         self.server.progress_hook = progress.report     # 0.3.0: the bar's real value
+                    self.server.request_timeout = take_limit_s(seconds, self._on_gpu())
                     try:
                         body = self.server.infer(fields, wav)
                     finally:
