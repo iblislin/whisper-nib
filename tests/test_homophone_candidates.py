@@ -449,15 +449,28 @@ class Download(unittest.TestCase):
 
     def test_a_truncated_download_leaves_no_dictionary(self):
         target = os.path.join(self.tmp, 'dictionaries')
-        with self.assertRaises((OSError, EOFError)):
+        with self.assertRaises(hc.DownloadFailed):
             hc.ensure_cedict(target, self.source(CEDICT_LINES * 200, truncate=True))
         self.assertFalse(os.path.exists(os.path.join(target, hc.CEDICT_FILE)))
 
     def test_a_file_with_no_entries_is_refused(self):
         target = os.path.join(self.tmp, 'dictionaries')
-        with self.assertRaises(OSError):
+        with self.assertRaises(hc.DownloadFailed):
             hc.ensure_cedict(target, self.source(['<html>not a dictionary</html>']))
+        page = pathlib.Path(self.tmp, 'page.html')      # not packed at all: the sign-in page of a network
+        page.write_text('<html>sign in</html>')
+        with self.assertRaises(hc.DownloadFailed):
+            hc.ensure_cedict(target, page.as_uri())
         self.assertFalse(os.path.exists(os.path.join(target, hc.CEDICT_FILE)))
+
+    def test_a_network_that_gives_nothing_is_not_a_folder_that_takes_nothing(self):
+        with self.assertRaises(hc.DownloadFailed):
+            hc.ensure_cedict(os.path.join(self.tmp, 'dictionaries'), 'file:///nowhere/at/all.gz')
+        file = pathlib.Path(self.tmp, 'a-file')
+        file.write_text('')
+        with self.assertRaises(OSError) as caught:
+            hc.ensure_cedict(str(file / 'dictionaries'), self.source(CEDICT_LINES))
+        self.assertNotIsInstance(caught.exception, hc.DownloadFailed)
 
 
 class HitRate(unittest.TestCase):

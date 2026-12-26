@@ -320,8 +320,10 @@ class TypingGoesOn(Case):
         QApplication.sendEvent(self.edit, commit)
         self.assertEqual(self.edit.toPlainText(), '我覺得文題不好')
 
-    def test_a_digit_beyond_the_list_is_typed(self):
+    def test_a_digit_beyond_the_list_closes_it_and_the_next_one_is_typed(self):
         self.assertLess(self.popup.count(), 9)
+        self.key(Qt.Key_9)
+        self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', False))
         self.key(Qt.Key_9)
         self.assertEqual(self.edit.toPlainText(), '我覺得9不好')
 
@@ -480,7 +482,7 @@ class CloseSound(Case):
         others = self.popup.count() - 1
         self.assertLess(others, 9)
         self.key(Qt.Key_1 + others)
-        self.assertEqual(self.edit.toPlainText(), f'我覺得{others + 1}不好', 'typed, as beyond every list')
+        self.assertEqual((self.edit.toPlainText(), self.is_open()), (DRAFT, False), 'as beyond every list')
 
     def test_the_arrows_enter_and_a_click_reach_it(self):
         self.key(Qt.Key_Up)
@@ -522,7 +524,7 @@ class CloseSound(Case):
 
 
 class NoCloseSound(CloseSound):
-    """The same list without a word that is clearly better: the key 0 does nothing at all."""
+    """The same list without a word that is clearly better."""
     fits = 2.0
     test_zero_picks_it_with_alt_and_on_the_keypad_too = None
     test_its_place_in_the_list_is_no_digit_of_the_others = None
@@ -530,19 +532,56 @@ class NoCloseSound(CloseSound):
     test_the_record_says_which_row_it_was_and_how_many_there_were = None
     test_the_hint_names_the_key = None
 
-    def test_zero_does_nothing_and_goes_nowhere(self):
-        self.assertFalse(self.popup.has_apart())
-        for modifiers in (Qt.NoModifier, Qt.AltModifier, Qt.KeypadModifier):
-            event = QKeyEvent(QEvent.KeyPress, Qt.Key_0, modifiers, '0')
-            self.assertTrue(self.panel.eventFilter(self.edit, event), 'taken: nobody else gets it')
-            self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', True))
-        self.key(Qt.Key_Escape)
-        self.key(Qt.Key_0)
-        self.assertEqual(self.edit.toPlainText(), '我覺得0不好', 'control: without the list it is typed')
-
     def test_ctrl_0_is_not_the_lists(self):
         event = QKeyEvent(QEvent.KeyPress, Qt.Key_0, Qt.ControlModifier)
         self.assertFalse(self.panel._candidate_key(event))
+        self.assertTrue(self.is_open())
+
+
+class ADigitWithoutARow(Case):
+    """The user looked for a row that is not there: the list closes and nothing is typed over the word. The next
+    digit is text again."""
+
+    def open_with(self, rows):
+        found = [hc.Suggestion(3, 5, f'字{n}', n, 'homophone', '', 1.0, False) for n in range(1, rows + 1)]
+        patch = mock.patch.object(self.panel.candidates, 'suggest', lambda *_a, **_k: found)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.select(0, 0)
+        self.drag(3, 5)
+        popup = self.list_open()
+        self.assertEqual((popup.count(), popup.has_apart()), (rows, False))
+        self.assertNotIn('0', popup.hint(), 'the hint names 0 only with a tenth row')
+
+    def check(self, key, digit):
+        for modifiers in (Qt.NoModifier, Qt.KeypadModifier, Qt.AltModifier):
+            with self.subTest(modifiers):
+                event = QKeyEvent(QEvent.KeyPress, key, modifiers, digit)
+                self.assertTrue(self.panel.eventFilter(self.edit, event), 'taken: nobody else gets it')
+                self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', False))
+                held = QKeyEvent(QEvent.KeyPress, key, modifiers, digit, True)
+                self.assertTrue(self.panel.eventFilter(self.edit, held), 'a held key is still the same press')
+                self.select(0, 0)
+                self.drag(3, 5)
+                self.list_open()
+        self.key(key)
+        self.key(key)
+        self.assertEqual(self.edit.toPlainText(), f'我覺得{digit}不好')
+
+    def test_nine_rows_and_0(self):
+        self.open_with(9)
+        self.check(Qt.Key_0, '0')
+
+    def test_five_rows_and_7(self):
+        self.open_with(5)
+        self.check(Qt.Key_7, '7')
+
+    def test_the_last_row_has_its_digit(self):
+        for rows, key in ((9, Qt.Key_9), (5, Qt.Key_5)):
+            self.open_with(rows)
+            self.key(key)
+            self.assertEqual(self.edit.toPlainText(), f'我覺得字{rows}不好')
+            self.edit.undo()
 
 
 class LearnsFromTheUser(Case):
@@ -887,7 +926,9 @@ class SlowAnswers(Case):
 
 
 class NoDictionary(Case):
+    """It cannot be read, and a network would not help."""
     dictionary_is_read = False
+    error, says = OSError, cpn.CANDIDATES_FAILED
 
     def make_engine(self):
         self.release = threading.Event()
@@ -895,7 +936,7 @@ class NoDictionary(Case):
 
         def download():
             self.release.wait(10)
-            raise OSError('offline')
+            raise self.error('no file')
         return hc.CandidateEngine(download, can_warm=lambda: False)
 
     def test_the_wait_and_the_failure_are_said_and_typing_goes_on(self):
@@ -905,11 +946,21 @@ class NoDictionary(Case):
         self.assertEqual(popup().message(), cpn.tr(cpn.CANDIDATES_LOADING))
         with mock.patch('builtins.print'):
             self.release.set()
-            assert_within(self, lambda: popup().message() == cpn.tr(cpn.CANDIDATES_FAILED),
-                          'the failure is said')
-        self.key(Qt.Key_1)
-        self.assertEqual(self.edit.toPlainText(), '我覺得問1不好')
-        self.assertFalse(popup().is_open())
+            assert_within(self, lambda: popup().message() == cpn.tr(self.says), 'the failure is said')
+            self.key(Qt.Key_1)
+            self.assertEqual(self.edit.toPlainText(), '我覺得問1不好')
+            self.assertFalse(popup().is_open())
+            self.double_click(1)        # within the minute it is not asked for again, and says the same
+            assert_within(self, lambda: popup().is_open() and popup().message() == cpn.tr(self.says),
+                          'the same reason again')
+
+
+class NoDownload(NoDictionary):
+    """The program's file is missing or damaged, and the network does not give another one."""
+    error, says = hc.DownloadFailed, cpn.CANDIDATES_NO_DOWNLOAD
+
+    def test_the_two_reasons_have_two_texts(self):
+        self.assertNotEqual(cpn.tr(cpn.CANDIDATES_NO_DOWNLOAD), cpn.tr(cpn.CANDIDATES_FAILED))
 
 
 class InTheCorrectionWindow(Case):

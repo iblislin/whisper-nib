@@ -44,7 +44,7 @@ The words 1 to 9 have the same sound or almost the same sound.
 Sometimes there is one more, with the number **0** and a line before it:
 
 - It sounds different, but it fits the sentence clearly better. Example: 卡出 is selected, and 0 is 卡住.
-- If this word is not there, the key 0 does nothing.
+- This word is not always there. A number that is not in the list closes the list.
 
 The list never changes your text by itself.
 

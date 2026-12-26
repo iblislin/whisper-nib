@@ -99,6 +99,29 @@ class TheProgramTakesIt(Case):
                 self.assertIn(says, self.said)
                 self.assertEqual(engine.suggest('我覺得問提不大', 3, 5)[0].text, '問題')
 
+    def test_one_with_a_right_head_and_damaged_numbers_is_left_at_the_first_list_that_meets_it(self):
+        engine = self.engine(built(self.folder))
+        for error in (IndexError, ValueError):
+            with self.subTest(error):
+                engine.ranker = ranker = hc.NgramRanker(built(self.folder))
+                self.addCleanup(ranker.model.close)
+                for start, end in ((3, 5), (4, 4)):     # a selection, and a click: it looks for the word first
+                    engine.ranker = ranker
+                    with mock.patch.object(ranker.model, 'step', side_effect=error('outside')), \
+                            redirect_stdout(io.StringIO()) as said:
+                        found = engine.suggest('我覺得問提不大', start, end)
+                        self.assertEqual(engine.suggest('我覺得問提不大', start, end), found)
+                    self.assertEqual(said.getvalue().count('damaged'), 1, 'said once')
+                    self.assertIsInstance(engine.ranker, FrequencyRanker)
+                    self.assertTrue(found)
+                self.assertEqual(engine.suggest('我覺得問提不大', 3, 5)[0].text, '問題')
+
+    def test_an_error_of_our_own_is_not_taken_for_a_damaged_model(self):
+        engine = self.engine(built(self.folder))
+        with mock.patch.object(engine, '_options', side_effect=IndexError('a bug')), self.assertRaises(IndexError):
+            engine.suggest('我覺得問提不大', 3, 5)
+        self.assertIsInstance(engine.ranker, hc.NgramRanker)
+
     def test_it_lies_beside_the_module_and_git_ignores_it(self):
         self.assertEqual(hc.model_path(), os.path.join(REPO, 'src', 'whisperwriter', hc.MODEL_FILE))
         for name in (hc.MODEL_FILE, hc.MODEL_FILE + '.part'):

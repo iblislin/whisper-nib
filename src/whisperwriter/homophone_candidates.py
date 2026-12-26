@@ -47,6 +47,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from collections import namedtuple
 
 from whisperwriter import close_sounds
@@ -324,6 +325,11 @@ class KenLMRanker(_UnitRanker):
                 for t in texts]
 
 
+class DamagedModel(Exception):
+    """A language model whose head is right and whose numbers are not. Checking all 50 MB at each opening costs
+    too much, so it is met only by a list that comes to the damaged place."""
+
+
 class NgramRanker(_UnitRanker):
     """An n-gram file of our own format (char_ngram.py, made by tools/build_char_ngram.py), read
     without KenLM."""
@@ -338,7 +344,10 @@ class NgramRanker(_UnitRanker):
         return self.model.begin() if sentence_start else self.model.nothing()
 
     def _step(self, state, unit):
-        return self.model.step(state, unit)
+        try:
+            return self.model.step(state, unit)
+        except (IndexError, ValueError, OverflowError) as error:    # a number that points outside its block
+            raise DamagedModel(f'the model file is damaged ({type(error).__name__})') from error
 
     def score(self, texts):
         return [self._feed(self.model.begin(), ngram_tokens(t) + ['</s>'])[0] * math.log(10)
@@ -393,7 +402,7 @@ class CandidateEngine:
         self._never = frozenset()   # the blocked words
         self._can_warm = can_warm
         self._lock = threading.Lock()
-        self._failed = None         # (when, the message) of the last failed load
+        self._failed = None         # (when, the class, the message) of the last failed load
         self.lexicon = None
         self.ranker = None
 
@@ -401,11 +410,12 @@ class CandidateEngine:
         with self._lock:
             if self.lexicon is None:
                 if self._failed and time.monotonic() - self._failed[0] < self.RETRY_S:
-                    raise OSError(self._failed[1])
+                    raise self._failed[1](self._failed[2])
                 try:
                     self.lexicon = self._lexicon_loader()
                 except (OSError, EOFError) as error:
-                    self._failed = (time.monotonic(), str(error))
+                    kind = DownloadFailed if isinstance(error, DownloadFailed) else OSError
+                    self._failed = (time.monotonic(), kind, str(error))
                     raise
             if self.ranker is None:
                 try:
@@ -414,6 +424,11 @@ class CandidateEngine:
                     self.ranker = without_model(self.lexicon)
                     print(f'candidates: no language model ({error}); order: {self.ranker.name}')
         return self.lexicon, self.ranker
+
+    @property
+    def download_failed(self):
+        """Whether there is no dictionary because it could not be downloaded, so that a network helps."""
+        return self.lexicon is None and self._failed is not None and self._failed[1] is DownloadFailed
 
     def warm(self):
         """Load everything before the first list is asked for, when that needs no download."""
@@ -575,7 +590,17 @@ class CandidateEngine:
         is offered as the whole span with that part changed, so a selection that took in a correct
         character never costs the user that character. [] when there is nothing to offer. `now`
         (seconds since the epoch) is for replays. `earlier`: the text of the segments before this one,
-        one on a line; only the ranker sees it (`Ranker`)."""
+        one on a line; only the ranker sees it (`Ranker`). A model that turns out to be damaged is left
+        for the rest of the run, and the list is made without it."""
+        try:
+            return self._suggest(text, start, end, limit, now, earlier)
+        except DamagedModel as error:
+            with self._lock:
+                self.ranker = without_model(self.lexicon)
+            print(f'candidates: {error}; order from now on: {self.ranker.name}')
+            return self._suggest(text, start, end, limit, now, earlier)
+
+    def _suggest(self, text, start, end, limit, now, earlier):
         chosen = start != end
         span = snap_span(text, start, end) if chosen else self.word_at(text, start, now, earlier)
         if span is None:
@@ -628,9 +653,23 @@ def dictionary_dir():
     return os.path.join(app_paths.user_data_dir(), 'dictionaries')
 
 
+class DownloadFailed(OSError):
+    """The dictionary is not here and the network did not give it: another try later can help. Any other OSError
+    is about this computer: a folder or a file."""
+
+
+def _from_the_net(ask, *args, **options):
+    import http.client
+    try:
+        return ask(*args, **options)
+    except (OSError, http.client.HTTPException) as error:
+        raise DownloadFailed(str(error) or type(error).__name__) from error
+
+
 def ensure_cedict(directory=None, url=CEDICT_URL, timeout=30):
-    """The CC-CEDICT file in the app's data folder, downloaded unmodified the first time
-    (CC BY-SA 4.0, MDBG; not shipped with the app). Raises OSError when it cannot be had."""
+    """The CC-CEDICT file in the app's data folder, downloaded unmodified when the dictionary of the program
+    is missing or damaged (CC BY-SA 4.0, MDBG). Raises DownloadFailed, or another OSError when it cannot be
+    written."""
     import urllib.request
     directory = directory or dictionary_dir()
     path = os.path.join(directory, CEDICT_FILE)
@@ -638,17 +677,17 @@ def ensure_cedict(directory=None, url=CEDICT_URL, timeout=30):
         return path
     os.makedirs(directory, exist_ok=True)
     part = path + '.part'
-    with urllib.request.urlopen(url, timeout=timeout) as response, open(part, 'wb') as out:
-        while True:
-            chunk = response.read(1 << 16)
-            if not chunk:
-                break
+    with _from_the_net(urllib.request.urlopen, url, timeout=timeout) as response, open(part, 'wb') as out:
+        while chunk := _from_the_net(response.read, 1 << 16):
             out.write(chunk)
-    with gzip.open(part, 'rt', encoding='utf-8') as f:     # a truncated file fails here
-        if not any(CEDICT_LINE.match(line) for line in itertools.islice(f, 200)):
-            raise OSError('the downloaded CC-CEDICT file has no entries')
-        for _ in f:
-            pass
+    try:
+        with gzip.open(part, 'rt', encoding='utf-8') as f:     # a truncated file fails here
+            if not any(CEDICT_LINE.match(line) for line in itertools.islice(f, 200)):
+                raise DownloadFailed('the downloaded CC-CEDICT file has no entries')
+            for _ in f:
+                pass
+    except (gzip.BadGzipFile, EOFError, UnicodeDecodeError, zlib.error) as error:   # a sign-in page of a network, a cut
+        raise DownloadFailed(f'the downloaded CC-CEDICT file is damaged ({type(error).__name__})') from error
     os.replace(part, path)
     return path
 
@@ -668,6 +707,18 @@ def lexicon_path():
     return shipped if os.path.exists(shipped) else os.path.join(dictionary_dir(), LEXICON_FILE)
 
 
+def open_lexicon(source):
+    """The CompactLexicon of a file, or of its bytes, with every byte checked (1.2 ms): a damaged one would give
+    wrong words, or an error in the middle of a list. For a worker thread. Raises LexiconError."""
+    lexicon = CompactLexicon(source)
+    try:
+        lexicon.verify()
+    except LexiconError:
+        lexicon.close()
+        raise
+    return lexicon
+
+
 def load_lexicon(path=None, cedict=ensure_cedict):
     """The CompactLexicon at `path`; None: the one that comes with the program, and the user's own folder
     when that is missing or damaged. A file there that is missing or cannot be read is made first, from the
@@ -675,12 +726,12 @@ def load_lexicon(path=None, cedict=ensure_cedict):
     it from memory."""
     if path is None:
         try:
-            return CompactLexicon(shipped_lexicon_path())
+            return open_lexicon(shipped_lexicon_path())
         except OSError as error:
             print(f'candidates: the dictionary of the program cannot be read ({error})')
         path = os.path.join(dictionary_dir(), LEXICON_FILE)
     try:
-        return CompactLexicon(path)
+        return open_lexicon(path)
     except FileNotFoundError:
         pass
     except LexiconError as error:
@@ -713,7 +764,7 @@ class InstalledLexicon:
             self._stamp, self._lexicon = stamp, None
             if stamp is not None:
                 try:
-                    self._lexicon = CompactLexicon(self._path())
+                    self._lexicon = open_lexicon(self._path())
                 except OSError as error:
                     print(f'the pronunciation dictionary is not used ({type(error).__name__})')
         return self._lexicon

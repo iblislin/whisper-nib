@@ -156,8 +156,12 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
 CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
+# The dictionary comes with the program. When it is missing or damaged it is downloaded, and asked for again
+# after a minute (CandidateEngine.RETRY_S).
+CANDIDATES_NO_DOWNLOAD = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The dictionary cannot be downloaded. Check the network. Try again in one minute.')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
-    'correction_popup', 'No pronunciation dictionary: the download failed')
+    'correction_popup', 'The dictionary cannot be read. Install WhisperNib again.')
 CANDIDATES_NONE = QT_TRANSLATE_NOOP('correction_popup', 'No suggestions; just type')
 # A segment of a continuous recording (#321): the menu entry and the label button's tooltip
 MENU_ONLY_THIS = QT_TRANSLATE_NOOP('correction_popup', 'Paste this segment only')
@@ -2678,7 +2682,8 @@ class CorrectionPanel(QWidget):
     # included, goes on editing the text, where the selection is replaced as in any editor.
     #
     #   1-9           pick that row (Alt+1-9 too: a Zhuyin input method takes the plain digits)
-    #   0             pick the row of a close sound (Alt+0 too); without one it does nothing
+    #   0             pick the row of a close sound (Alt+0 too)
+    #   a digit without a row   close the list and type nothing; the next digit is typed
     #   Enter         pick the highlighted row, the first one unless Up / Down moved it
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
@@ -2783,7 +2788,8 @@ class CorrectionPanel(QWidget):
                 self.edit.toPlainText(), cursor.selectionStart(), cursor.selectionEnd()):
             return
         if error and self.candidates.lexicon is None:
-            self._open_candidates([], tr(CANDIDATES_FAILED))
+            self._open_candidates([], tr(
+                CANDIDATES_NO_DOWNLOAD if self.candidates.download_failed else CANDIDATES_FAILED))
             return
         if self._asked_at is not None:      # the dictionary may have come after the click
             self._select_span(*self._piece_at('word', self._asked_at))
@@ -2981,12 +2987,13 @@ class CorrectionPanel(QWidget):
             self.choose_candidate(popup.active())
             return True
         if modifiers in (Qt.NoModifier, Qt.AltModifier):
-            if key == Qt.Key_0:     # taken without such a row too: the user looked for one, not for a zero
-                if popup.has_apart():
-                    self.choose_candidate(rows - 1)
-                return True
-            if Qt.Key_1 <= key < Qt.Key_1 + rows - popup.has_apart():
-                self.choose_candidate(key - Qt.Key_1)
+            if Qt.Key_0 <= key <= Qt.Key_9:
+                apart = popup.has_apart()
+                row = rows - 1 if key == Qt.Key_0 and apart else key - Qt.Key_1
+                if key == Qt.Key_0 and not apart or key != Qt.Key_0 and row >= rows - apart:
+                    self._close_candidates()    # no such row: the user looked for one, so nothing is
+                else:                           # typed over the word; the next digit is text again
+                    self.choose_candidate(row)
                 return True
         return False
 

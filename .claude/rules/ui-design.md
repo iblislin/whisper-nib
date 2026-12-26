@@ -775,8 +775,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   round; one column, wholly on the screen, and on the same side as long as it is open. **At most nine rows of
   words that sound the same, and one row apart** (#406, maintainer 2026-12-26): the key 0, behind a thin line and
   farthest from the word, for one word that sounds different and fits the sentence clearly better. The nine are
-  exactly those of a list without it, and with too little room it is the first to go. The key 0 does nothing when
-  that row is not there, and nobody else gets it. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
+  exactly those of a list without it, and with too little room it is the first to go. A digit without a
+  row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the
   word, as in a browser** (maintainer, 2026-12-23): the dictionary word under the pointer, on the press

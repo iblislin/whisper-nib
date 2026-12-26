@@ -175,7 +175,7 @@ of #229 (below), and that was found only after `test` had been opened.
   (`CLOSE_MARGIN`). The number was written down before the row was measured, and it is not tuned. The narrow case goes before a counted exchange. An order that knows neither
   the sentence nor how common words are has no such row. Close words have 200 places of their own in the call of the ranker, beside the 400: a click has 386
   replacements of the same sound in the middle.
-- **Its key** is 0, its rank in the correction record 10, whatever the number of rows before it. Without such a row the key 0 is taken and does nothing. With too little room on the
+- **Its key** is 0, its rank in the correction record 10, whatever the number of rows before it. A digit without a row, 0 or another one, closes the list and types nothing; the next digit is typed. With too little room on the
   screen it is the first row to go.
 - **The narrow case, `close_sounds.NARROW`.** Its reason is the maintainer's report (卡住 written 卡出), not the count. When the text to replace has two to four
   characters and is no word, neither of the dictionary nor of the user, the pairs that differ in aspiration count too: ㄓㄔ, ㄗㄘ, ㄐㄑ, ㄅㄆ, ㄉㄊ, ㄍㄎ, both ways. The

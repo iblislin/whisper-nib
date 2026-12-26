@@ -2331,10 +2331,6 @@ This cannot be undone.</source>
         <translation>正在載入讀音字典</translation>
     </message>
     <message>
-        <source>No pronunciation dictionary: the download failed</source>
-        <translation>沒有讀音字典：下載失敗</translation>
-    </message>
-    <message>
         <source>No suggestions; just type</source>
         <translation>沒有建議，請直接輸入</translation>
     </message>
@@ -2397,6 +2393,14 @@ This cannot be undone.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be downloaded. Check the network. Try again in one minute.</source>
+        <translation>下載不到讀音字典。請檢查網路，一分鐘後再試。</translation>
+    </message>
+    <message>
+        <source>The dictionary cannot be read. Install WhisperNib again.</source>
+        <translation>讀不到讀音字典。請重新安裝 WhisperNib。</translation>
     </message>
     <message>
         <source>everything here has a label</source>

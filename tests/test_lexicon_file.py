@@ -84,9 +84,20 @@ class TheProgramUsesIt(unittest.TestCase):
     def test_one_that_is_missing_or_damaged_is_made_on_the_computer_as_before(self):
         with tempfile.TemporaryDirectory() as folder:
             cut, none = os.path.join(folder, 'cut.bin'), os.path.join(folder, 'none.bin')
-            with open(FILE, 'rb') as f, open(cut, 'wb') as out:
-                out.write(f.read(1_000_000))
-            for shipped in (cut, none):
+            with open(FILE, 'rb') as f:
+                data = f.read()
+            with open(cut, 'wb') as out:
+                out.write(data[:1_000_000])
+            # its head is right: only a look at every byte finds this one
+            changed = os.path.join(folder, 'changed.bin')
+            with open(changed, 'wb') as out:
+                out.write(data[:1_000_000] + bytes([data[1_000_000] ^ 1]) + data[1_000_001:])
+            with mock.patch.object(lx.CompactLexicon, 'verify'):
+                self.load(changed)      # control
+            with redirect_stdout(io.StringIO()) as said:
+                self.assertIsNone(hc.InstalledLexicon(lambda: changed).get(), 'nor for the personal dictionary')
+            self.assertIn('not used', said.getvalue())
+            for shipped in (cut, none, changed):
                 with self.subTest(shipped), self.assertRaisesRegex(OSError, 'a download'):
                     self.load(shipped)
             own = os.path.join(folder, 'dictionaries')
