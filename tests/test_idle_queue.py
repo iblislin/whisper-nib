@@ -164,6 +164,37 @@ class Queue(unittest.TestCase):
         self.assertFalse(queue.running())
         queue.stop()
 
+    def test_the_first_job_can_begin_without_the_quiet_time_and_the_others_keep_it(self):
+        queue = idle_queue.IdleQueue(APP, lambda: self.busy, [self.pieces('a', 2), self.pieces('b', 1)],
+                                     clock=lambda: self.now, first_at_once=True)
+        self.addCleanup(queue.stop)
+        self.assertEqual(queue._timer.interval(), idle_queue.GAP_MS)
+        queue._timer.stop()
+        self.busy = True
+        self.look(queue)                    # what the user is in the middle of still comes first
+        self.assertIsNone(queue._work)
+        self.busy = False
+        for _ in range(4):
+            self.look(queue)
+        self.assertEqual(self.done, ['a0', 'a1'])
+        for _ in range(3):
+            self.look(queue)
+        self.assertEqual(self.done, ['a0', 'a1'])
+        self.now += idle_queue.QUIET_S
+        for _ in range(2):
+            self.look(queue)
+        self.assertEqual(self.done, ['a0', 'a1', 'b0'])
+
+    def test_a_first_job_that_fails_gives_the_others_no_right_to_begin_at_once(self):
+        def broken():
+            raise ValueError
+        queue = idle_queue.IdleQueue(APP, lambda: self.busy, [('a', broken), self.pieces('b', 1)],
+                                     clock=lambda: self.now, first_at_once=True)
+        self.addCleanup(queue.stop)
+        for _ in range(4):
+            self.look(queue)
+        self.assertEqual(self.done, [])
+        self.assertTrue(queue._jobs)
 
     def test_a_piece_that_ends_the_program_is_closed_after_it(self):
         """Exit chosen while a piece runs: a generator that runs cannot be closed (ValueError)."""
@@ -205,6 +236,7 @@ class InTheProgram(unittest.TestCase):
         queue = main._start_idle_queue(host)
         self.addCleanup(queue.stop)
         self.assertEqual([name for name, _job in queue._jobs], ['settings window', 'correction popup'])
+        self.assertEqual(queue._timer.interval(), idle_queue.GAP_MS)        # the window does not wait
         self.assertIsNone(queue._jobs[1][1]())
         host._ensure_correction_popup.assert_called_once_with()
         self.assertEqual([name for name, _job in queue._jobs][2:], ['page'])

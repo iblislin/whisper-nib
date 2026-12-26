@@ -338,8 +338,9 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
   `_deferred_build_pending` set): the watch for pauses (#332), then `_start_idle_queue()` (#409):
   `idle_queue.IdleQueue` makes the window (`_settings_window_in_pieces()`: `AppWindow(at_once=False)`,
   then `build_piece()` until it says False), builds the correction popup, and lays out the window and
-  its slow pages (`AppWindow.quiet_jobs`), all in short pieces, only after 2 s without a key or the
-  mouse in our windows and while `update_blockers.find` names nothing. While the window is being made
+  its slow pages (`AppWindow.quiet_jobs`), all in short pieces and only while `update_blockers.find`
+  names nothing. The window begins at once (`first_at_once`); what comes after it also needs 2 s
+  without a key or the mouse in our windows. While the window is being made
   `settings_window` stays None; `_ensure_settings_window()` ends the one that was begun. **After the first
   engine, never during its load**: built while whisper-server loaded the model, the window cost
   Windows B 5 s of model load (2.7 s to 8.0 s: the GUI thread's Python work holds the GIL that

@@ -283,8 +283,8 @@ class NeededBeforeTheDeferredBuild(Base):
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
     def test_a_correction_before_the_queue_has_begun_gets_its_popup_at_once(self):
-        """... nor in the quiet time before the first piece."""
-        with mock.patch.object(main.idle_queue, 'QUIET_S', 1000.0):
+        """... nor while the queue waits for its first piece."""
+        with mock.patch.object(main.update_blockers, 'find', return_value=['a dictation']):
             host = self.start(settle=False)
             self.assertTrue(pump(lambda: getattr(host, 'idle_queue', None) is not None))
             self.assertEqual(self.events, ['tray'])

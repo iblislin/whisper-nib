@@ -491,7 +491,8 @@ def _watch_pauses(host):
 
 def _start_idle_queue(host):
     """#409: the settings window, the correction popup and the first layout of the window's pages, each piece
-    only while the user is not in the middle of anything. The host keeps the queue."""
+    only while the user is not in the middle of anything. The window does not wait for a quiet time: before it
+    there is no window of ours that somebody could touch. The host keeps the queue."""
     def the_popup():
         host._ensure_correction_popup()
         pages = getattr(host.settings_window, 'quiet_jobs', None)
@@ -504,7 +505,7 @@ def _start_idle_queue(host):
             host.idle_queue.stop()
             return True
         return bool(update_blockers.find(host))
-    host.idle_queue = idle_queue.IdleQueue(host.app, busy, jobs)
+    host.idle_queue = idle_queue.IdleQueue(host.app, busy, jobs, first_at_once=True)
     return host.idle_queue
 
 

@@ -8,7 +8,8 @@ A job is a name and a function; the function may return a generator, and each st
 Before each piece the queue looks: nobody touched a key or the mouse in one of our windows for `QUIET_S`,
 and `busy()` names nothing (a dictation, a loading model, an open question ...). Otherwise it waits and
 looks again. Between two pieces the event loop runs, so whatever comes in meanwhile waits for the rest of
-one piece, never for a job.
+one piece, never for a job. The first job can do without the quiet time (`first_at_once`): the main window is
+made while nothing of ours is there to touch.
 
 Nothing depends on the queue: who needs something that is not ready yet makes it on the spot, as before.
 When all is done, no timer and no event filter is left.
@@ -31,12 +32,13 @@ INPUT = frozenset({
 
 class IdleQueue(QObject):
     """app: the QApplication; busy: a callable, true while the queue has to wait; jobs: [(name, function)].
-    The clock is given by the tests."""
+    first_at_once: the first of them needs no quiet time, only `busy()`. The clock is given by the tests."""
 
-    def __init__(self, app, busy, jobs, clock=time.monotonic, logger=log, parent=None):
+    def __init__(self, app, busy, jobs, clock=time.monotonic, logger=log, parent=None, first_at_once=False):
         super().__init__(parent)
         self._app, self._busy, self._clock, self._log = app, busy, clock, logger
         self._jobs = list(jobs)
+        self._at_once = first_at_once       # until the first job has ended
         self._work = None           # the generator of the job under way
         self._name, self._times = '', []
         self._touched = clock()
@@ -45,7 +47,7 @@ class IdleQueue(QObject):
         self._timer.timeout.connect(self._look)
         app.installEventFilter(self)
         app.aboutToQuit.connect(self.stop)
-        self._timer.start(round(QUIET_S * 1000))
+        self._timer.start(GAP_MS if first_at_once else round(QUIET_S * 1000))
 
     def running(self):
         return self._timer.isActive()
@@ -81,7 +83,7 @@ class IdleQueue(QObject):
             self.stop()
             return
         rest = QUIET_S - (self._clock() - self._touched)
-        if rest > 0:
+        if rest > 0 and not self._at_once:
             self._timer.start(max(1, round(rest * 1000)))
             return
         if self._busy():
@@ -95,6 +97,7 @@ class IdleQueue(QObject):
         try:
             self._piece()
         finally:
+            self._at_once = self._at_once and self._work is not None
             if self._app is not None:
                 self._app.installEventFilter(self)
                 self._timer.start(GAP_MS)
