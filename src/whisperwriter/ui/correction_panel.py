@@ -42,6 +42,7 @@ touched is never called right. 「只貼這一段」 in the menu sends the one s
 import json
 import os
 import time
+import weakref
 from collections import namedtuple
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -57,6 +58,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QPlainTextEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
@@ -525,14 +527,17 @@ def _last_rows(wavs=None):
     return rows
 
 
-def label_statuses(wavs=None, rows=None):
+def label_statuses(wavs=None, rows=None, excluded=None):
     """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
     listed wavs; None reads every labelled clip (#105: the statistics count all of them).
     A record excluded from training (#186) reads 'exclude' whatever its label, so nothing that
-    counts labels counts it. `rows`: _last_rows(wavs), where the caller has read them already."""
+    counts labels counts it. `rows` (_last_rows(wavs)) and `excluded` (the excluded wavs): where the
+    caller has read them already."""
     rows = _last_rows(wavs) if rows is None else rows
+    if excluded is None:
+        excluded = training_exclusion.excluded_wavs(recordings_dir())
     statuses = {wav: row['action'] for wav, row in rows.items()}
-    for wav in training_exclusion.excluded_wavs(recordings_dir()):
+    for wav in excluded:
         if wavs is None or wav in wavs:
             statuses[wav] = EXCLUDE_ACTION
     return statuses
@@ -1044,6 +1049,14 @@ class CorrectionSource(QObject):
         # key -> [(text before, the pick)]: the candidates picked in a draft (#242), for the record
         # of its submission. Kept with the drafts, so it does not matter which view submits.
         self.picks = {}
+        self.views = weakref.WeakSet()      # the panels that show this source
+
+    def in_view(self):
+        """Whether a panel that shows this source is open (a minimised window counts). Only panels are
+        asked. LabelStats hears historyChanged too, and is covered because it is on the page of a panel:
+        a view of this source WITHOUT a panel beside it would not hear of a dictation (`dictated`)
+        until it adds itself to `views`."""
+        return any(isValid(view) and view.isVisible() for view in self.views)
 
     def pick(self, key, before, choice):
         """A candidate was picked in the text `before` of the row `key` (record_edit's dict)."""
@@ -1155,11 +1168,17 @@ class CorrectionState(CorrectionSource):
         self.entries = read_recent()
         wavs = [wav for wav, _ in self.entries]
         rows = _last_rows(wavs)     # the label files read once for both (#320)
-        self.statuses = label_statuses(wavs, rows)
+        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
+        self.statuses = label_statuses(wavs, rows, self.excluded)
         self.committed = committed_texts(wavs, rows)
         self.sessions = read_sessions(wavs)
-        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
         self.historyChanged.emit()
+
+    def dictated(self):
+        """A dictation was added to the files. They are read now only for an open view: the others
+        read them when they open (CorrectionPage.showEvent, CorrectionPopup.open_popup; #337)."""
+        if self.in_view():
+            self.reload()
 
     # -- #186 ----------------------------------------------------------------------------------
 
@@ -1583,6 +1602,7 @@ class CorrectionPanel(QWidget):
         QWidget.setTabOrder(self.edit, self.list)
         QWidget.setTabOrder(self.list, self.timeline.waveform)
 
+        self.state.views.add(self)
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
         self.state.draftTyped.connect(self._draft_typed)

@@ -95,7 +95,7 @@ class Facts(unittest.TestCase):
         self.assertEqual(self.host.status_facts()['model'], 'ggml-small.bin')
         os.remove(path)     # rc.5 item 22: a configured model that is gone is no model
         with mock.patch('whisperwriter.models.downloaded_models', return_value=[]), \
-                mock.patch('whisperwriter.models.bundled_model_path', return_value=os.path.join(tmp.name, 'x')):
+                mock.patch('whisperwriter.models.bundled_model_paths', return_value=[os.path.join(tmp.name, 'x')]):
             facts = self.host.status_facts()
         self.assertIsNone(facts['model'])
         self.assertTrue(facts['model_missing'])

@@ -636,8 +636,9 @@ class CorrectionPopup(QWidget):
 
         Both views of the shared state follow; the selected entry stays selected (it shifts
         down a row) and its text box is left exactly as it is, so an edit in progress is
-        never overwritten; only if nothing was selected does the newest entry get selected."""
-        self.state.reload()
+        never overwritten; only if nothing was selected does the newest entry get selected.
+        With both closed nothing is read: each reads when it opens (#337)."""
+        self.state.dictated()
 
     def toggle_playback(self):
         """Play / pause the selected recording (the timeline's button)."""

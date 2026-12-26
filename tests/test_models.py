@@ -927,6 +927,42 @@ class VerifyingLocalFiles(unittest.TestCase):
         touch(os.path.join(self.lay.dir, Q8), b'')
         self.assertEqual(self.candidates(), [])
 
+    def test_a_folder_or_an_impossible_name_is_no_model_file(self):
+        os.makedirs(os.path.join(self.lay.dir, Q8))
+        touch(os.path.join(self.lay.dir, Q8, 'inside'), b'x')
+        self.assertEqual(self.candidates(), [])
+        self.assertFalse(models._is_model_file('a\0b'))
+        self.assertFalse(models._is_model_file(os.path.join(self.lay.dir, 'gone')))
+
+    def looks(self, act):
+        """(what `act` returned, {path: how often the disk was asked about it})."""
+        asked, real_stat, real_open = {}, os.stat, open
+
+        def counting(real):
+            def call(path, *args, **kwargs):
+                asked[str(path)] = asked.get(str(path), 0) + 1
+                return real(path, *args, **kwargs)
+            return call
+        with mock.patch.object(os, 'stat', counting(real_stat)), \
+                mock.patch.object(models, 'open', counting(real_open), create=True):
+            found = act()
+        return found, asked
+
+    def test_the_disk_is_asked_once_about_each_name(self):
+        """#337: a virus scanner may look at each question, and the model page asks for every row."""
+        variant = touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        path = touch(os.path.join(self.lay.dir, Q8))
+        found, asked = self.looks(self.candidates)
+        self.assertEqual(found, [path])
+        self.assertEqual(asked[path], 1)
+        self.assertEqual({name: n for name, n in asked.items() if n > 1}, {})
+        self.assertNotIn(variant, asked)        # it says something about a bundled file only
+        touch(self.lay.bundled)
+        r71_q8 = models.RemoteModel(ASSET['r7.1-q8_0'], {'name': R71_Q8}, 5)
+        found, asked = self.looks(lambda: self.candidates(r71_q8))
+        self.assertEqual(found, [self.lay.bundled])
+        self.assertEqual(asked[variant], 1)
+
     def test_sha256_file_and_a_cancel_between_blocks(self):
         path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc' * 100)
         self.assertEqual(models.sha256_file(path), hashlib.sha256(b'abc' * 100).hexdigest())
