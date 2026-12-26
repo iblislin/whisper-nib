@@ -14,6 +14,7 @@ transcript is still in the list.
 The folders are looked at on a worker thread: when the page comes into view, and after a deletion. Nothing is
 shown before the answer is in, and nothing when there is no such copy.
 """
+import os
 import threading
 
 from whisperwriter import error_log
@@ -31,11 +32,13 @@ TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'They were saved when WhisperNib ended and could not save the transcripts themselves. They '
                    'may hold text that is not in your transcripts.')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
+OPEN_FOLDERS = QT_TRANSLATE_NOOP('transcripts', 'Open the folders')
 DELETE = QT_TRANSLATE_NOOP('transcripts', 'Delete')
 CANCEL = QT_TRANSLATE_NOOP('transcripts', 'Cancel')
 DELETE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Delete the copies')
 DELETE_TEXT = QT_TRANSLATE_NOOP(
-    'transcripts', 'Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.')
+    'transcripts', 'Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their '
+                   'transcript is still in the list. That text is lost. This cannot be undone.')
 
 
 class KeptCopies(Message):
@@ -85,14 +88,25 @@ class KeptCopies(Message):
         self._paths = paths
         if paths:
             self.set_header(translate(CONTEXT, HEADER).format(count=len(paths)))
+            words = OPEN_FOLDERS if len(self._one_in_each_folder()) > 1 else OPEN_FOLDER
+            self.folder_button.setText(translate(CONTEXT, words))
         self.setVisible(bool(paths))
         if self._again:
             self._again = False
             self.refresh()
 
+    def _one_in_each_folder(self):
+        """A path for each folder that holds copies: there is one folder for each place at most."""
+        found = {}
+        for path in self._paths:
+            found.setdefault(os.path.dirname(path), path)
+        return list(found.values())
+
     def _show_folder(self):
-        if self._paths:
-            self._open_folder(self._paths[0])
+        """Every folder, because "Delete" removes what is in all of them."""
+        for path in self._one_in_each_folder():
+            if os.path.isdir(os.path.dirname(path)):
+                self._open_folder(path)
 
     def _ask_and_delete(self):
         paths = list(self._paths)       # the question may be open for long: what it counted, and no more
