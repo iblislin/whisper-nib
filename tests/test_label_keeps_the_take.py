@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from whisperwriter import main, result_thread, streaming_partials  # noqa: E402
-from whisperwriter.ui import rec_indicator, theme  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.label_style import STYLES  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
