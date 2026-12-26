@@ -274,6 +274,7 @@ class PopupCase(unittest.TestCase):
         self.popup._last_submit = 0.0                                      # skip debounce
         QTest.keyClick(self.popup.edit, Qt.Key_Return)                     # weak
         self.wait_paste(2)
+        workers_done()          # a row shows a label once it is saved (#373)
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
     def test_toggle_opens_refocuses_and_closes(self):
@@ -378,6 +379,7 @@ class PopupCase(unittest.TestCase):
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_paste()
         self.popup.open_popup()
+        workers_done()          # a row shows a label once it is saved (#373)
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
     def _assert_verified_label(self):
