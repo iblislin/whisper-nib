@@ -107,9 +107,8 @@ NUMBERS_WITH_SPACES = (
     ('二十九你可以測', '29 你可以測'),
     ('版本三點二很穩', '版本 3.2 很穩'),
     ('這條路全長三百六十公里', '這條路全長 360 公里'),
-    # OPEN: the maintainer has been asked whether a space belongs behind the % too. Until the answer
-    # this line holds what the program does today.
-    ('我百分之百同意', '我 100%同意'),
+    ('我百分之百同意', '我 100% 同意'),         # behind the % too, as in English (2026-12-27)
+    ('完成百分之百，很好', '完成 100%，很好'),
     ('傳說裡有八百萬神靈', '傳說裡有 800 萬神靈'),
 )
 

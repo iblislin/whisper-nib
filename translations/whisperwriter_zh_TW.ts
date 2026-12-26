@@ -1488,8 +1488,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>中英文之間加空格</translation>
     </message>
     <message>
-        <source>Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪), and remove spaces next to full-width punctuation (IP ， becomes IP，).</source>
-        <translation>在中文或日文字與英文字母或數字之間加一個空格（固定式IP 變成 固定式 IP、第3輪 變成 第 3 輪），並移除全形標點旁的空格（IP ， 變成 IP，）。</translation>
+        <source>Put one space between Chinese or Japanese characters and Latin letters or digits (固定式IP becomes 固定式 IP, 第3輪 becomes 第 3 輪, 10%以上 becomes 10% 以上), and remove spaces next to full-width punctuation (IP ， becomes IP，).</source>
+        <translation>在中文或日文字與英文字母或數字之間加一個空格（固定式IP 變成 固定式 IP、第3輪 變成 第 3 輪、10%以上 變成 10% 以上），並移除全形標點旁的空格（IP ， 變成 IP，）。</translation>
     </message>
 </context>
 <context>

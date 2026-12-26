@@ -30,7 +30,7 @@ from whisperwriter import postprocess
 
 # Bump when a rule is added, removed or changes what it does; rows normalised under another
 # version are redone by the next run.
-RULES_VERSION = 'v1'
+RULES_VERSION = 'v2'        # v2: cjk_latin_spacing puts a space behind a percentage (#319)
 RULE_NAMES = ('keep_list_repair', 'fullwidth_comma', 'exclamation_to_period',
               'collapse_punctuation', 'cjk_latin_spacing')
 NORMALIZED_RULES = f'{RULES_VERSION}:' + ','.join(RULE_NAMES)

@@ -230,7 +230,9 @@ ASCII parentheses are not touched.
 `cjk_latin_spacing(text)` — in this order:
 
 1. insert one space between a Han character and an immediately following ASCII letter or digit;
-2. insert one space between an ASCII letter or digit and an immediately following Han character;
+2. insert one space between an ASCII letter or digit, or a `%` that directly follows an ASCII digit, and
+   an immediately following Han character (the `%` since 2026-12-27, #319: the maintainer writes a
+   percentage as in English, `100% 同意`, `10% 以上`);
 3. remove all spaces (U+0020 only) immediately before a full-width mark;
 4. remove all spaces immediately after a full-width mark.
 
@@ -241,8 +243,9 @@ U+3014–U+301F, U+3030, U+303D, the full-width forms of ASCII punctuation U+FF0
 U+FF3B–U+FF40 and U+FF5B–U+FF60 (`，；：？！（）＋～／％` and the like; full-width digits and letters are
 not punctuation) and `…` (U+2026); the original set `，。、；：？！（）「」『』【】〈〉《》…` is inside it.
 Existing spaces between Han and Latin are left as they are; underscore is not Latin here. Digits
-count as Latin (`第3輪` is `第 3 輪`); no space is ever added next to any punctuation mark, ASCII
-included (`10%以上`, `中文,abc` stay).
+count as Latin (`第3輪` is `第 3 輪`); no space is added next to any other punctuation mark, ASCII
+included (`中文,abc`, `用%表示` stay). The full-width `％` is a full-width mark and gets none (`10％以上`);
+`numerals_to_digits` writes the ASCII `%`. A second run changes nothing.
 
 `fullwidth_comma(text)` (new 2026-12-10, setting `post_processing.fullwidth_comma`, default on) —
 every ASCII `,` whose nearest non-whitespace neighbour before it (in the text converted so far) or
