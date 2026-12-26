@@ -192,6 +192,25 @@ extend this section rather than styling a page by hand.
   A Fomantic animation still copies the CSS **duration**. Never
   `QEasingCurve.InOutQuad` / `InOutCubic`: they are not CSS curves, and `tests/test_easing.py` scans
   `src/` for them.
+- **Animation frames: the screen decides** (maintainer, 2026-12-26; an acceptance criterion for everything
+  that moves). The one definition is `frame_rate()` (#297, today in `ui/rec_indicator.py`; it moves into
+  fomantic-qt with #407): the refresh rate of the screen that the thing stands on, divided by a whole
+  number so that every picture stays for the same time, at most 90 a second; 60 when the screen says
+  nothing. 60 Hz gives 60, 144 Hz gives 72, 165 Hz gives 82.5. Never a frame rate or an interval of its own
+  in a widget. A new or changed animation is accepted when:
+  1. its pace comes from that function, for the screen of its own window, and follows the window to
+     another screen;
+  2. the gaps between its frames are even (a test with a clock that the test controls; an average hides
+     gaps of 31 and 47 ms by turns);
+  3. a frame paints only what changed, and nothing runs when nobody can see it (`repaint-cost.md`): more
+     frames must not make a slow computer slower. When it cannot keep the pace, frames are left out and
+     the movement still ends in time;
+  4. with less motion asked for by the system it does not move at all.
+
+  **Fewer frames on purpose** are allowed only for a soft change without a moving edge (the sheen on a bar),
+  as a whole divisor of the same pace, with the reason beside the number, and for that effect alone: the
+  update bar slid with 27 frames a second because it shared the clock of the sheen (#407). What follows
+  data and not time (the live waveform) keeps the pace of its data.
 - **Shadows fade** (maintainer, 2026-12-24): a shadow or a lit rim that WE draw (an engraving, a
   groove, something raised, a cast shadow) goes over into its ground in steps, never as one hard band.
   An engraving uses the one recipe of #273, `ui/widgets/soft_shade.py`: full strength for half the

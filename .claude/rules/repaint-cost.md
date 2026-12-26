@@ -33,7 +33,9 @@ it by hand. 0.3.5 already had it (31 % of a core on the workstation, 48 % in the
 4. **A `paintEvent` with a loop looks at `event.region()`** and skips what is outside. The charts and
    lists here (`TokenRateCanvas`, `HeatmapGrid`, `TranscriptBox`, `Waveform`) do not do that yet: do
    not put an animated widget on top of one before it does.
-5. **An animation or a polling timer stops when its page is not shown**, and has a limit for its rate.
+5. **An animation or a polling timer stops when its page is not shown**, and has a limit for its rate. For
+   what moves, the limit is the pace of the screen, never a number of its own (`ui-design.md`, "Animation
+   frames"). Save work in what a frame costs, not in the number of frames.
 6. **Rate-limit at the source is not enough.** The download was already limited to 10 reports a second;
    what each report cost was the fault.
 
