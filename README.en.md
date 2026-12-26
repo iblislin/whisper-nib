@@ -26,7 +26,7 @@ You see the words while you speak. Grey words can still change. When you stop, t
 
 - It runs on Windows and Linux.
 - You can mix Chinese and English in one sentence.
-- It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文).
+- It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文) (in Chinese).
 - Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
 - You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 
@@ -105,5 +105,5 @@ The [change log](CHANGELOG.md) (in Chinese) lists the changes in each version.
 ## Licence and thanks
 
 - The program has the [Apache-2.0](LICENSE) licence. Versions before 0.2.0-rc.8 stay under GPL-3.0, see [`LICENSING.md`](LICENSING.md).
-- The models and the third-party parts have their own licences. See [`LICENSING.md`](LICENSING.md) and the [model card](docs/models/whisper-turbo-zhtw-r7.1.md#授權).
+- The models and the third-party parts have their own licences. See [`LICENSING.md`](LICENSING.md) and the [model card](docs/models/whisper-turbo-zhtw-r7.1.md#授權) (in Chinese).
 - This project began as a fork of [WhisperWriter](https://github.com/savbell/whisper-writer) by Sav Bell. Thank you! This version contains none of its code, see [`NOTICE`](NOTICE).

@@ -109,7 +109,7 @@ Intel 顯示晶片不必手動關閉 Flash attention，程式預設就關閉它�
 
 ### 「檢查更新」是灰色的
 
-你用的是免安裝版，或從原始碼執行。這兩種不能自己更新，請[下載新版](https://github.com/iblislin/whisper-nib/releases)。
+你用的是免安裝版，或從原始碼執行。這兩種不能自己更新，請[下載新版](https://github.com/iblislin/whisper-nib/releases/latest)。
 
 ## 回報問題
 
