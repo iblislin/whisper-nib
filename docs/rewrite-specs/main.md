@@ -335,13 +335,19 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
   `last_paste.popup_active = popup.in_use`, and prints `correction popup ready`.
 - `_build_deferred()` (queued by `_schedule_deferred_build()` at the end of `_engine_loaded`,
   once, with `QTimer.singleShot(0, ...)`, when `initialize_components` left
-  `_deferred_build_pending` set): the two `_ensure_*` calls, window first. **After the first
+  `_deferred_build_pending` set): the watch for pauses (#332), then `_start_idle_queue()` (#409):
+  `idle_queue.IdleQueue` makes the window (`_settings_window_in_pieces()`: `AppWindow(at_once=False)`,
+  then `build_piece()` until it says False), builds the correction popup, and lays out the window and
+  its slow pages (`AppWindow.quiet_jobs`), all in short pieces and only while `update_blockers.find`
+  names nothing. The window begins at once (`first_at_once`); what comes after it also needs 2 s
+  without a key or the mouse in our windows. While the window is being made
+  `settings_window` stays None; `_ensure_settings_window()` ends the one that was begun. **After the first
   engine, never during its load**: built while whisper-server loaded the model, the window cost
   Windows B 5 s of model load (2.7 s to 8.0 s: the GUI thread's Python work holds the GIL that
   the loader thread and whisper-server's log reader need) and the engine's hand-over, a queued
   GUI job, waited behind it. A launch
   that needs the window earlier (first run, a tray click, a wake request) builds it there; the
-  deferred call then finds both built and does nothing.
+  queue then finds it built. Whoever needs the popup before its quiet moment builds it there.
 - Nothing may see `None`: `open_correction_popup`, `toggle_correction_popup` (IPC `toggle` and
   the Windows hotkey) and `redownload_failed_model` go through the `_ensure_*` methods;
   `on_transcription_complete` skips `popup.refresh()` for a popup not built yet (it reads the

@@ -25,8 +25,10 @@ def running_timers(host):
 
 
 def stop_timers(host):
-    watch = vars(host).get('pause_watch')
-    if isinstance(watch, QObject):
-        watch.stop()                    # or the next window that gets the focus starts it again
+    for name in ('pause_watch', 'idle_queue'):
+        # or the next window that gets the focus starts the watch again, and the queue's filter stays
+        held = vars(host).get(name)
+        if isinstance(held, QObject):
+            held.stop()
     for timer in running_timers(host):
         timer.stop()

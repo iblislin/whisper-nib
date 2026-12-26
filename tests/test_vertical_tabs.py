@@ -24,7 +24,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QObject, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QIcon, QKeyEvent, QPainter, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -50,6 +50,79 @@ def dispose(widget):
     widget.hide()
     widget.deleteLater()
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+class Widths(QObject):
+    """The widths a widget was given."""
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.seen = []
+        widget.installEventFilter(self)
+
+    def eventFilter(self, _watched, event):     # noqa: N802
+        if event.type() == QEvent.Type.Resize:
+            self.seen.append(event.size().width())
+        return False
+
+
+class OpenedForTheFirstTime(unittest.TestCase):
+    """#409: a page higher than the window was laid out without its scroll bar and then again with it."""
+
+    def setUp(self):
+        themed(self)
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        self.tabs.addTab(QLabel('first'), 'First', an_icon())
+        self.high, self.low = self.page(40), self.page(2)
+        self.tabs.addTab(self.high, 'High', an_icon())
+        self.tabs.addTab(self.low, 'Low', an_icon())
+        self.tabs.resize(700, 400)
+        self.tabs.show()
+        APP.processEvents()
+
+    @staticmethod
+    def page(lines):
+        area, body = QScrollArea(), QWidget()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        layout = QVBoxLayout(body)
+        for _ in range(lines):
+            label = QLabel('a line of some words that wraps in a narrow window ' * 3)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        area.setWidget(body)
+        return area
+
+    def opened(self, index):
+        area = self.tabs.widget(index)
+        # as with the settings pages, which are filled after setWidget(): the area knows no height yet
+        area.verticalScrollBar().setRange(0, 0)
+        APP.processEvents()
+        widths = Widths(area.widget())
+        self.tabs.setCurrentIndex(index)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(area.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.assertEqual(area.widget().width(), area.viewport().width())
+        return area, widths.seen
+
+    def test_a_high_page_is_laid_out_at_one_width(self):
+        area, widths = self.opened(1)
+        self.assertTrue(area.verticalScrollBar().isVisible())
+        self.assertEqual(widths, [area.viewport().width()])
+
+    def test_a_low_page_has_no_scroll_bar(self):
+        area, widths = self.opened(2)
+        self.assertFalse(area.verticalScrollBar().isVisible())
+        self.assertEqual(widths, [area.width()])
+
+    def test_the_bar_goes_when_the_window_has_room(self):
+        area, _widths = self.opened(1)
+        self.tabs.resize(1600, area.widget().height() + 200)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertFalse(area.verticalScrollBar().isVisible())
 
 
 class Tabs(unittest.TestCase):
