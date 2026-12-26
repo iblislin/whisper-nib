@@ -473,7 +473,7 @@ class PreviewState(ListCase):
 
 
 class BesideQ6K(ListCase):
-    """#464: with q6_k in use and the live preview on, the larger q8_0 is no part of what runs."""
+    """#464: what the live preview's second file is. The larger q8_0 is none beside q6_k."""
 
     def test_the_q8_0_that_is_not_chosen_can_be_deleted(self):
         r7_q6, preview = (models.asset_by_key(k) for k in ('r7.1-q6_k', 'r7.1-preview'))
