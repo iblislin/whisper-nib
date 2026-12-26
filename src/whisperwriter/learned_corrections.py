@@ -35,6 +35,7 @@ from collections import defaultdict, namedtuple
 from datetime import datetime
 
 from whisperwriter import training_exclusion
+from whisperwriter.lock_rests import with_rests
 from whisperwriter.word_cutting import is_han
 
 HALF_LIFE_DAYS = 180.0
@@ -99,7 +100,7 @@ class Learned:
         self._raw = set()                   # (old, new) seen as a replacement, not only widened
         self._used = defaultdict(int)       # one and two Han characters -> count
         self._texts = []
-        for row in rows:
+        for row in with_rests(rows, every=1):
             self.add(row)
 
     def add(self, row):
@@ -151,7 +152,7 @@ def read_rows(recordings):
     try:
         with open(os.path.join(recordings, 'corrections.jsonl'), encoding='utf-8',
                   errors='replace') as f:
-            for line in f:
+            for line in with_rests(f):
                 try:
                     row = json.loads(line)
                 except ValueError:

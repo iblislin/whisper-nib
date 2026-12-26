@@ -67,6 +67,7 @@ from whisperwriter import error_log, late_transcription, line_files, record_dele
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.lock_rests import beside_a_window
 from whisperwriter import text_diff
 from whisperwriter.ui.widgets.clipboard_calls import clipboard_key
 from whisperwriter.ui.widgets.detach import detach
@@ -1464,6 +1465,7 @@ def cursor_position(text, index):
 
 _CANDIDATE_ENGINE = []
 _CANDIDATE_POOL = []
+_LISTS_WAITED_FOR = []      # one entry for each list that was asked for and is not made yet
 
 
 def default_candidate_engine():
@@ -1480,6 +1482,14 @@ def _candidate_pool():
         from concurrent.futures import ThreadPoolExecutor
         _CANDIDATE_POOL.append(ThreadPoolExecutor(1, thread_name_prefix='candidates'))
     return _CANDIDATE_POOL[0]
+
+
+def prepare_candidates():
+    """Read what the first list needs, before a Correction page is opened (#373): for a quiet moment after the
+    start. It returns at once; the reading is on the candidates' own worker, with rests. Nothing depends on it:
+    a page that is shown asks for the same."""
+    if candidates_enabled():
+        _candidate_pool().submit(CorrectionPanel._warm_work, default_candidate_engine())
 
 
 # A FLAC bigger than this is decoded on a worker thread (#247). About 20 s of speech: a shorter one
@@ -2716,9 +2726,11 @@ class CorrectionPanel(QWidget):
 
     @staticmethod
     def _warm_work(engine):
-        """Worker thread. A failure is met again, and said, when a list is asked for."""
+        """Worker thread. A failure is met again, and said, when a list is asked for. It rests much, or the
+        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it."""
         try:
-            engine.warm()
+            with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
+                engine.warm()
         except Exception as error:
             print(f'correction popup: the candidates are not ready: {error}')
 
@@ -2744,17 +2756,22 @@ class CorrectionPanel(QWidget):
             self._open_candidates([], tr(CANDIDATES_LOADING))
         if position is not None:
             start = end = position
+        _LISTS_WAITED_FOR.append(self._candidate_token)
         _candidate_pool().submit(CorrectionPanel._candidate_work, self.candidates, text,
                                  text_index(text, start), text_index(text, end),
                                  self._candidate_token, self._candidate_relay)
 
     @staticmethod
     def _candidate_work(engine, text, start, end, token, relay):
-        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3)."""
+        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3). After a save it reads the user's
+        corrections and words again, with rests."""
         try:
-            found, error = engine.suggest(text, start, end), ''
+            with beside_a_window():
+                found, error = engine.suggest(text, start, end), ''
         except Exception as e:      # no dictionary (offline first run), a broken model
             found, error = [], str(e) or type(e).__name__
+        if _LISTS_WAITED_FOR:
+            _LISTS_WAITED_FOR.pop()
         relay.deliver((token, found, error, engine.source))
 
     def _candidates_ready(self, answer):

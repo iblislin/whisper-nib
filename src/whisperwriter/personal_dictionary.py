@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from whisperwriter import text_words
 from whisperwriter.learned_corrections import (
     DAY_S, HALF_LIFE_DAYS, MAX_NEW, LearnedFile, changed_spans, pairs_of, read_rows, timestamp)
+from whisperwriter.lock_rests import with_rests
 from whisperwriter.terms import Term, TermSource
 from whisperwriter.word_cutting import is_han
 
@@ -153,7 +154,7 @@ def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_wor
     spelled = defaultdict(Counter)      # key -> Counter of spellings in the texts
     chosen = defaultdict(Counter)       # key -> Counter of spellings the user corrected to
     spans = defaultdict(list)           # (words, whole) of a corrected Han span -> their times
-    for when, draft, text in texts:
+    for when, draft, text in with_rests(texts, every=1):
         seen = set()
         for token in latin_terms(text):
             key = token.casefold()
@@ -172,7 +173,7 @@ def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_wor
     # Words that are not one Latin token are looked for in the texts themselves
     folded = None
     corrected = {word for words, whole in spans for word in (*words, whole) if word}
-    for key in {*settings, *fixed, *hands, *corrected} - used.keys():
+    for key in with_rests({*settings, *fixed, *hands, *corrected} - used.keys(), every=1):
         if LATIN_TERM.fullmatch(key) and is_term(key):
             continue                    # it would have been found as a token
         if folded is None:
@@ -190,7 +191,7 @@ def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_wor
 
     frequent = {}                       # Chinese words: like `used`, only those with enough of them
     if cutter is not None and factor is not None:
-        cuts = [cutter.cut(t.text) for t in texts]
+        cuts = [cutter.cut(t.text) for t in with_rests(texts, every=1)]
         found = defaultdict(list)
         for (when, _, _), cut in zip(texts, cuts):
             for word in cut.words + cut.rows:
@@ -207,7 +208,7 @@ def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_wor
         return sum(0.5 ** (max(0.0, now - t) / DAY_S / HALF_LIFE_DAYS) for t in times)
 
     named, computed = [], []
-    for key in {*settings, *fixed, *used, *hands, *frequent}:
+    for key in with_rests({*settings, *fixed, *used, *hands, *frequent}):
         times, fixes, hand = used.get(key, frequent.get(key, ())), fixed.get(key, ()), hands.get(key)
         added = hand is not None and hand.state == ADDED
         blocked = hand is not None and hand.state == BLOCKED

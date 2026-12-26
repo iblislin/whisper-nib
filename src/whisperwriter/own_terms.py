@@ -14,6 +14,7 @@ import re
 from collections import defaultdict, namedtuple
 
 from whisperwriter.lexicon import INITIALS, Reading, split_syllable, split_tone, word_key
+from whisperwriter.lock_rests import with_rests
 from whisperwriter.word_cutting import is_han
 
 MOST_CHARACTERS = 12        # a longer term is not looked for; a selection is no longer either
@@ -41,7 +42,7 @@ class OwnTerms:
         self.terms = terms
         self._weights = {}
         self._index = defaultdict(list)
-        for term in terms:
+        for term in with_rests(terms):
             self._weights[term.text.casefold()] = term.weight
             readings = [r for r in map(typed_reading, term.readings) if r is not None]
             if 2 <= len(term.text) <= MOST_CHARACTERS and all(map(is_han, term.text)):
