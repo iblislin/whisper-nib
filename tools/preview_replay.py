@@ -106,7 +106,8 @@ class Replay:
     the box typed, as (index, character)."""
 
     def __init__(self, timeline, typing_ms=None, frame_ms=50, tail_ms=3000, on_frame=None,
-                 less_motion=False):
+                 less_motion=False, make=make_indicator):
+        """`make(typing_ms, clock)` builds the label (tools/readme_demo.py has one of its own size)."""
         from whisperwriter import streaming_partials
         from whisperwriter.ui.tokens import TYPING_CHAR_MS
         QApplication.instance() or QApplication([])
@@ -115,7 +116,7 @@ class Replay:
         self.tail_ms = tail_ms
         self.on_frame = on_frame
         self.clock = VirtualClock()
-        self.badge = make_indicator(TYPING_CHAR_MS if typing_ms is None else typing_ms, self.clock)
+        self.badge = make(TYPING_CHAR_MS if typing_ms is None else typing_ms, self.clock)
         self.box = self.badge.transcript_box()
         self.box._clock = self.clock.seconds
         if hasattr(self.box, '_reduced_motion'):
@@ -194,19 +195,25 @@ class Replay:
             weights = [float(s) for s in settled]
         return Frame(self.clock.ms, box.isVisible(), text, settled, weights)
 
-    def run(self):
-        events = sorted(self.timeline['events'], key=lambda e: e['t'])
+    def start(self):
+        """Begin the take: the label shows, and every event of the timeline waits for its time."""
+        self.waiting = sorted(self.timeline['events'], key=lambda e: e['t'])
         self.badge.updateStatus('recording')
+
+    def catch_up(self):
+        """Do what is due at the clock's time: the events, then the timers. Returns the Frame."""
+        while self.waiting and self.waiting[0]['t'] * 1000 <= self.clock.ms:
+            self._apply(self.waiting.pop(0))
+        for timer in self.timers:
+            while timer.fire_if_due():      # a step shorter than a tick fires more than once
+                pass
+        return self._record()
+
+    def run(self):
+        self.start()
         end_ms = int(round(self.timeline['seconds'] * 1000)) + self.tail_ms
-        i = 0
         while self.clock.ms <= end_ms:
-            while i < len(events) and events[i]['t'] * 1000 <= self.clock.ms:
-                self._apply(events[i])
-                i += 1
-            for timer in self.timers:
-                while timer.fire_if_due():      # a step shorter than a tick fires more than once
-                    pass
-            state = self._record()
+            state = self.catch_up()
             if self.clock.ms % self.frame_ms == 0:
                 frame = state
                 self.frames.append(frame)

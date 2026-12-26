@@ -125,7 +125,8 @@ class ReadmesAndTool(unittest.TestCase):
             for name in referenced_images(readme):
                 path = os.path.join(IMAGES, name)
                 self.assertTrue(os.path.isfile(path), f'{readme} shows {name}')
-                png_size(path)
+                if not name.endswith('-preview-demo.webp'):     # (tests/test_readme_demo.py, #408)
+                    png_size(path)
 
     def test_the_two_readmes_show_the_same_pictures_in_their_languages(self):
         def stems(readme, tag):

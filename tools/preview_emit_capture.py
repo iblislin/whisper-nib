@@ -25,6 +25,10 @@ The model runs on the GPU when one has `--gpu-gb` free, else on the CPU in fp32 
 enough: the sequence's SHAPE is what the fixtures are for, not the last token).
 
     python tools/preview_emit_capture.py --mode take clip.wav --out take.json [--label NAME]
+
+With `--server BIN --model GGML --adapter GGUF [--vad GGML]` it is one take through the program's own way
+instead (#408): whisper-server, the worker, the post-processing, in real time, so each event has its real
+delay. That is how the timelines of the README's moving picture were made (tools/readme_demo.py).
 """
 import argparse
 import json
@@ -33,7 +37,8 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import audio_clip, whisper_stream  # noqa: E402
 
@@ -155,8 +160,84 @@ def capture(engine, audio, mode, latency, cut_after):
     return events
 
 
+LEVELS_PER_SECOND = 30
+
+
+def levels_of(audio):
+    """The loudest sample of each 1/30 s of `audio`, 0..1: what moves the label's waveform."""
+    step = whisper_stream.SAMPLE_RATE / LEVELS_PER_SECOND
+    blocks = [audio[round(i * step):round((i + 1) * step)] for i in range(int(len(audio) / step))]
+    return [round(float(np.abs(b.astype(np.int32)).max()) / 32768, 4) for b in blocks]
+
+
+def capture_app(args, audio):
+    """The take as the program makes it, in real time: the frames go to `whisper-server` through the
+    app's own worker (whisper_stream_wcpp) and post-processing (preview_text), and at the end the whole
+    take is transcribed. The settings are those of config.zh-TW.yaml, none of this computer's; every
+    event has the time at which it really came. Returns (events, the server's times)."""
+    import time
+    import yaml
+    from whisperwriter import transcription, whisper_stream_wcpp, whispercpp_backend
+    from whisperwriter.preview_text import PreviewText
+    from whisperwriter.utils import ConfigManager
+    ConfigManager._instance = manager = ConfigManager()
+    manager.schema = manager.load_config_schema()
+    manager.config = manager.load_default_config()
+    model_options = manager.config['model_options']
+    with open(os.path.join(REPO, 'config.zh-TW.yaml'), encoding='utf-8') as f:
+        shipped = yaml.safe_load(f)
+    for section in ('common', 'local'):
+        model_options[section].update(shipped['model_options'][section])
+    manager.config['post_processing'].update(shipped['post_processing'])
+    model_options['whispercpp'].update(server_path=args.server, model_path=args.model,
+                                       vad_model_path=args.vad)
+    if args.language:
+        model_options['common']['language'] = args.language
+        manager.config['post_processing']['opencc_config'] = 'off'
+    options = whispercpp_backend.parse_options(model_options)
+    backend = whispercpp_backend.WhisperCppBackend(dict(
+        options, stream_adapter=args.adapter, selected_model=options['model_path'],
+        stream_fallback=None, stream_language=options['language']), log_dir=False)
+    try:
+        if backend.preview is None or not backend.preview.ready:
+            raise SystemExit(f'no live preview: {backend.preview}')
+
+        def take():
+            events, shown = [], PreviewText(lambda: ConfigManager.get_config_section('post_processing'))
+            start = time.monotonic()
+
+            def note(kind, **more):
+                events.append({'t': round(time.monotonic() - start, 3), 'kind': kind, **more})
+
+            def emit(committed, provisional):
+                texts = shown.update(committed, provisional)
+                if texts is not None:
+                    note('preview', final=texts[0], provisional=texts[1])
+
+            worker = whisper_stream_wcpp.ServerPreviewWorker(backend, emit)
+            for i in range(0, len(audio) - FRAME + 1, FRAME):
+                wait = start + (i + FRAME) / whisper_stream.SAMPLE_RATE - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                worker.feed(audio[i:i + FRAME])
+            note('status', status='transcribing')
+            worker.close()
+            text = transcription.post_process_transcription(
+                backend.transcribe(transcription.levelled(audio), whisper_stream.SAMPLE_RATE))
+            note('status', status='idle')
+            note('result', text=' '.join(text.split()))
+            return events, {'step_s': [round(s, 3) for s in worker.step_seconds],
+                            'final_s': round(events[-1]['t'] - events[-3]['t'], 3),
+                            'device': backend.device_name}
+
+        take()      # the first take after a start is slower: the card compiles its shaders
+        return take()
+    finally:
+        backend.close()
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('wav')
     parser.add_argument('--mode', choices=('take', 'continuous'), default='take')
     parser.add_argument('--out', required=True)
@@ -164,9 +245,23 @@ def main():
     parser.add_argument('--latency', type=float, default=0.8,
                         help='seconds from a segment cut to its text (continuous mode)')
     parser.add_argument('--device', choices=('cpu', 'cuda'), default='cpu')
+    parser.add_argument('--server', help='a whisper-server of our fork: capture one take in real time, as the '
+                                         'program makes it, with --model, --adapter and --vad')
+    parser.add_argument('--model')
+    parser.add_argument('--adapter')
+    parser.add_argument('--vad')
+    parser.add_argument('--language', help='with --server: instead of the default (zh); no OpenCC then')
     args = parser.parse_args()
-    engine = load_engine(args.device)
     audio = audio_clip.read_model(args.wav)
+    if args.server:
+        events, times = capture_app(args, audio)
+        with open(args.out, 'w', encoding='utf-8') as f:
+            json.dump({'label': args.label or os.path.basename(args.wav), 'mode': 'take',
+                       'seconds': round(len(audio) / whisper_stream.SAMPLE_RATE, 3), 'times': times,
+                       'levels': levels_of(audio), 'events': events}, f, ensure_ascii=False, indent=1)
+        print(f'{args.out}: {len(events)} events, {times}', file=sys.stderr)
+        return
+    engine = load_engine(args.device)
     cut_after = float(engine.rule.get('cut_after', whisper_stream.CUT_AFTER))
     events = capture(engine, audio, args.mode, args.latency, cut_after)
     with open(args.out, 'w', encoding='utf-8') as f:
