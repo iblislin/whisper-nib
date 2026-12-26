@@ -101,16 +101,17 @@ end their access. The windows that remain, from the moment of removal:
 | What they still hold | For how long | How to close it sooner |
 |---|---|---|
 | a signed-in browser session | up to `SESSION_HOURS` (8 h by default); it can issue and revoke keys but has no other power | none needed beyond waiting; sessions are stateless cookies. `revoke --owner` (next row) ends them at once |
-| web keys they already issued | up to `MAX_KEY_DAYS` (90 days by default; the form refuses an empty or longer expiry unless the operator sets `0`) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
+| web keys they already issued | up to the limit (`MAX_KEY_DAYS`, else what an administrator set on `/admin`, else 365 days) and the rest of the last day; a key without an end, which exists only where `MAX_KEY_DAYS=0` or an administrator allows it, until it is revoked (#342) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
 | app keys they already obtained by signing in from the app (#48) | up to `APP_KEY_DAYS` (180 days by default); an explicit, smaller `MAX_KEY_DAYS` wins, and `MAX_KEY_DAYS=0` does not lift it | the same `revoke --owner` command |
 | a new key | none: signing in again re-evaluates the gate, and they are refused | n/a |
 
-So the worst case for an ordinary removal is 90 days of web-key use (180 days of app-key use,
-by default) plus 8 hours of session, unless the
+So the worst case for an ordinary removal is a year of web-key use (180 days of app-key use,
+by default) plus 8 hours of session, and no bound at all where keys without an end are allowed, unless the
 operator runs the `revoke --owner` command, which makes it about 30 seconds for keys and ends the
 sessions and unredeemed app sign-in codes at once. Choosing a shorter `MAX_KEY_DAYS` (which also caps app
 keys) or `APP_KEY_DAYS` trades that window against how often people have to re-issue or sign in
-again; the app reminds the person 7 days before an app key ends.
+again; the app reminds the person 7 days before an app key ends. Whoever allows long keys or keys
+without an end should switch the re-check on.
 
 ## Open questions
 

@@ -8,6 +8,7 @@ What happens to dictations too is said in the same words, those of error_log. Th
 shown as the reason: `detail` gives it to the page, which has it as a tooltip, for a bug report.
 """
 import sys
+from typing import NamedTuple
 
 from whisperwriter import error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -73,6 +74,67 @@ SENTENCES = {
         'transcripts', 'The sound did not come from the program that you chose, so the recording was '
         'stopped at once and nothing was kept.'),
 }
+
+
+# Why a recording with sound in it ended although nobody stopped it (live_session.STOP_*): what happened,
+# and what the user can do when there is something.
+_CAPTURE_ENDED = (
+    QT_TRANSLATE_NOOP('transcripts', 'The sound of the program no longer arrives, so the recording has stopped'),
+    QT_TRANSLATE_NOOP('transcripts', 'To go on, start a new recording.'))
+ENDED = {
+    'target_exited': (
+        QT_TRANSLATE_NOOP('transcripts', 'The recorded program was closed, so the recording has stopped'), None),
+    'limit': (
+        QT_TRANSLATE_NOOP('transcripts', 'The longest time is over, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'You can set a longer time in the settings, under Misc.')),
+    'disk_full': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk is nearly full, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'Free some space before you record again.')),
+    'file_full': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk takes no larger file, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'To go on, start a new recording.')),
+    'io': (
+        QT_TRANSLATE_NOOP('transcripts', 'The disk could not be written, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'Check that the disk is connected and has room.')),
+    'capture_failed': _CAPTURE_ENDED,
+    'format': _CAPTURE_ENDED,
+    'violation': (
+        QT_TRANSLATE_NOOP(
+            'transcripts', 'Sound came from a program that you did not choose, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'That sound was not kept.')),
+}
+KEPT = QT_TRANSLATE_NOOP('transcripts', 'What was recorded is kept and made into a transcript.')
+KEPT_WAITS = QT_TRANSLATE_NOOP(
+    'transcripts', 'What was recorded is kept. For its transcript, press Resume at the end of its row in the list.')
+NOTHING_RECORDED = QT_TRANSLATE_NOOP('transcripts', 'No sound was recorded')
+
+
+class Ended(NamedTuple):
+    header: str
+    text: str
+    wrong: bool         # something went wrong, so it is said in orange
+
+
+def ended_words(reason, status):
+    """The Ended of a recording that has ended for `reason`; `status` is that of its transcript now.
+    None for an end that the user asked for."""
+    if reason not in ENDED:
+        return None
+    if status == 'failed':          # it had no sound
+        return Ended(translate(CONTEXT, NOTHING_RECORDED), failure_text(reason), True)
+    header, advice = ENDED[reason]
+    kept = translate(CONTEXT, KEPT_WAITS if status == 'interrupted' else KEPT)
+    return Ended(translate(CONTEXT, header),
+                 '\n'.join([kept] + ([translate(CONTEXT, advice)] if advice else [])),
+                 reason not in ('target_exited', 'limit'))
+
+
+def recording_end(store, tid, reason):
+    """ended_words for the transcript `tid` of the store; None also when it was deleted meanwhile."""
+    try:
+        return ended_words(reason, store.head(tid).status)
+    except (KeyError, OSError, ValueError):
+        return None
 
 
 def no_ffmpeg_text():

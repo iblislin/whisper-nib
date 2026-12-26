@@ -399,11 +399,6 @@ Measured with PySide6 6.12.1 on Linux: `QLocalSocket` connects and round-trips `
 with no application object at all, but the object is kept, because the Windows named-pipe
 socket has not been measured without one.
 
-On Windows, `main.py` imports `ctranslate2` before Qt so that the system's MSVC runtime is
-loaded first. The claim now runs before that import, so `claim()` loads it itself
-(`_load_msvc_runtime_before_qt`) before its first Qt import, but only on the path that waits;
-the MSI excludes `ctranslate2`, so there the import fails at once.
-
 `systemd/whisperwriter.service` has `Restart=on-failure`. If the unit starts while another
 copy hangs, exit status 3 would restart it every 5 s, with a new dialog each time. So the unit
 gets `RestartPreventExitStatus=3`. A `WOKE` launch exits 0, which `on-failure` never restarts.
@@ -896,8 +891,8 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   - the entry point claims before `prepare`, gives headless modes no guard, and a WOKE
     launch runs nothing else;
   - #57: `src/whisperwriter/main.py` run as `__main__` against a fake primary exits 0 without having
-    loaded `transcription`, `ui.app_window`, `PySide6.QtWidgets`, `ctranslate2`,
-    `faster_whisper` or `semantic_qt`; a launch that waits and then becomes the primary
+    loaded `transcription`, `ui.app_window`, `PySide6.QtWidgets`
+    or `semantic_qt`; a launch that waits and then becomes the primary
     leaves no `QCoreApplication` behind, so a `QApplication` can be created.
 
 The rc.8 spec test and spec text that pinned "no single-instance guard" are replaced by ones

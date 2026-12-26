@@ -3,8 +3,7 @@
 """
 Tests for transcription.transcribe_timed and post_process_content (issue #14, plan Task 6).
 
-The engines are stand-ins (a fake faster-whisper model, a fake whisper.cpp backend object), so
-no model, server or audio file is needed. Whatever it saves is checked against a temporary
+The engine is a stand-in (a fake whisper.cpp backend object), so no model, server or audio file is needed. Whatever it saves is checked against a temporary
 recordings directory: a timed transcription must leave it empty.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcribe_timed
@@ -17,7 +16,6 @@ import os
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -34,20 +32,6 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
 
 AUDIO = np.zeros(16000 * 2, dtype=np.int16)
-
-
-class FakeFasterWhisper:
-    """Records the keyword arguments of transcribe(); returns the given timed segments."""
-
-    def __init__(self, segments=None):
-        self.calls = []
-        self.segments = segments if segments is not None else [
-            SimpleNamespace(start=0.0, end=1.25, text=' 你好'),
-            SimpleNamespace(start=1.25, end=2.0, text=' World')]
-
-    def transcribe(self, **kwargs):
-        self.calls.append(kwargs)
-        return iter(self.segments), SimpleNamespace(language='zh')
 
 
 class FakeBackend:
@@ -73,6 +57,8 @@ class FakeBackend:
 
 
 class Env(unittest.TestCase):
+    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' Docker')
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -85,9 +71,10 @@ class Env(unittest.TestCase):
         self.cm = cm
         self.mo = cm.config['model_options']
         self.mo['use_api'] = False
-        self.mo['common'].update(language='zh', initial_prompt='', hotwords=[], temperature=0.0)
-        self.mo['local'].update(backend='ctranslate2', model_path='/models/x',
-                                without_timestamps=True)
+        self.mo['common'].update(language='zh', initial_prompt='', hotwords='Kafka', temperature=0.0)
+        self.model_path = os.path.join(self.tmp, 'ggml-tiny.bin')
+        write_ggml(self.model_path, self.TOKENS)
+        self.mo['whispercpp'].update(server_path='/opt/whisper-server', model_path=self.model_path)
         self.recordings = os.path.join(self.tmp, 'recordings')
         os.makedirs(self.recordings)
         for patcher in (mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': self.recordings}),
@@ -102,6 +89,11 @@ class Env(unittest.TestCase):
 
     def recorded(self):
         return sorted(os.listdir(self.recordings))
+
+    def backend(self, segments=None, prompt_source='local'):
+        opts = transcription.whispercpp_options()
+        return FakeBackend(opts, segments if segments is not None else
+                           [(0.0, 2.0, ' 第一句。'), (2.0, 3.5, ' ')], prompt_source)
 
 
 class PostProcessContent(Env):
@@ -123,46 +115,10 @@ class PostProcessContent(Env):
         self.assertEqual(transcription.post_process_transcription(' Done. '), 'Done ')
 
 
-class TimedFasterWhisper(Env):
-    def test_transcribe_timed_faster_whisper_forces_timestamps(self):
-        for configured in (True, False):
-            self.mo['local']['without_timestamps'] = configured
-            model = FakeFasterWhisper()
-            result = transcription.transcribe_timed(AUDIO, model)
-            self.assertIs(model.calls[-1]['without_timestamps'], False,
-                          f'config without_timestamps={configured}')
-        self.assertEqual(result, [transcription.TimedText(0.0, 1.25, '你好'),
-                                  transcription.TimedText(1.25, 2.0, 'World')])
-        self.assertEqual(model.calls[-1]['audio'].dtype, np.float32)
-        self.assertEqual(len(model.calls[-1]['audio']), len(AUDIO))
-
-    def test_dictation_still_honours_without_timestamps(self):
-        self.mo['local']['without_timestamps'] = True
-        model = FakeFasterWhisper()
-        transcription.transcribe_local(AUDIO, model)
-        self.assertIs(model.calls[-1]['without_timestamps'], True)
-
-    def test_text_is_post_processed_and_empty_texts_dropped(self):
-        self.post(replacements='', remove_trailing_period=True, add_trailing_space=True,
-                  remove_capitalization=True)
-        model = FakeFasterWhisper([
-            SimpleNamespace(start=0.0, end=1.0, text=' Hello.'),
-            SimpleNamespace(start=1.0, end=2.0, text='  � '),
-            SimpleNamespace(start=2.0, end=3.0, text=' ')])
-        self.assertEqual(transcription.transcribe_timed(AUDIO, model),
-                         [transcription.TimedText(0.0, 1.0, 'Hello.')])
-
-    def test_context_is_the_prompt_of_the_request(self):
-        self.mo['common']['initial_prompt'] = '以下是繁體中文。'
-        model = FakeFasterWhisper()
-        transcription.transcribe_timed(AUDIO, model, context='前一句')
-        self.assertEqual(model.calls[-1]['initial_prompt'], '以下是繁體中文。 前一句')
-
-
 class NothingIsWritten(Env):
     def test_transcribe_timed_writes_no_recording(self):
         self.assertEqual(ConfigManager.get_config_value('misc', 'save_recordings'), -1)
-        transcription.transcribe_timed(AUDIO, FakeFasterWhisper())
+        transcription.transcribe_timed(AUDIO, self.backend())
         self.assertEqual(self.recorded(), [], 'no WAV, no index.tsv, no decode log, no stats')
 
     def test_transcribe_timed_never_calls_the_dictation_entry_point(self):
@@ -170,28 +126,27 @@ class NothingIsWritten(Env):
                 mock.patch.object(transcription, 'save_recording') as save, \
                 mock.patch.object(transcription, 'log_recording') as log, \
                 mock.patch.object(transcription, 'log_decode') as decode:
-            transcription.transcribe_timed(AUDIO, FakeFasterWhisper())
+            transcription.transcribe_timed(AUDIO, self.backend())
         for fake in (dictate, save, log, decode):
             fake.assert_not_called()
 
     def test_the_decode_note_is_cleared(self):
         decode_log.take_note()
-        transcription.transcribe_timed(AUDIO, FakeFasterWhisper())
+        transcription.transcribe_timed(AUDIO, self.backend())
         self.assertIsNone(decode_log.take_note(), 'a note left behind would label the next dictation')
 
     def test_the_decode_note_is_cleared_when_the_engine_fails(self):
-        class Broken(FakeFasterWhisper):
-            def transcribe(self, **kwargs):
-                raise OSError('engine gone')
+        backend = self.backend()
+        backend.transcribe_segments = mock.Mock(side_effect=OSError('engine gone'))
         with self.assertRaises(OSError):
-            transcription.transcribe_timed(AUDIO, Broken())
+            transcription.transcribe_timed(AUDIO, backend)
         self.assertIsNone(decode_log.take_note())
 
 
 class Refusals(Env):
     def test_transcribe_timed_refuses_api_mode(self):
         self.mo['use_api'] = True
-        model = FakeFasterWhisper()
+        model = self.backend()
         with self.assertRaisesRegex(RuntimeError, 'transcripts need the local engine'):
             transcription.transcribe_timed(AUDIO, model)
         self.assertEqual(model.calls, [])
@@ -204,20 +159,12 @@ class Refusals(Env):
 
 
 class TimedWhisperCpp(Env):
-    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' Docker')
-
-    def setUp(self):
-        super().setUp()
-        self.mo['local']['backend'] = 'whispercpp'
-        self.model_path = os.path.join(self.tmp, 'ggml-tiny.bin')
-        write_ggml(self.model_path, self.TOKENS)
-        self.mo['whispercpp'].update(server_path='/opt/whisper-server', model_path=self.model_path)
-        self.mo['common'].update(hotwords='Kafka')
-
-    def backend(self, segments=None, prompt_source='local'):
-        opts = transcription.whispercpp_options()
-        return FakeBackend(opts, segments if segments is not None else
-                           [(0.0, 2.0, ' 第一句。'), (2.0, 3.5, ' ')], prompt_source)
+    def test_text_is_post_processed_and_empty_texts_dropped(self):
+        self.post(replacements='', remove_trailing_period=True, add_trailing_space=True,
+                  remove_capitalization=True)
+        backend = self.backend([(0.0, 1.0, ' Hello.'), (1.0, 2.0, '  \ufffd '), (2.0, 3.0, ' ')])
+        self.assertEqual(transcription.transcribe_timed(AUDIO, backend),
+                         [transcription.TimedText(0.0, 1.0, 'Hello.')])
 
     def test_segments_come_from_the_backend_post_processed_and_empty_ones_dropped(self):
         backend = self.backend()

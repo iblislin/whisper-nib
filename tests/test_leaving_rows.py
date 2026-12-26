@@ -115,14 +115,14 @@ class TheListIsReadyAtOnce(Leaving):
         cover = self.gone(panel, 100, 95)
         self.assertEqual(self.clock.now_ms, 0)      # not one frame so far
         self.assertEqual(self.keys(panel), [i for i in range(COUNT - 1, -1, -1) if i != 100])
-        self.assertEqual((self.number(panel), self.top(panel)), (99, 95))
-        self.assertEqual(panel.edit.toPlainText(), '句子99')
+        self.assertEqual((self.number(panel), self.top(panel)), (101, 95))
+        self.assertEqual(panel.edit.toPlainText(), '句子101')
         with open(os.path.join(self.tmp, 'index.tsv'), encoding='utf-8') as index:
             self.assertNotIn(wav_name(100), index.read())
         self.clock.run()
         self.assertFalse(cover.is_running())
         self.assertTrue(cover.isHidden())
-        self.assertEqual((self.number(panel), self.top(panel)), (99, 95))
+        self.assertEqual((self.number(panel), self.top(panel)), (101, 95))
 
     def test_it_takes_about_200_ms(self):
         panel = self.shown()
@@ -165,8 +165,8 @@ class WhatIsSeen(Leaving):
         cover = self.gone(panel, 100, 95)
         shown = self.picture(panel)
         row = 99 - 95
-        # (the row below has the selection already)
-        self.assert_same(shown, before, [*range(0, (row + 1) * px), *range((row + 2) * px, 10 * px)])
+        # (the row above has the selection already, #392)
+        self.assert_same(shown, before, [*range(0, (row - 1) * px), *range(row * px, 10 * px)])
         cover.animation.setCurrentTime(tokens.ROW_LEAVE_MS - 1)
         last = self.picture(panel)
         self.assertTrue(cover.is_running())
@@ -186,12 +186,29 @@ class WhatIsSeen(Leaving):
         blue, faint = before.pixelColor(500, middle), moving.pixelColor(500, middle)
         self.assertLess(blue.red(), faint.red())
         self.assertLess(faint.red(), 255)
-        self.assert_same(moving, before, [*range(0, at), *range(at + 2 * px, 10 * px)])
+        self.assert_same(moving, before, [*range(0, at - px), *range(at + px, 10 * px)])
         cover.animation.setCurrentTime(140)
         closing = self.picture(panel)
-        self.assert_same(closing, before, range(0, at))
-        next_row = next(y for y in range(at, 10 * px) if closing.pixelColor(500, y).name() != '#ffffff')
-        self.assertTrue(at < next_row < at + px, next_row)
+        self.assert_same(closing, before, range(0, at - px))
+        below = before.copy(CORNER, at + px, 300, px)
+        come_up = [by for by in range(px + 1) if closing.copy(CORNER, at + px - by, 300, px) == below]
+        self.assertEqual(len(come_up), 1, 'the row below is somewhere')
+        self.assertTrue(0 < come_up[0] < px, come_up)
+
+    def test_who_deletes_upwards_sees_each_row_go(self):
+        # #392: at the upper edge the list moves to show the next one; the rows above come down then
+        panel = self.shown()
+        self.stand(panel, 100, 95)
+        for i in range(100, 90 + 20):
+            self.assertEqual(self.number(panel), i)
+            self.delete(panel)
+            self.assertTrue(panel.leaving_rows.is_running(), i)
+            cover = panel.leaving_rows
+            cover.animation.setCurrentTime(tokens.ROW_LEAVE_MS - 1)
+            last = self.picture(panel)
+            cover.finish()
+            self.assert_same(last, self.picture(panel))
+        self.assertLess(self.top(panel), 95, 'control: it had to move')
 
     def test_at_the_end_of_the_list_the_rows_above_come_down(self):
         panel = self.shown()
@@ -280,7 +297,7 @@ class OneBlock(Leaving):
         panel.set_unlabelled_only(True)
         self.gone(panel, 101, 95)
         self.assertEqual(self.rows_gone(panel), 4)
-        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(self.number(panel), 103)
 
     def shown_again(self):
         panel = self.panel(COUNT)
@@ -348,21 +365,21 @@ class AnInputEndsIt(Leaving):
         panel = self.shown_panel
         QTest.keyClick(panel.list, Qt.Key_Down)
         self.ended()
-        self.assertEqual(self.number(panel), 98)
+        self.assertEqual(self.number(panel), 99)
 
     def test_a_character_in_the_box(self):
         panel = self.shown_panel
         QTest.keyClick(panel.edit, 'x')
         self.ended()
-        self.assertEqual(panel.edit.toPlainText(), '句子99x')
+        self.assertEqual(panel.edit.toPlainText(), '句子101x')
 
     def test_a_click_in_the_list_does_nothing_else(self):
         # the picture still shows entry 97 where the list has 96 already
         panel = self.shown_panel
         self.click(panel, 7)
         self.ended()
-        self.assertEqual(self.number(panel), 99)
-        self.assertEqual(panel.edit.toPlainText(), '句子99')
+        self.assertEqual(self.number(panel), 101)
+        self.assertEqual(panel.edit.toPlainText(), '句子101')
         self.click(panel, 7)                # control: the next click is one like any other
         self.assertEqual(self.number(panel), self.number(panel, 95 + 7))
 
@@ -373,7 +390,7 @@ class AnInputEndsIt(Leaving):
         panel.submitted.connect(lambda *_: sent.append(1))
         self.click(panel, 7)
         self.click(panel, 7, QEvent.MouseButtonDblClick)
-        self.assertEqual((self.number(panel), double, sent), (99, [], []))
+        self.assertEqual((self.number(panel), double, sent), (101, [], []))
         self.click(panel, 7)
         self.click(panel, 7, QEvent.MouseButtonDblClick)
         self.assertEqual(double, [95 + 7])      # control
@@ -383,7 +400,7 @@ class AnInputEndsIt(Leaving):
         self.mouse(panel, 7, QEvent.MouseButtonPress)
         self.mouse(panel, 5, QEvent.MouseMove)
         self.mouse(panel, 5, QEvent.MouseButtonRelease)
-        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(self.number(panel), 101)
 
     def test_a_right_click_opens_no_menu(self):
         panel = self.shown_panel
@@ -445,7 +462,7 @@ class AnInputEndsIt(Leaving):
         self.append(COUNT, '新的')
         panel.state.reload()
         self.ended()
-        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(self.number(panel), 101)
 
     def test_a_label_of_another_entry(self):
         panel = self.shown_panel
@@ -457,8 +474,8 @@ class AnInputEndsIt(Leaving):
         self.assertTrue(panel.delete_record(panel._shown_wav))
         self.assertTrue(self.cover.is_running())        # its own row, from the start
         self.assertEqual(self.cover.animation.currentTime(), 0)
-        self.assertEqual(self.number(panel), 98)
-        self.assertFalse({99, 100} & set(self.keys(panel)))
+        self.assertEqual(self.number(panel), 102)
+        self.assertFalse({100, 101} & set(self.keys(panel)))
         self.clock.run()
         self.ended()
 
@@ -506,13 +523,13 @@ class AfterTheQuestion(Scrolled):
         self.assertEqual(seen, ['out'])
         Leaving.click(panel, 7)
         self.assertFalse(panel.leaving_rows.is_running())
-        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(self.number(panel), 101)
         # as the mouse does it: whatever lies over the list may take the click, but it selects nothing
         panel = self.answered(seen)
         spot = panel.list.viewport().mapTo(panel, Leaving.spot(panel, 7))
         self.assertTrue(panel.leaving_rows.is_running())
         QTest.mouseClick(panel.windowHandle(), Qt.LeftButton, Qt.NoModifier, spot)
-        self.assertEqual(self.number(panel), 99)
+        self.assertEqual(self.number(panel), 101)
 
     def test_the_row_stands_until_the_box_has_faded_out(self):
         seen = []
@@ -521,7 +538,7 @@ class AfterTheQuestion(Scrolled):
                                lambda rows: (seen.append('moves'), go(rows))):
             panel = self.answered(seen)
             self.assertEqual(seen, ['out'])
-            self.assertEqual(self.number(panel), 99)        # the data did not wait
+            self.assertEqual(self.number(panel), 101)       # the data did not wait
             self.assertTrue(panel.leaving_rows.is_running())
             assert_within(self, lambda: not panel.leaving_rows.is_running(), 'the row has gone')
         self.assertEqual(sorted(seen), ['hidden', 'moves', 'out'])

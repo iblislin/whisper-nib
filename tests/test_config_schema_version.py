@@ -56,6 +56,8 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'model_options.whispercpp.stream_precision': 'q8_0',   # #208
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
+                               'misc.transcript_box_width': 100,   # #254
+                               'misc.status_place': {'x': 0.5, 'y': 0.0},    # #254
                                'misc.status_style': 'bar',         # #255, and its parts
                                'misc.status_style_custom': False,
                                'misc.status_waveform': 'time',
@@ -65,6 +67,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
                                'recording_options.normalise_audio': True,   # #83
                                'misc.recording_quality': 'original',   # #247, 2026-12-23
+                               'misc.capture_max_hours': 4,             # #376, 2026-12-25
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
@@ -176,6 +179,17 @@ class NoEffectiveValueChanges(Case):
                         golden = golden[part]
                     if golden[key] == old:
                         golden[key] = new
+                # #272: faster-whisper and its settings are gone; the default VAD model is the file that
+                # the packages ship, also for a file that ran faster-whisper with a null
+                local, whispercpp = (expected['model_options'][k] for k in ('local', 'whispercpp'))
+                for key in config_upgrade.FASTER_WHISPER_KEYS:
+                    del local[key]
+                with open(source, encoding='utf-8-sig') as f:
+                    stores_vad = 'vad_model_path' in (yaml.safe_load(f)['model_options'].get('whispercpp') or {})
+                if local['backend'] == 'ctranslate2' or not stores_vad:
+                    self.assertIsNone(whispercpp['vad_model_path'])
+                    whispercpp['vad_model_path'] = 'models/ggml-silero-v6.0.0.bin'
+                local['backend'] = 'whispercpp'
                 # #310: a stored value is kept (the templates now state false); a file without
                 # the setting gets the new default
                 with open(source, encoding='utf-8-sig') as f:
@@ -434,6 +448,117 @@ class TheStoredFourGoesOnce(Case):
             self.assertEqual(cm.get_config_value(*self.KEYS), 4)
             self.assertEqual(cm.default_migrations, [])
             cm.save_config()
+
+
+class FasterWhisperGoes(Case):
+    """Step 8 to 9 (#272) on whole files, one of each kind a user may have. All are made up here."""
+
+    def saved_by_0_4(self, backend, model_path=None, **options):
+        """What 0.4 wrote: every setting of the section, for both engines."""
+        return {'schema_version': 8, 'misc': {'save_recordings': 7}, 'model_options': {
+            'use_api': False, 'common': {'language': 'zh', 'hotwords': ['Kafka']},
+            'local': {'model': 'large-v3-turbo', 'model_path': model_path, 'device': 'cuda',
+                      'compute_type': 'default', 'condition_on_previous_text': False, 'vad_filter': True,
+                      'without_timestamps': True, 'backend': backend},
+            'whispercpp': {'server_path': None, 'model_path': None, 'vad_model_path': None,
+                           'device': 'gpu', 'threads': None}, **options}}
+
+    def upgraded(self, data):
+        """The file loads without a problem, is left alone until it is saved, and is kept then."""
+        path = self.write(data)
+        before = self.read()
+        cm = self.load(path)
+        self.assertEqual(cm.problems, [])
+        self.assertEqual(self.read(), before)
+        ConfigManager.save_config()
+        self.assertEqual(self.read(self.path('config.yaml.v8.bak')), before)
+        with open(path, encoding='utf-8') as f:
+            saved = yaml.safe_load(f)
+        self.assertEqual(saved['schema_version'], 9)
+        self.assertEqual(set(saved['model_options']['local']),
+                         {'backend', 'condition_on_previous_text', 'vad_filter'})
+        self.assertEqual(saved['model_options']['local']['backend'], 'whispercpp')
+        self.assertEqual((saved['misc']['save_recordings'], saved['model_options']['common']['hotwords'],
+                          saved['model_options']['local']['condition_on_previous_text']),
+                         (7, ['Kafka'], False))
+        again = self.load(path)
+        self.assertEqual((again.config, again.problems), (cm.config, []))
+        self.assertFalse(ConfigManager.replaced_engine(), 'said by the start that upgraded it only')
+        return cm, saved['model_options']['whispercpp']
+
+    def test_ct2_with_a_round_of_ours(self):
+        cm, whispercpp = self.upgraded(self.saved_by_0_4(
+            'ctranslate2', '/home/u/.local/share/whisper-models/ct2/whisper-turbo-zhtw-r7.1'))
+        self.assertIsNone(whispercpp['model_path'])         # the newest file on the disk, or the download
+        self.assertEqual(whispercpp['vad_model_path'], 'models/ggml-silero-v6.0.0.bin')
+        self.assertIs(cm.config['model_options']['local']['vad_filter'], True)
+
+    def test_ct2_with_a_path_of_the_users_own(self):
+        folder = self.path('my-own-ct2-model')
+        os.makedirs(folder)
+        self.write('weights', os.path.join('my-own-ct2-model', 'model.bin'))
+        _cm, whispercpp = self.upgraded(self.saved_by_0_4('ctranslate2', folder))
+        self.assertIsNone(whispercpp['model_path'])
+        self.assertEqual(os.listdir(folder), ['model.bin'], 'the folder is not touched')
+
+    def test_whisper_cpp_already(self):
+        data = self.saved_by_0_4('whispercpp')
+        data['model_options']['whispercpp'].update(model_path='/m/ggml-mine.bin', device='cpu')
+        _cm, whispercpp = self.upgraded(data)
+        self.assertEqual((whispercpp['model_path'], whispercpp['device'], whispercpp['vad_model_path']),
+                         ('/m/ggml-mine.bin', 'cpu', None))
+
+    def test_which_start_was_the_one_that_replaced_the_engine(self):
+        for data, replaced in ((self.saved_by_0_4('ctranslate2'), True),
+                               (self.saved_by_0_4('whispercpp'), False),
+                               (self.saved_by_0_4('ctranslate2', use_api=True), False)):
+            self.load(self.write(data))
+            self.assertIs(bool(ConfigManager.replaced_engine()), replaced)
+
+    def test_a_profile(self):
+        profiles = self.path('profiles')
+        os.makedirs(profiles)
+        self.write({'schema_version': 8, 'model_options': {
+            'local': {'backend': 'ctranslate2', 'model_path': '/m/r3.2', 'device': 'cpu'},
+            'common': {'initial_prompt': 'P'}}}, os.path.join('profiles', 'old.yaml'))
+        before = self.read(self.path(os.path.join('profiles', 'old.yaml')))
+        with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'old'}):
+            cm = self.load(self.write({'schema_version': 9}))
+        options = cm.config['model_options']
+        self.assertEqual((options['common']['initial_prompt'], options['whispercpp']['device']), ('P', 'cpu'))
+        self.assertEqual(set(options['local']), {'backend', 'condition_on_previous_text', 'vad_filter'})
+        self.assertEqual(options['local']['backend'], 'whispercpp')
+        self.assertEqual(cm.problems, [])
+        self.assertEqual(self.read(self.path(os.path.join('profiles', 'old.yaml'))), before)
+
+    def test_a_profile_without_an_engine_moves_no_device(self):
+        """Its `device: cpu` was read by faster-whisper only, and which engine ran is in the settings
+        below it. Moved, it would take the graphics card away each time the profile is chosen."""
+        profiles = self.path('profiles')
+        os.makedirs(profiles)
+        self.write({'schema_version': 8, 'model_options': {
+            'local': {'device': 'cpu', 'vad_filter': True}}}, os.path.join('profiles', 'old.yaml'))
+        base = {'schema_version': 9, 'model_options': {'whispercpp': {'device': 'gpu'}}}
+        with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'old'}):
+            cm = self.load(self.write(base))
+        options = cm.config['model_options']
+        self.assertEqual((options['whispercpp']['device'], options['local']['vad_filter']), ('gpu', True))
+        self.assertNotIn('device', options['local'])
+        self.assertEqual(cm.problems, [])
+
+    def test_a_newer_file(self):
+        data = self.saved_by_0_4('ctranslate2')
+        data['schema_version'] = config_models.SCHEMA_VERSION + 1
+        path = self.write(data)
+        before = self.read()
+        cm = self.load(path)
+        self.assertTrue(cm.read_only)
+        with self.assertRaises(ConfigReadOnlyError):
+            ConfigManager.save_config()
+        self.assertEqual(self.read(), before)
+        self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
 
 
 class ANewerFileIsReadOnly(Case):

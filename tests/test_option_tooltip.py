@@ -7,7 +7,7 @@ tooltip, automatically.
 One bullet per offered option, '<option label>: <option help>' in the interface language, after
 the first paragraph of the description. It is built from metadata (`option_labels`,
 `option_help`, the options in view), never by the name of a setting, and it follows the options
-that follow another setting (compute type follows Device). The description no longer repeats the
+that follow another setting (the waveform follows the style of the status window). The description no longer repeats the
 options by their stored values.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_option_tooltip
@@ -36,10 +36,7 @@ from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui.widgets.tip_body import BULLET, parse_tip  # noqa: E402
 
 MODE = 'recording_options.recording_mode'
-COMPUTE = 'model_options.local.compute_type'
 QUALITY = 'misc.recording_quality'      # #247
-BACKEND = 'model_options.local.backend'     # #272: a line for the engine that goes, none for the other
-DEVICE = 'model_options.local.device'
 MODES = ['continuous', 'voice_activity_detection', 'press_to_toggle', 'hold_to_record']
 
 
@@ -68,7 +65,7 @@ class Builder(unittest.TestCase):
         self.assertEqual(sw.option_list('misc.mode', meta, ['x']), f'{BULLET}x: Does X.')
 
     def test_an_option_without_help_has_no_bullet(self):
-        # a stored value that is no offered option (compute type's bfloat16) has no help
+        # a stored value that is no offered option has no help
         meta = {'option_labels': {'a': 'Alpha'}, 'option_help': {'b': 'Does B.'}}
         self.assertEqual(sw.option_list('misc.mode', meta, ['a', 'b']), f'{BULLET}b: Does B.')
 
@@ -130,36 +127,46 @@ class RecordingMode(unittest.TestCase):
         self.assertIn(sw.option_help(MODE, setting.meta, 'hold_to_record'), items[3])
 
 
-class ComputeType(unittest.TestCase):
-    """The options follow Device, so the tooltip's list does too."""
+class OptionsThatFollowAnother(unittest.TestCase):
+    """#51: `option_when` and `option_same_as` in the real window. The one setting that has them is the
+    waveform of the status window (#255): None is offered with a round style only, and a None that is
+    stored counts as Time with the bar."""
 
-    def window(self, **overrides):
+    STYLE, WAVEFORM = 'misc.status_style', 'misc.status_waveform'
+
+    def window(self, style, waveform='time'):
         themed(self)
-        w = env_window(self, ENVIRONMENTS['linux (nothing installed)'], **overrides)
-        return w.settings[COMPUTE], w.settings[DEVICE]
+        w = env_window(self, ENVIRONMENTS['linux (nothing installed)'],
+                       **{self.STYLE: style, self.WAVEFORM: waveform, 'misc.status_style_custom': True})
+        return w.settings[self.WAVEFORM], w.settings[self.STYLE]
 
-    def labels(self, setting):
-        return [item.split(':')[0] for item in bullets(setting.field.control.toolTip())]
+    def seen(self, setting):
+        """The options in view, by the widget and by the tooltip."""
+        return (setting.shown_options(),
+                [item.split(':')[0] for item in bullets(setting.field.control.toolTip())])
 
-    def test_the_list_is_the_options_in_view(self):
-        setting, _device = self.window(**{DEVICE: 'cuda'})
-        self.assertEqual(self.labels(setting), ['Default', 'FP16', 'INT8+FP16', 'FP32'])
-
-    def test_the_cpu_lists_its_own(self):
-        setting, _device = self.window(**{DEVICE: 'cpu'})
-        self.assertEqual(self.labels(setting), ['Default', 'INT8', 'FP32'])
-
-    def test_the_list_changes_live_with_device(self):
-        setting, device = self.window(**{DEVICE: 'cuda'})
-        device.set_value('cpu')
-        self.assertEqual(self.labels(setting), ['Default', 'INT8', 'FP32'])
+    def test_the_options_and_the_tooltip_change_live(self):
+        bar = (['time', 'spectrum'], ['Time', 'Spectrum'])
+        round_one = (['none', 'time', 'spectrum'], ['None', 'Time', 'Spectrum'])
+        setting, style = self.window('bar')
+        self.assertEqual(self.seen(setting), bar)
+        style.set_value('ring')
+        self.assertEqual(self.seen(setting), round_one)
         self.assertEqual(setting.field.form.toolTip(), setting.field.control.toolTip())
-        device.set_value('auto')
-        self.assertEqual(self.labels(setting), ['Default', 'FP16', 'INT8+FP16', 'FP32'])
+        style.set_value('bar')
+        self.assertEqual(self.seen(setting), bar)
 
-    def test_a_stored_type_that_is_not_offered_gets_no_bullet(self):
-        setting, _device = self.window(**{DEVICE: 'cuda', COMPUTE: 'bfloat16'})
-        self.assertEqual(self.labels(setting), ['Default', 'FP16', 'INT8+FP16', 'FP32'])
+    def test_a_stored_value_is_shown_as_what_it_does_and_kept(self):
+        for style, shown in (('bar', 'time'), ('ring', 'none')):
+            with self.subTest(style=style):
+                setting, _style = self.window(style, 'none')
+                self.assertEqual((setting.widget.value(), setting.value()), (shown, 'none'))
+                self.assertIsNone(setting.validate())
+
+    def test_another_choice_ends_that(self):
+        setting, _style = self.window('bar', 'none')
+        setting.widget.set_value('spectrum')
+        self.assertEqual(setting.value(), 'spectrum')
 
 
 class EveryOptionHelp(unittest.TestCase):
@@ -169,7 +176,7 @@ class EveryOptionHelp(unittest.TestCase):
         with_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
         cards, waveform = 'misc.status_style', 'misc.status_waveform'       # #255
         self.assertEqual(sorted(with_help),                                                     # control
-                         sorted([MODE, COMPUTE, QUALITY, BACKEND, cards, waveform]))
+                         sorted([MODE, QUALITY, cards, waveform]))
         # the cards show every option's help all the time: a list in the tooltip would repeat it
         self.assertNotIn('• ', w.settings[cards].field.control.toolTip())
         with_help.remove(cards)
@@ -181,7 +188,7 @@ class EveryOptionHelp(unittest.TestCase):
             self.assertTrue(expected, path)
 
     def test_every_option_help_has_a_label_in_both_languages(self):
-        for path in (MODE, COMPUTE, QUALITY, 'misc.status_style', 'misc.status_waveform'):
+        for path in (MODE, QUALITY,'misc.status_style', 'misc.status_waveform'):
             meta = config_models.field_meta(tuple(path.split('.')))
             for option in meta['option_help']:
                 self.assertIn(option, meta['option_labels'], f'{path}.{option}')

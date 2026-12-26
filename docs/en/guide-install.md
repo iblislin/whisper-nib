@@ -88,7 +88,7 @@ An installation from source keeps its data in another place. The AppImage does n
 
 On NVIDIA cards the AppImage uses Vulkan. It does not need CUDA.
 
-Only the engine faster-whisper uses CUDA. It needs an [installation from source](../dev-setup.md) (in Chinese). Version 0.5.0 will remove this engine.
+If you must have CUDA, build whisper.cpp with CUDA yourself and use an [installation from source](../dev-setup.md) (in Chinese).
 
 ### X11 and Wayland
 

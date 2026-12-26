@@ -7,8 +7,10 @@
 #
 # Groups:
 #   main     shared by the Linux source install and the Windows MSI
-#   linux    the Linux source install: faster-whisper / CTranslate2 and its CUDA 12 runtime,
-#            the X11 and Wayland helpers, NVML for the 「狀態」 page's GPU rows
+#   linux    the Linux source install: the X11 and Wayland helpers, NVML for the 「狀態」 page's
+#            GPU rows
+#   tools    optional, for four of a developer's scripts: faster-whisper / CTranslate2 with its
+#            CUDA 12 runtime (the program itself has not used it since #272)
 #   windows  the Windows MSI (whisper.cpp backend): no CUDA stack ships
 #   appimage the Linux AppImage (whisper.cpp backend, packaging/linux/): no CUDA stack ships
 #   test     what the test suite needs beyond main
@@ -28,7 +30,8 @@
 
 [project]
 name = "whisperwriter-zhtw"
-version = "0.3.0"
+# of the next release; the same as info.version of docs/api/openapi.yaml (tests/test_api_compat_gate.py says when)
+version = "0.5.0"
 description = "Speech-to-text dictation for Traditional Chinese (Taiwan)"
 license = "Apache-2.0"
 requires-python = ">=3.14,<3.15"
@@ -40,7 +43,7 @@ dependencies = [
     # dependency (the MSI installs with pip --require-hashes). Its fonts, icons and flags are
     # data files next to its modules; whisperwriter.spec collects them for the frozen build.
     # Bumped by a commit of its own (`#16 bump fomantic-qt to X`), never mixed with a widget change.
-    "fomantic-qt==0.20.1",
+    "fomantic-qt==0.21.0",
     # Audio capture, playback and voice-activity detection (module: webrtcvad)
     "numpy==2.5.1",
     "sounddevice==0.5.5",
@@ -79,11 +82,6 @@ dependencies = [
 package-mode = false
 
 [tool.poetry.group.linux.dependencies]
-# Local transcription (imported when backend is ctranslate2)
-faster-whisper = "1.2.1"
-# CUDA 12 runtime libraries for CTranslate2: cuBLAS and cuDNN 9, not the whole toolkit
-nvidia-cublas-cu12 = "12.9.2.10"
-nvidia-cudnn-cu12 = "9.24.0.43"
 # The 「狀態」 page's GPU rows (module: pynvml; optional at run time). Windows reads GPU memory
 # from PDH and ships neither this nor anything below.
 nvidia-ml-py = "13.615.71"
@@ -91,20 +89,28 @@ nvidia-ml-py = "13.615.71"
 # backend on demand; pynput also requires both on Linux.
 python-xlib = "0.33"
 evdev = "1.9.3"
-# Transitive dependencies of faster-whisper that only Linux installs, pinned to the development
-# venv so that #17 upgraded nothing there: resolved fresh they were ctranslate2 4.9.2, av 19.0.2,
-# onnxruntime 1.32.0 and protobuf 7.36.2. ctranslate2 matters most: Blackwell (sm_120) needs
-# >= 4.5, and 4.8.1 is the build verified on this GPU (docs/NOTES-zh-TW.md).
+
+[tool.poetry.group.tools]
+optional = true
+
+[tool.poetry.group.tools.dependencies]
+# `poetry install --with tools`, for tools/make_drafts.py, refresh_drafts.py, nonspeech_score.py
+# (its arm ct2-novad) and r7_noise_pool.py, which decode with faster-whisper or use its VAD (#272).
+faster-whisper = "1.2.1"
+# CUDA 12 runtime libraries for CTranslate2: cuBLAS and cuDNN 9, not the whole toolkit
+nvidia-cublas-cu12 = "12.9.2.10"
+nvidia-cudnn-cu12 = "9.24.0.43"
+# Transitive dependencies of faster-whisper, pinned. ctranslate2 matters most: Blackwell (sm_120)
+# needs >= 4.5, and 4.8.1 is the build verified on this GPU (docs/NOTES-zh-TW.md).
 ctranslate2 = "4.8.1"
 av = "18.0.0"
 onnxruntime = "1.28.0"
 protobuf = "7.35.1"
 
 [tool.poetry.group.appimage.dependencies]
-# What the Linux AppImage needs beyond main (#33, docs/linux-appimage.md): the `linux` group
-# without CUDA / faster-whisper (the AppImage runs whisper.cpp), and truststore so that HTTPS is
-# verified against the trust store of the distribution it runs on, not the build machine's.
-# Same versions as the groups they also appear in.
+# What the Linux AppImage needs beyond main (#33, docs/linux-appimage.md): the `linux` group, and
+# truststore so that HTTPS is verified against the trust store of the distribution it runs on, not
+# the build machine's. Same versions as the groups they also appear in.
 nvidia-ml-py = "13.615.71"
 python-xlib = "0.33"
 evdev = "1.9.3"
@@ -129,6 +135,46 @@ packaging = "26.4"
 fonttools = "4.63.0"
 # tests/contract/openapi_contract.py validates requests and responses against docs/api/openapi.yaml
 jsonschema = "4.26.0"
+# tests/test_streaming_onnx.py and test_live_try.py run the ONNX experiment of tools/streaming-c;
+# without it they are skipped. The version of the group `tools`.
+onnxruntime = "1.28.0"
+protobuf = "7.35.1"
+# tools/run_tests_parallel.py --coverage: which lines no test runs (#378; dev-only, Apache-2.0)
+coverage = "7.18.0"
 
 [tool.poetry.group.build.dependencies]
 pyinstaller = "6.22.3"
+
+# Which lines no test runs (#378): tools/run_tests_parallel.py --coverage records, tools/coverage_report.py
+# joins and reports. Every process starts from this file by itself (coverage's own .pth file in
+# site-packages reads COVERAGE_PROCESS_START), wherever its current directory is: hence the variable.
+[tool.coverage.run]
+branch = true
+parallel = true
+# sys.monitoring: Python 3.14 has branches in it, and it sees threads that Qt started, which the C
+# tracer does not.
+core = "sysmon"
+# `tools` is recorded because each shard's own process runs a file of it: a shard that has no line at
+# all did not record. The report leaves it out.
+source = [
+    "${WN_COVERAGE_ROOT-.}/src",
+    "${WN_COVERAGE_ROOT-.}/server",
+    "${WN_COVERAGE_ROOT-.}/tools",
+    "${WN_COVERAGE_ROOT-.}/tests/fixtures/coverage_control",
+]
+# PySide's own files: they give a relative path, which looks like one of ours when the program runs in src/.
+omit = ["*/shibokensupport/*", "*/signature_bootstrap.py"]
+# The program ends with os._exit (updater.hard_exit), which runs no exit handler: write the data first.
+patch = ["_exit"]
+# They would go to the standard error of programs whose output a test reads.
+disable_warnings = ["no-data-collected", "module-not-measured", "module-not-imported"]
+
+# A job's checkout may lie elsewhere than the one the report is made in.
+[tool.coverage.paths]
+src = ["src", "*/src"]
+server = ["server", "*/server"]
+tools = ["tools", "*/tools"]
+control = ["tests/fixtures/coverage_control", "*/tests/fixtures/coverage_control"]
+
+[tool.coverage.report]
+omit = ["*/tools/*", "*/server/skill/*", "*/tests/fixtures/*"]

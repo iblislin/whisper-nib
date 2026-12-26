@@ -39,7 +39,9 @@ BUDGETS = {
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
-    'open 診斷': {'file_calls': 12, 'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
+    # 19 file calls since #272: whisper.cpp is the engine of a new configuration, so the rows of its
+    # server and its VAD model are always there
+    'open 診斷': {'file_calls': 19,'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
     'open 關於': {'layouts': 6, 'painted_px': 9330395, 'paints': 207},
     'open 模型': {'field_heights': 18, 'file_calls': 25, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
@@ -52,7 +54,7 @@ BUDGETS = {
                           'polishes': 2, 'resizes': 811, 'table_layouts': 2},
     # a question opens and closes, 72 frames: 803 million pixels until 0.4.0-rc.10 (#345). What is left is
     # the picture of the page and the dimmer over it; the hidden pages when it is the first in a window
-    'ask_and_answer': {'blurred_px': 813208, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
+    'ask_and_answer': {'blurred_px': 65868, 'field_heights': 17, 'layouts': 78, 'painted_px': 176762232,
                        'paints': 634, 'polishes': 4, 'resizes': 851, 'table_layouts': 1},
     'unfold_an_error': {'layouts': 4, 'painted_px': 11581460, 'paints': 31, 'resizes': 15},
     # ten steps
@@ -78,10 +80,11 @@ BUDGETS = {
     'typing_preview_runs': {},
     # five sizes. With some fonts a line of the model page unwraps at one of them, and the page is laid out
     # once more: 14 layouts and 99 heights in the suite's container, none and 75 on a workstation.
-    'resize_model_page': {'blurred_px': 1799160, 'field_heights': 99, 'layouts': 14,
+    'resize_model_page': {'field_heights': 99, 'layouts': 14,
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
-    'resize_transcripts': {'painted_px': 57672806, 'paints': 387, 'resizes': 285, 'table_layouts': 5},
+    # #376: 38 paints and 25 resizes more in all five, for the block of a window's sound; it has no rows
+    'resize_transcripts': {'painted_px': 58016002, 'paints': 425, 'resizes': 310, 'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
     # note, which says what labels and sounds there were; the same number however many rows there are
     'delete_an_entry': {'file_calls': 28, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
@@ -98,6 +101,10 @@ GROWS = {
     ('resize_transcripts', 'paints'): 'the same',
     ('resize_transcripts', 'resizes'): 'the same',
 }
+# Growth that need not show in every run. Since #376 a block stands over the queue, so less of the queue is
+# in view and its paints with many rows are only about SLACK above those with few (468 and 516, 395 and
+# 425). The `resizes` above have the same cause and say when it is gone; take these out with it.
+NEAR_THE_LIMIT = {('scroll_transcripts', 'paints'), ('resize_transcripts', 'paints')}
 
 FAULTS = {      # the name in the probe: (interaction, the kind that must go over its budget)
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
@@ -229,7 +236,7 @@ class WorkBudget(unittest.TestCase):
                 if not grew(few, many, kind):
                     del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
-        self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')
+        self.assertEqual(set(GROWS) - set(grown) - NEAR_THE_LIMIT, set(), 'grows no more: take it out of GROWS')
 
     def test_a_finding_that_is_repaired_leaves_the_list(self):
         for (interaction, kind), what in FINDINGS.items():

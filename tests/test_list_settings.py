@@ -297,14 +297,13 @@ class TheLoaderAndSaver(Case):
                 self.assertTrue(all(isinstance(i, str) and i == i.strip() and i for i in value))
             self.assertEqual(config_models.problems(data), [], name)
 
-    def test_the_twin_templates_differ_only_in_the_five_windows_keys(self):
+    def test_the_twin_templates_differ_only_in_the_four_windows_keys(self):
         with open(os.path.join(REPO, 'config.zh-TW.yaml'), encoding='utf-8-sig') as f:
             linux = yaml.safe_load(f)
         with open(os.path.join(REPO, 'config.zh-TW.windows.yaml'), encoding='utf-8-sig') as f:
             windows = yaml.safe_load(f)
         windows_keys = {('model_options', 'use_api'), ('model_options', 'api', 'base_url'),
-                        ('model_options', 'local', 'device'), ('recording_options', 'activation_key'),
-                        ('recording_options', 'recording_mode')}
+                        ('recording_options', 'activation_key'), ('recording_options', 'recording_mode')}
 
         def leaves(tree, trail=()):
             for key, value in tree.items():

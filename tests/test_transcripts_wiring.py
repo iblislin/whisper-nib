@@ -41,8 +41,9 @@ from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
-from whisperwriter.transcripts import folders  # noqa: E402
+from whisperwriter.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
 from whisperwriter.transcripts import store as tstore  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 
 class FakeEngine:
@@ -85,7 +86,11 @@ class HostCase(unittest.TestCase):
         window = getattr(self.host, 'transcripts_view', None)
         if window is not None:
             window.hide()
+            APP.processEvents()         # what an open transcript has put off for a moment
             window.deleteLater()
+            # a store that could not save tries again a second later: in a test that comes after this
+            # one, and it would tell the page that is gone
+            self.host.transcripts_store._retry_timer.stop()
 
     def media_file(self, name='會議 錄影.mp4'):
         path = os.path.join(self.dir.name, name)
@@ -202,8 +207,6 @@ class Building(HostCase):
     def test_new_transcripts_record_the_model_and_backend(self):
         with mock.patch.object(self.host, 'status_facts', return_value={'model': 'm.bin'}):
             self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'whisper.cpp'))
-            self.options['local']['backend'] = 'ctranslate2'
-            self.assertEqual(self.host._transcripts_engine_info(), ('m.bin', 'faster-whisper'))
         with mock.patch.object(self.host, 'status_facts', return_value={'model': None}):
             self.assertEqual(self.host._transcripts_engine_info()[0], '')
 
@@ -246,11 +249,6 @@ class EngineStatus(HostCase):
 
     def test_a_cpu_engine_is_ready_but_slow(self):
         self.host.local_model.vendor = 'cpu'
-        self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
-
-    def test_a_ctranslate2_engine_on_the_cpu(self):
-        self.host.local_model = object()
-        self.options['local'] = {'backend': 'ctranslate2', 'device': 'cpu'}
         self.assertEqual(self.host._transcripts_engine_status(), 'cpu')
 
     def test_an_engine_that_is_loading_is_not_a_blocker(self):
@@ -369,6 +367,136 @@ class FakeQueue(QObject):
             QTimer.singleShot(0, stopped)
 
 
+class RecordingsFromBefore(HostCase):
+    """#376: what a recording left behind is looked at when the page is built."""
+
+    def recorded(self, status, sound=b'\x01\x00' * 16000):
+        store = tstore.TranscriptStore(os.path.join(self.dir.name, 'transcripts'))
+        tid = store.create_recording('Finch Player', 'm', 'whisper.cpp').id
+        writer = session_audio.SessionWriter(os.path.join(store.folder(tid), 'audio.wav'), 16000, 1, max_s=None)
+        writer.append(sound)
+        if status == tstore.DONE:
+            writer.close()
+            store.set_audio(tid, 'audio.wav', 1.0)
+            store.set_status(tid, status)
+        else:                               # killed while it recorded: the header says no length
+            writer._file.flush()
+            self.addCleanup(writer.close)
+        return tid
+
+    def test_a_recording_that_was_killed_can_be_continued(self):
+        tid = self.recorded(tstore.RECORDING)
+        self.host._ensure_transcripts_view()
+        transcript = self.host.transcripts_store.head(tid)
+        self.assertEqual((transcript.status, transcript.duration_s), ('interrupted', 1.0))
+        self.assertTrue(self.host.transcripts_view._can_continue(transcript))
+
+    def test_a_finished_one_becomes_a_flac(self):
+        tid = self.recorded(tstore.DONE)
+        self.host._ensure_transcripts_view()
+        store = self.host.transcripts_store
+        self.addCleanup(self.host.transcripts_keeper.stop)
+        assert_within(self, lambda: store.head(tid).audio == 'audio.flac', 'the FLAC')
+
+    def test_the_queue_and_the_page_have_the_keeper(self):
+        view = self.host._ensure_transcripts_view()
+        keeper = self.host.transcripts_keeper
+        self.assertIs(self.host.transcripts_queue._keeper, keeper)
+        self.assertIs(view.keeper, keeper)
+        self.assertFalse(self.host.program_recording.available(), 'nothing captures sound yet')
+
+    def test_a_fault_there_does_not_cost_the_page(self):
+        with mock.patch.object(recording_files, 'recover', side_effect=RuntimeError('boom')):
+            self.assertIsNotNone(self.host._ensure_transcripts_view())
+
+
+class WhileItRecords(HostCase):
+    """#376: the small label and the tray follow the recording; the capture is an invented one."""
+
+    def setUp(self):
+        super().setUp()
+        capture = mock.Mock(list_sources=lambda: [])
+        patch = mock.patch('whisperwriter.app_capture.backend', return_value=capture)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.host.rec_indicator = None
+        self.host._transcripts_engine_info = lambda: ('model.bin', 'whisper.cpp')
+        limit = mock.patch.object(main, '_longest_capture_s', return_value=None)
+        limit.start()
+        self.addCleanup(limit.stop)
+        self.host._ensure_transcripts_view()
+        self.recording, self.label =self.host.program_recording, self.host.capture_label
+        self.addCleanup(self.away)
+
+    def away(self):
+        self.recording.interrupt()
+        self.recording.close()
+        self.label.deleteLater()
+
+    def test_the_label_and_the_tray(self):
+        self.assertFalse(self.label.isVisible())
+        self.recording.start(live_session.AudioSource('m', 'Islet Meeting', True))
+        self.assertTrue(self.label.isVisible(), 'also with the status label switched off')
+        self.host.tray.set_recording.assert_called_with('Islet Meeting')
+        self.recording.interrupt()
+        self.assertFalse(self.label.isVisible())
+        self.host.tray.set_recording.assert_called_with(None)
+
+    def test_the_longest_time_is_the_setting(self):
+        self.assertIs(self.recording.limit_s, main._longest_capture_s)
+        mock.patch.stopall()
+        for hours, seconds in ((4, 14400.0), (1, 3600.0), (0, None)):
+            with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=hours) as get:
+                self.assertEqual(main._longest_capture_s(), seconds)
+            get.assert_called_once_with('misc', 'capture_max_hours')
+
+    def test_an_end_that_nobody_asked_for_is_a_notice_that_opens_the_page(self):
+        self.recording.start(live_session.AudioSource('m', 'Islet Meeting', True))
+        tid = self.recording.tid()
+        for reason in ('user', 'quit', 'deleted'):
+            self.recording.ended.emit(tid, reason)
+        self.host.notify.assert_not_called()
+        self.host.transcripts_store.set_status(tid, tstore.INTERRUPTED)
+        self.recording.ended.emit(tid, 'disk_full')
+        (title, text, opens), _kwargs = self.host.notify.call_args
+        self.assertEqual(title, '磁碟快滿了，錄製已經停止')
+        self.assertIn('已經錄到的聲音會留著', text)
+        self.assertEqual(opens, self.host.open_transcripts_page)
+        self.recording.ended.emit('gone', 'disk_full')      # deleted meanwhile
+        self.host.notify.assert_called_once()
+
+    def test_a_click_opens_the_page(self):
+        self.host._ensure_settings_window = mock.Mock(name='window')
+        self.label.clicked.emit()
+        self.host._ensure_settings_window.return_value.show_transcripts.assert_called_once_with()
+
+    def test_the_status_label_comes_and_goes(self):
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=True), \
+                mock.patch.object(self.label, 'set_status_label') as told, \
+                mock.patch.object(main, 'RecIndicator') as made:
+            self.host.apply_status_indicator()
+            told.assert_called_once_with(made.return_value)
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=False), \
+                mock.patch.object(self.label, 'set_status_label') as told:
+            self.host.apply_status_indicator()
+            told.assert_called_once_with(None)
+
+
+class FakeRecording:
+    """What the end of the program and an update ask of transcripts.program_recording."""
+
+    def __init__(self, order=None):
+        self.on, self.order = True, [] if order is None else order
+
+    def recording(self):
+        return self.on
+
+    def interrupt(self):            # a second one does nothing, as in the real one
+        if self.on:
+            self.order.append('interrupt')
+            self.on = False
+
+
 class Exit(HostCase):
     def setUp(self):
         super().setUp()
@@ -395,12 +523,90 @@ class Exit(HostCase):
         self.host.cleanup.assert_called_once_with()
         self.quit.assert_called_once_with()
 
+    def record(self):
+        self.recording = self.host.program_recording = FakeRecording()
+        return self.recording
+
+    def test_exit_while_a_sound_is_recorded_asks(self):         # #376
+        self.queue._active = False
+        self.record()
+        self.modal.confirm.return_value = True
+        self.host.exit_app()
+        self.modal.confirm.assert_called_once()
+        args, kwargs = self.modal.confirm.call_args
+        self.assertEqual(args[1], '正在錄製')
+        self.assertIn('「繼續」', args[2])
+        self.assertEqual((kwargs['yes'], kwargs['no']), ('停止錄製並結束', '繼續錄製'))
+        self.quit.assert_called_once_with()
+
+    def test_the_recording_ends_last(self):
+        """Nobody can get back the sound of a meeting that went on: after the last question, and after
+        the queue has stopped, which may take seconds."""
+        for leave in (self.host.exit_app, self.host.restart_app):
+            with self.subTest(leave=leave.__name__):
+                recording, order = self.record(), []
+                self.queue._active = True
+                self.modal.confirm.side_effect = lambda *_a, **_k: order.append(('asked', recording.on)) or True
+                self.host.transcripts_store.unsaved.side_effect = lambda: order.append(
+                    ('unsaved', recording.on)) or []
+                self.host.cleanup.side_effect = lambda: order.append(('cleanup', recording.on))
+                leave()
+                self.assertEqual(order, [('asked', True), ('asked', True), ('unsaved', True), ('cleanup', True)],
+                                 'cleanup() ends it')
+
+    def test_to_go_on_recording_changes_nothing(self):
+        self.record()
+        self.modal.confirm.return_value = False
+        for leave in (self.host.exit_app, self.host.restart_app):
+            leave()
+        self.assertEqual((self.recording.order, self.queue.cancel_all_calls), ([], 0))
+        self.quit.assert_not_called()
+
+    def test_with_a_transcript_too_nothing_ends_before_both_answers(self):
+        self.record()
+        answers = [True, False]
+        self.modal.confirm.side_effect = lambda *_args, **_kwargs: answers.pop(0)
+        self.host.exit_app()
+        self.assertEqual((answers, self.recording.order, self.queue.cancel_all_calls), ([], [], 0))
+        self.quit.assert_not_called()
+
+    def test_the_file_of_a_recording_is_closed_however_the_program_ends(self):
+        # an installer, the end of the session: nobody is asked, and the store is written afterwards
+        recording = self.record()
+        self.host.transcripts_store.flush.side_effect = lambda: recording.order.append('flush')
+        main._save_open_text(self.host)
+        self.assertEqual(recording.order, ['interrupt', 'flush'])
+
     def test_choosing_to_continue_changes_nothing(self):
         self.modal.confirm.return_value = False
         self.host.exit_app()
         self.assertEqual(self.queue.cancel_all_calls, 0)
         self.host.cleanup.assert_not_called()
         self.quit.assert_not_called()
+
+    def test_a_no_to_a_later_question_leaves_the_transcript_running(self):
+        """#400: the first yes stopped it, and "keep editing" in the settings then kept the program."""
+        self.modal.confirm.return_value = True
+        for way in (self.host.exit_app, self.host.restart_app):
+            for later in ('_confirm_settings_exit', '_confirm_unsaved_exit'):
+                with self.subTest(way.__name__, no=later), \
+                        mock.patch.object(self.host, later, lambda *_args: False):
+                    way()
+                    self.assertEqual((self.queue.cancel_all_calls, self.queue.active()), (0, True))
+                    self.host.cleanup.assert_not_called()
+        self.host.exit_app()            # the control: with every yes it is stopped
+        self.assertEqual((self.queue.cancel_all_calls, self.queue.active()), (1, False))
+
+    def test_a_transcript_that_was_finished_under_the_questions_is_not_stopped(self):
+        self.modal.confirm.return_value = True
+
+        def meanwhile():
+            self.queue._active = False
+            return True
+        self.host._confirm_settings_exit = meanwhile
+        self.host.exit_app()
+        self.assertEqual(self.queue.cancel_all_calls, 0)
+        self.host.cleanup.assert_called_once_with()
 
     def test_an_idle_queue_exits_without_asking(self):
         self.queue._active = False
@@ -454,6 +660,20 @@ class Exit(HostCase):
             host.cleanup()
         host.transcripts_store.flush.assert_called_once_with()
         host.transcripts_store.save_copies.assert_not_called()
+
+    def test_cleanup_ends_the_conversion_of_a_sound_before_the_store_is_written(self):
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        order = []
+        host.transcripts_store = mock.Mock(name='store')
+        host.transcripts_store.unsaved.return_value = []
+        host.transcripts_store.flush.side_effect = lambda: order.append('flush')
+        host.transcripts_keeper = mock.Mock(stop=lambda: order.append('keeper'))
+        host.program_recording = FakeRecording(order)
+        host.key_listener = host.input_simulator = None
+        with mock.patch.object(main.single_instance, 'release'):
+            host.cleanup()
+        self.assertEqual(order, ['interrupt', 'keeper', 'flush'])
 
 
 class ExitUnsaved(HostCase):
@@ -547,6 +767,21 @@ class ExitUnsaved(HostCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir.name, 'temp', 'u', f'{self.tid}.json')),
                          'the temporary folder is no promise')
 
+    def test_to_stay_at_any_question_goes_on_recording(self):
+        """#376: "yes" to the end of the recording, then "cancel" at the text that cannot be saved."""
+        for leave in (self.host.exit_app, self.host.restart_app):
+            for folder, answers in ((self.root, [True, False]),             # a copy was made
+                                    (self.dir.name, [True, 'cancel']),      # there is no place for one
+                                    (self.dir.name, [True, 'retry', None])):
+                with self.subTest(leave=leave.__name__, answers=answers), self.disk(folder):
+                    recording = self.host.program_recording = FakeRecording()
+                    self.type(f'{leave.__name__} {answers}')
+                    self.answers = list(answers)
+                    leave()
+                    self.assertEqual(self.answers, [], 'control: each question was asked')
+                    self.assertEqual((recording.on, recording.order), (True, []))
+                    self.host.cleanup.assert_not_called()
+
     def test_try_again_until_it_works(self):
         disk = self.disk(self.dir.name)
         disk.start()
@@ -569,8 +804,29 @@ class ExitUnsaved(HostCase):
             self.type('typed')
             self.host.exit_app()
             self.host.cleanup.assert_called_once_with()
+            self.assertEqual(self.store.unsaved(), [])
+        with self.disk(self.root):                  # a place for a copy has come meanwhile
             main._save_open_text(self.host)         # what cleanup() does
         self.assertEqual(self.draft_at_the_next_start(), {})
+
+    def test_changes_given_up_are_kept_when_the_program_stays(self):
+        """#400: only the end of the program takes them, not a question before "keep editing"."""
+        with self.disk(self.dir.name):
+            self.type('typed')
+            self.host._confirm_settings_exit = lambda: False
+            for way in (self.host.exit_app, self.host.restart_app):
+                self.answers = ['discard']
+                way()
+                self.assertEqual(self.store.unsaved(), [self.tid])
+        self.host.cleanup.assert_not_called()
+        # the next time there is a place for a copy: the "give up" of before does not count any more
+        self.host._confirm_settings_exit = lambda: True
+        self.answers = [True]
+        with self.disk(self.root):
+            self.host.exit_app()
+            self.host.cleanup.assert_called_once_with()
+            self.assertEqual(self.store.unsaved(), [self.tid])
+        self.assertEqual(self.draft_at_the_next_start(), {0: 'typed'})
 
     def test_an_end_that_asks_nobody_uses_the_temporary_folder_too(self):
         real = FullDisk(self.dir.name)

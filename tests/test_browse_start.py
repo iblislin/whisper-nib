@@ -39,7 +39,6 @@ from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 
 DECLARED = {
-    ('model_options', 'local', 'model_path'): 'models_dir',
     ('model_options', 'whispercpp', 'model_path'): 'models_dir',
     ('model_options', 'whispercpp', 'vad_model_path'): 'install_models',
     ('model_options', 'whispercpp', 'server_path'): 'install_whispercpp',

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The live Whisper preview (#71) on ONNX Runtime: a torch-free mirror of
-src/whisperwriter/whisper_stream_engine.py (Model, Blocks, Piece), plus a full-window r6 decoder.
+tools/whisper_stream_engine.py (Model, Blocks, Piece), plus a full-window r6 decoder.
 
 Needs only numpy, onnxruntime (any build: CPU, GPU, DirectML, Windows ML) and `tokenizers`, so the
 same file runs the Linux checks and the Windows bench (windows_bench.py). export.py writes the

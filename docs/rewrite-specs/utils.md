@@ -360,11 +360,22 @@ current-version file with no profile prints nothing.
    version count as version 1, so the garbage is backed up before it is replaced. A declared
    version is valid only when it is an `int` that is not a `bool` and at least 1; anything else
    (a string, `true`, `0`, a negative, a float) means 1.
-5. **Write.** Open `config_path` for writing as UTF-8 (truncating; not atomic, the parent folder
-   is not created, a missing parent raises `FileNotFoundError`), write the first line
-   `schema_version: <program version>` and a newline, then the dictionary with `yaml.dump`
+5. **Write**, with `write_settings_file(path, data)`, which `change_list` uses too (#400). As UTF-8: the
+   first line `schema_version: <program version>` and a newline, then the dictionary with `yaml.dump`
    (not `safe_dump`): block style (`default_flow_style=False`), keys sorted at every level (the
-   dumper's default), PyYAML's default of not allowing unicode.
+   dumper's default), PyYAML's default of not allowing unicode. The parent folder is not created, a
+   missing parent raises `FileNotFoundError`.
+   **Changed by #400: the file is always a whole one.** Before, it was emptied and then written, so a
+   full disk left 24 bytes of it. Now the text goes to a new file `<name>.<8 characters>.tmp` in the
+   folder of the real file (a link stays a link), is flushed to the disk and takes the place of the
+   old file in one rename, with its owner, rights and further attributes. When anything fails, the
+   exception goes up, the old file is as it was and nothing lies beside it.
+   - Windows refuses the rename while another program has the file open: tried again for 0.75 s.
+   - A file without the right to write is refused (`PermissionError`), as before.
+   - Where the folder takes no new file but the file can be written (rights, a mount of its own), it is
+     written in place as before, and the log says that this is not safe.
+   - What a kill leaves is removed by the next start (`sweep_settings_temp`: our own names, older than
+     an hour). Pinned by `tests/test_settings_file_is_whole.py`.
    **[QUIRK]** that last default means non-ASCII text (Chinese) is written as `\uXXXX` escapes
    inside double-quoted scalars: the file is pure ASCII and reads back identical.
 
@@ -402,8 +413,13 @@ current-version file with no profile prints nothing.
   before anything else changes. Otherwise merge `answers` into `upgrade_answers` (answers
   accumulate across calls), then `reload_config()` (which re-reads the file with those answers, so
   unsaved in-memory edits are lost), then `save_config()` (which writes the new version and, via
-  §12.4, the backup of the old file). A failure of the save propagates and the answers stay
-  remembered; `pending_questions` is empty afterwards because the reload saw them answered.
+  §12.4, the backup of the old file). All of it is one `saved_change()`: a failure of the save
+  propagates, and the answers are forgotten, the old values in force and the questions pending again
+  (#400; before, the answers stayed in force although the user was told "Cannot save").
+- **`saved_change()`** (#400): a context manager for a change that is saved at once. It runs the block,
+  then `save_config()`. When either raises, everything in memory but `schema` is as before, also what
+  the save took over from the file (`_lists_on_disk`), and the exception goes on. `SAVE_ERRORS` names
+  what a save raises: `ConfigReadOnlyError`, `OSError`, `ValueError`.
 - **`reload_config()`**: `config ← load_default_config()` (a new object), then `load_user_config()`.
   `schema` is not rebuilt.
 - **Profile overlays** are upgraded too (§10.3) but never produce pending questions.
@@ -464,7 +480,6 @@ called from the audio callback's thread; there is no locking anywhere in this mo
 - `tests/test_apply_metadata.py::test_console_output_follows_the_setting`.
 - `tests/test_status_indicator.py`, `tests/test_whispercpp_device.py` (migrations through load,
   `get_problems`); `tests/test_windows_default_config.py` (builds a manager by hand);
-  `tests/test_lazy_import.py` (the by-hand construction recipe in a fresh interpreter);
   `tests/test_evalset_score.py` and `tests/test_updater.py` (`initialize`, profile env var);
   `tests/test_licensing.py` (§17).
 - Dozens more use a patched manager only as a fixture (`ConfigManager._instance`,

@@ -1,0 +1,196 @@
+From c29ab6ae78c3939b7fde5897cad50fb1e45423a6 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 06:59:43 +0800
+Subject: [PATCH 31/32] whisper : a thread that cannot be made does not end the
+ process
+
+The spectrogram, the sampling and whisper_full_parallel each make n - 1
+std::thread. When the system gives no more, the constructor throws, and the
+threads that run already are destroyed without a join: "terminate called
+without an active exception". whisper_run_parallel joins them in every case,
+and does the part of the missing ones on the calling thread. The result is
+the same.
+
+Not covered: ggml and OpenMP end the process themselves when they get no
+threads for their own teams.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 115 ++++++++++++++++++++++--------------------------
+ 1 file changed, 52 insertions(+), 63 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 0c3f21b..32b911b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -43,6 +43,7 @@
+ #include <regex>
+ #include <set>
+ #include <string>
++#include <system_error>
+ #include <thread>
+ #include <tuple>
+ #include <vector>
+@@ -3254,6 +3255,36 @@ static void fft(float* in, int N, float* out) {
+     }
+ }
+ 
++// Runs work(0) ... work(n - 1) at the same time, work(0) on the calling thread. When the system gives no
++// more threads, the rest is done here, after work(0). All of them have ended when this returns or throws:
++// a std::thread that is destroyed while it runs ends the process.
++template <typename F>
++static void whisper_run_parallel(int n, const F & work) {
++    struct joined_threads {
++        std::vector<std::thread> v;
++        ~joined_threads() {
++            for (auto & t : v) {
++                t.join();
++            }
++        }
++    } threads;
++    threads.v.reserve(std::max(n - 1, 0));
++
++    int n_running = 1;
++    try {
++        for (; n_running < n; ++n_running) {
++            threads.v.emplace_back(std::cref(work), n_running);
++        }
++    } catch (const std::system_error & e) {
++        WHISPER_LOG_WARN("%s: %d of %d threads: %s\n", __func__, n_running, n, e.what());
++    }
++
++    work(0);
++    for (int i = n_running; i < n; ++i) {
++        work(i);
++    }
++}
++
+ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const std::vector<float> & samples,
+                                               int n_samples, int frame_size, int frame_step, int n_threads,
+                                               const whisper_filters & filters, whisper_mel & mel) {
+@@ -3376,22 +3407,9 @@ static bool log_mel_spectrogram(
+     mel.n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
+     mel.data.resize(mel.n_mel * mel.n_len);
+ 
+-    {
+-        std::vector<std::thread> workers(n_threads - 1);
+-        for (int iw = 0; iw < n_threads - 1; ++iw) {
+-            workers[iw] = std::thread(
+-                    log_mel_spectrogram_worker_thread, iw + 1, hann, std::cref(samples_padded),
+-                    n_samples + stage_2_pad, frame_size, frame_step, n_threads,
+-                    std::cref(filters), std::ref(mel));
+-        }
+-
+-        // main thread
+-        log_mel_spectrogram_worker_thread(0, hann, samples_padded, n_samples + stage_2_pad, frame_size, frame_step, n_threads, filters, mel);
+-
+-        for (int iw = 0; iw < n_threads - 1; ++iw) {
+-            workers[iw].join();
+-        }
+-    }
++    whisper_run_parallel(n_threads, [&](int ith) {
++        log_mel_spectrogram_worker_thread(ith, hann, samples_padded, n_samples + stage_2_pad, frame_size, frame_step, n_threads, filters, mel);
++    });
+ 
+     // clamping and normalization
+     double mmax = -1e20;
+@@ -9042,21 +9060,7 @@ int whisper_full_with_state(
+ 
+                     const int n_threads = std::min(params.n_threads, n_decoders_cur);
+ 
+-                    if (n_threads == 1) {
+-                        process();
+-                    } else {
+-                        std::vector<std::thread> threads(n_threads - 1);
+-
+-                        for (int t = 0; t < n_threads - 1; ++t) {
+-                            threads[t] = std::thread(process);
+-                        }
+-
+-                        process();
+-
+-                        for (int t = 0; t < n_threads - 1; ++t) {
+-                            threads[t].join();
+-                        }
+-                    }
++                    whisper_run_parallel(n_threads, [&](int) { process(); });
+                 }
+ 
+                 beam_candidates.clear();
+@@ -9299,21 +9303,7 @@ int whisper_full_with_state(
+ 
+                         const int n_threads = std::min(params.n_threads, n_decoders_cur);
+ 
+-                        if (n_threads == 1) {
+-                            process();
+-                        } else {
+-                            std::vector<std::thread> threads(n_threads - 1);
+-
+-                            for (int t = 0; t < n_threads - 1; ++t) {
+-                                threads[t] = std::thread(process);
+-                            }
+-
+-                            process();
+-
+-                            for (int t = 0; t < n_threads - 1; ++t) {
+-                                threads[t].join();
+-                            }
+-                        }
++                        whisper_run_parallel(n_threads, [&](int) { process(); });
+                     }
+ 
+                     state->t_sample_us += ggml_time_us() - t_start_sample_us;
+@@ -9632,11 +9622,24 @@ int whisper_full_parallel(
+     // the calling thread will process the first chunk
+     // while the other threads will process the remaining chunks
+ 
+-    std::vector<std::thread> workers(n_processors - 1);
+     for (int i = 0; i < n_processors - 1; ++i) {
+         // create a new state for each thread
+         states.push_back(whisper_init_state(ctx));
++    }
++
++    whisper_run_parallel(n_processors, [&](int ith) {
++        if (ith == 0) {
++            auto params_cur = params;
++
++            // We need to disable the print real-time for this one as well, otherwise it will show only for the first chunk.
++            params_cur.print_realtime = false;
++
++            // Run the first transformation using default state but only for the first chunk.
++            ret = whisper_full_with_state(ctx, ctx->state, std::move(params_cur), samples, offset_samples + n_samples_per_processor);
++            return;
++        }
+ 
++        const int i = ith - 1;
+         const int start_samples = offset_samples + (i + 1)*n_samples_per_processor;
+         const int n_samples_cur = (i == n_processors - 2) ? n_samples - start_samples : n_samples_per_processor;
+ 
+@@ -9654,22 +9657,8 @@ int whisper_full_parallel(
+ 
+         params_cur.start_prompt = nullptr; // only the first chunk has the start of the audio
+ 
+-        workers[i] = std::thread(whisper_full_with_state, ctx, states[i], std::move(params_cur), samples + start_samples, n_samples_cur);
+-    }
+-
+-    {
+-        auto params_cur = params;
+-
+-        // We need to disable the print real-time for this one as well, otherwise it will show only for the first chunk.
+-        params_cur.print_realtime = false;
+-
+-        // Run the first transformation using default state but only for the first chunk.
+-        ret = whisper_full_with_state(ctx, ctx->state, std::move(params_cur), samples, offset_samples + n_samples_per_processor);
+-    }
+-
+-    for (int i = 0; i < n_processors - 1; ++i) {
+-        workers[i].join();
+-    }
++        whisper_full_with_state(ctx, states[i], std::move(params_cur), samples + start_samples, n_samples_cur);
++    });
+ 
+     const int64_t offset_t = (int64_t) params.offset_ms/10.0;
+ 
+-- 
+2.56.1
+

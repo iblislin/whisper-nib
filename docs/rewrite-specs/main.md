@@ -251,13 +251,8 @@ process (`faulthandler.register(signal.SIGUSR1, all_threads=True)`). On other pl
 is registered. (Purpose: diagnosing a hang of a live service; `systemctl --user kill -s USR1
 --kill-whom=main whisperwriter.service`.)
 
-On Windows (`os.name == 'nt'`) the module tries `import ctranslate2` **before any Qt import**
-and ignores `ImportError` (the MSI build ships without that package). Reason: loading the system's
-newer MSVC runtime first makes Qt share it instead of an older bundled copy that crashes the
-CTranslate2 model load. On other platforms `ctranslate2` is not imported by this module.
-
-Neither step may be moved after the Qt imports or made unconditional. The module must not
-import `faster_whisper` (the frozen build has none).
+This may not be moved after the Qt imports or made unconditional. (Until 0.5.0 the module also
+imported `ctranslate2` before Qt on Windows; it went with that engine, #272.)
 
 ## 7. Construction: `WhisperWriterApp(config_seeded=False, guest=False)`
 
@@ -307,7 +302,9 @@ Steps, in this order (the test records the order):
 - `connect_window()`: `settings_window.settings_closed` → `on_window_closed`;
   `settings_applied` → `on_settings_applied`; `restart_requested` → `restart_app`;
   `correctionPopupRequested` → `open_correction_popup_from_tray`. (Connected to the bound
-  methods, looked up when `connect_window` runs.)
+  methods, looked up when `connect_window` runs.) A window that has them also gets (#254)
+  `set_recording_provider(self._dictation_under_way)`, and `watch_place_windows(window)`: its
+  `place_windows_changed` → `name_own_targets`, its `destroyed` → `forget_own_targets` (no names).
 - `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
   `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
   `set_resource_sampler(self.resource_sampler)`; `set_model_controller(model_controller)` (the
@@ -333,8 +330,9 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
 - `_ensure_correction_popup()`: returns `correction_popup` when there is one; else makes sure
   the window exists (the popup shares its `correction_state`), builds
   `CorrectionPopup(state=<that state if it is a CorrectionState, else None>)`, connects
-  `paste_requested` to `paste_correction`, sets `last_paste.popup_active = popup.in_use`, and
-  prints `correction popup ready`.
+  `paste_requested` to `paste_correction`, sets `popup.target_for = input_simulator.target_for`
+  (#254: the window it was opened over is noted as a dictation's is) and
+  `last_paste.popup_active = popup.in_use`, and prints `correction popup ready`.
 - `_build_deferred()` (queued by `_schedule_deferred_build()` at the end of `_engine_loaded`,
   once, with `QTimer.singleShot(0, ...)`, when `initialize_components` left
   `_deferred_build_pending` set): the two `_ensure_*` calls, window first. **After the first
@@ -652,16 +650,13 @@ the page asks every second and the answer needs the disk). Derivation of the res
 
 - API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
   `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
-- Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
+- Otherwise: `path` = `engine.opts['model_path']` if the engine has an
   `opts` mapping with a truthy value (`engine.running_model` in its place when that is a string,
   #208: the q8_0 file after an f16 preview did not fit), else `models.resolve_model(models.configured_model_path(
   options)).path`; `model_missing = (path is None)`.
-- Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
 - `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
-  correctly on any platform) if `path` is truthy; else none when `model_missing`, else
-  `local.model`.
-- `device` (non-API) = `engine.device_name` if truthy, else `local.device` unless the backend is
-  `whispercpp` (then none).
+  correctly on any platform); none when `model_missing`.
+- `device` (non-API) = `engine.device_name`, none when the engine has none.
 
 ### 12.2 `runtime_facts()` → dict (for the 「診斷」 page; never contains secrets)
 
@@ -683,6 +678,15 @@ Pauses the engine gate's `dictation` reason for `'recording'` / `'transcribing'`
 for anything else (#14). It starts no stopwatch (#26: until 0.2.3 a `'transcribing'` status
 started `_transcribing_since`, which the result then read; the continuous recorder emits
 `'transcribing'` only once its session has ended, so that clock never timed a segment).
+
+For `'recording'` alone it also calls `settings_window.end_place_editor()` (#254): a dictation has
+priority over the view that places the status label, which ends and keeps in the form what was
+dragged so far. No window is built for it, and a host without `settings_window`, or a window
+without that method, is left alone. `note_status` is connected before the label's `updateStatus`
+(§ `start_result_thread`), so no sample is on the screen when REC shows.
+
+`name_own_targets(ids)` stores `frozenset(ids)` as `input_simulator.own_targets` (nothing without a
+simulator); `_dictation_under_way()` is `_thread_running(result_thread)`.
 
 ### 12.4 `note_transcription_timing(timing)` (#26)
 
@@ -761,9 +765,8 @@ offered to the status page as the fact `last_api_timing`.
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
   self.notify, self.on_model_installed, parent=self, queue=self.download_queue)` — the client
   factory is passed **uncalled**. `download_queue` (#246, one `DownloadQueue`) is shared with the
-  CT2 controller, and `cleanup()` closes it so that nothing more starts on the way out.
-- `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
-  `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
+  preview files, and `cleanup()` closes it so that nothing more starts on the way out.
+- `on_model_installed(path)`: if `use_api` is truthy, do nothing (the file waits in the models folder). Otherwise
   `self.reload_backend()` only when `path` is the model now in use:
   `models.resolve_model(<model_options.whispercpp.model_path>).path` names the same file
   (compared as normcase(abspath)). A model downloaded while another configured model is in use
@@ -776,7 +779,7 @@ offered to the status page as the fact `last_api_timing`.
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.
-  Engines without `set_notifier` (API mode, faster-whisper) → nothing. The signal is connected to
+  Engines without `set_notifier` (API mode) → nothing. The signal is connected to
   `notify` at the first such call only, so a notice is shown once however often the engine was
   rebuilt (every rebuild calls this again, for the new engine). **Changed in #269**: until then every
   call added a connection, a quirk of the original, and a notice came once per rebuild more.
@@ -854,10 +857,14 @@ offered to the status page as the fact `last_api_timing`.
   run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
   only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
   It leaves the transcripts alone when their store has looked at them already in this run.
-- `exit_app()` and `restart_app()` first ask `_confirm_transcripts_exit()` and `_confirm_unsaved_exit()`
-  (#351) and do nothing when one says no. The second asks nothing when all is saved. Else the text goes
+- `exit_app()` and `restart_app()` first ask every question (`_may_end(go_on)`), in this order: `_confirm_transcripts_exit()`,
+  `_confirm_unsaved_exit()` (#351), `_confirm_settings_exit()` (#389). When one says no, the rest is not
+  asked and nothing of the program ends. The second asks nothing when all is saved. Else the text goes
   to a lasting place (not the temporary folder) and the user is told where; without such a place the
-  user chooses: try again, cancel, or lose the changes.
+  user chooses: try again, cancel, or lose the changes. The third asks about settings that are not
+  applied (`settings_window.settle_unapplied(program_ends=True)`), and nothing without a window or edits.
+  **The questions only ask (#400):** after the last yes `_may_end` stops a transcript that is still
+  running or waiting (`_stop_transcripts`), then drops the changes given up in the second question.
 - The program says once why it ends (#362): `Ending at <YYYY-MM-DD HH:MM:SS>: <why>` on stdout, flushed,
   after the questions and before the clean-up begins; only the first reason is printed, and a failed write
   is ignored. The reasons: `Exit was chosen in the tray menu`, `a restart was chosen`, `an update is being installed`
@@ -1198,7 +1205,7 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
 
 ## 23. Not pinned (could not be, or would hang / touch a platform)
 
-- Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
+- Actual Windows behaviour of the Win32 hotkey classes: only
   the call structure is tested, with fakes.
 - That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
 - The wording of the console lines and the banner (see §20).

@@ -295,9 +295,6 @@ class NoModelState(unittest.TestCase):
     def test_api_mode_never_needs_a_model(self):
         self.assertFalse(self.missing(self.options(use_api=True)))
 
-    def test_other_backends_are_not_this_modules_business(self):
-        self.assertFalse(self.missing(self.options(backend='ctranslate2')))
-
     def test_a_model_anywhere_ends_it(self):
         touch(os.path.join(self.lay.dir, Q8))
         self.assertFalse(self.missing(self.options()))

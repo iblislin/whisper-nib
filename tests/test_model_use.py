@@ -26,8 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import app_paths, ct2_models, model_delete, model_use, models  # noqa: E402
-from whisperwriter import main, resumable, transcription  # noqa: E402
+from whisperwriter import app_paths, model_delete, model_use, models  # noqa: E402
+from whisperwriter import main, resumable  # noqa: E402
 import test_model_delete  # noqa: E402  (the module, so that its tests do not run here again)
 
 R6, R6_F16, R7, R7_Q6, R4 = (models.asset_by_key(k) for k in
@@ -131,8 +131,7 @@ class NewerRound(Case):
     def test_another_model_or_an_api_in_between_begins_the_time_again(self):
         other = self.put('ggml-my-own.bin')
         for note in (lambda: self.start(10, other),
-                     lambda: model_use.note_no_engine(self.env, day(10)),
-                     lambda: model_use.note_ct2_start(None, 'small', self.env, day(10))):
+                     lambda: model_use.note_no_engine(self.env, day(10))):
             with self.subTest():
                 if os.path.exists(self.record):
                     os.remove(self.record)
@@ -158,20 +157,35 @@ class NewerRound(Case):
         self.start(400, self.new)
         self.assertEqual(self.names(430), [R6.file])
 
-    def test_a_ct2_folder_beside_a_whisper_cpp_model_and_the_other_way_round(self):
-        spec = next(s for s in ct2_models.own_models() if s.key.endswith('r6'))
-        newest = ct2_models.own_model()
-        folder = os.path.join(self.dir, 'ct2', spec.key)
-        self.put('model.bin', folder, size=70)
-        self.put('model.bin', os.path.join(self.dir, 'ct2', 'small'))
+    def test_a_record_of_0_4_with_turns_of_faster_whisper(self):
+        """Its names are no files of the list now: another model, from which the time begins again."""
         self.start(0, self.new)
-        self.assertEqual([(i.name, i.size) for i in self.look(30)],
-                         [(R6.file, 10), (f'ct2/{spec.key}', 70)])
-        new_folder = os.path.dirname(self.put('model.bin',
-                                              os.path.join(self.dir, 'ct2', newest.key)))
-        self.options['local'] = {'backend': 'ctranslate2', 'model_path': new_folder}
-        model_use.note_ct2_start(new_folder, None, self.env, day(30))
-        self.assertEqual(self.names(60), [R6.file, f'ct2/{spec.key}'])
+        model_use._note(['ct2/whisper-turbo-zhtw-r7.1'], self.env, day(10))
+        self.start(15, self.new)
+        self.assertEqual(self.names(44), [])
+        self.assertEqual(self.names(45), [R6.file])
+
+
+class TheOldEngine(Case):
+    """#272: what faster-whisper left is one entry, from the first day on, until it is kept or gone."""
+
+    def setUp(self):
+        super().setUp()
+        for key, size in (('whisper-turbo-zhtw-r6', 70), ('small', 20)):
+            self.put('model.bin', os.path.join(self.dir, 'ct2', key), size=size)
+        self.start(0, self.put(R7.file))
+
+    def test_all_of_it_together_and_at_once(self):
+        self.assertEqual(self.look(0), [model_use.Unused('ct2', None, model_use.OLD_ENGINE, 90, 0)])
+
+    def test_kept(self):
+        model_use.keep(['ct2'], self.env, day(0))
+        self.assertEqual(self.look(0), [])
+        self.assertEqual(self.look(400), [])
+
+    def test_gone(self):
+        model_delete.delete_old_engine()
+        self.assertEqual(self.look(0), [])
 
 
 class NeverNamed(Case):
@@ -209,7 +223,7 @@ class NeverNamed(Case):
         self.put('ggml-my-own.bin')
         self.put(R6.file + '.bak')
         self.put(R6.file, os.path.join(self.install, 'models'))
-        self.put('model.bin', os.path.join(self.dir, 'ct2', 'small'))
+        self.put('model.bin', os.path.join(self.dir, 'ct2', 'my-own'))
         self.start(0, self.new)
         self.assertEqual(self.names(99), [])
 
@@ -371,16 +385,6 @@ class Parts(Case):
         self.look(0)
         self.assertEqual(self.names(99), [])
 
-    def test_a_ct2_folder_that_a_crash_left(self):
-        spec = ct2_models.own_model()
-        folder = os.path.join(self.dir, 'ct2', spec.key + '.part')
-        self.put('config.json', folder)
-        self.put('model.bin.part', folder, size=90)
-        self.look(0)
-        self.assertEqual([(i.name, i.size) for i in self.look(30)], [(f'ct2/{spec.key}.part', 100)])
-        self.assertEqual(model_delete.delete_parts(spec), 100)
-        self.assertFalse(os.path.exists(folder))
-
     def test_deleting_leaves_the_model_and_a_running_download(self):
         model, part = self.put(R7.file), self.part(R7.file, 0)
         running = resumable._take_lock(model)
@@ -393,13 +397,13 @@ class Parts(Case):
 
 
 class WhereAnEngineStarts(Case):
-    """transcription._load_faster_whisper_model and main._build_engine; whisper-server's own starts
+    """main._build_engine; whisper-server's own starts
     are in test_whispercpp_preview.py (test_the_day_is_noted_for_the_files_that_run)."""
 
     def setUp(self):
         super().setUp()
         self.noted = []
-        for name in ('note_start', 'note_ct2_start', 'note_no_engine'):
+        for name in ('note_start', 'note_no_engine'):
             patcher = mock.patch.object(model_use, name,
                                         lambda *args, name=name: self.noted.append((name, *args)))
             patcher.start()
@@ -410,20 +414,6 @@ class WhereAnEngineStarts(Case):
         for key in keys:
             node = node[key]
         return node
-
-    def test_faster_whisper(self):
-        self.options['local'].update(model_path='/m/ct2/x', model='small', device='cpu',
-                                     compute_type='int8')
-        faster = SimpleNamespace(WhisperModel=mock.Mock(return_value=object()))
-        with mock.patch.dict(sys.modules, faster_whisper=faster), \
-                mock.patch.object(transcription, '_say', lambda text: None), \
-                mock.patch.object(transcription.ConfigManager, 'get_config_section', self.section):
-            transcription._load_faster_whisper_model()
-            self.assertEqual(self.noted, [('note_ct2_start', '/m/ct2/x', 'small')])
-            faster.WhisperModel.side_effect = RuntimeError      # neither the card nor the CPU
-            with self.assertRaises(RuntimeError):
-                transcription._load_faster_whisper_model()
-        self.assertEqual(len(self.noted), 1)
 
     def test_a_run_without_a_local_engine(self):
         def build(use_api, engine):

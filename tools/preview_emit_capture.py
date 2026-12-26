@@ -35,14 +35,15 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
 
-from whisperwriter import audio_clip, whisper_stream  # noqa: E402
+import whisper_stream  # noqa: E402
+from whisperwriter import audio_clip  # noqa: E402
 
 FRAME = whisper_stream.SAMPLE_RATE * 30 // 1000
 
 
 def load_engine(device):
     import torch
-    from whisperwriter import whisper_stream_engine as e
+    import whisper_stream_engine as e
     paths = whisper_stream.find_model(whisper_stream.model_dir())
     if paths is None:
         raise SystemExit('no whisper-stream model folder')

@@ -65,11 +65,9 @@ You seldom need these:
 | VAD filter | Cuts the parts where nobody speaks, so the model invents no text there |
 | Suppress NST | Stops descriptions of sounds in the text |
 
-The Windows version and the AppImage use the engine whisper.cpp. It keeps the model in memory.
+The engine is whisper.cpp. It keeps the model in memory.
 
-An installation from source also has faster-whisper. Version 0.5.0 will remove it. You do not have to change now.
-
-[How to change earlier](../whispercpp-backend.md#從-faster-whisper-換過來) (in Chinese).
+Did you use faster-whisper in an installation from source? See [how to change](../whispercpp-backend.md#從-faster-whisper-換過來) (in Chinese).
 
 ## Where the models come from
 

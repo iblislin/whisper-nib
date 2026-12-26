@@ -162,13 +162,19 @@ class PagesCase(base.AccountsCase):
         bob = self.sign_in('entra', 'bob', self.browser())
         csrf = self.csrf(alice)
         out['new key'] = alice.post('/keys', headers=headers, data={
-            'csrf': csrf, 'name': 'laptop', 'expires_days': '30'})
+            'csrf': csrf, 'name': 'laptop', 'end': '30', 'zone': 'Asia/Taipei'})
         out['keys'] = alice.get('/keys', headers=headers)
         out['bad name'] = alice.post('/keys', headers=headers, data={
-            'csrf': csrf, 'name': ' ', 'expires_days': ''})
+            'csrf': csrf, 'name': ' ', 'end': '30', 'zone': 'UTC'})
         out['bad expiry'] = alice.post('/keys', headers=headers, data={
-            'csrf': csrf, 'name': 'phone', 'expires_days': 'soon'})
+            'csrf': csrf, 'name': 'phone', 'end': 'date', 'end_date': '2999-01-01',
+            'zone': 'Asia/Taipei'})
         out['admin'] = alice.get('/admin', headers=headers)
+        fixed = self.sign_in('entra', 'alice', self.browser(max_key_days=0))
+        out['admin, fixed limit'] = fixed.get('/admin', headers=headers)
+        out['keys, no limit'] = fixed.get('/keys', headers=headers)
+        out['bad policy'] = alice.post('/admin/key-policy', headers=headers, data={
+            'csrf': csrf, 'max_days': '0', 'allow_never': 'no'})
         alice.get('/app/authorize', params=self.ask())
         alice.get('/app/authorize', params=self.ask())
         out['consent'] = alice.get('/app/consent', headers=headers)
@@ -182,7 +188,7 @@ class PagesCase(base.AccountsCase):
         return {'redirect_uri': 'http://127.0.0.1:49152/callback', 'state': 'S' * 32,
                 'code_challenge': 'c' * 43, 'code_challenge_method': 'S256'}
 
-    STATUS = {'bad name': 400, 'bad expiry': 400, 'bad callback': 400, 'forbidden': 403,
+    STATUS = {'bad name': 400, 'bad expiry': 400, 'bad policy': 400, 'bad callback': 400, 'forbidden': 403,
               'not found': 404, 'wrong method': 405}
 
 
@@ -216,7 +222,8 @@ class RenderTest(PagesCase):
     def test_the_zh_tw_wording(self):
         pages = self.pages(ZH)
         self.assertIn('已建立金鑰 laptop', pages['new key'].text)
-        self.assertIn('有效期限必須是天數。', pages['bad expiry'].text)
+        self.assertRegex(pages['bad expiry'].text,
+                         r'最後一天必須在 \d{4}-\d\d-\d\d 到 \d{4}-\d\d-\d\d 之間。')
         self.assertIn('有效期限是 180 天', pages['consent'].text)
         self.assertIn('這個請求取代了', pages['consent'].text)
         self.assertIn('value="未知裝置"', pages['consent'].text)

@@ -13,6 +13,8 @@ What the program says about model files that nobody has used for a long time (#3
   (`model_delete.why_not`): much may have happened since the look. The rows of the model lists follow,
   because their controllers delete.
 - 「保留」 is remembered for each file (`model_use.keep`).
+- The models of the former faster-whisper engine (#272) are asked about alone, before anything else:
+  there is another reason for them, and the program cannot fetch them again.
 
 GUI thread only, but for the worker, which gets plain values and a relay.
 """
@@ -25,7 +27,6 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QObject, Signal
 
-from whisperwriter import ct2_models
 from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import model_use
@@ -48,7 +49,7 @@ def _still(engine):
 
 
 class UnusedModels(QObject):
-    """`controller` and `ct2_controller` are the two model lists' controllers. `facts()` gives
+    """`controller` is the model list's controller. `facts()` gives
     (model_options, whether the live preview is on, the engine or None), or None while the first
     engine loads. `clock()` is the day of today."""
 
@@ -56,9 +57,9 @@ class UnusedModels(QObject):
     outdated = Signal()                     # a page that is in view may look again
     _looked = Signal(object, object, object)    # token, [model_use.Unused], error
 
-    def __init__(self, controller, ct2_controller, facts, parent=None, clock=datetime.date.today):
+    def __init__(self, controller, facts, parent=None, clock=datetime.date.today):
         super().__init__(parent)
-        self.controller, self.ct2_controller = controller, ct2_controller
+        self.controller = controller
         self.facts, self.clock = facts, clock
         self.done = None                    # a Done, until the page that shows it is left
         self._found = []
@@ -69,8 +70,7 @@ class UnusedModels(QObject):
         self._looked.connect(self._on_looked)
         self._relay = WorkerRelay()
         self._relay.ready.connect(self._from_worker)
-        for one in (controller, ct2_controller):
-            one.stateChanged.connect(self.outdate)
+        controller.stateChanged.connect(self.outdate)
 
     def _from_worker(self, message):
         reemit(self, message)
@@ -93,9 +93,9 @@ class UnusedModels(QObject):
             return
         self._day, self._token = today, object()
         options, preview_on, engine = facts
-        options, engine = copy.deepcopy(options), _still(engine)
+        options, engine, below = copy.deepcopy(options), _still(engine), model_delete.below_profile()
         updater.Worker(
-            lambda: model_use.look(options, preview_on, engine, today=today),
+            lambda: model_use.look(options, preview_on, engine, today=today, below=below),
             functools.partial(self._relay.send, '_looked', self._token)).start()
 
     def _on_looked(self, token, found, error):
@@ -112,8 +112,12 @@ class UnusedModels(QObject):
 
     # -- what the line says --------------------------------------------------------------------
     def items(self):
-        """The [model_use.Unused] to ask about: not a model that a list's path field shows (it is
-        about to be used), nor one that is being downloaded."""
+        """The [model_use.Unused] to ask about: the old engine's models first, alone; then not a
+        model that a list's path field shows (it is about to be used), nor one that is being
+        downloaded."""
+        old_engine = [item for item in self._found if item.kind == model_use.OLD_ENGINE]
+        if old_engine:
+            return old_engine
         return [item for item in self._found if item.spec.key not in self._picked.values()
                 and not self._busy(item.spec)]
 
@@ -132,18 +136,14 @@ class UnusedModels(QObject):
             self.done = None
             self.changed.emit()
 
-    def _controller_of(self, spec):
-        return self.ct2_controller if isinstance(spec, ct2_models.Ct2Spec) else self.controller
-
     def _busy(self, spec):
         """Whether the row of `spec` downloads or waits for it."""
-        controller = self._controller_of(spec)
-        return controller.download_key == spec.key or controller.queued(spec.key)
+        return self.controller.download_key == spec.key or self.controller.queued(spec.key)
 
     def checking(self):
         """Whether a file of the line is being hashed: the hashing thread has it open."""
-        return any(self._controller_of(item.spec).check(item.spec.key) in ('verifying', 'queued')
-                   for item in self.items())
+        return any(self.controller.check(item.spec.key) in ('verifying', 'queued')
+                   for item in self.items() if item.spec is not None)
 
     # -- the two answers -------------------------------------------------------------------------
     def keep(self):
@@ -184,20 +184,25 @@ class UnusedModels(QObject):
 
     @staticmethod
     def _size(item):
+        if item.kind == model_use.OLD_ENGINE:
+            return model_delete.size_of(model_delete.old_engine_files())
         paths = model_delete.parts_of(item.spec)
         if item.kind == model_use.FILE:
             paths = paths + model_delete.files_of(item.spec)
         return model_delete.size_of(paths)
 
     def _delete(self, item):
-        if item.kind == model_use.FILE:
-            self._controller_of(item.spec).delete(item.spec.key)
+        if item.kind == model_use.OLD_ENGINE:
+            model_delete.delete_old_engine()
+        elif item.kind == model_use.FILE:
+            self.controller.delete(item.spec.key)
         else:
             model_delete.delete_parts(item.spec)
 
     def _can_download(self, specs):
-        """Whether this build can fetch them again; every file of ours comes from our releases."""
-        return bool(specs) and self.controller.can_download()
+        """Whether this build can fetch them again; every file of the list comes from our releases,
+        and the old engine's models (no spec) from nowhere."""
+        return bool(specs) and None not in specs and self.controller.can_download()
 
 
 def size_text(items):
@@ -207,6 +212,9 @@ def size_text(items):
 
 def line_text(items):
     """「r6 的模型已經 30 天沒有使用，佔 874 MB。」, with the sum of all of `items`."""
+    if items[0].kind == model_use.OLD_ENGINE:
+        return translate('unused_models', 'The program no longer uses faster-whisper. Its models take '
+                                          '{size}.').format(size=size_text(items))
     files = [item for item in items if item.kind == model_use.FILE]
     days = min(item.days for item in files or items)
     if not files:

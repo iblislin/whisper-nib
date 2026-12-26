@@ -58,17 +58,11 @@ class Schema(unittest.TestCase):
         self.assertTrue(config_models.field_error(DEVICE, 'npu'))
         self.assertIsNone(config_models.field_error(DEVICE, 'cpu'))
 
-    def test_the_faster_whisper_device_is_unchanged(self):
-        entry = config_models.ui_schema()['model_options']['local']['device']
-        self.assertEqual(entry['options'], ['auto', 'cuda', 'cpu'])
-
-    def test_the_device_belongs_to_the_whispercpp_backend_only(self):
+    def test_the_device_belongs_to_the_local_model_only(self):
         # the rc.3 parity walk (test_config_models.C4 / C5) cannot see a setting added since
-        for local, backend, hidden in ((False, 'whispercpp', False), (False, 'ctranslate2', True),
-                                       (True, 'whispercpp', True)):
-            config = {'model_options': {'use_api': local, 'local': {'backend': backend}}}
-            verdict = config_models.applicability(DEVICE, config)
-            self.assertEqual(verdict.hidden, hidden, (local, backend))
+        for use_api in (False, True):
+            verdict = config_models.applicability(DEVICE, {'model_options': {'use_api': use_api}})
+            self.assertEqual(verdict.hidden, use_api)
 
     def test_flash_attention_applies_only_on_the_gpu(self):
         keys = ('model_options', 'whispercpp', 'flash_attn')

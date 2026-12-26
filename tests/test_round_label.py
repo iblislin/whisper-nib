@@ -69,6 +69,7 @@ class Screen:
 class Case(unittest.TestCase):
     def setUp(self):
         self.position, self.style, self.pointer, self.now = 'bottom', STYLES['wavy'], FAR, 100.0
+        self.place = None           # misc.status_place, for the position 'custom' (#254)
         self.screen = Screen(2560, 1440)
         self.spoken = 0             # levels so far: where in a syllable the voice is
         less = mock.patch.object(motion, 'motion_reduced', side_effect=lambda: self.less_motion)
@@ -81,7 +82,7 @@ class Case(unittest.TestCase):
                              position_source=lambda: self.position, playful_source=lambda: playful,
                              opacity_source=lambda: 80, cursor_source=lambda: self.pointer,
                              clock=lambda: self.now, transcript_typing_source=lambda: 0,
-                             style_source=lambda: self.style)
+                             style_source=lambda: self.style, place_source=lambda: self.place)
         badge._face._rng = random.Random(7)
         badge._screen_for_label = lambda: self.screen
         self.addCleanup(badge.deleteLater)
@@ -217,6 +218,73 @@ class Place(Case):
         self.style = BAR
         badge.updateStatus('recording')
         self.assertEqual(badge.size(), bar)
+
+
+# shares of the free room (#254): the corners, the middle and places between
+ANYWHERE = ((0., 0.), (1., 0.), (0., 1.), (1., 1.), (.5, .5), (.31, .77), (.9, .1))
+
+
+class CustomPlace(Case):
+    """#254: a round label at any place of `misc.status_place`."""
+
+    def setUp(self):
+        super().setUp()
+        self.position = 'custom'
+
+    def states(self, badge):
+        for show in (lambda: badge.updateStatus('recording'),
+                     lambda: badge.updateStatus('transcribing'),
+                     lambda: badge.updateStatus('error'),
+                     lambda: badge.show_notice(LONG, '#21BA45', icon='copy')):
+            show()
+            yield
+
+    def test_the_disc_does_not_move_between_the_states_at_any_place(self):
+        for name in ROUND:
+            for x, y in ANYWHERE:
+                self.style, self.place = STYLES[name], {'x': x, 'y': y}
+                badge = self.make()
+                centres = {self.disc_centre(badge).toTuple() for _ in self.states(badge)}
+                self.assertEqual(len(centres), 1, (name, x, y))
+                badge.hide()
+
+    def test_the_ripples_are_inside_the_screen_in_every_corner(self):
+        for width, height in ((2560, 1440), (1024, 768), (1080, 1920)):
+            self.screen = Screen(width, height)
+            area = self.screen.availableGeometry()
+            for name in ROUND:
+                for x, y in ANYWHERE:
+                    self.style, self.place = STYLES[name], {'x': x, 'y': y}
+                    badge = self.make()
+                    for _ in self.states(badge):
+                        self.assertTrue(area.contains(badge.geometry()), (width, name, x, y))
+                    badge.updateStatus('recording')
+                    centre = self.disc_centre(badge)
+                    room = badge.face().reach() * badge._disc_radius()     # as far as a ripple goes
+                    for side in (centre.x() - area.left(), area.left() + area.width() - centre.x(),
+                                 centre.y() - area.top(), area.top() + area.height() - centre.y()):
+                        self.assertGreaterEqual(side, room, (width, name, x, y))
+                    badge.hide()
+
+    def test_a_notice_opens_to_the_side_with_more_room(self):
+        for x, left in ((0., False), (.31, False), (.5, False), (.51, True), (1., True)):
+            self.place = {'x': x, 'y': .3}
+            badge = self.make()
+            badge.updateStatus('error')
+            self.assertEqual(badge._notice_rect().center().x() < badge._disc_centre().x(), left, x)
+            badge.hide()
+
+    def test_the_box_keeps_clear_of_the_disc_above_it_in_the_lower_half(self):
+        for y, above in ((.2, False), (.5, False), (.77, True)):
+            self.place = {'x': .31, 'y': y}
+            badge = self.make()
+            badge.updateStatus('recording')
+            badge.set_session_text('今天天氣很好')
+            box = badge.transcript_box().geometry()
+            self.assertFalse(box.intersects(badge.geometry()), y)
+            self.assertEqual(box.center().y() < badge.geometry().center().y(), above, y)
+            badge.end_session_text()
+            badge.hide()
 
 
 class Behaviour(Case):

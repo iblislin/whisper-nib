@@ -51,6 +51,7 @@ HOLD_UP_S = 3.0                 # after this long without sound the silence goes
 MAX_BEHIND_S = 1.0              # short pauses put the file no further behind the clock than this
 SLEEP_S = 30.0                  # no thread ran for this long: the computer slept, write no silence
 START_TIMEOUT_S = 10.0          # a capture that has not started by then has failed
+RESTART_AGAIN_S = 60.0          # one that ran for this long may fail, and is started again
 QUIET_DBFS = segmenter.ABSOLUTE_FLOOR_DBFS      # at or below this level the row says "no sound"
 
 CLOCK_EVERY_S = 0.25            # how often the clock thread looks
@@ -81,7 +82,8 @@ class CaptureEvents:
     SOURCE_BACK = 'source_back'         # goes on in the same file
     TARGET_EXITED = 'target_exited'     # a normal end
     VIOLATION = 'violation'             # detail: a code. Ends at once, never started again
-    ERROR = 'error'                     # detail: a code. Started again once, then it ends
+    # detail: a code. Started again; one that fails again within RESTART_AGAIN_S ends the recording
+    ERROR = 'error'
 
 
 class AudioFormat(NamedTuple):
@@ -113,6 +115,10 @@ class Capture(Protocol):
 
     Both are called on the capture's thread, one call at a time, and return quickly. A capture may
     be started again after `stop`. What an earlier start still sends is ignored.
+
+    `list_sources()` is not for the session. program_recording asks it on a thread of its own, at any
+    moment, also while the other two run, and it may take its time: the programs that play sound now or
+    did a moment ago, WhisperNib left out, in an order that does not change by itself.
     """
 
     def list_sources(self) -> list[AudioSource]: ...
@@ -462,6 +468,7 @@ class LiveSession(QObject):
         self._sink = None
         self._run = 0
         self._start_by = None           # until when the capture has to start
+        self._started_at = None         # when the one that runs did
         self._restarted = False
         self._source_gone = False
         self._stop_reason = None
@@ -536,7 +543,7 @@ class LiveSession(QObject):
 
     def _start_capture(self):
         self._run += 1
-        self._start_by = self._clock() + START_TIMEOUT_S
+        self._start_by, self._started_at = self._clock() + START_TIMEOUT_S, None
         on_pcm, on_event = self._sink.new_run()
         try:
             self._capture.start(self._source, on_pcm, on_event)
@@ -553,7 +560,9 @@ class LiveSession(QObject):
 
     def _capture_failed(self, code):
         self._log(f'recording: capture error={_code(code)} again={self._restarted}')
-        if self._restarted:
+        ran_well = (self._started_at is not None
+                    and self._clock() - self._started_at >= RESTART_AGAIN_S)
+        if self._restarted and not ran_well:
             self._end(STOP_CAPTURE)
             return
         self._restarted = True
@@ -596,7 +605,7 @@ class LiveSession(QObject):
         self.changed.emit()
 
     def _on_started(self, audio_format):
-        self._start_by = None
+        self._start_by, self._started_at = None, self._clock()
         self._source_gone = False
         if self._phase == RECORDING or self._transcript() is None:
             return

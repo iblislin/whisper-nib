@@ -87,6 +87,18 @@ class WhoHasReadIt(Case):
         self.assertEqual(self.windows.paste(WORD, named=False), NEW)
         self.assertEqual(loan.wait_read(SHORT_S), UNSURE)
 
+    def test_a_reader_without_a_name_and_the_target_in_either_order(self):
+        # Two are served when the first has closed the clipboard before our text was there: Windows refuses it then
+        # (1418) and asks for the next one again. Once somebody without a name was served, a name that comes later
+        # proves nothing (#387); what the target has read before that is the proof.
+        for first, then, verdict in ((None, WORD * 10, UNSURE), (WORD * 10, None, READ)):
+            with self.subTest(first=first):
+                loan = self.pressed()
+                self.assertTrue(loan.hand_over_to(first))
+                self.assertTrue(loan.hand_over_to(then))
+                self.assertEqual(loan.wait_read(SHORT_S), verdict)
+                loan.give_back()
+
     def test_the_other_processes_of_the_program(self):
         helper = 8
         for name, prepare in (

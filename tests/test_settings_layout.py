@@ -44,7 +44,8 @@ def tab_order(window, category):
     """The tab's layout, top to bottom: ('header', title) and ('field', dotted path)."""
     index = window.tab_categories.index(category)
     layout = window.tabs.widget(index).widget().layout()
-    fields = {s.field: path for path, s in window.settings.items()}
+    # (#254: a setting with `beside` stands in another's field and is no row of its own)
+    fields = {s.field: path for path, s in window.settings.items() if s.anchor is None}
     links = {link.field: path for path, link in window.links.items()}
     out = []
     for i in range(layout.count()):
@@ -252,12 +253,10 @@ class RecordingMode(unittest.TestCase):
         w = env_window(self, WIN)
         with_hint = [p for p, s in w.settings.items() if s.field.hint()]
         with_option_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
-        # control: recording_mode, (#51) compute_type, (#247) recording_quality and (#255) the status
-        # window's style and its waveform declare option_help; the style's is on its cards, not in a
-        # line under them; (#272) the engine has a line while ctranslate2, the default, is selected
+        # control: recording_mode, (#247) recording_quality and (#255) the status window's style and
+        # its waveform declare option_help; the style's is on its cards, not in a line under them
         self.assertEqual(sorted(with_option_help),
-                         ['misc.recording_quality', 'misc.status_style', 'misc.status_waveform',
-                          'model_options.local.backend', 'model_options.local.compute_type', self.PATH])
+                         ['misc.recording_quality', 'misc.status_style', 'misc.status_waveform', self.PATH])
         self.assertEqual(sorted(with_hint + ['misc.status_style']), sorted(with_option_help))
 
     def test_a_too_long_row_falls_back_to_a_dropdown(self):
@@ -274,10 +273,9 @@ class RecordingMode(unittest.TestCase):
         self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
 
 
-# The three things the Model tab's segment can show (config overrides on the schema defaults).
+# The two things the Model tab's segment can show (config overrides on the schema defaults).
 MODES = {
-    'ctranslate2': {'model_options.use_api': False, 'model_options.local.backend': 'ctranslate2'},
-    'whispercpp': {'model_options.use_api': False, 'model_options.local.backend': 'whispercpp'},
+    'local': {'model_options.use_api': False},
     'api': {'model_options.use_api': True},
 }
 
@@ -310,8 +308,8 @@ class EveryPageFitsTheMinimumWidth(unittest.TestCase):
                 use_language('zh_TW')
                 self.addCleanup(back_to_source)
             for name, environment in ENVIRONMENTS.items():
-                # the Model tab shows a different segment per mode (#54: both local backends
-                # have a model list that must fit, the API segment is the third)
+                # the Model tab's segment differs per mode (#54: the local one has a model list
+                # that must fit)
                 for mode, overrides in MODES.items():
                     w = env_window(self, environment, **overrides)
                     w.resize(w.minimumSize())
@@ -372,17 +370,16 @@ class ControlWidthEstimate(unittest.TestCase):
         real = w.settings['model_options.common.language'].field.body.width()
         self.assertEqual(w.control_width_at_minimum(), real)
 
-    def test_inside_the_two_mode_segments_it_is_the_real_width_too(self):
+    def test_inside_the_mode_segment_it_is_the_real_width_too(self):
         w = self.shown()
-        field = w.settings['model_options.local.compute_type'].field
-        self.assertEqual(field.body.width(),
-                         w.control_width_at_minimum() - 2 * w.segment_overhead())
+        field = w.settings['model_options.whispercpp.extra_args'].field
+        self.assertEqual(field.body.width(), w.control_width_at_minimum() - w.segment_overhead())
 
     def test_a_label_set_decides_by_the_width_the_layout_gives(self):
         # the widest set of labels that fits the real width is one row, one pixel step wider
         # is not (before #58 sets 15 px wider than the estimate were refused though they fit)
         w = self.shown()
-        real = w.settings['model_options.local.compute_type'].field.body.width()
+        real = w.settings['model_options.whispercpp.extra_args'].field.body.width()
 
         def labels(n):
             return ['l' * n, 'l', 'l']
@@ -392,8 +389,8 @@ class ControlWidthEstimate(unittest.TestCase):
             n += 1
         self.assertLessEqual(width_of(labels(n)), real)
         self.assertGreater(width_of(labels(n + 1)), real)
-        self.assertTrue(w.row_fits(labels(n), depth=2))
-        self.assertFalse(w.row_fits(labels(n + 1), depth=2))
+        self.assertTrue(w.row_fits(labels(n), depth=1))
+        self.assertFalse(w.row_fits(labels(n + 1), depth=1))
         # control: it is the segment depth that matters, not the page
         self.assertTrue(w.row_fits(labels(n + 1), depth=0))
 

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #327: an entry that leaves the correction list (deleted here or in the other view, pushed out by
-the limit) hands the selection to the next older one, at the end to the one above, and the list
-stays where it stands. The menu entry that deletes has a red ground of its own.
+the limit) hands the selection on, and the list stays where it stands. #392: to the next newer one,
+the one above; at the top to the one below. The menu entry that deletes has a red ground of its own.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_deletion
 """
@@ -60,21 +60,22 @@ class Scrolled(Shown):
 
 
 class Deleting(Scrolled):
-    def test_in_the_middle_the_next_older_one_and_no_scroll(self):
+    def test_in_the_middle_the_next_newer_one_and_no_scroll(self):
         panel = self.shown()
         row = self.stand(panel, 100, 95)
         self.delete(panel)
         self.assertEqual((panel.list.currentRow(), self.number(panel), self.top(panel)),
-                         (row, 99, 95))
-        self.assertEqual(panel.edit.toPlainText(), '句子99')
+                         (row - 1, 101, 95))
+        self.assertEqual(panel.edit.toPlainText(), '句子101')
         self.assertIs(panel.window().focusWidget(), panel.list)
 
     def test_the_top_row_of_the_view(self):
         panel = self.shown()
         row = self.stand(panel, 100, 99)        # row 99 is entry 100
         self.delete(panel)
+        # the one after it is in sight too, and the list moves no more than that takes
         self.assertEqual((panel.list.currentRow(), self.number(panel), self.top(panel)),
-                         (row, 99, 99))
+                         (row - 1, 101, row - 2))
 
     def test_the_first(self):
         panel = self.shown()
@@ -96,20 +97,26 @@ class Deleting(Scrolled):
         panel = self.shown(sessions=[[100, 101]])
         row = self.stand(panel, 100, 95)
         self.delete(panel)
-        self.assertEqual((self.number(panel), self.top(panel)), (99, 95))
-        self.assertEqual(panel.list.currentRow(), row)
-        row = self.stand(panel, 101, 95)        # now the only one: the header goes with it
-        self.delete(panel)
-        self.assertEqual((self.number(panel), self.top(panel)), (99, 95))
+        self.assertEqual((self.number(panel), self.top(panel)), (101, 95))
         self.assertEqual(panel.list.currentRow(), row - 1)
+        self.delete(panel)                      # now the only one: the header goes with it
+        self.assertEqual((self.number(panel), self.top(panel)), (102, 95))
+        self.assertEqual(panel.list.currentRow(), row - 3)
         self.assertFalse(any(panel.list.item(r).data(cpn.HEADER_ROLE)
                              for r in range(panel.list.count())))
 
-    def test_the_older_neighbour_is_a_header_row_away(self):
+    def test_the_newer_neighbour_is_a_header_row_away(self):
         panel = self.shown(sessions=[[98, 99]])     # header, 99, 98 under entry 100
-        self.stand(panel, 100, 95)
+        self.stand(panel, 99, 95)
         self.delete(panel)
-        self.assertEqual((self.number(panel), self.top(panel)), (99, 95))
+        self.assertEqual((self.number(panel), self.top(panel)), (100, 95))
+
+    def test_a_recording_entered_from_above_begins_at_its_first_sentence(self):
+        panel = self.shown(sessions=[[196, 197, 198]])
+        self.stand(panel, COUNT - 1, 0)
+        for expected in (196, 197, 198, 195):
+            self.delete(panel)
+            self.assertEqual(self.number(panel), expected)
 
 
 class OtherReasons(Scrolled):
@@ -122,7 +129,7 @@ class OtherReasons(Scrolled):
         row = self.stand(panel, 100, 95)
         panel.state.delete(wav_name(100))
         self.assertEqual((panel.list.currentRow(), self.number(panel), self.top(panel)),
-                         (row, 99, 95))
+                         (row - 1, 101, 95))
 
     def test_pushed_out_by_the_limit(self):
         panel = self.shown(length=100)
@@ -159,16 +166,27 @@ class OtherReasons(Scrolled):
         row = self.stand(panel, 100, 95)
         panel.label_only()
         self.assertEqual((panel.list.currentRow(), self.number(panel), self.top(panel)),
-                         (row, 99, 95))
+                         (row - 1, 101, 95))
 
 
 class NextListed(unittest.TestCase):
-    def test_older_then_above_then_nothing(self):
-        order = ['e', 'd', 'c', 'b', 'a']
-        self.assertEqual(cpn.next_listed(order, 'c', {'e', 'd', 'b', 'a'}), 'b')
-        self.assertEqual(cpn.next_listed(order, 'c', {'e', 'd'}), 'd')
-        self.assertIsNone(cpn.next_listed(order, 'c', set()))
-        self.assertIsNone(cpn.next_listed(order, 'x', {'a'}))
+    ORDER = ['f', 'e', 'd', 'c', 'b', 'a']
+
+    def test_newer_then_older_then_nothing(self):
+        for listed, expected in (('fedba', 'd'), ('fba', 'f'), ('ba', 'b'), ('a', 'a'), ('', None)):
+            self.assertEqual(cpn.next_listed(self.ORDER, 'c', set(listed), {}), expected)
+        self.assertIsNone(cpn.next_listed(self.ORDER, 'x', {'a'}, {}))
+
+    def test_a_recording_from_above_begins_at_the_bottom_and_from_below_too(self):
+        sessions = dict.fromkeys('edc', 1)
+        self.assertEqual(cpn.next_listed(self.ORDER, 'f', set('edcba'), sessions), 'c')
+        self.assertEqual(cpn.next_listed(self.ORDER, 'f', set('edba'), sessions), 'd')
+        self.assertEqual(cpn.next_listed(self.ORDER, 'b', set('fedca'), sessions), 'c')
+        # inside it, with nothing newer: down, one by one, for who began at its top
+        self.assertEqual(cpn.next_listed(self.ORDER, 'e', set('dcba'), sessions), 'd')
+        # another recording under it is entered at ITS bottom, and no further
+        sessions = {'e': 1, 'd': 2, 'c': 2, 'b': 3, 'a': 2}
+        self.assertEqual(cpn.next_listed(self.ORDER, 'e', set('dcba'), sessions), 'c')
 
 
 class TheMenuEntry(Scrolled):

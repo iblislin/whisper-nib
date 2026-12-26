@@ -27,6 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from whisperwriter import bounded_http
 from whisperwriter import local_http
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
@@ -35,7 +36,9 @@ SERVER_OLDER = 'server_older'
 UNKNOWN = 'unknown'
 NOT_OURS = 'not_ours'        # answers /health, but is not a WhisperNib server (#129)
 
-PROBE_TIMEOUT_S = 2.0
+PROBE_TIMEOUT_S = 2.0       # for each step: the connection, the request, each piece of the answer
+WHOLE_STEPS = 5             # and so many times that for the whole answer
+MAX_HEALTH_BYTES = 65536
 RETRY_AFTER_S = 60.0
 
 TITLE = 'WhisperNib'      # the product's name is not translated
@@ -43,10 +46,12 @@ OLDER_SERVER = QT_TRANSLATE_NOOP(
     'server_version', 'The server is older than this app; please update the server.')
 
 _VERSION = re.compile(r'^(?:win-)?v?(\d+)\.(\d+)\.(\d+)')
+CAPABILITIES_SINCE = (0, 4, 0)      # the first server with GET /v1/capabilities
 
 _lock = threading.Lock()
 _cache = {}          # base_url -> (health dict or None, time it was recorded)
 _inflight = set()    # base URLs a prefetch thread is working on
+_then = {}           # base_url -> what the thread that asks it does next
 _warned = set()      # base URLs the warning was already raised for
 _pending = []        # warnings raised while no notifier was set
 _notifier = None
@@ -169,14 +174,9 @@ def health_url(base_url):
     return urlunsplit((parts.scheme, netloc, path + '/health', '', ''))
 
 
-def health_from_response(response):
-    """The health object of an httpx response, or None (not 200, not JSON, not an object)."""
-    if response.status_code != 200:
-        return None
-    try:
-        health = response.json()
-    except ValueError:
-        return None
+def health_from_reply(reply):
+    """The health object of a bounded_http.Reply, or None (not 200, refused, not JSON, not an object)."""
+    health = reply.json()
     return health if isinstance(health, dict) else None
 
 
@@ -185,13 +185,13 @@ def _fetch(url, timeout_s, http=None):
     httpx.Client to ask through (key_health's, so one transport serves both of its requests)."""
     try:
         if http is None:      # #157: no proxy for this computer
-            response = httpx.get(url, timeout=timeout_s, follow_redirects=False,
-                                 trust_env=local_http.trust_env(url))
-        else:
-            response = http.get(url, timeout=timeout_s, follow_redirects=False)
+            with httpx.Client(trust_env=local_http.trust_env(url)) as own:
+                return _fetch(url, timeout_s, own)
+        reply = bounded_http.request(http, 'GET', url, timeout=timeout_s, limit=MAX_HEALTH_BYTES,
+                                     whole_s=WHOLE_STEPS * timeout_s)
     except (httpx.HTTPError, OSError, ValueError):
         return None
-    return health_from_response(response)
+    return health_from_reply(reply)
 
 
 def app_version():
@@ -312,22 +312,47 @@ def in_flight(base_url):
         return base_url in _inflight
 
 
-def prefetch(base_url):
+def health_with_capabilities(base_url):
+    """The /health of a WhisperNib server that has `GET /v1/capabilities` (0.4.0 on), from the cache
+    only; else None."""
+    if is_openai(base_url):
+        return None
+    with _lock:
+        known, health = _fresh(base_url)
+    version = _parse(health.get('version')) if known and _is_ours(health) else None
+    return health if version is not None and version >= CAPABILITIES_SINCE else None
+
+
+def prefetch(base_url, then=None):
     """Start probing `base_url` on a daemon thread unless it is known, being probed already, or
-    the OpenAI API. Returns at once."""
+    the OpenAI API. Returns at once.
+
+    `then(base_url)` runs on such a thread once /health is known or has failed, after `in_flight` says
+    that the probe is over (server_details asks the next question there). Several wait as one."""
     if is_openai(base_url):
         return
     with _lock:
-        if base_url in _inflight or _fresh(base_url)[0]:
+        if then is not None:
+            _then[base_url] = then
+        if base_url in _inflight:
+            return                  # that thread runs `then`
+        known = _fresh(base_url)[0]
+        if known and then is None:
             return
-        _inflight.add(base_url)
+        if not known:
+            _inflight.add(base_url)
 
     def run():
         try:
-            probe(base_url)
+            if not known:
+                probe(base_url)
         finally:
             with _lock:
-                _inflight.discard(base_url)
+                if not known:
+                    _inflight.discard(base_url)
+                later = _then.pop(base_url, None)
+        if later is not None:
+            later(base_url)
 
     threading.Thread(target=run, name='server-health', daemon=True).start()
 
@@ -338,6 +363,7 @@ def reset():
     with _lock:
         _cache.clear()
         _inflight.clear()
+        _then.clear()
         _warned.clear()
         _pending.clear()
         _notifier = None

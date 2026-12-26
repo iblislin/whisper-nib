@@ -33,6 +33,7 @@ APP_LOGGERS = (
     'whisperwriter.credentials',
     'whisperwriter.key_health',
     'whisperwriter.mic_noise',     # #150: one traceback, once
+    'whisperwriter.server_details',    # #383: only the type of an error
     'whisperwriter.elevated_window',   # #159: a file name or a window class, never a title
     'whisperwriter.run_as_admin',      # #159: the setting turned on or off, how a restart started
     'whisperwriter.tray',              # #191: each tray activation and its reason

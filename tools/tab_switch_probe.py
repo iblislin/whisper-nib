@@ -96,6 +96,7 @@ def place_errors(spec, destination):
 HISTORY_ENTRIES = 100       # 修正: correction_panel.MAX_ENTRIES, the history the page lists
 PAST_TRANSCRIPTS = 100      # 逐字稿: finished, failed and interrupted files in the list
 QUEUED_TRANSCRIPTS = 10     # 逐字稿: the one running file and nine waiting ones
+PROGRAM_NAMES = ('Islet Meeting', 'Fairday Player', 'Finch Browser (all tabs)')     # 逐字稿 (#376)
 TOKEN_RATES = 500           # 狀態: token_rate.MAX_RECORDS, the longest chart (LENGTHS[-1])
 HEATMAP_DAYS = 365          # 狀態: activity_heatmap.DAYS, every day of the grid filled
 DICTIONARY_WORDS = 2000     # 詞庫: personal_dictionary.MAX_COMPUTED words in the dictionary,
@@ -210,6 +211,51 @@ def synthetic_transcripts(root, past=PAST_TRANSCRIPTS, queued=QUEUED_TRANSCRIPTS
     return store, FakeQueue(made[0].id if queued else None, waiting)
 
 
+def still_recording(names=PROGRAM_NAMES, live=False, silent_s=None, elapsed_s=751.0):
+    """What the 逐字稿 page asks of a program_recording.ProgramRecording (#376), standing still: the
+    programs `names` (the last one silent now); `live`: the first one is being recorded, for `silent_s`
+    without sound. Its `level` is the level it says next, after a `changed`."""
+    from PySide6.QtCore import QObject, Signal
+
+    from whisperwriter.transcripts import live_session
+
+    class StillRecording(QObject):
+        changed = Signal()
+        ended = Signal(str, str)
+        sourcesChanged = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.live, self.silent_s, self.level = live, silent_s, -120.0
+            self.on_disk = None         # a program_recording.Room
+
+        def available(self):
+            return True
+
+        def watch(self, _on):
+            pass
+
+        def room(self):
+            return self.on_disk
+
+        def sources(self):
+            return [live_session.AudioSource(f'program-{n}', name, n + 1 < len(names))
+                    for n, name in enumerate(names)]
+
+        def recording(self):
+            return self.live
+
+        def source(self):
+            return self.sources()[0] if self.live else None
+
+        def state(self):
+            return live_session.SessionState(
+                phase=live_session.RECORDING, elapsed_s=elapsed_s, level_dbfs=self.level,
+                silent_since_s=None if self.silent_s is None else elapsed_s - self.silent_s)
+
+    return StillRecording()
+
+
 def synthetic_dictionary(root, count=DICTIONARY_WORDS):
     """A personal dictionary (#224) of `count` invented words added by hand, over an empty
     recordings folder."""
@@ -238,7 +284,7 @@ def apply_full_data(app, window, scenes, root):
     place_history(os.path.join(scenes.tmp.name, 'rec'))
     store, queue = synthetic_transcripts(root)
     view = TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
-                           ffmpeg=lambda: None)
+                           ffmpeg=lambda: None, recording=still_recording())
     window.transcriptsRequested.connect(lambda: window.set_transcripts_view(view))
     window.status_page.token_rate_chart.length_group.set_value(rates_longest())
     heatmap = window.status_page.heatmap
@@ -282,9 +328,16 @@ def full_data_report(window):
         '修正 history rows': window.correction_page.panel.list.count(),
         '逐字稿 queue items': len(view.queue_ids()) if view is not None else 0,
         '逐字稿 past rows': view.past_table.row_count() if view is not None else 0,
+        '逐字稿 programs': programs_shown(view),
         '詞庫 rows': window.dictionary_page.table.row_count(),
         '診斷 errors': errors_row_count(errors),
     }
+
+
+def programs_shown(view):
+    """The programs offered for a recording (#376); the first entry of the dropdown is no program."""
+    block = getattr(view, 'capture_block', None)
+    return block.dropdown.count() - 1 if block is not None else 0
 
 
 def errors_row_count(block):

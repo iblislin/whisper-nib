@@ -36,7 +36,6 @@ MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived w
 OFF = 'off'                                 # the setting is off
 LABEL_OFF = 'label_off'                     # the status window, beside which it is drawn, is off
 API_MODE = 'api_mode'                       # an API transcribes
-OTHER_BACKEND = 'other_backend'             # the local engine is not whisper.cpp
 OTHER_LANGUAGE = 'other_language'           # the dictation language is set to one that is not LANGUAGE
 NO_MODEL = 'no_model'
 NO_ADAPTER_FOR_MODEL = 'no_adapter_for_model'   # no adapter was made for this model
@@ -59,9 +58,6 @@ MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
 TRIED_AND_FAILED = MEMORY_REASONS | {ADAPTER_REFUSED, DIED_IN_USE}
 # No file can change these: the model the user selected is used, as without a preview.
 NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
-# No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it
-# would take GPU memory again.
-NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE, DIED_IN_USE})
 
 ERR_MEMORY, ERR_ADAPTER = -4, -7            # enum whisper_stream_status
 NO_ANSWER = 'no_answer'                     # 'status' of WhisperCppServer.stream_info: none in time
@@ -77,11 +73,6 @@ class State(NamedTuple):
     code: Optional[int] = None          # enum whisper_stream_status, when the server gave one
     file: Optional[str] = None          # the name of the file that is missing
     earlier: Optional[tuple] = None     # the State of the attempt before this one
-
-
-def leaves_it_to_pytorch(state):
-    """Whether the PyTorch preview (whisper_stream.py) may do the work, for a State of state()."""
-    return not state.ready and state.reason not in NO_PREVIEW_AT_ALL
 
 
 def fixed_language(language):
@@ -313,8 +304,6 @@ def state(model_options, preview_on, engine=None, environ=None, edited=False):
         return State(False, OFF)
     if options.get('use_api'):
         return State(False, API_MODE)
-    if (options.get('local') or {}).get('backend') != 'whispercpp':
-        return State(False, OTHER_BACKEND)
     language = (options.get('common') or {}).get('language')
     if fixed_language(language) not in (None, LANGUAGE):
         return State(False, OTHER_LANGUAGE)     # also while an engine with the adapter still runs
@@ -367,17 +356,13 @@ class Need(NamedTuple):
 def need(model_options, preview_on, label_on=True, engine=None, environ=None):
     """THE answer to "the preview is on: can it run, why not, and what would help" for the settings
     window: the Need for the values the window shows. `label_on`: the status window, beside which
-    the preview is drawn. Both previews count: where the PyTorch one (whisper_stream.py) does the
-    work nothing is missing. Reads the disk: for a worker thread."""
-    from whisperwriter import whisper_stream
+    the preview is drawn. Reads the disk: for a worker thread."""
     options = model_options or {}
     if not preview_on:
         return Need(State(False, OFF))
     if not label_on:
         return Need(State(False, LABEL_OFF), Fix(FIX_LABEL))
     got = state(options, True, engine, environ, edited=True)
-    if leaves_it_to_pytorch(got) and whisper_stream.available(environ):
-        return Need(State(True))
     selected, precision, _gpu = _choice(options, environ)
     asset = models.asset_of(selected)
     fix = None
@@ -479,9 +464,6 @@ NEEDS = {
         'With an API there is no live preview: the server would have to send text back while you '
         'are still speaking, and the servers this program works with cannot do that yet. A local '
         'model can.'),
-    OTHER_BACKEND: QT_TRANSLATE_NOOP(
-        'whispercpp_preview',
-        'The live preview needs the engine whispercpp: choose it on the Model page, under Backend.'),
     OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
         'The live preview only works for Chinese, and Language on the Model page is set to '

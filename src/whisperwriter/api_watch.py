@@ -23,7 +23,9 @@ then a healthy request would be cut; so app and server can be updated in any ord
 promises is found out once and kept for the life of the program: server_version may know it already,
 else the first ping asks. A 404, a refusal, a redirect or any other answer means "no pings". A
 first ping without any answer says nothing about the address: the next request asks again, one ping
-each, and after UNKNOWN_PINGS of them there are no more. The OpenAI API is never pinged.
+each, and after UNKNOWN_PINGS of them there are no more. A server error (5xx) says nothing either, a
+proxy gives it while its server starts: one ping a request, without an end. The OpenAI API is never
+pinged.
 
 A server that answers its pings is ALIVE, however slow it is or however many others it serves first:
 the caller's limit for an answer does not count then, and the recording is sent once. So:
@@ -52,6 +54,7 @@ import time
 
 import httpx
 
+from whisperwriter import bounded_http
 from whisperwriter import local_http
 from whisperwriter import server_version
 
@@ -67,7 +70,7 @@ LATE_S = 15.0               # a try that ends without a text after this was cut 
 CUT_OFF_STATUS = (504, 524)     # a proxy's "the server took too long" (524: Cloudflare)
 LOST_STATUS = (502, 520)        # a proxy that lost its own connection to the server
 PRESS_AGAIN_S = 5.0         # a second press of the hotkey this soon after the first gives a long wait up
-MAX_HEALTH_BYTES = 65536
+MAX_HEALTH_BYTES = server_version.MAX_HEALTH_BYTES
 NO_CONNECTION = 'no connection in time'
 
 QUICK, OTHER, BROKEN, SILENT = 'quick', 'other', 'broken', 'silent'
@@ -187,7 +190,7 @@ def _remember(base_url, answer):
             _unanswered[base_url] = _unanswered.get(base_url, 0) + 1
             if _unanswered[base_url] >= UNKNOWN_PINGS:
                 _quick[base_url] = False
-        else:
+        elif answer != BROKEN:      # a server error is no answer: the next request asks again (#389)
             _quick[base_url] = answer == QUICK
 
 
@@ -204,26 +207,18 @@ def _ping_limit():
 def _ask(url):
     """One ping: QUICK, OTHER (somebody answers, but without that promise), BROKEN (a server error: a
     proxy whose server is gone answers 502) or SILENT (nobody). Never raises."""
-    end = time.monotonic() + _ping_limit()
     try:
-        with httpx.Client(timeout=httpx.Timeout(PING_S, connect=CONNECT_S), follow_redirects=False,
-                          trust_env=local_http.trust_env(url)) as client, \
-                client.stream('GET', url) as reply:
-            if reply.status_code >= 500:
-                return BROKEN
-            if reply.status_code != 200:
-                return OTHER
-            body = b''
-            for piece in reply.iter_bytes():
-                body += piece
-                if time.monotonic() > end:
-                    return SILENT
-                if len(body) > MAX_HEALTH_BYTES:
-                    return OTHER
-            whole = httpx.Response(200, content=body)
+        with httpx.Client(timeout=httpx.Timeout(PING_S, connect=CONNECT_S),
+                          trust_env=local_http.trust_env(url)) as client:
+            reply = bounded_http.request(client, 'GET', url, limit=MAX_HEALTH_BYTES,
+                                         whole_s=_ping_limit())
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
         return SILENT
-    health = server_version.health_from_response(whole)
+    if reply.status >= 500:
+        return BROKEN
+    if reply.refused == bounded_http.TOO_SLOW:
+        return SILENT
+    health = server_version.health_from_reply(reply)
     return QUICK if server_version.answers_quickly(health) else OTHER
 
 

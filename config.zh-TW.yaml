@@ -18,7 +18,7 @@
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
 # file one step at a time; raise this only together with a new step in src/whisperwriter/config_upgrade.py.
-schema_version: 8
+schema_version: 9
 
 model_options:
   use_api: false
@@ -37,7 +37,7 @@ model_options:
     # The vocabulary list, as opposed to the style text above. The OpenAI API has no
     # equivalent parameter, so it is not sent there.
     #
-    # Of a list over 223 tokens ctranslate2 keeps the START, whispercpp the END.
+    # Of a list over 223 tokens the local model keeps the END.
     #
     # The settings window shows how many of the 223 tokens the list uses, counted
     # with the model's own tokenizer. Empty by default: put the names and terms YOU
@@ -49,31 +49,21 @@ model_options:
     base_url: null
     api_key: null
 
+  whispercpp:
+    # The local engine. No path is set here: the program finds the whisper-server that
+    # tools/build-whispercpp-fork.sh built, its VAD model, and the newest model that was
+    # downloaded in the settings window (docs/whispercpp-backend.md).
+    server_path: null
+    model_path: null
+    device: gpu
+
   local:
-    # These settings are those of the faster-whisper engine (backend: ctranslate2). It will be
-    # removed in 0.5.0 and whispercpp takes its place; nothing has to be done now
-    # (docs/whispercpp-backend.md).
-    # large-v3-turbo is large-v3's encoder with a 4-layer decoder instead of 32:
-    # roughly 8x faster for a small accuracy cost, and it keeps the multilingual
-    # code-switching that Chinese-only fine-tunes give up.
-    model: large-v3-turbo
-    device: cuda
-    # float16 is the measured-safe choice, but int8 is no longer ruled out. This
-    # comment used to say int8 "fails at runtime" on Blackwell (sm_120); that was
-    # true when written on 2026-08-03 and is not with ctranslate2 4.8.1 — on
-    # 2026-09-29 float16, int8_float16 and int8 all loaded and decoded here.
-    # Measured on large-v3-turbo, beam 5, 25s of audio: float16 +2257 MiB peak,
-    # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
-    # recognition accuracy on this user's speech: that probe fed noise, so it proves
-    # the path runs, nothing more. A/B it on recordings/ before switching.
-    compute_type: float16
     # Within one recording over 30 s, the next window sees the text before. Off (#325, 62 public
     # recordings): r7.1 won nothing by it, and the stock turbo model fell into a repetition loop in a
     # lecture (6 bad errors more). To be measured again with r8.1, which is trained to use it.
     condition_on_previous_text: false
     # The large-v3 family hallucinates text over silence, so filter it out first.
     vad_filter: true
-    model_path: null
 
 recording_options:
   # The HX foot pedal's middle key (413d:553a, programmed via iblislin/footpedal-hx).
@@ -210,6 +200,12 @@ misc:
   # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
   # recording_indicator into this one setting.
   status_indicator: true
+  # Where that label sits: top, bottom, left, right, or custom (at status_place).
+  status_position: top
+  # For custom: how far across and down the screen, each 0 to 1 of the room left free.
+  status_place: {x: 0.5, y: 0.0}
+  # How wide the box beside the label may get, 20 to 100 percent of the screen's width.
+  transcript_box_width: 100
   # A short chime once the text is typed (rc.6: played by src/whisperwriter/audio_player.py; the third-party
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false

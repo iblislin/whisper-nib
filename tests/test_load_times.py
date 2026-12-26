@@ -117,13 +117,6 @@ class Key(unittest.TestCase):
             with mock.patch.object(models, 'resolve_model', return_value=models.NO_MODEL):
                 self.assertIsNone(load_times.model_key(options))
 
-    def test_faster_whisper_is_keyed_by_its_path_or_model_name(self):
-        options = {'use_api': False, 'local': {'backend': 'ctranslate2', 'model': 'base',
-                                               'model_path': None}}
-        self.assertEqual(load_times.model_key(options), 'base')
-        options['local']['model_path'] = '/m/ct2'
-        self.assertEqual(load_times.model_key(options), '/m/ct2')
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,7 +5,7 @@ Energy-based sentence cutter for the offline transcriber (#14, spec 5.3).
 
 Takes the decoded 16 kHz mono int16 stream (an in-memory array or a ``numpy.memmap`` of the
 temp PCM file) and returns the sample ranges to send to the engine, one request each. Numpy
-only: neither faster-whisper nor Silero is available in the Windows build.
+only: the program has no Silero of its own (whisper-server runs it).
 
 All constants are provisional starting points; the real-recording measurements in Task 12
 tune them.

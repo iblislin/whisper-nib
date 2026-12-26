@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 SCALES = (1.0, 1.5)
-CASES = ('browse_button_whispercpp_model_path', 'path_input_ct2_model_path', 'unbroken_string',
+CASES = ('browse_button_whispercpp_model_path', 'path_input_model_path', 'unbroken_string',
          'multi_line_cjk_latin')
 # The popup lays a line out with hinted advances (Chromium's) and paints it unhinted: the two
 # differ by up to 2 % of the line (measured 1.8 % in the offscreen platform's font, 4.5 px in 245),
@@ -84,7 +84,7 @@ class TooltipTextStaysInItsBox(unittest.TestCase):
         # control: the texts are the real ones (a path, and the description naming a .bin)
         by_case = {r['case']: r for r in self.records[1.0] if r['language'] == 'en'}
         self.assertIn('ggml-whisper-turbo-zhtw-r3.2-q8_0', by_case['browse_button_whispercpp_model_path']['text'])
-        self.assertTrue(by_case['path_input_ct2_model_path']['text'].startswith('/home/user/'))
+        self.assertTrue(by_case['path_input_model_path']['text'].startswith('/home/user/'))
 
     def test_every_line_fits_the_content_width(self):
         for label, _scale, record in self.each():

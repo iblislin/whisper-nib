@@ -138,9 +138,9 @@ class ThePaste(Case):
             self.threads.append(threading.Thread(target=twice))
             self.threads[-1].start()
         self.on_v = on_v
-        self.assertGreaterEqual(win_clipboard.QUIET_S, 0.4)     # seen: 0.17 s; the rest is room
+        self.assertGreaterEqual(win_clipboard.QUIET_LONG_S, 0.8)    # as in 0.4.0; seen: 0.17 s, the rest is room
         # and more room here, for a computer that stops the reader in between
-        with mock.patch.multiple(win_clipboard, QUIET_S=1.5, QUIET_TIMEOUT_S=RETURNS_WITHIN_S / 2):
+        with mock.patch.multiple(win_clipboard, QUIET_LONG_S=1.5, QUIET_TIMEOUT_S=RETURNS_WITHIN_S / 2):
             self.assertIsNone(self.type()[1])
         for thread in self.threads:
             thread.join()
@@ -284,6 +284,13 @@ class AProgramBuiltOnChromium(SeveralReadings):
                 self.assertIsNone(self.type()[1])
                 self.finish()
                 self.assertEqual((self.pasted, self.windows.text()), (['NEW', 'NEW'], 'OLD'))
+
+    def test_that_it_asks_where_the_text_came_from_proves_nothing(self):
+        # #387: with its name, a moment after the reading without one, long before the page pastes
+        self.reads((0.01, WORD, False), (0.03, WORD, True), (1.5, WORD, False))
+        self.assertIsNone(self.type()[1])
+        self.finish()
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'] * 3, 'OLD'))
 
 
 class HeldChord(Case):
@@ -535,6 +542,42 @@ class TheWindowAfterALongWait(HeldChord):
             route.press_over_selection(self.sim, 'NEW', str(WORD), lambda: None)
         self.assertEqual(self.keys, self.CTRL)
         route.paste_over()
+
+    def over_the_selection(self, meanwhile):
+        """The keys of a replacement in place; `meanwhile()` happens while it waits with Ctrl down for
+        another program that has the clipboard open, after the guard was asked. Nobody copies."""
+        route, wait = self.sim._route, self.sim._route._wait_until_free
+        self.keys.clear()
+        route.prepare()
+        route.read_selections()
+        route.set_selections('NEW')
+
+        def waits(seconds):
+            wait(seconds)
+            if self.keys:
+                meanwhile()
+        try:
+            with mock.patch.object(route, '_wait_until_free', waits):
+                route.press_over_selection(self.sim, 'NEW', str(WORD), lambda: None)
+        finally:
+            route.paste_over()
+
+    def test_nor_when_the_window_changes_while_it_waits_for_the_clipboard(self):
+        # #389: the window was looked at again only when the text had to be lent once more
+        self.over_the_selection(lambda: None)
+        self.assertEqual(self.keys, self.CHORD, 'control')
+
+        def nobody():
+            self.front = None
+
+        def clicks():
+            self.sim.last_paste.moves += 1
+        for meanwhile in (self.goes_away, nobody, clicks):
+            with self.subTest(meanwhile.__name__):
+                self.front = str(WORD)
+                with self.assertRaises(input_simulation._NotOverTheSelection):
+                    self.over_the_selection(meanwhile)
+                self.assertEqual(self.keys, self.CTRL)
 
     # -- our own window as the target --------------------------------------------------------------
 
@@ -937,8 +980,7 @@ class TheProgramEndsDuringAPaste(Case):
 
     def test_the_limit_is_long_enough_for_an_ordinary_paste(self):
         # and shorter than the 5 s after which Windows calls a window that does not answer hung
-        whole = (input_simulation.CLIPBOARD_RESTORE_DELAY + AProgramBuiltOnChromium.read_timeout_s
-                 + win_clipboard.QUIET_S)
+        whole = AProgramBuiltOnChromium.read_timeout_s + win_clipboard.QUIET_S
         self.assertGreater(input_simulation.WINDOWS_LEAVE_S, whole)
         self.assertLess(input_simulation.WINDOWS_LEAVE_S, 5)
 

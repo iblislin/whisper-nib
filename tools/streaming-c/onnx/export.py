@@ -10,7 +10,7 @@ ONNX model folder that ortstream.py reads.
   [--dtype float16|float32]
 
 The graphs are written from the HF modules' weights by small torch modules that do exactly what
-src/whisperwriter/whisper_stream_engine.py does (Blocks.run, Model.greedy's decoder call), so the
+tools/whisper_stream_engine.py does (Blocks.run, Model.greedy's decoder call), so the
 exported graph has no transformers cache classes in it. The block-causal mask is never a mask
 tensor here, as in the app: a block's queries attend to the cached keys of the finished blocks
 plus the block and its look-ahead, which is exactly the block-causal pattern.

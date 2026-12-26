@@ -331,7 +331,7 @@ class SettingsClose(unittest.TestCase):
         self.w.settings_closed.connect(lambda: self.closed.append(1))
 
     def checkbox(self):
-        # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
+        # a toggle the default (local) mode shows; use_api is a mode switch's
         # buttons since 0.2.1 #59
         return self.w.findChild(Toggle, 'model_options_local_vad_filter_input')
 

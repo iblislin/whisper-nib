@@ -3,9 +3,10 @@
 """
 Child process of tests/test_model_list_fold_work.py (#328): the settings window on the Model page,
 whisper.cpp, with none, two or all of the model files on the disk. The group of older rounds is
-opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py).
-Prints one JSON line: {'first': {...}, 'open': {...}, 'close': {...}, 'control': {...}}, what each
-did; 'control' is a refresh and another width.
+opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py),
+and opened once more with the old whole blur put back (whole_blur.py). Prints one JSON line:
+{'first': {...}, 'open': {...}, 'close': {...}, 'fault': {...}, 'control': {...}}, what each did;
+'control' is a refresh and another width, the blur still put back.
 
     python tests/fixtures/model_list_fold_probe.py <repo> <none|reported|all>
 
@@ -16,6 +17,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from unittest import mock
 
 repo, present = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -35,6 +37,7 @@ app = QApplication(sys.argv)
 from whisperwriter import app_paths, i18n, models, update_ui  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 apply_theme(app)
@@ -67,7 +70,6 @@ for key in keys:
     controller._set_check(key, models.LocalCheck('verified', path))
     if key == IN_USE:
         ConfigManager.set_config_value(path, 'model_options', 'whispercpp', 'model_path')
-ConfigManager.set_config_value('whispercpp', 'model_options', 'local', 'backend')
 
 motion.motion_reduced = lambda: False      # else Linux asks the desktop
 clock = FrameClock(app)
@@ -82,8 +84,14 @@ window.show_model_settings()
 window.token_budget.flush()
 assert window.token_budget.applied == window.token_budget.sequence, 'the tokens were not counted'
 clock.run()
-panel = next(p for p in window.findChildren(model_list.ModelList)
-             if type(p) is model_list.ModelList)
+# a thread counts the prompt's tokens and gives the page one line more: not in the middle of a slide
+note, until = window.token_budget.total_note, time.monotonic() + 30
+while not note.isVisibleTo(window):
+    assert time.monotonic() < until, 'the tokens were not counted'
+    app.processEvents()
+    time.sleep(0.01)
+clock.run()
+[panel] = window.findChildren(model_list.ModelList)
 area = panel
 while not isinstance(area, QScrollArea):
     area = area.parentWidget()
@@ -126,11 +134,16 @@ result = {'first': slide()}
 slide()
 result['open'] = slide()
 result['close'] = slide()
-# the control: each counter does count (another width has a shadow and a layout of its own)
+# the old fault, put back: the same slide blurs the whole segment, so the count of a slide can fail
+undo = whole_blur.put_back()
+result['fault'] = slide()
+# the control: each counter does count (another width has a shadow and a layout of its own; a shadow
+# is blurred again only with the fault, see whole_blur.py)
 with WorkCounter(app, METHODS) as work:
     panel.refresh()
     window.resize(window.width() + 37, window.height())
     clock.run()
+undo()
 result['control'] = work.totals()
 print(json.dumps(result), flush=True)
 shutil.rmtree(root, ignore_errors=True)

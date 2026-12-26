@@ -73,8 +73,8 @@ runs:
 
     # pyproject.toml / poetry.lock are the one lock (#17): the `main`, `linux` and `test` groups, as
     # `poetry install --only main,linux,test` would install them (docs/dev-setup.md), exported with
-    # their hashes and installed with pip. Only the three CUDA runtime packages are left out (about
-    # 1.5 GB, and no test needs a GPU); faster-whisper and CTranslate2 import without them.
+    # their hashes and installed with pip. The optional group `tools` (faster-whisper with 1.5 GB of CUDA
+    # libraries, for a developer's scripts) is not among them.
     - name: Install the locked dependencies
       if: steps.venv.outputs.cache-hit != 'true'
       shell: bash
@@ -82,20 +82,9 @@ runs:
         set -euo pipefail
         python -m pip install "poetry==$POETRY_VERSION" "poetry-plugin-export==$POETRY_EXPORT_VERSION"
         poetry export --only main,linux,test -o "$RUNNER_TEMP/requirements.txt"
-        python - "$RUNNER_TEMP/requirements.txt" <<'PY'
-        import re, sys
-        path = sys.argv[1]
-        text = open(path, encoding='utf-8').read()
-        # one entry per requirement: its line and the hash lines that continue it
-        entries = re.split(r'\n(?=\S)', text.strip())
-        kept = [e for e in entries if not re.match(r'nvidia-(cublas|cudnn|cuda-nvrtc)-cu12==', e)]
-        print(f'{len(entries)} requirements, {len(entries) - len(kept)} left out (CUDA runtime)')
-        assert len(entries) - len(kept) == 3, 'expected exactly the cuBLAS, cuDNN and NVRTC packages'
-        open(path, 'w', encoding='utf-8').write('\n'.join(kept) + '\n')
-        PY
         python -m venv .venv
         .venv/bin/python -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/requirements.txt"
-        .venv/bin/python -c 'import sys, importlib.metadata as m; print(sys.version); print("PySide6", m.version("PySide6-Essentials"), "fomantic-qt", m.version("fomantic-qt"), "faster-whisper", m.version("faster-whisper"))'
+        .venv/bin/python -c 'import sys, importlib.metadata as m; print(sys.version); print("PySide6", m.version("PySide6-Essentials"), "fomantic-qt", m.version("fomantic-qt"))'
 
     # What was cached, in the log and in the job summary (the durations the shards are split by
     # are a committed file, and the Python is the runner image's tool cache: neither is downloaded).

@@ -391,25 +391,11 @@ def make_waiter_lock(platform=None, environ=None):
 _core_app = None
 
 
-def _load_msvc_runtime_before_qt():
-    """Windows, a source install: the system's MSVC runtime must be loaded before Qt brings its
-    own, older copy, or loading a CTranslate2 model crashes (the same import as at the top of
-    main.py). The claim now runs before that import, so a launch that waits and then becomes
-    the primary (a restart's hand-over) would otherwise load Qt first. The MSI excludes
-    ctranslate2, so there the import fails at once and costs nothing."""
-    if sys.platform == 'win32':
-        try:
-            import ctranslate2  # noqa: F401
-        except ImportError:
-            pass
-
-
 def _ensure_qt_app():
     """The application object Qt's sockets want, from QtCore alone (#57): the wake path must
     not load QtWidgets. A QCoreApplication cannot become the QApplication the program needs
     later, so claim() shuts down the one made here before it returns (_drop_core_app)."""
     global _core_app
-    _load_msvc_runtime_before_qt()
     from PySide6.QtCore import QCoreApplication
     app = QCoreApplication.instance()
     if app is None:
@@ -463,7 +449,6 @@ class Waker:
         note §6.4): it lasts only until the next click or key press, or until any process passes
         a right on. This process has kept its own since claim_at_entry()."""
         if self.sock is None:
-            # Before Qt is imported here: on Windows it loads the MSVC runtime first.
             self.ensure_app()
         from PySide6.QtNetwork import QLocalSocket
         if self.sock is None:

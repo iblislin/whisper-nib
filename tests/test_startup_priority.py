@@ -135,7 +135,7 @@ class Wiring(unittest.TestCase):
             source = f.read()
         claim = source.index('if _CLAIM in (single_instance.WOKE, single_instance.WAITING):')
         guard = source.index('raise_startup_priority()')
-        heavy = source.index('import ctranslate2')
+        heavy = source.index('from PySide6.QtCore import')
         opened = source.index('frozen_paths = app_paths.prepare_frozen_environment()')
         logged = source.index('print(_PRIORITY_NOTE)')
         self.assertLess(claim, guard)

@@ -12,10 +12,10 @@ from a path (a path is machine data and cannot be exported):
 - whisper.cpp: the ggml file in use (`models.resolve_model`) without `ggml-` and `.bin`; the
   VARIANT is that name, the FAMILY the name without a known quantisation suffix
   (`whisper-turbo-zhtw-r3.2-q8_0` / `whisper-turbo-zhtw-r3.2`); the bundled variant-neutral file
-  is the full MSI's variant;
-- faster-whisper (CTranslate2) with a model path: the directory's base name;
-- faster-whisper without one: the size in `local.model`, its alias resolved (`turbo` ->
-  `large-v3-turbo`, as faster-whisper itself resolves it).
+  is the full MSI's variant.
+
+A CTranslate2 folder of ours was named by the family, so the overrides stored for one hold for the
+whisper.cpp files of the same round (#272).
 
 Every name the model had before #42 (models.LEGACY_FILES, the CT2 directory `breeze-turbo-r32`)
 maps to the current name (`canonical`), so one model never has two sets of overrides. A lookup
@@ -27,9 +27,6 @@ import re
 import typing
 
 from whisperwriter import models
-
-# Sizes faster-whisper resolves to another size's weights (faster_whisper.utils._MODELS).
-SIZE_ALIASES = {'turbo': 'large-v3-turbo', 'large': 'large-v3'}
 
 # Quantisation / precision suffixes whisper.cpp model files carry.
 _QUANT = re.compile(r'-(f32|f16|bf16|q[2-8]_[01]|q[2-8]_k(?:_[sml])?)$', re.IGNORECASE)
@@ -110,28 +107,14 @@ def model_id(model_options, resolve=None):
         name = api.get('model') if isinstance(api, dict) else None
         name = name.strip() if isinstance(name, str) else ''
         return ModelId('api:' + name, 'api:' + name) if name else None
-    local = options.get('local')
-    if not isinstance(local, dict):
+    if not isinstance(options.get('whispercpp'), dict):
         return None
-    if local.get('backend') == 'whispercpp':
-        if not isinstance(options.get('whispercpp'), dict):
-            return None
-        resolve = resolve or models.resolve_model
-        choice = resolve(models.configured_model_path(options))
-        path = choice.path if choice else None
-        if not path:
-            return None
-        file_name = _base_name(path)
-        if file_name in _bundled_names():
-            file_name = _full_variant_file(file_name)
-        return _canonical_id(*split_ggml(file_name))
-    path = local.get('model_path')
-    path = path.strip() if isinstance(path, str) else ''
-    if path:
-        name = _base_name(path)
-        return _canonical_id(name, name)
-    size = local.get('model')
-    if not isinstance(size, str) or not size:
+    resolve = resolve or models.resolve_model
+    choice = resolve(models.configured_model_path(options))
+    path = choice.path if choice else None
+    if not path:
         return None
-    size = SIZE_ALIASES.get(size, size)
-    return ModelId(size, size)
+    file_name = _base_name(path)
+    if file_name in _bundled_names():
+        file_name = _full_variant_file(file_name)
+    return _canonical_id(*split_ggml(file_name))

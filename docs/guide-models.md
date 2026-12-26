@@ -85,11 +85,9 @@ f16 和 q8_0 用舊的 r3.2 模型比較過，材料是作者自己的 295 段�
 
 ## 辨識引擎
 
-Windows 版和 AppImage 用 whisper.cpp。程式把模型留在記憶體裡，不必每句話重新載入。
+程式用 whisper.cpp 辨識。它把模型留在記憶體裡，不必每句話重新載入。
 
-從原始碼安裝的 Linux 版還有另一個引擎 faster-whisper。它將在 0.5.0 移除。
-
-現在不必更換。想先換，見[更換的方法](whispercpp-backend.md#從-faster-whisper-換過來)。
+以前從原始碼安裝、用過 faster-whisper 的人，見[更換的方法](whispercpp-backend.md#從-faster-whisper-換過來)。
 
 ## 舊名 breeze-turbo
 

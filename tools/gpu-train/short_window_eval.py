@@ -111,7 +111,7 @@ def row_of(cid, ref, seconds, got):
 def load(a):
     import numpy as np
     import torch
-    from whisperwriter import whisper_stream_engine as wse
+    import whisper_stream_engine as wse                       # tools/, which r6bc_eval put on the path
     m = wse.Model(a.base, a.device, torch.float16 if a.device.startswith("cuda") else torch.float32)
     for n in (6, 6, 29):                                      # the first passes on a fresh context are slow
         decode_clip(m, wse, np.zeros(n * r6.SR, np.float32), None)

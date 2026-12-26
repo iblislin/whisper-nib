@@ -11,7 +11,7 @@ compare two such runs.
   check.py compare A.jsonl B.jsonl
 
 blockcausal: each clip goes through the app's step schedule (ortstream.schedule); the torch engine
-is src/whisperwriter/whisper_stream_engine.py itself. full (r6): one greedy pass over the 30 s
+is tools/whisper_stream_engine.py itself. full (r6): one greedy pass over the 30 s
 window; torch is the same greedy loop over transformers' modules.
 
 Rows hold transcripts: the output file is 0600 and compare prints counts only.
@@ -50,8 +50,8 @@ def clips(manifest, audio, limit):
 class TorchEngine:
     def __init__(self, kind, base, encoder, device, sdpa=''):
         import torch
-        sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'src'))
-        from whisperwriter import whisper_stream_engine as wse
+        sys.path.insert(1, os.path.join(HERE, '..', '..'))
+        import whisper_stream_engine as wse
         self.torch, self.wse, self.kind, self.device = torch, wse, kind, device
         if sdpa:
             # the noise floor: the same model with another attention kernel (e.g. math for flash)

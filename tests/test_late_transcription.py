@@ -44,8 +44,9 @@ def segment(number):
 class Late(Folder):
     def setUp(self):
         super().setUp()
-        for name, value in (('listener', None), ('program_ends', False)):
-            patcher = mock.patch.object(unfinished, name, value)
+        for target, name, value in ((unfinished, 'listener', None), (unfinished, 'program_ends', False),
+                                    (engine_gate, 'GATE', engine_gate.EngineGate())):
+            patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.said = 'the text '

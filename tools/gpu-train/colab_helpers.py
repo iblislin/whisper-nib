@@ -1348,21 +1348,9 @@ _GGML_WHOM = (
 )
 
 
-def profile_yaml(profile_name, ct2_path, base_model):
-    """The same shape as profiles/whisper-turbo-zhtw-r3.2.yaml."""
-    return (f"# {profile_name}: LoRA fine-tune of {base_model}, trained with notebooks/train_lora_colab.ipynb\n"
-            "model_options:\n"
-            "  local:\n"
-            f"    model_path: {ct2_path}\n"
-            "  common:\n"
-            "    initial_prompt: null\n")
-
-
-def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
-    """Bilingual instructions printed at the end of the notebook (the Windows app and the Linux AppImage use a
-    ggml file; a Linux source install with faster-whisper uses the CTranslate2 folder through a profile). `store` is the
-    HubStore when the results were uploaded to a Hugging Face repo instead of Drive (#113)."""
-    slug = model_slug(paths.run_name)
+def install_text(paths, base_model, ggml_files, store=None):
+    """Bilingual instructions printed at the end of the notebook: every WhisperNib uses a ggml file (#272).
+    `store` is the HubStore when the results were uploaded to a Hugging Face repo instead of Drive (#113)."""
     if store is not None and store.name == "huggingface":
         get_zh = (f"從 Hugging Face 私人 repo {store.repo_id} 的 {paths.run_name}/outputs/ 下載（網頁上登入後點檔案的下載鈕），"
                   "或趁這個 Colab 還連著時從下面的路徑取得")
@@ -1373,7 +1361,8 @@ def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
     lines = [
         "=== 在 WhisperNib 裡使用這個模型 / Using the model in WhisperNib ===",
         "",
-        "A. Windows 版與 Linux AppImage（whisper.cpp / ggml 檔） · Windows app and Linux AppImage",
+        f"這個模型是 {base_model} 的 LoRA 微調。 / This model is a LoRA fine-tune of {base_model}.",
+        "",
         f"   1. {get_zh} 下載一個 .bin 到你的電腦。",
         f"      Download one .bin file {get_en} to your PC.",
     ]
@@ -1388,29 +1377,19 @@ def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
         "   2. 複製到模型資料夾 / Copy it into the models folder:",
         "        Windows:        %LOCALAPPDATA%\\WhisperNib\\models\\",
         "        Linux AppImage: ~/.config/WhisperNib-AppImage/models/",
+        "        Linux 原始碼安裝 / source install: 「設定 › 模型」的「開啟資料夾」 / Open folder in Settings > Model",
         "      檔名要以 ggml- 開頭、副檔名 .bin。資料夾裡「最新的」ggml-*.bin 會被使用。",
         "      The name must start with ggml- and end with .bin; the NEWEST ggml-*.bin there is the one used.",
         "      資料夾裡放了兩個檔案時，自己選一個：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，再按「套用」。",
         "      With two files there, choose one yourself: Settings > Model, Browse at Model path, then Apply.",
         "   3. 重新啟動 WhisperNib；「狀態」頁會顯示目前使用的模型。",
         "      Restart WhisperNib; the Status page shows which model is in use.",
-        "",
-        "B. Linux 原始碼安裝，用 faster-whisper（CTranslate2 資料夾 + profile） · Linux source install with faster-whisper",
-        "   faster-whisper 將在 0.5.0 移除。改用 whisper.cpp 的人，在「模型路徑」選 A 的 ggml 檔。",
-        "   faster-whisper goes away in 0.5.0; with whisper.cpp, choose a ggml file of A at Model path.",
-        f"   1. 把整個資料夾 / Copy the whole folder:  {ct2_dir}",
-        f"      到 WhisperNib 資料夾底下的 models/{slug}-ct2/ / into models/{slug}-ct2/ of your WhisperNib folder",
-        "   2. 建立 profile 檔 / Create the profile file ~/.config/whisperwriter/profiles/"
-        f"{slug}.yaml:",
-        "",
     ]
-    lines += ["      " + ln for ln in profile_yaml(slug, f"models/{slug}-ct2", base_model).splitlines()]
-    lines += ["", f"   3. 執行 / Run:   whisper-profile {slug}", "",
+    lines += ["",
               "注意 / Note: 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），同一種格式的檔案大小也一樣。",
-              "要換回原本的模型：ggml 檔就移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。profile 就執行 whisper-profile none。",
+              "要換回原本的模型：把 ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。",
               "Same architecture (whisper-large-v3-turbo, a 4-layer decoder) as the round it started from, and the same file size in "
-              "the same format. To go back: move the ggml file out of the models folder, or set Model path back, and restart; "
-              "with the profile run whisper-profile none.",
+              "the same format. To go back: move the ggml file out of the models folder, or set Model path back, and restart.",
               "這個模型可能記住你說過的句子，請不要公開。 It may have memorised sentences you said: do not publish it."]
     return "\n".join(lines)
 

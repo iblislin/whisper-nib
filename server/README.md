@@ -133,7 +133,7 @@ the provider's JWKS, issuer, audience, expiry) and then gated on their claims. A
 and revokes their own keys; the full key appears in the one response that creates it and never
 again (the database keeps its hash and the visible prefix). An admin (named with
 `python -m accounts.bootstrap_admin`; there is no default admin) also sees every key, per-key
-usage and the recent audit events, and can revoke any key, and sees the server's usage: a summary
+usage and the recent audit events, can revoke any key and set how long new keys may last, and sees the server's usage: a summary
 for today, 7 and 30 days, a daily chart (a server-rendered SVG, no script), the users ranked by
 processing time over 30 days and the models and devices. A user sees their own totals (all their
 keys, revoked ones included) on the keys page. The session cookie is `Secure`,
@@ -160,12 +160,39 @@ Below 768 px every table is stacked, each value beside its column's name.
 | `KEY_DB` | required | the key database shared with the gateway (created if absent) |
 | `ACCOUNTING_DB` | the key database | where audit events go |
 | `SESSION_SECRET_FILE` | unset | file holding the cookie-signing secret (32 bytes or more); unset means a random one per process, so a restart signs everybody out |
-| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, unset (web form: 90) | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick on the web page; the form must name an expiry within it, and `0` allows keys that never expire. Unset (or empty) is not the same as writing `90`: only an explicitly set, non-zero value also caps the app keys below |
+| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, unset (web page: 365) | session length, most active keys per person (counted and inserted in one transaction), how many days ahead the last day of a key made on the web page may be (see "The end of a key"); `0` allows keys that never expire. Unset (or empty) is not the same as writing `365`: only while it is unset can an administrator change the limit on `/admin`, and only an explicitly set, non-zero value also caps the app keys below |
 | `TRUSTED_PROXIES` | empty | proxies (host names or addresses, comma-separated, no `*`) whose `X-Forwarded-For` the per-client rate limit of the app endpoints believes; see below |
 | `APP_KEY_DAYS` | `180` | lifetime of a key the app obtains through its browser sign-in (at least 1); the smaller of this and an explicit non-zero `MAX_KEY_DAYS` applies, and `MAX_KEY_DAYS=0` leaves it at this value |
 | `TOKEN_KEY_FILE` | unset | file with the key(s) that encrypt the stored refresh tokens, one per line, newest first, each made with `openssl rand -base64 32`; required when a provider has `recheck: true` |
 | `RECHECK_INTERVAL_MINUTES`, `RECHECK_GRACE_HOURS`, `RECHECK_FIRST_SIGN_IN_DAYS` | `60`, `72`, `14` | the re-check (below): the longest time between two checks of a person (1 to 1440); how long access lasts after the last good check when the provider cannot be asked (at least two intervals); how long people who already hold keys have to sign in once after it was switched on |
 | `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
+
+**The end of a key** (#342, `accounts/key_ends.py`). On the web page a person chooses 30 days, 90
+days, 1 year or a date in the browser's calendar. The key works until the end of that day in the time
+zone chosen in the form (remembered in the `__Host-wn_zone` cookie). The limit counts days: with 90,
+the last day may be the 90th day after today, so a key can live for 90 days and the rest of its last
+day.
+
+| `MAX_KEY_DAYS` | Longest lifetime | Keys without an end | On `/admin` |
+|---|---|---|---|
+| unset | what an administrator set, else 365 days | when an administrator allows them (off at first) | can be changed |
+| a number of days | that number, at most 3650 | no | shown, cannot be changed |
+| `0` | 3650 days for a date | yes | shown, cannot be changed |
+
+The administrators' setting is a row in the key database (table `account_key_policy`, made when the
+service starts). A change is written to the audit log (`limit_changed`, with the old and the new
+value). It counts for keys made from then on: a key that exists keeps its end, also a key without
+one. To end those, revoke them. The setting does not touch app keys (`APP_KEY_DAYS`). The re-check
+below suspends and revokes a key without an end like any other.
+
+**The end of a key in a calendar** (#342, `accounts/key_calendar.py`). "Add to calendar" beside a key
+downloads an iCalendar file (`GET /keys/<id>/calendar`, the owner only). No mail is sent. The file has
+all-day events 30 and 14 days before the last day and on it, each with an alarm at 9 o'clock the day
+before. They are separate events because Outlook takes only the first alarm of one. A reminder whose
+day is past is left out. The file holds the key's name, its last day and the service's address, never
+the key, its prefix or its owner. The events do not follow the key: after a renewal or a revocation
+the person deletes them. The app's own notice comes later, 7 days before the end, and only for a key
+the app got by signing in.
 
 The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
 the client secret is a file, never a value:
@@ -194,7 +221,8 @@ working at the gateway within 30 seconds. Without the re-check the gate is check
 to cut off someone who has left the group, run `python -m gateway.keyctl revoke --owner
 PROVIDER:SUBJECT` (every active key, one audit row each; it also ends their web sessions and voids
 their unredeemed app sign-in codes); otherwise their keys live out their expiry
-(`MAX_KEY_DAYS`, or `APP_KEY_DAYS` for a key the app obtained).
+("The end of a key", or `APP_KEY_DAYS` for a key the app obtained). A key without an end then works
+until somebody revokes it.
 
 **Never give a provider `id` to another sign-in service.** Keys, admin rights and suspensions belong
 to the pair (`id`, `sub`), and another service's `sub` values are other people, or the same values

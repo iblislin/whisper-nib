@@ -24,6 +24,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from test_whispercpp_tokens import bundled_vocabulary, write_ggml  # noqa: E402
 from whisperwriter import daily_stats, prompt_budget, transcription_timing, whispercpp_tokens  # noqa: E402
 
 BUNDLED = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
@@ -129,8 +130,7 @@ class OnceAndWithoutThePackage(unittest.TestCase):
         code = textwrap.dedent('''
             import sys
             from whisperwriter import daily_stats, prompt_budget, transcription_timing
-            for options in ({'local': {'backend': 'ctranslate2', 'model': 'small'}}, {'local': {'backend': 'whispercpp'}},
-                            {'use_api': True}):
+            for options in ({'local': {'backend': 'whispercpp'}}, {'use_api': True}):
                 transcription_timing.output_tokens('今天開會', options)
                 assert daily_stats.count_text('今天開會', daily_stats.tokenizer_source()())['whisper_tokens'] > 2
             print('tokenizers' in sys.modules)
@@ -151,7 +151,12 @@ class OnceAndWithoutThePackage(unittest.TestCase):
             # the day's counts without a space in front, the speed with one, as ever
             self.assertEqual(daily_stats.count_text(f' {text} ', daily_stats.tokenizer_source()())['whisper_tokens'],
                              wanted(text))
-            self.assertEqual(transcription_timing.output_tokens(text, {'local': {}}), wanted(' ' + text))
+            with tempfile.TemporaryDirectory() as folder:
+                model = os.path.join(folder, 'ggml-x.bin')
+                vocabulary = bundled_vocabulary().token_to_id
+                write_ggml(model, sorted(vocabulary, key=vocabulary.get))
+                self.assertEqual(transcription_timing.output_tokens(text, {'whispercpp': {'model_path': model}}),
+                                 wanted(' ' + text))
         self.assertNotEqual(wanted(text), wanted(' ' + text), 'the control')
 
 

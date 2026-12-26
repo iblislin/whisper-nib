@@ -147,7 +147,6 @@ class StatusHint(Install):
     def test_nothing_when_whispercpp_is_not_in_use(self):
         os.remove(self.server)
         os.remove(self.vad)
-        self.assertEqual(self.problems(self.config(backend='ctranslate2')), [])
         self.assertEqual(self.problems(self.config(use_api=True)), [])
 
 

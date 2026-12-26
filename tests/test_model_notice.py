@@ -176,10 +176,9 @@ class WhoGetsIt(Machine):
         self.put('ggml-mine.bin')
         self.assertIsNone(self.pending())
 
-    def test_api_mode_and_the_ct2_backend_are_not(self):
+    def test_api_mode_is_not(self):
         self.put(R32_Q8)
         self.assertIsNone(self.pending(options(use_api=True)))
-        self.assertIsNone(self.pending(options(backend='ctranslate2')))
         self.assertIs(self.pending(options()), models.NEWEST, 'control: the same files do get it')
 
     def test_an_empty_or_missing_options_section_is_not(self):

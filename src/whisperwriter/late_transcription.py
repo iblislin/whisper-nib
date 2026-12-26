@@ -114,7 +114,7 @@ def _work(wav, engine, turns, relay):
             return              # the engine was closed under it: the program ends
         traceback.print_exc()
         error_log.report(error, stage='transcribe')
-        unfinished.mark_failed(folder, wav)
+        unfinished.mark_failed(folder, wav, reason=unfinished.reason_of(error))
         outcome = FAILED
     if not turns.ends.is_set():
         relay.deliver((wav, outcome))

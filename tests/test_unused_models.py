@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import test_model_use as base  # noqa: E402
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import app_paths, ct2_controller, ct2_models, error_log, main  # noqa: E402
+from whisperwriter import app_paths, error_log, main  # noqa: E402
 from whisperwriter import model_delete, model_use, models, simulate, unused_models  # noqa: E402
 from whisperwriter import update_ui, updater  # noqa: E402
 from whisperwriter.ui import model_list, status_page  # noqa: E402
@@ -41,7 +41,7 @@ R4, R6, R6_PREVIEW, R7 = base.R4, base.R6, base.R6_PREVIEW, base.R7
 
 
 class Case(base.Case):
-    """Both controllers over the temporary folders, with no network, and the state behind the line.
+    """The list's controller over the temporary folders, with no network, and the state behind the line.
     `self.today` is the day that the program believes in."""
 
     def setUp(self):
@@ -58,14 +58,11 @@ class Case(base.Case):
             lambda: (object(), ''), lambda t, m: None, lambda p: None,
             models_dir=lambda: self.dir, digests=models.DigestCache(),
             release_cache=models.ResponseCache())
-        self.ct2 = ct2_controller.Ct2ModelController(
-            lambda: (object(), ''), lambda t, m: None, lambda p: None,
-            models_dir=lambda: self.dir, digests=models.DigestCache(), queue=self.ctl.queue)
-        for one in (self.ctl, self.ct2):        # the checks of the files are not the subject here
-            one.ensure_listing = one.start_checks = lambda: None
-            self.addCleanup(one.shutdown)
+        # the checks of the files are not the subject here
+        self.ctl.ensure_listing = self.ctl.start_checks = lambda: None
+        self.addCleanup(self.ctl.shutdown)
         self.engine = None
-        self.ctl.held = self.ct2.held = lambda: model_delete.in_use(self.options, False, self.engine)
+        self.ctl.held = lambda: model_delete.in_use(self.options, False, self.engine)
         self.today = 30
         self.unused = self.restarted()
         self.new = self.put(R7.file)
@@ -77,7 +74,7 @@ class Case(base.Case):
     def restarted(self):
         """The state of another run of the program."""
         unused = unused_models.UnusedModels(
-            self.ctl, self.ct2, lambda: (self.options, False, self.engine),
+            self.ctl, lambda: (self.options, False, self.engine),
             clock=lambda: base.day(self.today))
         self.addCleanup(unused.deleteLater)
         self.looks = []
@@ -144,13 +141,9 @@ class TheLine(Case):
             self.put(spec.file + suffix, size=500_000)
 
     def test_the_button_says_how_many_and_how_much_when_it_is_more_than_one(self):
-        spec = next(s for s in ct2_models.own_models() if s.key.endswith('r4'))
-
-        def ct2():
-            self.put('model.bin', os.path.join(self.dir, 'ct2', spec.key), size=1_000_000)
         for what, make, text in (
                 ('one model', lambda: self.old(R6), '刪除'),
-                ('models of both lists', lambda: (ct2(), self.old(R6, R4)), '刪除 3 個模型（3.0 MB）'),
+                ('two models', lambda: self.old(R6, R4), '刪除 2 個模型（2.0 MB）'),
                 ('a preview file is no model', lambda: self.old(R6, R6_PREVIEW),
                  '刪除 2 個檔案（2.0 MB）'),
                 ('what one download left', lambda: self.part(R4), '刪除'),
@@ -310,17 +303,14 @@ class Keep(Case):
 
 class Delete(Case):
     def test_the_files_go_and_the_line_says_where_they_come_from(self):
-        spec = next(s for s in ct2_models.own_models() if s.key.endswith('r6'))
-        folder = os.path.join(self.dir, 'ct2', spec.key)
-        self.put('model.bin', folder, size=2_000_000)
         path = self.old(R6)
         mine = self.put('ggml-my-own.bin')
         page = self.page()
         page.unused_line.delete_button.click()
-        self.assertFalse(os.path.exists(path) or os.path.exists(folder))
+        self.assertFalse(os.path.exists(path))
         self.assertTrue(os.path.exists(mine) and os.path.exists(self.new))
         line = page.unused_line
-        self.assertEqual(line.text(), '已刪除，釋出 3.0 MB。需要時，可以在模型設定的「可用的模型」'
+        self.assertEqual(line.text(), '已刪除，釋出 1.0 MB。需要時，可以在模型設定的「可用的模型」'
                                       '重新下載。')
         self.assertEqual(line.variant(), 'positive')
         self.assertTrue(line.actions_widget.isHidden())
@@ -381,6 +371,17 @@ class Delete(Case):
         self.assertTrue(os.path.exists(path))
         self.assertTrue(page.unused_line.isHidden())
 
+    def test_the_model_of_the_settings_below_a_profile_is_not_named(self):
+        # #397; the settings are read by the GUI thread, which changes them
+        path, by_gui_thread = self.old(R6), []
+
+        def below():
+            by_gui_thread.append(threading.current_thread() is threading.main_thread())
+            return model_delete.Below(True, {'whispercpp': {'model_path': path}}, {})
+        with mock.patch.object(model_delete, 'below_profile', below):
+            self.assertTrue(self.page().unused_line.isHidden())
+        self.assertEqual(by_gui_thread, [True])
+
     def test_one_that_went_by_itself(self):
         path = self.old(R6)
         page = self.page()
@@ -409,6 +410,52 @@ class Delete(Case):
         self.assertEqual(panel.row_state(R6.key), 'downloaded')
         panel.unused_line.delete_button.click()
         self.assertEqual(panel.row_state(R6.key), 'absent')
+
+
+class TheOldEngine(Case):
+    """#272: the models of faster-whisper, asked about once, before and apart from the others."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = os.path.join(self.dir, 'ct2', 'small')
+        self.put('model.bin', self.folder, size=2_000_000)
+        self.path = self.old(R6)
+
+    def test_its_own_words_and_the_two_buttons(self):
+        line = self.page().unused_line
+        self.assertEqual(line.text(), '程式不再使用 faster-whisper，它的模型佔 2.0 MB。')
+        self.assertEqual(line.toolTip(), '• faster-whisper: 2.0 MB')
+        self.assertEqual([(b.text(), b.variant) for b in (line.delete_button, line.keep_button)],
+                         [('刪除', 'red'), ('保留', 'default')])
+        self.assertTrue(line.delete_button.isEnabled())
+
+    def test_delete_takes_only_them_and_promises_no_download(self):
+        page = self.page()
+        page.unused_line.delete_button.click()
+        self.assertFalse(os.path.exists(self.folder))
+        self.assertTrue(os.path.exists(self.path))
+        self.assertEqual(page.unused_line.text(), '已刪除，釋出 2.0 MB。')
+        self.settle()
+        page.hide()
+        page.show()
+        self.assertIn('r6 的模型', page.unused_line.text())      # now the next question
+
+    def test_keep_is_asked_once(self):
+        page = self.page()
+        page.unused_line.keep_button.click()
+        self.assertTrue(os.path.exists(self.folder))
+        self.assertIn('r6 的模型', page.unused_line.text())
+        page.hide()
+        again = self.page(self.restarted())
+        self.assertIn('r6 的模型', again.unused_line.text())
+
+    def test_one_that_cannot_be_removed(self):
+        page = self.page()
+        simulate.arm('model-delete')
+        page.unused_line.delete_button.click()
+        self.assertEqual(self.reported, [error_log.MODEL_DELETE])
+        self.assertTrue(os.path.exists(self.folder))
+        self.assertEqual(page.unused_line.variant(), 'warning')
 
 
 class Wiring(unittest.TestCase):

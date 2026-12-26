@@ -63,7 +63,7 @@ from shiboken6 import isValid
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
-from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion
+from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion, unfinished
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -419,17 +419,32 @@ def filtered_layout(layout, unlabelled, listed):
     return rows
 
 
-def next_listed(order, gone, listed):
+def next_listed(order, gone, listed, sessions):
     """Which entry is next when `gone` leaves the list: of `order` (the keys as listed before,
-    newest first) the next older one that is in `listed`, else the nearest one above; None when
-    `gone` was not listed or nothing is left (#322, #327)."""
+    newest first) the nearest newer one that is in `listed`, the one above, else the nearest older
+    one; None when `gone` was not listed or nothing is left (#322, #327).
+
+    Upwards, because new dictations come in there, and a recording is heard in the order in which it
+    was said (maintainer, 2026-12-25, #392). For the same reason a continuous recording that is
+    entered from above begins at its bottom, its first sentence. `sessions`: {key: session id}."""
     if gone not in order:
         return None
     at = order.index(gone)
-    for key in order[at + 1:] + order[:at][::-1]:
+    for key in reversed(order[:at]):
         if key in listed:
             return key
-    return None
+    older = order[at + 1:]
+    start = next((i for i, key in enumerate(older) if key in listed), None)
+    if start is None:
+        return None
+    found, session = older[start], sessions.get(older[start])
+    if session is not None and session != sessions.get(gone):
+        for key in older[start:]:
+            if sessions.get(key) != session:
+                break
+            if key in listed:
+                found = key
+    return found
 
 
 def session_header(session_id, count):
@@ -931,6 +946,8 @@ class _TextEdit(DiffPlainTextEdit):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
             if event.modifiers() & Qt.ControlModifier:
                 self.insertPlainText('\n')
+            elif event.isAutoRepeat():
+                pass            # held down, it would label one row after another (#400)
             elif event.modifiers() & Qt.ShiftModifier:
                 self.verified.emit()
             else:
@@ -1209,7 +1226,9 @@ class CorrectionState(CorrectionSource):
         refusal = self.transcriber_refusal()
         if not refusal and waiting_note.RUNNING in self.waiting_states.values() and state != waiting_note.RUNNING:
             refusal = tr(ANOTHER_RUNS)
-        return waiting_note.Facts(state, refusal, bool(self.waiting.get(key, {}).get('failed')))
+        place = self.waiting.get(key, {})
+        return waiting_note.Facts(state, refusal, bool(place.get('failed')),
+                                  place.get('reason') == unfinished.TOO_LONG)
 
     def ask_transcribe(self, key):
         facts = self.waiting_facts(key)
@@ -1794,7 +1813,7 @@ class CorrectionPanel(QWidget):
 
     def _history_changed(self):
         if self.isVisible():
-            self._rebuild()
+            self._rebuild(seen=True)
         else:
             self._stale = True
             self._deleting = False
@@ -1810,20 +1829,23 @@ class CorrectionPanel(QWidget):
             self.empty_label.setText(translate('correction_popup', 'no recent dictation'))
         self._rebuild(switched=True)
 
-    def _rebuild(self, select_newest=False, labelled_now=None, switched=False):
+    def _rebuild(self, select_newest=False, labelled_now=None, switched=False, seen=False):
         """Fill the list from the state. The selected entry stays selected (it may shift down a
         row) and its text box is left exactly as it is, so an edit in progress is never
         overwritten; only if nothing was selected, or `select_newest`, is the newest selected.
         A selected entry that leaves the list (deleted, labelled with only the unlabelled listed,
         pushed out by the limit) hands the selection on (next_listed), and the list stays where it
-        stands (#327). `labelled_now`: the entry whose label has just been written. With only the
-        unlabelled listed, a selection handed on goes to an entry without a label, and the one
-        just labelled hands on also when its session keeps its row (#344). `switched`: 「只看還沒
-        標註的」 was just turned.
+        stands (#327), or moves as little as shows the new one and the one above it (#392).
+        `labelled_now`: the entry whose label has just been written. With only the unlabelled
+        listed, a selection handed on goes to an entry without a label, and the one just labelled
+        hands on also when its session keeps its row (#344). `switched`: 「只看還沒標註的」 was just
+        turned.
 
         In the dictation history, a selection that is handed on without the user's doing in this view is not
         what they mean with the next Enter (#296): that does nothing until they select a row, or click in the
-        list or the box. Typing is no choice, it may have been meant for the entry that went."""
+        list or the box. Typing is no choice, it may have been meant for the entry that went. The same for an
+        entry that comes into the empty list while the user looks at it (`seen`): their Enter was to close the
+        window (#398)."""
         self._stale = False     # so that showEvent does not fill the list a second time
         self._follow_seed()     # before the selection moves and keeps the box as a draft
         self.leaving_rows.finish()
@@ -1836,7 +1858,8 @@ class CorrectionPanel(QWidget):
             self._shown_wav if 0 <= row or self._unlabelled_only else None)
         self._leaving = None
         was_empty = self._empty
-        old_specs, top = self._row_specs, self.list.verticalScrollBar().value()
+        old_layout, old_specs = self._layout_rows, self._row_specs
+        top = self.list.verticalScrollBar().value()
         in_view = self.list.currentItem() is not None and self.list.viewport().rect().contains(
             self.list.visualItemRect(self.list.currentItem()).center())
         layout = self.state.layout()
@@ -1880,8 +1903,9 @@ class CorrectionPanel(QWidget):
         after = None
         if follow and not keep:
             order = [s[1] for s in old_specs if s[0] == 'entry']
-            after = (next_listed(order, selected, wanted)
-                     or next_listed(order, selected, listed_keys))
+            sessions = self._sessions_of(old_layout, old_specs)
+            after = (next_listed(order, selected, wanted, sessions)
+                     or next_listed(order, selected, listed_keys, sessions))
         if keep or after is not None:
             self._stay_at(old_specs, top)
         if keep:
@@ -1909,14 +1933,30 @@ class CorrectionPanel(QWidget):
         self.list.setCurrentRow(target)     # fires _on_row_changed to fill the box
         if after is None:
             self.list.scrollToTop()         # the newest, with its session's header in sight
+        else:                               # what comes after it is in sight too (#392)
+            above = next((r for r in range(target - 1, -1, -1) if layout[r][0] == 'entry'), None)
+            if above is not None and target - above < self._visible_rows:
+                self.list.scrollToItem(self.list.item(above))
         self.list.scrollToItem(self.list.item(target))
         # the signal fires only on a change: fill by hand when that row was already current
         if self._shown_wav != wavs[entry] or select_newest:
             self._on_row_changed(target)
-        if follow and self.state.manages_records and not (self._deletes or labelled_now or switched):
+        if ((follow or (seen and was_empty)) and self.state.manages_records
+                and not (self._deletes or labelled_now or switched)):
             self._not_chosen = True
             self.edit.viewport().installEventFilter(self)
         self._close_gap(gap, listed_keys)
+
+    @staticmethod
+    def _sessions_of(layout, specs):
+        """{key: session id} of the entries in continuous recordings, from the rows of a list."""
+        sessions, session = {}, None
+        for row, spec in zip(layout, specs):
+            if row[0] == 'header':
+                session = row[1]
+            elif spec[4]:
+                sessions[spec[1]] = session
+        return sessions
 
     # Rows that leave go visibly (#346). The list is always in its final state first; what moves is a
     # picture over it (LeavingRows).
@@ -2645,6 +2685,7 @@ class CorrectionPanel(QWidget):
             engine = default_candidate_engine() if candidates_enabled() else None
         self.candidates = engine or None
         self.candidate_popup = None
+        self._list_key = None       # the key that the list took last, while it may be held
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
         self._asked_at = None           # and the position of its double click
@@ -2952,11 +2993,16 @@ class CorrectionPanel(QWidget):
         one handler."""
         if (watched is self.list and event.type() == QEvent.KeyPress
                 and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
-            self.submit()
+            if not event.isAutoRepeat():    # (#400)
+                self.submit()
             return True
         if watched is self.edit.viewport() and event.type() == QEvent.MouseButtonPress:
             self._chosen()
         if self.candidates is not None:     # #242
+            if watched is self.edit and event.type() == QEvent.KeyPress:
+                if event.isAutoRepeat() and event.key() == self._list_key:
+                    return True     # still held after the list took it: not typed or sent (#400)
+                self._list_key = None
             if watched is self.edit.viewport():
                 if self._candidate_mouse(event):
                     return True
@@ -2969,7 +3015,10 @@ class CorrectionPanel(QWidget):
                     and self.candidate_popup.is_open()):
                 # (an input method's composition replaces the selection: that closes the list)
                 if event.type() == QEvent.KeyPress:
-                    return self._candidate_key(event)
+                    took = self._candidate_key(event)
+                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down):
+                        self._list_key = event.key()
+                    return took
                 if event.type() == QEvent.FocusOut:
                     self._close_candidates()
         return super().eventFilter(watched, event)
@@ -3047,7 +3096,7 @@ class CorrectionPanel(QWidget):
     def submit(self, verified=False, only_this=False):
         """Label the selected row and hand its text on, or that of the whole continuous recording it
         is a segment of (#321), unless `only_this`."""
-        # The debounce below is for a key held down or tapped twice; one Enter on the list is
+        # The debounce below is for a key tapped twice (a held one does not get here); one Enter on the list is
         # kept to one submit by eventFilter (#187).
         if not self.isVisible():
             return
@@ -3091,7 +3140,9 @@ class CorrectionPanel(QWidget):
 
     def keyPressEvent(self, event):
         key = event.key()
-        if self._empty:
+        if event.isAutoRepeat() and (self._empty or key in (Qt.Key_Return, Qt.Key_Enter)):
+            event.accept()              # a held key acts once (#400)
+        elif self._empty:
             self.closeRequested.emit()  # "close on any key"
             event.accept()
         elif key in (Qt.Key_Return, Qt.Key_Enter):

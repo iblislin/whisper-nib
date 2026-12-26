@@ -12,14 +12,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from whisperwriter import model_details  # noqa: E402
+from whisperwriter import models  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
 
 
 class FakeTokenizer:
@@ -74,42 +79,89 @@ class Counting(unittest.TestCase):
         self.assertEqual(tok.seen, [])
 
 
-class WhichEndSurvives(unittest.TestCase):
-    def test_the_initial_prompt_keeps_its_end_and_hotwords_keep_their_beginning(self):
-        # faster-whisper: previous_tokens[-cap:] and hotwords_tokens[:cap]
-        self.assertEqual(prompt_budget.KEPT_END['end'], 'end')
-        self.assertEqual(prompt_budget.KEPT_END['start'], 'start')
-
-    def test_a_plain_end_holds_for_every_backend_and_for_the_api(self):
-        for backend in ('ctranslate2', 'whispercpp'):
-            for use_api in (False, True):
-                self.assertEqual(prompt_budget.kept_end('end', backend, use_api), 'end')
-                self.assertEqual(prompt_budget.kept_end('start', backend, use_api), 'start')
-
-    def test_a_mapping_names_the_end_of_the_local_backend(self):
-        # #73: ctranslate2 keeps the first 223 hotwords tokens, whisper.cpp the last 223
-        budget = {'ctranslate2': 'start', 'whispercpp': 'end'}
-        self.assertEqual(prompt_budget.kept_end(budget, 'ctranslate2', False), 'start')
-        self.assertEqual(prompt_budget.kept_end(budget, 'whispercpp', False), 'end')
-
-    def test_a_mapping_in_api_mode_names_no_end(self):
-        budget = {'ctranslate2': 'start', 'whispercpp': 'end'}
-        for backend in ('ctranslate2', 'whispercpp'):
-            self.assertEqual(prompt_budget.kept_end(budget, backend, True),
-                             prompt_budget.KEPT_BY_SERVER)
+SAYS_NOTHING = model_details.unknown('m')
 
 
-class HotwordsSent(unittest.TestCase):
-    def test_local_model_always_gets_them(self):
-        self.assertTrue(prompt_budget.hotwords_sent(False, 'https://api.openai.com/v1'))
+class HowMuchTheModelTakes(unittest.TestCase):
+    """#383: from what the model says about itself; a model that says nothing is one of Whisper's."""
 
-    def test_api_mode_to_openai_does_not(self):
-        self.assertFalse(prompt_budget.hotwords_sent(True, 'https://api.openai.com/v1'))
-        self.assertFalse(prompt_budget.hotwords_sent(True, ''))      # the default address
-        self.assertFalse(prompt_budget.hotwords_sent(True, None))
+    def rooms(self, details, use_api):
+        return [prompt_budget.room_for(member, details, use_api) for member in ('prompt', 'word_list')]
 
-    def test_api_mode_to_another_server_does(self):
-        self.assertTrue(prompt_budget.hotwords_sent(True, 'http://10.0.0.5:9000/v1'))
+    def test_a_model_that_says_nothing_has_what_it_had_in_0_4(self):
+        Room = prompt_budget.Room
+        self.assertEqual(self.rooms(SAYS_NOTHING, False), [Room(223, 'end'), Room(223, 'end')])
+        # #73: which end of the word list a server keeps is not known
+        self.assertEqual(self.rooms(SAYS_NOTHING, True), [Room(223, 'end'), Room(223, 'server')])
+        self.assertTrue(prompt_budget.in_one_prompt(SAYS_NOTHING, False))
+        self.assertFalse(prompt_budget.in_one_prompt(SAYS_NOTHING, True))
+
+    def test_false_is_none(self):
+        details = SAYS_NOTHING._replace(prompt=False, word_list=False)
+        self.assertEqual(self.rooms(details, True), [None, None])
+        self.assertFalse(prompt_budget.in_one_prompt(details._replace(prompt=None), False))
+
+    def test_what_it_says(self):
+        details = SAYS_NOTHING._replace(
+            prompt=model_details.Prompt(100, 'characters', True),
+            word_list=model_details.WordList(50, 'whisper_tokens', 'start'))
+        prompt, words = self.rooms(details, True)
+        self.assertEqual((prompt.cap, prompt.kept, prompt.characters), (100, 'end', True))
+        self.assertEqual((words.cap, words.kept, words.characters), (50, 'start', False))
+        self.assertFalse(prompt_budget.in_one_prompt(details, True), 'two units cannot share a limit')
+        words = model_details.WordList(100, 'characters')
+        self.assertTrue(prompt_budget.in_one_prompt(details._replace(word_list=words), True))
+        self.assertEqual(self.rooms(details._replace(word_list=words), True)[1].kept, 'server')
+
+    def test_where_it_comes_from(self):
+        openai = prompt_budget.details_for(True, None, 'gpt-4o-transcribe', None)
+        self.assertEqual((openai.id, openai.word_list), ('gpt-4o-transcribe', False))
+        # the same strict reading of the address as the request's (#383, fault 1 of the design)
+        self.assertIsNone(prompt_budget.details_for(True, 'http://api.openai.com.example/v1', 'm', None).word_list)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'ggml-x.bin')
+            with open(path, 'wb') as f:
+                f.write(struct.pack('<I11i', 0x67676d6c, 51866, 1500, 1280, 20, 32, 448, 1280, 20, 4, 128, 7))
+            self.assertEqual(prompt_budget.details_for(False, None, None, path).word_list,
+                             model_details.WordList(223, 'whisper_tokens', 'end'))
+        with mock.patch.object(models, 'resolve_model', return_value=mock.Mock(path=None)):
+            self.assertIsNone(prompt_budget.details_for(False, None, None, None).word_list)
+
+
+class WhoTakesTheHotwords(unittest.TestCase):
+    """The settings say it exactly when the request leaves the words out: one reading of the address."""
+
+    def test_the_same_as_the_request(self):
+        for base_url in ('https://api.openai.com/v1', 'https://API.OpenAI.com./v1', '', None,
+                         'http://api.openai.com/v1', 'https://api.openai.com.example.org/v1',
+                         'https://example.org/api.openai.com/v1', 'http://10.0.0.5:9000/v1'):
+            with self.subTest(base_url):
+                room = prompt_budget.room_for(
+                    'word_list', prompt_budget.details_for(True, base_url, 'm', None), True)
+                sent = transcription._extension_fields(
+                    base_url or 'https://api.openai.com/v1',
+                    {'common': {'hotwords': ['a'], 'temperature': 0.0}, 'local': {}}) or {}
+                self.assertEqual(room is not None, 'hotwords' in sent)
+
+    def test_the_local_model_always_does(self):
+        details = prompt_budget.details_for(False, 'https://api.openai.com/v1', 'm', '/no/such/file.bin')
+        self.assertIsNotNone(prompt_budget.room_for('word_list', details, False))
+
+
+class LengthIn(unittest.TestCase):
+    def test_the_unit_and_the_space(self):
+        tokens = prompt_budget.Room(9, 'end')
+        characters = tokens._replace(characters=True)
+        tokenizer = FakeTokenizer()
+        self.assertEqual(prompt_budget.length_in(tokens, 'a b', tokenizer, True), 2)
+        self.assertEqual(tokenizer.seen[-1][0], ' a b')
+        prompt_budget.length_in(tokens._replace(said=True), 'a b', tokenizer, True)
+        self.assertEqual(tokenizer.seen[-1][0], 'a b', 'a limit that is said is of the text as sent')
+        prompt_budget.length_in(tokens._replace(said=True), 'a b', tokenizer, False, follows=True)
+        self.assertEqual(tokenizer.seen[-1][0], ' a b')
+        for text, length in ((' 四個字。 ', 4), ('', 0), (None, 0)):
+            self.assertEqual(prompt_budget.length_in(characters, text, None, False), length)
+        self.assertEqual(prompt_budget.length_in(characters, '四個字。', None, False, follows=True), 5)
 
 
 def write_tokenizer_json(folder):

@@ -24,7 +24,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from i18n_support import zh_tw_module
 from whisperwriter import error_log
-from whisperwriter.transcripts import failure
+from whisperwriter.transcripts import failure, live_session, session_audio
 from whisperwriter.ui import failure_words as words
 
 zh_tw_module(globals())
@@ -133,6 +133,51 @@ class Others(unittest.TestCase):
                               ('decode_failed: Invalid data', 'decode_failed: Invalid data'),
                               ('ValueError: boom', 'ValueError: boom'), ('no_such_code', 'no_such_code')):
             self.assertEqual(words.detail(error), detail)
+
+
+class HowARecordingEnded(unittest.TestCase):
+    """#376, step 7: an end that the user did not ask for: what happened, what is kept, what to do."""
+    ASKED_FOR = {'user', 'quit', 'deleted'}
+
+    def reasons(self):
+        return {value for module in (live_session, session_audio) for name, value in vars(module).items()
+                if name.startswith('STOP_') and isinstance(value, str)}
+
+    def test_every_end_that_nobody_asked_for_has_its_words(self):
+        self.assertGreaterEqual(len(self.reasons()), 11, 'control')
+        seen = {}
+        for reason in self.reasons():
+            with self.subTest(reason=reason):
+                said = words.ended_words(reason, 'queued')
+                if reason in self.ASKED_FOR:
+                    self.assertIsNone(said)
+                    continue
+                header, text, _wrong = said
+                self.assertTrue(re.search('[\u4e00-\u9fff]', header), header)
+                self.assertIn('已經錄到的聲音會留著', text)
+                self.assertNotIn(reason, header + text)
+                self.assertLessEqual(max(map(len, re.split('[。\n]', header + '。' + text))), 40, text)
+                seen.setdefault(header, []).append(reason)
+        self.assertEqual({len(reasons) for reasons in seen.values()} - {1, 2}, set())
+
+    def test_which_of_them_are_a_fault(self):
+        for reason in self.reasons() - self.ASKED_FOR:
+            for status in ('queued', 'interrupted'):
+                self.assertEqual(words.ended_words(reason, status).wrong,
+                                 reason not in ('target_exited', 'limit'), reason)
+            self.assertTrue(words.ended_words(reason, 'failed').wrong, 'nothing was recorded')
+
+    def test_what_becomes_of_the_text(self):
+        for status, said in (('queued', '並轉成逐字稿'), ('running', '並轉成逐字稿'),
+                             ('interrupted', '「繼續」')):
+            self.assertIn(said, words.ended_words('target_exited', status)[1])
+
+    def test_one_without_any_sound(self):
+        for reason in self.reasons() - self.ASKED_FOR:
+            header, text, _wrong = words.ended_words(reason, 'failed')
+            self.assertEqual(header, '沒有錄到聲音')
+            self.assertEqual(text, words.failure_text(reason))
+            self.assertNotEqual(text, Others.GENERAL, reason)
 
 
 if __name__ == '__main__':

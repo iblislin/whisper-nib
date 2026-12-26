@@ -42,13 +42,8 @@ TABLE = {
     'model_options.api.model': (LIVE, 'transcribe_api builds a client per call'),
     'model_options.api.base_url': (LIVE, 'transcribe_api builds a client per call'),
     'model_options.api.api_key': (LIVE, 'OPENAI_API_KEY, read per call (set by saving)'),
-    'model_options.local.model': (RELOAD, 'faster-whisper WhisperModel(...) at build'),
-    'model_options.local.device': (RELOAD, 'faster-whisper WhisperModel(...) at build'),
-    'model_options.local.compute_type': (RELOAD, 'faster-whisper WhisperModel(...) at build'),
     'model_options.local.condition_on_previous_text': (LIVE, 'transcribe_local per dictation'),
     'model_options.local.vad_filter': (LIVE, 'transcribe_local / whisper.cpp request field'),
-    'model_options.local.without_timestamps': (LIVE, 'transcribe_local per dictation'),
-    'model_options.local.model_path': (RELOAD, 'faster-whisper WhisperModel(...) at build'),
     'model_options.local.backend': (RELOAD, 'which engine create_local_model builds'),
     'model_options.whispercpp.server_path': (RELOAD, 'whisper-server command line'),
     'model_options.whispercpp.model_path': (RELOAD, 'whisper-server command line (-m)'),
@@ -97,6 +92,8 @@ TABLE = {
     'misc.status_ripples_follow_voice': (LIVE, 'with misc.status_style (label_style.style_from)'),
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
+    'misc.transcript_box_width': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
+    'misc.status_place': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
     'misc.whisper_stream_preview': (LIVE, 'result_thread.start_preview reads it per recording; '
                                           'main._preview_changes_engine for whisper-server (#208)'),
@@ -107,6 +104,7 @@ TABLE = {
     'misc.log_dir': (RESTART, 'app_paths.configure at start-up; the server log opens at build'),
     'misc.ui_language': (RESTART, 'i18n.apply before any window exists'),
     'misc.transcripts_low_priority': (LIVE, 'TranscriptQueue asks it when a job starts (#79)'),
+    'misc.capture_max_hours': (LIVE, 'ProgramRecording asks it when a recording starts (#376)'),
     'correction_popup.hotkey': (LIVE, 'the hotkey controller re-registers it'),
     'correction_popup.history_length': (LIVE, 'CorrectionState.reload reads it per reload'),
     'updates.auto_check': (LIVE, 'UpdateController.apply_settings starts / stops its timers (#209)'),
@@ -128,7 +126,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 76)     # control: the review covers all 76 (#85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
+        self.assertEqual(len(TABLE), 74)     # control: the review covers all 74 (#254: +2,#376: +1, #272: -5,#85: +1, #255: +6, #247: +1, #208: +1,0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -138,8 +136,8 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
         f = config_models.strongest_apply
         self.assertIsNone(f([]))
         self.assertEqual(f(['misc.print_to_terminal']), LIVE)
-        self.assertEqual(f(['misc.print_to_terminal', 'model_options.local.model']), RELOAD)
-        self.assertEqual(f(['model_options.local.model', 'misc.ui_language',
+        self.assertEqual(f(['misc.print_to_terminal', 'model_options.whispercpp.model_path']), RELOAD)
+        self.assertEqual(f(['model_options.whispercpp.model_path', 'misc.ui_language',
                             'misc.print_to_terminal']), RESTART)
 
     def test_strongest_apply_ignores_an_unknown_key(self):
@@ -159,22 +157,20 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 # that shares a consumer; the consumer is named in TABLE above.
 API = 'test_apply_metadata:ApiRequest.test_each_call_reads_the_settings_again'
 API_KEY = 'test_apply_metadata:ApiRequest.test_the_api_key_is_read_from_the_environment_per_call'
-LOCAL = 'test_apply_metadata:LocalDecode.test_each_call_reads_the_settings_again'
 WCPP = 'test_apply_metadata:WhisperCppRequest.test_request_options_are_adopted_without_a_restart'
 POST = 'test_apply_metadata:PostProcessing.test_each_dictation_reads_the_option_again'
 KEEP = 'test_apply_metadata:PostProcessing.test_the_keep_list_is_read_again_too'
 RECORDING = 'test_apply_metadata:RecordingSettings.test_each_recording_reads_the_settings_again'
 PROOFS = {
-    'model_options.common.language': (API, LOCAL, WCPP),
-    'model_options.common.temperature': (API, LOCAL, WCPP),
-    'model_options.common.initial_prompt': (API, LOCAL),
-    'model_options.common.hotwords': (API, LOCAL, WCPP),
+    'model_options.common.language': (API, WCPP),
+    'model_options.common.temperature': (API, WCPP),
+    'model_options.common.initial_prompt': (API, WCPP),
+    'model_options.common.hotwords': (API, WCPP),
     'model_options.api.model': (API,),
     'model_options.api.base_url': (API,),
     'model_options.api.api_key': (API_KEY,),
-    'model_options.local.condition_on_previous_text': (LOCAL,),
-    'model_options.local.vad_filter': (LOCAL, WCPP),
-    'model_options.local.without_timestamps': (LOCAL,),
+    'model_options.local.condition_on_previous_text': (WCPP,),
+    'model_options.local.vad_filter': (WCPP,),
     'model_options.whispercpp.suppress_nst': (WCPP,),
     'recording_options.activation_key':
         ('test_apply_metadata:Listener.test_the_activation_chord_is_reloaded_in_place',),
@@ -217,17 +213,22 @@ PROOFS = {
         ('test_transcript_box:E_Font.test_the_default_source_is_the_setting',),
     'misc.transcript_typing_ms':
         ('test_transcript_box:N_TypingSetting.test_a_change_applies_to_the_next_text_without_a_restart',),
+    'misc.status_place':
+        ('test_status_position:CustomPlace.test_the_default_reads_the_setting',),
+    'misc.transcript_box_width':
+        ('test_box_width:TheSettingIsRead.test_the_next_text_uses_a_changed_setting',),
     'misc.streaming_partials':
         ('test_streaming_partials:StartForTake.test_each_take_reads_the_setting_again',),
     'misc.whisper_stream_preview':
-        ('test_whisper_stream:StartForTake.test_each_take_reads_the_setting_again',
-         'test_whisper_stream_wcpp:Choice.'
-         'test_each_recording_reads_the_setting_and_the_language_again'),
+        ('test_whisper_stream_wcpp:Choice.'
+         'test_each_recording_reads_the_setting_and_the_language_again',),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
     'misc.recording_quality':
         ('test_capture:Recorders.test_without_a_kept_original_the_microphone_is_opened_at_16k',),
+    'misc.capture_max_hours':
+        ('test_program_recording:TheRoom.test_the_longest_time_is_asked_at_each_start',),
     'misc.transcripts_low_priority':
         ('test_transcript_queue:LowPriority.test_the_setting_is_asked_when_a_job_starts',),
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),
@@ -348,44 +349,6 @@ class ApiRequest(Configured):
         self.assertEqual((first, second), ('sk-first', 'sk-second'))
 
 
-class FakeSegment:
-    def __init__(self, text):
-        self.text = text
-
-
-class FakeModel:
-    """A faster-whisper model that remembers how it was asked."""
-
-    def __init__(self):
-        self.calls = []
-
-    def transcribe(self, **kwargs):
-        self.calls.append(kwargs)
-        return [FakeSegment('x')], None
-
-
-class LocalDecode(Configured):
-    def test_each_call_reads_the_settings_again(self):
-        from whisperwriter import transcription
-        model = FakeModel()
-        transcription.transcribe_local(AUDIO, model)
-        self.change('model_options.common.language', 'ja')
-        self.change('model_options.common.temperature', 0.2)
-        self.change('model_options.common.initial_prompt', 'prompt')
-        self.change('model_options.common.hotwords', 'Kafka')
-        self.change('model_options.local.condition_on_previous_text', False)
-        self.change('model_options.local.vad_filter', True)
-        self.change('model_options.local.without_timestamps', True)
-        transcription.transcribe_local(AUDIO, model)         # the same model object
-        first, second = model.calls
-        for key, before, after in (
-                ('language', None, 'ja'), ('initial_prompt', None, 'prompt'),
-                ('hotwords', None, 'Kafka'), ('condition_on_previous_text', True, False),
-                ('vad_filter', False, True), ('without_timestamps', False, True)):
-            self.assertEqual((first[key], second[key]), (before, after), key)
-        self.assertEqual((first['temperature'][0], second['temperature'][0]), (0.0, 0.2))
-
-
 class FakeWhisperCpp:
     """What transcribe_local needs of the whisper.cpp backend: .opts, update_options, transcribe."""
 
@@ -411,7 +374,6 @@ class WhisperCppRequest(Configured):
             self.addCleanup(self.vad_dir.cleanup)
             for name in ('vad.bin', 'other-vad.bin'):
                 open(os.path.join(self.vad_dir.name, name), 'wb').close()
-        self.change('model_options.local.backend', 'whispercpp')
         self.change('model_options.whispercpp.server_path', 'whisper-server')
         self.change('model_options.whispercpp.model_path', 'model.bin')
         self.change('model_options.whispercpp.vad_model_path',
@@ -428,14 +390,17 @@ class WhisperCppRequest(Configured):
         before = backend.opts
         self.change('model_options.common.language', 'zh')
         self.change('model_options.common.temperature', 0.4)
+        self.change('model_options.common.initial_prompt', 'prompt')
         self.change('model_options.common.hotwords', 'Kafka')
+        self.change('model_options.local.condition_on_previous_text', False)
         self.change('model_options.local.vad_filter', True)
         self.change('model_options.whispercpp.suppress_nst', False)
         transcription.transcribe_local(AUDIO, backend)       # the same backend object
         after, = backend.adopted
         for key, was, now in (('language', 'auto', 'zh'), ('temperature', 0.0, 0.4),
-                              ('hotwords', '', 'Kafka'), ('vad', False, True),
-                              ('suppress_nst', True, False)):
+                              ('initial_prompt', '', 'prompt'), ('hotwords', '', 'Kafka'),
+                              ('condition_on_previous_text', True, False),
+                              ('vad', False, True), ('suppress_nst', True, False)):
             self.assertEqual((before[key], after[key]), (was, now), key)
         # none of them is a server flag, so adopting them restarts nothing
         self.assertEqual(wcpp.build_server_command(after, 0), wcpp.build_server_command(before, 0))
@@ -598,6 +563,9 @@ class Misc(Configured):
             main.WhisperWriterApp.start_result_thread(host)
             second = type(host.result_thread).__name__
         self.assertEqual((first, second), ('Many', 'One'))
+        # #376: the small label of a recording hears of each dictation, also with the status label off
+        self.assertIn(mock.call(host.capture_label.dictation),
+                      host.result_thread.statusSignal.connect.call_args_list)
 
     def test_console_output_follows_the_setting(self):
         self.change('misc.print_to_terminal', True)

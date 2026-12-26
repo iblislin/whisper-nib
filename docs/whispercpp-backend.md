@@ -1,4 +1,4 @@
-# whisper.cpp backend（`model_options.local.backend: whispercpp`）
+# whisper.cpp 引擎（`model_options.whispercpp`）
 
 日期：2026-12-02。Phase 1：在桌面版加上 whisper.cpp backend，並在這台 Linux（RTX 5060 Ti）上驗證。Windows 的 CI 與安裝檔見 [`windows-msi.md`](windows-msi.md)。
 
@@ -10,19 +10,18 @@
 - 速度（RTX 5060 Ti、CUDA）：server 就緒加 prompt 探測 0.6～0.9 秒；每個 clip 中位數 0.21 秒（q8_0）／0.23 秒（f16）。
 - **Vulkan 建置完成並量測**（裝了 `spirv-headers` 之後）：在這台 RTX 5060 Ti 上走 Vulkan，q8_0 後處理後 CER 4.40%、f16 4.47%，與 CUDA 的 raw 文字不是逐字相同（q8_0 270/295、f16 285/295）；q8_0 的 CER 比 CUDA 低 0.61 pp（95% CI [-1.30, -0.03]），f16 幾乎沒差，沒有退步。這是 NVIDIA 卡跑 Vulkan，只能當 AMD RX 9070 XT 的代理，不是它的實測。見「Vulkan 建置」一節。
 
-## 為什麼要這個 backend
+## 為什麼選這個引擎
 
-faster-whisper（CTranslate2）只在 NVIDIA CUDA 上有 GPU 加速。要給用 AMD GPU 的 Windows 同事用，就需要 whisper.cpp：同一份原始碼可以建 Vulkan（AMD、Intel）、CUDA、Metal 版本。模型用 iOS 專案已經轉好、評估過的 ggml 檔（`ggml-whisper-turbo-zhtw-r3.2-{f16,q8_0}.bin`；舊名 `ggml-breeze-turbo-r32-{f16,q8_0}.bin`，位元組相同、照樣可用，見 `docs/models.md` 的「Old names」）。
+faster-whisper（CTranslate2）只在 NVIDIA CUDA 上有 GPU 加速。whisper.cpp 的同一份原始碼可以建 Vulkan（AMD、Intel、NVIDIA）、CUDA、Metal 版本。模型用 iOS 專案已經轉好、評估過的 ggml 檔（`ggml-whisper-turbo-zhtw-r3.2-{f16,q8_0}.bin`；舊名 `ggml-breeze-turbo-r32-{f16,q8_0}.bin`，位元組相同、照樣可用，見 `docs/models.md` 的「Old names」）。
 
-## 怎麼開啟
+## 設定
 
-預設仍是 `ctranslate2`，不改設定就什麼都不會變。要改用 whisper.cpp，在 `src/config.yaml`（或一個 profile）加上：
+whisper.cpp 是唯一的本機引擎，不必開啟。沒有指定的路徑，程式會自己找。要自己指定時，在 `src/config.yaml`（或一個 profile）寫：
 
 ```yaml
 model_options:
   local:
-    backend: whispercpp
-    vad_filter: true            # 沿用既有的鍵：要開 VAD 必須同時設 vad_model_path
+    vad_filter: true            # 剪掉沒人說話的部分；模型檔是下面的 vad_model_path
   whispercpp:
     server_path: /home/USER/src/whisper.cpp/build/bin/whisper-server   # Windows: ...\whisper-server.exe
     model_path: /home/USER/.local/share/whisper-dictate-ios/models/ggml-whisper-turbo-zhtw-r3.2-q8_0.bin
@@ -38,31 +37,51 @@ model_options:
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動，只有一個例外：目前的安裝資料夾裡，以前內附的 VAD 檔會換成現在內附的（見「VAD 模型」）。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 
-`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 從 #315 起也用（見「初始提示詞」）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
+從原始碼安裝的 Linux 版沒有內附檔案。程式會改找 `tools/build-whispercpp-fork.sh` 的預設輸出位置：
+
+- 找得到時直接使用，不改設定檔。
+- `server_path` 沒有設定時也會找。
+- `vad_model_path` 的預設就是那支程式下載的檔案。寫成 `null` 代表不用 VAD。
+- 找不到 whisper-server 時，通知會寫出兩種做法：改用 AppImage，或執行這支程式。
+
+`model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 從 #315 起也用（見「初始提示詞」）。`local` 底下有 `backend`、`vad_filter` 與 `condition_on_previous_text`（見「參考前文」）。
 
 ## 從 faster-whisper 換過來
 
-faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在不必更換。Windows 版與 AppImage 沒有這個引擎，不受影響。
+faster-whisper（CTranslate2）引擎已經移除（#272）。whisper.cpp 是唯一的本機引擎。只有從原始碼安裝的 Linux 版有過它。
 
-從原始碼安裝的 Linux 版想先換，有兩種做法：
+先準備 whisper-server，兩種做法選一種：
 
-- **改用 AppImage**：內附 whisper-server（Vulkan 與處理器）和 VAD 模型。它的設定與錄音和原始碼安裝分開，見 [`linux-appimage.md`](linux-appimage.md)。
-- **留在原始碼安裝**：用 `tools/build-whispercpp-fork.sh` 建 whisper-server（需要 docker；只有 Vulkan 與處理器，沒有 CUDA），再照上面的例子填 `server_path`、`model_path` 與 `vad_model_path`。`server_path` 沒有設定時引擎不能啟動；`vad_model_path` 沒有設定時 VAD 是關的（開了 VAD 過濾時，「狀態」頁會寫出來）。這兩項不在設定視窗裡，要寫在設定檔。
+- **改用 AppImage**。它內附 whisper-server 和 VAD 模型。它的設定與錄音和原始碼安裝分開，見 [`linux-appimage.md`](linux-appimage.md)。
+- **留在原始碼安裝**。執行 `tools/build-whispercpp-fork.sh`：
+  - 需要 docker。
+  - 它建出 Vulkan 與處理器用的 whisper-server，沒有 CUDA。
+  - 它也會下載 VAD 模型。
+  - 用預設的輸出位置時，路徑都不必填。
 
-模型要換成 ggml 檔：
+再換模型，舊的模型檔不能用：
 
-| 現在的模型 | 怎麼做 |
+| 以前的模型 | 怎麼做 |
 |---|---|
-| 我們的 whisper-turbo-zhtw | 在 whispercpp 的「可用的模型」清單下載同一輪的 ggml 檔 |
+| 我們的 whisper-turbo-zhtw | 在「可用的模型」清單下載 |
 | OpenAI 原版（tiny 到 large-v3-turbo） | 清單裡沒有。到 whisper.cpp 的[模型集合](https://huggingface.co/ggerganov/whisper.cpp)下載 ggml 檔，在「模型路徑」選它 |
-| 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。需要原本的 Hugging Face 權重，用 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本權重的話，請留在 0.4.x：它會照常運作，模型和設定都不必改 |
+| 自己轉成 CTranslate2 的模型 | CTranslate2 的資料夾不能直接轉。用原本的 Hugging Face 權重和 whisper.cpp 的 `models/convert-h5-to-ggml.py` 轉。沒有原本的權重，就留在 0.4.x |
+
+舊的設定檔這樣處理：
+
+- faster-whisper 的設定會拿掉。第一次儲存前，程式先備份成 `config.yaml.v<版本>.bak`。
+- 「運算裝置」選過處理器的，新的引擎也用處理器。
+- 模型不會沿用。沒有指定模型時，用電腦裡最新的 ggml 檔。
+- 啟動時會通知一次，寫出現在用哪個模型，或還缺什麼。
+
+程式下載過的舊模型不會自動刪除。「狀態」頁和模型清單會寫出大小，可以按「刪除」或「保留」。你自己的資料夾和 Hugging Face 的快取，程式不會動。
 
 `initial_prompt` 需要我們的 whisper-server（內附的就是）。原版的 server 會忽略它。
 
 ## 運作方式
 
 - App 啟動時（`create_local_model()`）在 `127.0.0.1` 的隨機空閒 port 上啟動一個常駐的 `whisper-server` 子行程，模型只載入一次；用 `/health` 等到 200 才算就緒。App 結束（`cleanup()`，含設定存檔後的重啟）以及 Python `atexit` 時會停掉它。
-- 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 faster-whisper 路徑和 iOS app 相同），再交給既有的 `post_process_transcription()`。
+- 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 iOS app 相同），再交給既有的 `post_process_transcription()`。
 - server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
 - server 一律帶 `-pp`（`--print-progress`，0.3.0 浮動標籤的進度條）：每個請求每個解碼窗格在 stderr 印一行 `whisper_print_progress_callback: progress =  28%`，不含文字。實測（v1.9.6，77 秒錄音、`-ng`）印出 28、56、71、100 四行。這幾行只交給進度條，不進 ring、也不寫進 `whisper-server.log`；沒有任何進度條在等的時候直接丟掉。
 - server 掛掉（行程不在，或連線層錯誤）時會**重啟一次**並重送；若掛掉時是在 GPU 上，重啟改用 CPU（`-ng`），而且這次執行期間都留在 CPU（見「Intel 內建顯示晶片」）。第二次還失敗就丟出 `WhisperCppError`，訊息寫明原因，並跳系統匣通知。GPU 上的 server 回 **HTTP 500** 時也走同一條路（見「GPU 上的 HTTP 500」）；其他 HTTP 錯誤，以及 CPU 上的任何 HTTP 錯誤，不重啟，直接報錯。
@@ -93,8 +112,7 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 
 程式附的語音偵測檔是 `ggml-silero-v6.0.0.bin`。它把沒有人說話的部分剪掉，剩下的才交給語音模型。
 
-**選 v6.0 的原因：v6.2 會剪掉有些人的整段話。** ctranslate2 後端一直用 v6.0，現在兩邊相同。
-
+**選 v6.0 的原因：v6.2 會剪掉有些人的整段話。**
 | 公開錄音，只跑偵測 | v6.2 | v6.0 | v6.3 |
 |---|---|---|---|
 | 752 段說話的錄音，有一處剪掉 3 秒以上 | 32 | **21** | 34 |
@@ -147,11 +165,11 @@ faster-whisper（`backend: ctranslate2`）將在 0.5.0 移除（#272），現在
 - 模型檔的詞彙表讀不出來時沒辦法算。這時改用位元組數當上限（一個 token 至少一個位元組），所以詞彙不會被截，只是前文比較短，長的詞彙清單則完全不接前文。轉錄在這種情況本來就不接前文。
 - `decode.jsonl` 和 `sessions.tsv` 記的是實際送出的前文。
 
-faster-whisper 和 server 模式裡，`initial_prompt` 和前文是同一串，也用同樣的規則保留 `initial_prompt`。
+API 模式裡，`initial_prompt` 和前文是同一串，也用同樣的規則保留 `initial_prompt`。
 
 ### 參考前文（`condition_on_previous_text`，0.3.0）
 
-與 faster-whisper 共用同一個設定 `model_options.local.condition_on_previous_text`，預設開。它只決定 `max_context`：**開 = 224，關 = N + 1**（N 是 hotwords 的 token 數，上限 223；沒有 hotwords 時 0）。`carry_initial_prompt` 照舊有 hotwords 就是 true。
+設定是 `model_options.local.condition_on_previous_text`，預設開。它只決定 `max_context`：**開 = 224，關 = N + 1**（N 是 hotwords 的 token 數，上限 223；沒有 hotwords 時 0）。`carry_initial_prompt` 照舊有 hotwords 就是 true。
 
 開之前先確認了同一個請求裡**上一個窗格的前文擠不掉 hotwords**。依據是 v1.9.6（`96ec4d9`）`src/whisper.cpp` 的 `whisper_full_with_state`：
 
@@ -255,7 +273,7 @@ r7.1 的舊預覽檔（`…-adapter.gguf`，沒有 `-v2`）：
 - Windows 的 `q8_0` 完整版安裝檔與 `-q8_0-portable.zip` 已經內附 r7.1 的 adapter（以及模型），r7.1 不必另外下載。
 - 下載用 release 的 `SHA256SUMS.txt` 核對，下載完引擎會自己重新載入，下一次錄音就有預覽，不必重新啟動程式。自己把檔案放進模型資料夾也可以，下次載入引擎時生效。
 - 從 0.3.x 更新的設定檔，開關會打開一次（設定檔版本 6）；之後你關掉就一直是關的。
-- 引擎必須是 whisper.cpp（`model_options.local.backend: whispercpp`；Windows 與 AppImage 本來就是，從原始碼執行的預設是 `ctranslate2`）、運算裝置是 GPU、語言是中文或自動偵測。
+- 引擎必須是本機模型、運算裝置是 GPU、語言是中文或自動偵測。
 - 原版 `whisper-server` 沒有預覽。要用本文下一節的 fork。
 
 ### 精度：預設「小檔」
@@ -313,7 +331,7 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
 
 - 需要 docker 與 git，主機上不安裝任何東西；在 AppImage 的 build 容器（Ubuntu 22.04）裡建，所以結果可以在 glibc 2.35 以上的系統執行。建置包含 Vulkan 與每一個 CPU 變體，沒有 CUDA；第一次要下載約 0.5 GB 的 Vulkan SDK（放在快取，之後重用）。
 - 預設輸出到 `~/.local/share/whispernib/whisper.cpp-fork/`：`whisper.cpp/whisper-server` 與同資料夾的函式庫（RPATH 是 `$ORIGIN`，整個資料夾可以搬動），`whisper.cpp/fork.txt` 記錄建置用的 tag、commit、tree 與 patch 名稱。
-- 腳本最後印出 `server_path: …`，把它填進設定：
+- 腳本最後印出 `server_path: …`。用預設的輸出位置時，程式自己找得到。用了 `--out` 才要填進設定：
 
   ```yaml
   model_options:
@@ -322,7 +340,7 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
   ```
 
 - `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前用真的模型手動跑 `--api-test`（CI 只用很小的合成模型跑，見下面的「用 sanitizer 檢查 fork」；真的模型要下載約 1 GB）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
-- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。要在原始碼執行上用預覽，還要設 `model_options.local.backend: whispercpp`。
+- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，開關下方的訊息會說這個 `whisper-server` 是沒有即時預覽的版本；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。
 - Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
 
 ### 用 sanitizer 檢查 fork（#269）
@@ -334,9 +352,15 @@ tools/native-sanitizers.sh asan      # 釋放後使用、越界、記憶體洩�
 tools/native-sanitizers.sh tsan      # 執行緒之間的資料競爭
 ```
 
-- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及有 numpy 的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
+- 需要 git、cmake、ninja、有 sanitizer 函式庫的 gcc，以及裝了程式套件的 Python（不是 `python3` 時用 `--python` 指定）。只用 CPU。預設用掉所有核心，`--jobs N` 限制編譯時的數量；`--work DIR` 指定原始碼、建置結果與 `logs/` 放哪裡，不指定就用新的暫存資料夾，用完要自己刪。
 - 只下載固定版本的 whisper.cpp 原始碼（commit 與套完 patch 的 tree hash 都會檢查；`--source DIR` 改用已有的 clone）。不下載模型：`tools/streaming-d/tiny_model.py` 用 whisper.cpp 的 repository 裡的詞彙檔做一個約 10 MB 的合成模型。它聽不懂任何話，只用來執行每一條程式路徑。
 - 結束碼 0 表示沒有任何回報，而且每一項檢查都通過；有回報時內容會印出來。`tsan` 若一開始就停在 `unexpected memory mapping`，是核心的位址隨機化位元太多，先執行 `sudo sysctl vm.mmap_rnd_bits=28`（CI 也這樣做）。
+
+同一個腳本也檢查程式的引擎有沒有遵守 `docs/api/openapi.yaml`（#383）。`tests/local_engine_bridge.py` 把本機引擎放在伺服器的 API 後面，再跑每個伺服器都要通過的那組測試。發版前可以用真的模型手動跑：
+
+```bash
+python tests/local_engine_bridge.py --server <whisper-server> --model <ggml 模型> --vad <VAD 模型> --audio <有人說話的 wav>
+```
 
 改了 patch、測試或腳本之後，用對照組確認 sanitizer 還抓得到錯。它把一個已知的錯放回去，**抓到了才算通過**：
 

@@ -73,7 +73,7 @@ def tab_visible(w, title):
 
 WIN = config_models.Environment('win32', frozenset({'updater'})) \
     if hasattr(config_models, 'Environment') else None
-LIN = config_models.Environment('linux', frozenset({'ctranslate2'})) \
+LIN = config_models.Environment('linux', frozenset()) \
     if hasattr(config_models, 'Environment') else None
 
 
@@ -115,15 +115,6 @@ class P4Linux(unittest.TestCase):
         self.assertIn('ydotool', button.toolTip())
         self.assertTrue(group.buttons[group.options().index('pynput')].isEnabled())    # control
 
-    def test_a_greyed_button_group_option(self):
-        w = env_window(self, config_models.Environment('linux', frozenset()),
-                       **{'model_options.local.backend': 'whispercpp'})
-        group = w.settings['model_options.local.backend'].widget
-        button = group.buttons[group.options().index('ctranslate2')]
-        self.assertFalse(button.isEnabled())
-        self.assertIn('CTranslate2', button.toolTip())
-        self.assertTrue(group.buttons[group.options().index('whispercpp')].isEnabled())
-
 
 class F3F4F5Folders(unittest.TestCase):
     def test_every_path_setting_is_a_path_field_that_cannot_be_typed_in(self):
@@ -134,8 +125,8 @@ class F3F4F5Folders(unittest.TestCase):
         self.assertFalse(hasattr(settings_widgets, 'PathInput'))
         w = env_window(self, WIN)
         paths = [p for p, s in w.settings.items() if s.kind == 'path']
-        # control: 2 files + 2 folders (0.2.1 #59: server and VAD paths left the window)
-        self.assertEqual(len(paths), 4, paths)
+        # control: the model + 2 folders (0.2.1 #59: server and VAD paths left the window)
+        self.assertEqual(len(paths), 3, paths)
         for path in paths:
             widget = w.settings[path].widget
             self.assertIsInstance(widget, PathField, path)
@@ -245,6 +236,7 @@ class C4UnitFields(unittest.TestCase):
                                  'recording_options.min_duration': 'ms',
                                  'recording_options.max_duration': 'ms',     # 0.2.1 #60
                                  'misc.transcript_typing_ms': 'ms',    # 2026-12-14
+                                 'misc.capture_max_hours': 'h',         # #376
                                  'post_processing.writing_key_press_delay': 's',
                                  'post_processing.paste_key_hold_ms': 'ms'})     # #184
         s = w.settings['recording_options.min_duration']

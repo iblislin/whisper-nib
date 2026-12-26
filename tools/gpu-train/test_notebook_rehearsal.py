@@ -384,7 +384,7 @@ class NotebookRehearsal(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(p.outputs_dir, names[key])), key)
         self.assertFalse(os.path.exists(os.path.join(p.outputs_dir, names["ggml_f16"])))      # not requested
         self.assertIn("Windows", s.text)
-        self.assertIn("whisper-profile personal", s.text)
+        self.assertIn("在 WhisperNib 裡使用這個模型", s.text)
         self.assertIn(names["ggml_q8"], s.text)
         self.assertEqual(self.hub.dataset_calls, [ch.CV_TEST_REPO])      # only the scoring set
         # the trainer was started on the fetched round, with the resumable flags on a Drive checkpoint directory
@@ -863,7 +863,7 @@ class NotebookRehearsal(unittest.TestCase):
         for key in ("ct2", "ggml_q8"):
             self.assertTrue(os.path.exists(os.path.join(self.paths().outputs_dir, names[key])), key)
         self.assertIn("訓練完成", s.text)
-        self.assertIn("whisper-profile personal", s.text)
+        self.assertIn("在 WhisperNib 裡使用這個模型", s.text)
         self.assertEqual(len([c for c in s.calls if c[0] == "train"]), 1)
 
     def test_every_cell_after_step_2_survives_a_runtime_restart_with_drive(self):

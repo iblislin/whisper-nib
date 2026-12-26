@@ -152,10 +152,10 @@ class S4LoggedOnce(FacadeCase):
         self.assertEqual(self.run_load({'misc': {'save_recordings': 1}}), [])
 
 
-LINUX = config_models.Environment('linux', frozenset({'ctranslate2', 'ydotool', 'dotool'}))
+LINUX = config_models.Environment('linux', frozenset({'ydotool', 'dotool'}))
 WINDOWS_MSI = config_models.Environment('win32', frozenset({'updater'})) \
     if hasattr(config_models, 'Environment') else None
-WINDOWS_SOURCE = config_models.Environment('win32', frozenset({'ctranslate2'})) \
+WINDOWS_SOURCE = config_models.Environment('win32', frozenset()) \
     if hasattr(config_models, 'Environment') else None
 
 
@@ -205,12 +205,6 @@ class P5P6OptionAvailability(unittest.TestCase):
         self.assertEqual((got['ydotool'].applies, got['ydotool'].hidden), (False, False))
         self.assertIn('ydotool', got['ydotool'].reason)
         self.assertTrue(got['dotool'].applies)
-
-    def test_ctranslate2_option_greys_without_ctranslate2(self):
-        got = config_models.option_availability(('model_options', 'local', 'backend'), WINDOWS_MSI)
-        self.assertFalse(got['ctranslate2'].applies)
-        self.assertFalse(got['ctranslate2'].hidden)
-        self.assertTrue(got['whispercpp'].applies)
 
 
 class P7KnownNames(unittest.TestCase):

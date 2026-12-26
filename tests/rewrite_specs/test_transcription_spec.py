@@ -4,8 +4,7 @@
 Characterization tests for src/whisperwriter/transcription.py (clean-room rewrite, issue #2).
 
 They pin the behaviour described in docs/rewrite-specs/transcription.md through the module's
-public names. Faked: the OpenAI client class, faster-whisper (`faster_whisper` in sys.modules),
-the whisper.cpp backend (`whispercpp_backend` in sys.modules), the OpenCC command line tool
+public names. Faked: the OpenAI client class, the whisper.cpp backend (`whispercpp_backend` in sys.modules), the OpenCC command line tool
 (subprocess.run / shutil.which) and the OpenCC Python package (`opencc` in sys.modules), the
 wall clock (`datetime`) and the monotonic clock (`time`). Files are written only to temporary
 directories. No network, no model, no real OpenCC.
@@ -111,28 +110,6 @@ class FakeOpenAI:
                 create=create, with_raw_response=SimpleNamespace(create=create_raw))))
 
 
-class FakeSegment:
-    def __init__(self, text):
-        self.text = text
-
-
-def fake_faster_whisper(record, fail_first=False, segments=(' 你好', '，世界')):
-    module = types.ModuleType('faster_whisper')
-
-    class WhisperModel:
-        def __init__(self, *args, **kwargs):
-            record.setdefault('init', []).append((args, kwargs))
-            if fail_first and len(record['init']) == 1:
-                raise RuntimeError('CUDA not available')
-
-        def transcribe(self, **kwargs):
-            record.setdefault('transcribe', []).append(kwargs)
-            return iter([FakeSegment(t) for t in segments]), SimpleNamespace(language='zh')
-
-    module.WhisperModel = WhisperModel
-    return module
-
-
 def fake_whispercpp_module(record):
     module = types.ModuleType('whispercpp_backend')
 
@@ -186,8 +163,6 @@ class Base(unittest.TestCase):
             mock.patch.object(ConfigManager, '_instance', cm),
             mock.patch.object(ConfigManager, 'console_print',
                               lambda m: self.console.append(m)),
-            # #272: said once in a run, so it would be in the first test's console only
-            mock.patch.object(tr, '_removal_said', True),
         ]
         for p in patches:
             p.start()
@@ -516,20 +491,12 @@ class PostProcessSpec(Base):
 
 
 # --------------------------------------------------------------------------------------------
-# Local backends
+# The local engine
 # --------------------------------------------------------------------------------------------
 
 class LocalBackendSpec(Base):
-    def test_backend_default_and_configured(self):
-        self.assertEqual(tr.local_backend(), 'ctranslate2')
-        self.mo['local']['backend'] = None
-        self.assertEqual(tr.local_backend(), 'ctranslate2')
-        self.mo['local']['backend'] = 'whispercpp'
-        self.assertEqual(tr.local_backend(), 'whispercpp')
-
     def test_create_whispercpp_server(self):
         rec = {}
-        self.mo['local']['backend'] = 'whispercpp'
         # rc.5 item 22: the model is resolved first; no model, no server (tests/test_no_model.py)
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
         with install_whispercpp(fake_whispercpp_module(rec)):
@@ -541,135 +508,16 @@ class LocalBackendSpec(Base):
         self.assertEqual(model.opts, opts)
         self.assertEqual(self.console, ['Starting whisper.cpp server...'])
 
-    def create_ct2(self, fail_first=False, cuda_devices=0, **local):
-        rec = {}
-        self.mo['local'].update(local)
-        with mock.patch.dict(sys.modules,
-                             {'faster_whisper': fake_faster_whisper(rec, fail_first)}), \
-                mock.patch.object(tr, '_cuda_device_count', return_value=cuda_devices):
-            tr.create_local_model()
-        return rec['init']
-
-    def test_create_faster_whisper_by_name(self):
-        init = self.create_ct2(model='small', device='cuda', compute_type='float16',
-                               model_path=None)
-        self.assertEqual(init, [(('small',), {'device': 'cuda', 'compute_type': 'float16'})])
-        self.assertEqual(self.console, ['Creating local model...',
-                                        'Local model: device=cuda compute_type=float16',
-                                        'Local model created.'])
-
-    # #51 (maintainer, 2026-12-10): int8 no longer forces the CPU (legacy upstream logic that
-    # made a CUDA user's int8 about 30 times slower); on CUDA plain int8 is int8_float16.
-    def test_int8_on_cuda_runs_on_the_card_as_int8_float16(self):
-        init = self.create_ct2(model='small', device='cuda', compute_type='int8',
-                               model_path=None)
-        self.assertEqual(init, [(('small',), {'device': 'cuda',
-                                              'compute_type': 'int8_float16'})])
-        self.assertIn('Local model: device=cuda compute_type=int8_float16 '
-                      '(configured: compute_type=int8)', self.console)
-        self.assertNotIn('Using int8 quantization, forcing CPU usage.', self.console)
-
-    def test_int8_with_auto_and_a_visible_card_is_int8_float16(self):
-        init = self.create_ct2(model='small', device='auto', compute_type='int8',
-                               model_path=None, cuda_devices=1)
-        self.assertEqual(init, [(('small',), {'device': 'auto',
-                                              'compute_type': 'int8_float16'})])
-        self.assertIn('Local model: device=cuda compute_type=int8_float16 '
-                      '(configured: device=auto compute_type=int8)', self.console)
-
-    def test_int8_on_the_cpu_stays_int8(self):
-        for device, cards in (('cpu', 1), ('auto', 0)):
-            with self.subTest(device=device):
-                self.console.clear()
-                init = self.create_ct2(model='small', device=device, compute_type='int8',
-                                       model_path=None, cuda_devices=cards)
-                self.assertEqual(init[-1], (('small',), {'device': device,
-                                                         'compute_type': 'int8'}))
-                self.assertIn('device=cpu compute_type=int8', ' '.join(self.console))
-
-    def test_other_compute_types_pass_through_unchanged(self):
-        for compute_type in ('default', 'float16', 'int8_float16', 'float32', 'bfloat16',
-                             'int8_bfloat16', 'int8_float32', 'int16', 'auto'):
-            with self.subTest(compute_type=compute_type):
-                init = self.create_ct2(model='small', device='cuda', compute_type=compute_type,
-                                       model_path=None)
-                self.assertEqual(init[-1][1]['compute_type'], compute_type)
-
-    def test_the_log_line_reports_what_the_engine_really_runs_with(self):
-        # CTranslate2 converts a type the device cannot run; the engine's own answer is logged
-        rec = {}
-        module = fake_faster_whisper(rec)
-        built = module.WhisperModel
-
-        class Engine(built):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                self.model = SimpleNamespace(device='cpu', compute_type='int8_float32')
-
-        module.WhisperModel = Engine
-        self.mo['local'].update(model='small', device='cpu', compute_type='int8_float16',
-                                model_path=None)
-        with mock.patch.dict(sys.modules, {'faster_whisper': module}), \
-                mock.patch.object(tr, '_cuda_device_count', return_value=0):
-            tr.create_local_model()
-        self.assertIn('Local model: device=cpu compute_type=int8_float32 '
-                      '(configured: compute_type=int8_float16)', self.console)
-
-    def test_model_path_wins_and_disables_download(self):
-        init = self.create_ct2(model='small', device='auto', compute_type='default',
-                               model_path='/models/breeze')
-        self.assertEqual(init, [(('/models/breeze',), {'device': 'auto',
-                                                        'compute_type': 'default',
-                                                        'download_root': None})])
-        self.assertIn('Loading model from: /models/breeze', self.console)
-
-    def test_failure_falls_back_to_cpu(self):
-        init = self.create_ct2(fail_first=True, model='small', device='cuda',
-                               compute_type='float16', model_path=None)
-        self.assertEqual(init[1], (('small',), {'device': 'cpu', 'compute_type': 'float16',
-                                                 'download_root': None}))
-        self.assertIn('Error initializing WhisperModel: CUDA not available', self.console)
-        self.assertIn('Falling back to CPU.', self.console)
-
-    def test_failure_with_model_path_falls_back_to_the_path(self):
-        init = self.create_ct2(fail_first=True, model='small', device='cuda',
-                               compute_type='float16', model_path='/m')
-        self.assertEqual(init[1][0], ('/m',))
-
-    def test_transcribe_with_faster_whisper(self):
-        rec = {}
-        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
-        fw = fake_faster_whisper(rec)
-        self.mo['common'].update(language='zh', initial_prompt='提示', hotwords='Kafka',
-                                 temperature=0.4)
-        self.mo['local'].update(condition_on_previous_text=False, vad_filter=True,
-                                without_timestamps=None)
-        out = tr.transcribe_local(AUDIO, fw.WhisperModel())
-        self.assertEqual(out, ' 你好，世界')
-        kw = rec['transcribe'][0]
-        audio = kw.pop('audio')
-        self.assertEqual(kw, {'language': 'zh', 'initial_prompt': '提示', 'hotwords': 'Kafka',
-                              'condition_on_previous_text': False,
-                              'temperature': (0.4, 0.6, 0.8, 1.0), 'vad_filter': True,
-                              'without_timestamps': False})
-        self.assertEqual(audio.dtype, np.float32)
-        np.testing.assert_allclose(audio, AUDIO.astype(np.float32) / 32768.0)
-
     def test_transcribe_creates_a_model_when_none_is_given(self):
         rec = {}
-        # _cuda_device_count is faked as in create_ct2: with the device left on 'auto' it would
-        # import the real ctranslate2, which imports torch where torch is installed, and
-        # patch.dict(sys.modules) drops that half-registered import on exit; the next import of
-        # torch in the same process then dies with "already has a docstring" (#166)
-        with mock.patch.dict(sys.modules, {'faster_whisper': fake_faster_whisper(rec)}), \
-                mock.patch.object(tr, '_cuda_device_count', return_value=0):
-            self.assertEqual(tr.transcribe_local(AUDIO), ' 你好，世界')
-        self.assertEqual(len(rec['init']), 1)
+        self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')
+        with install_whispercpp(fake_whispercpp_module(rec)):
+            self.assertEqual(tr.transcribe_local(AUDIO), ' cpp text')
+        self.assertEqual(len(rec['backend']), 1)
 
     def test_transcribe_with_whispercpp(self):
         rec = {}
         self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
-        self.mo['local']['backend'] = 'whispercpp'
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')   # item 22: must exist
         module = fake_whispercpp_module(rec)
         with install_whispercpp(module):

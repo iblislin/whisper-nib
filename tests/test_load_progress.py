@@ -263,6 +263,7 @@ class BackendStagesSpec(twb.FakeServerCase):
             port = 1
             device_log = wcpp.DeviceLog()
             line_hook = None
+            features = frozenset()
 
             def __init__(self, opts, server_log=None):
                 pass
@@ -329,18 +330,6 @@ class EngineBuildersSpec(unittest.TestCase):
                 mock.patch.object(wcpp, 'WhisperCppBackend', return_value='BACKEND'):
             self.assertEqual(self.transcription._start_whispercpp_server(), 'BACKEND')
         self.assertEqual(self.events, [])
-
-    def test_ctranslate2_reads_the_model_then_says_it_is_starting(self):
-        fake = mock.Mock(WhisperModel=lambda *a, **k: self.events.append('model built') or 'MODEL')
-        local = {'model_path': self.path, 'compute_type': 'default', 'device': 'cpu', 'model': 'x'}
-        with lp.reporting(self.reporter()), mock.patch.dict(sys.modules, {'faster_whisper': fake}), \
-                mock.patch.object(self.transcription.ConfigManager, 'get_config_section',
-                                  return_value=local), \
-                mock.patch.object(self.transcription, '_say'):
-            self.assertEqual(self.transcription._load_faster_whisper_model(), 'MODEL')
-        self.assertEqual(self.events[0], (lp.STAGE_READ, 0))
-        self.assertEqual(self.events[-2:], [(lp.STAGE_START, None), 'model built'])
-        self.assertIn((lp.STAGE_READ, 100), self.events)
 
 
 class MainWiringSpec(unittest.TestCase):

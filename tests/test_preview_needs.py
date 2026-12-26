@@ -40,7 +40,7 @@ from test_whispercpp_preview import (  # noqa: E402
     ADAPTER, F16, OLD_ADAPTER, Q6, Q8, R4_Q8, R6_ADAPTER, R6_Q8, VULKAN)
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import (  # noqa: E402
-    main, models, result_thread, streaming_partials, transcription, updater, whisper_stream)
+    main, models, result_thread, streaming_partials, transcription, updater)
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.ui import preview_needs  # noqa: E402
@@ -54,18 +54,11 @@ def download(key):
     return wp.Fix(wp.FIX_DOWNLOAD, key)
 
 
-def without_pytorch(case, available=False):
-    patch = mock.patch.object(whisper_stream, 'available', return_value=available)
-    patch.start()
-    case.addCleanup(patch.stop)
-
-
 class TheNeed(twp.Files):
     """need(): one function says what is missing and what a click could do about it."""
 
     def setUp(self):
         super().setUp()
-        without_pytorch(self)
         self.cm = self.configure(Q8)
         self.options = self.cm.config['model_options']
 
@@ -135,8 +128,6 @@ class TheNeed(twp.Files):
         self.options['common']['language'] = 'zh'
         self.options['whispercpp']['device'] = 'cpu'
         self.assertEqual(self.need(), (wp.NO_GPU, None))
-        self.options['local']['backend'] = 'ctranslate2'
-        self.assertEqual(self.need(), (wp.OTHER_BACKEND, None))
         self.options['use_api'] = True
         self.assertEqual(self.need(), (wp.API_MODE, None))
 
@@ -194,56 +185,11 @@ class TheNeed(twp.Files):
                 self.assertNotIn(bad, text)
 
 
-class PyTorchKeepsWorking(twp.Files):
-    """The setup of a user of the PyTorch preview (#71): the CTranslate2 engine, the setting on in a
-    file of schema version 5. Nothing about it changes."""
-
-    def setUp(self):
-        super().setUp()
-        without_pytorch(self, available=True)
-        self.cm = self.configure(Q8)
-        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
-
-    def test_the_file_loads_as_it_was(self):
-        from whisperwriter import config_upgrade
-        config = {'schema_version': 5, 'misc': {'whisper_stream_preview': True},
-                  'model_options': {'local': {'backend': 'ctranslate2'}}}
-        config_upgrade.upgrade(config)
-        self.assertEqual(config, {'misc': {'whisper_stream_preview': True},
-                                  'model_options': {'local': {'backend': 'ctranslate2'}}})
-
-    def test_nothing_is_missing_and_the_status_page_is_silent(self):
-        options = self.cm.config['model_options']
-        got = wp.need(options, True, engine=SimpleNamespace(device_name='cuda'))
-        self.assertTrue(got.state.ready)
-        self.assertEqual(wp.need_text(got), '')
-        self.assertEqual(main._preview_problem(options, None), '')
-
-    def test_it_is_loaded_once_and_makes_the_takes_preview(self):
-        engine = SimpleNamespace(device_name='cuda')        # a faster-whisper model: no opts
-        with mock.patch.object(whisper_stream, 'preload') as preload:
-            main._preload_whisper_stream(engine)
-        preload.assert_called_once_with()
-        recorder = SimpleNamespace(local_model=engine, previewSignal=mock.Mock(),
-                                   partialSignal=mock.Mock())
-        with mock.patch.object(whisper_stream, 'start_for_take', return_value='PYTORCH') as start:
-            self.assertEqual(result_thread.start_preview(recorder), 'PYTORCH')
-        start.assert_called_once()
-
-    def test_a_downloaded_adapter_does_not_restart_the_ctranslate2_engine(self):
-        host = SimpleNamespace(local_model=object(), reload_backend=mock.Mock())
-        self.put(Q8, ADAPTER)
-        with mock.patch.object(main, '_refresh_transcripts_engine'):
-            main.WhisperWriterApp.on_model_installed(host, self.path(ADAPTER))
-        host.reload_backend.assert_not_called()
-
-
 class DictationAsBefore(twp.Files):
     """The preview is on by default, so it is on where it cannot run: that must cost nothing."""
 
     def setUp(self):
         super().setUp()
-        without_pytorch(self)
 
     def run_once(self, name, preview, files, selected=Q8, **control):
         """(server starts without the paths that differ per run, the take's preview, its text)."""
@@ -303,7 +249,6 @@ class ADownloadBringsThePreview(twp.Files):
 
     def setUp(self):
         super().setUp()
-        without_pytorch(self)
         for patch in (mock.patch.object(main, '_refresh_transcripts_engine'),
                       mock.patch.object(main, '_warm_opencc_in_background'),
                       mock.patch.object(wcpp.app_paths, 'log_dir', return_value=self.log_dir)):
@@ -377,7 +322,6 @@ class MessageCase(tml.ControllerCase):
     def setUp(self):
         with mock.patch.object(tml, 'FakeModelsRelease', AdapterRelease):
             super().setUp()
-        without_pytorch(self)
         self.engine = None
 
     def open(self, *files, selected=Q8, controller=True):
@@ -578,14 +522,10 @@ class TheMessage(MessageCase):
         self.gone()
         self.assertTrue(self.window.settings['misc.status_indicator'].peek())
 
-    def test_an_api_and_another_engine_get_words_only(self):
+    def test_an_api_gets_words_only(self):
         self.open(Q8)
         self.window.settings['model_options.use_api'].set_value(True)
         assert_within(self, lambda: '伺服器' in self.panel._text, 'the reason of the API')
-        self.assertIsNone(self.button())
-        self.window.settings['model_options.use_api'].set_value(False)
-        self.window.settings['model_options.local.backend'].set_value('ctranslate2')
-        assert_within(self, lambda: 'whispercpp' in self.panel._text, 'the reason of the engine')
         self.assertIsNone(self.button())
 
     def test_a_stock_server_is_said_when_the_engine_arrives(self):
@@ -728,7 +668,6 @@ class TheListsRowWithAnOlderFile(MessageCase):
 
 class TheStatusPage(twp.Files):
     def test_its_sentence_is_found_off_the_gui_thread_and_kept(self):
-        without_pytorch(self)
         self.put(Q8)
         self.cm = self.configure(Q8)
         jobs, clock = [], [100.0]
@@ -755,7 +694,6 @@ class TheStatusPage(twp.Files):
 
     def test_it_names_a_preview_that_was_tried_and_failed(self):
         # an error, which nobody would look for under the switch
-        without_pytorch(self)
         self.put(Q8, ADAPTER)
         self.cm = self.configure(Q8)
         self.assertGreater(len(wp.TRIED_AND_FAILED), 5)
@@ -771,7 +709,6 @@ class TheStatusPage(twp.Files):
     def test_it_names_no_lasting_state_that_a_click_cannot_change(self):
         # the preview is on for everybody, so a computer without a GPU is not told about it on this
         # page for ever
-        without_pytorch(self)
         self.cm = self.configure(Q8)
         options, misc = self.cm.config['model_options'], self.cm.config['misc']
 
@@ -795,15 +732,13 @@ class TheStatusPage(twp.Files):
         self.assertIn('r7.1', says(engine()))                       # control for the next two
         self.assertEqual(says(engine(vendor='cpu')), '')
         self.assertEqual(says(engine(serves_preview=False)), '')
-        for path, value in (('common', {'language': 'en'}), ('whispercpp', {'device': 'cpu'}),
-                            ('local', {'backend': 'ctranslate2'})):
+        for path, value in (('common', {'language': 'en'}), ('whispercpp', {'device': 'cpu'})):
             with self.subTest(path), mock.patch.dict(options[path], value):
                 self.assertEqual(says(), '')
         with mock.patch.dict(options, {'use_api': True}):
             self.assertEqual(says(), '')
 
     def test_it_still_says_that_q8_0_runs_instead_of_f16(self):
-        without_pytorch(self)
         self.put(Q8, F16, ADAPTER)
         engine = self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}},
                             using='Vulkan0', device_lines=VULKAN)

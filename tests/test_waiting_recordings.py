@@ -397,7 +397,7 @@ class TheSelectedOneGoes(Waiting):
         self.select(self.wav)
         self.state.set_waiting_state(self.wav, waiting_note.SILENT)
         self.state.dictated()
-        self.assertEqual(self.popup.panel._shown_wav, self.times[3], 'control: another took its place')
+        self.assertEqual(self.popup.panel._shown_wav, self.times[2], 'control: another took its place')
 
     def test_no_speech_was_heard(self):
         self.silent()
@@ -428,7 +428,7 @@ class TheSelectedOneGoes(Waiting):
 
     def test_only_this_one_from_the_menu(self):
         self.silent()
-        self.popup.panel._prepare_record_menu(self.times[3])
+        self.popup.panel._prepare_record_menu(self.times[2])
         self.popup.panel._last_submit = 0
         self.popup.panel._menu_only_this()
         self.assertEqual(len(self.sent), 1)
@@ -450,6 +450,83 @@ class TheSelectedOneGoes(Waiting):
                 self.assertTrue(view.delete_record(wav))
             self.enter()
             self.assertEqual(len(self.sent), wanted)
+
+
+class IntoTheEmptyWindow(Waiting):
+    """#398: the Enter that was to close the empty window does not send the dictation that comes just then."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        self.popup.panel.submitted.connect(lambda text, _submission: self.sent.append(text))
+        with open(os.path.join(self.tmp, 'index.tsv'), encoding='utf-8') as f:
+            self.lines = f.read()
+        self.write('')
+        self.open_both()
+        self.assertTrue(self.popup.panel.is_empty, 'control')
+
+    def write(self, lines):
+        with open(os.path.join(self.tmp, 'index.tsv'), 'w', encoding='utf-8') as f:
+            f.write(lines)
+
+    def dictated(self):
+        self.write(self.lines)
+        self.state.dictated()
+        self.assertFalse(self.popup.panel.is_empty, 'control: it is shown')
+
+    def enter(self):
+        for widget in (self.popup, self.popup.panel, self.popup.list, self.popup.edit):
+            self.popup.panel._last_submit = 0
+            QTest.keyClick(widget, Qt.Key_Return)
+
+    def test_enter_sends_nothing_and_leaves_no_label(self):
+        self.dictated()
+        self.enter()
+        self.assertEqual((self.sent, self.popup.isVisible()), ([], True))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
+
+    def test_the_user_selects_a_row_or_clicks_in_the_box(self):
+        for doing in (lambda: QTest.keyClick(self.popup.list, Qt.Key_Down),
+                      lambda: QTest.mouseClick(self.popup.edit.viewport(), Qt.LeftButton)):
+            self.dictated()
+            doing()
+            self.enter()
+            self.assertEqual(len(self.sent), 4)
+            self.sent.clear()
+            self.write('')
+            self.state.reload()
+
+    def test_the_next_dictation_changes_nothing_about_it(self):
+        self.dictated()
+        self.write(self.lines + '29991231-235959-999.wav\t新的\n')
+        self.state.dictated()
+        self.enter()
+        self.assertEqual(self.sent, [])
+
+    def test_it_opens_again(self):
+        self.dictated()
+        self.popup.close()
+        self.popup.open_popup()
+        self.enter()
+        self.assertEqual(len(self.sent), 4)
+
+    def test_everything_had_a_label(self):
+        # empty because of 「只看還沒標註的」, in the page beside it
+        self.dictated()
+        for wav, _text in self.state.entries:
+            self.state.set_label(wav, 'accept')
+        self.panel.set_unlabelled_only(True)
+        self.assertTrue(self.panel.is_empty, 'control')
+        self.write(self.lines + '29991231-235959-999.wav\t新的\n')
+        self.state.dictated()
+        self.assertFalse(self.panel.is_empty, 'control')
+        self.panel._last_submit = 0
+        QTest.keyClick(self.panel.list, Qt.Key_Return)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'corrections-weak.jsonl')))
+
+    def test_the_empty_window_still_closes(self):
+        QTest.keyClick(self.popup, Qt.Key_Return)
+        self.assertFalse(self.popup.isVisible())
 
 
 class AFailedOne(Waiting):
@@ -477,6 +554,18 @@ class AFailedOne(Waiting):
         self.assertEqual((note.message.header_text(), note.text()), ('這段沒有轉寫成功', '這次沒有成功，聲音還在。'))
         self.assertTrue(note.button.isEnabled())
         self.assertEqual(self.panel.list.currentItem().text()[7:], '沒有轉寫成功')
+
+    def test_one_that_is_too_long_for_the_server(self):
+        """#383: it says why, and can be sent all the same."""
+        self.show({self.wav: {'failed': True, 'reason': 'too-long'}})
+        self.select(self.wav)
+        note = self.panel.waiting_note
+        self.assertEqual((note.message.header_text(), note.text()),
+                         ('這段沒有轉寫成功', '伺服器說它太長。你還是可以送出。'))
+        note.button.click()
+        self.assertEqual(self.asked, [self.wav])
+        self.state.transcribed(self.wav, late_transcription.FAILED)
+        self.assertEqual(note.text(), '這次沒有成功，聲音還在。')
 
     def test_without_its_audio(self):
         self.show({self.wav: {'failed': True}})
@@ -518,9 +607,10 @@ popup.open_popup()
 popup._free = True
 popup._set_size(popup._smallest)
 out = []
-for name in (waiting_note.NOT_YET, waiting_note.FAILED, waiting_note.SILENT):
-    state.update_waiting({wav: {'failed': True} if name == waiting_note.FAILED else {}})
-    state.set_waiting_state(wav, name)
+for name in (waiting_note.NOT_YET, 'too long', waiting_note.FAILED, waiting_note.SILENT):
+    state.update_waiting({wav: {waiting_note.FAILED: {'failed': True},
+                                'too long': {'failed': True, 'reason': 'too-long'}}.get(name, {})})
+    state.set_waiting_state(wav, waiting_note.NOT_YET if name == 'too long' else name)
     for kind, view in (('page', page.panel), ('popup', popup.panel)):
         view.list.setCurrentRow(next(r for r in range(view.list.count()) if view._entries_wav(r) == wav))
         for _ in range(5):
@@ -549,7 +639,7 @@ class TheRoom(unittest.TestCase):
                                       env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             found = json.loads(done.stdout.splitlines()[-1])
-            self.assertEqual(len(found), 6)
+            self.assertEqual(len(found), 8)
             for place in found:
                 with self.subTest(place['where']):
                     self.assertEqual((place['above'], place['whole'], place['label']), (place['gap'], True, True))

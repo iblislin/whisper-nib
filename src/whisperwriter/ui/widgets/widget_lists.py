@@ -31,7 +31,7 @@ from whisperwriter.gc_hold import collector_held
 
 
 def _collector_held(take):
-    """`take()` with the collector off; shared with the model load (whisperwriter/gc_hold.py)."""
+    """`take()` with the collector off (whisperwriter/gc_hold.py)."""
     with collector_held():
         return take()
 

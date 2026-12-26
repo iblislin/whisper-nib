@@ -71,6 +71,7 @@ VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
 SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
+RECORDING_MARK = QT_TRANSLATE_NOOP('app_window', "A window's sound is being recorded")
 # #68 (maintainer 2026-12-19): the 修正 page's floating-window button says only that; the
 # longer sentence is its tooltip. The note under the row says what a saved correction is for.
 FLOATING_WINDOW = QT_TRANSLATE_NOOP('app_window', 'Floating window')
@@ -534,8 +535,8 @@ class TranscriptsPage(QWidget):
 class ReloadOverlay(QObject):
     """A Fomantic `ui active inverted dimmer` with a `ui text loader` over the window's content
     area while the engine reloads: 「正在重新載入引擎…」, the seconds so far and, when this model's
-    previous load time is known, 「上次約 N 秒」. No percentage: neither whisper-server nor
-    faster-whisper reports load progress.
+    previous load time is known, 「上次約 N 秒」. No percentage: whisper-server
+    reports no load progress.
 
     The tab column stays usable (the dimmer covers the pages only); the pages are disabled so a
     key cannot edit what the dimmer hides, and the bottom action bar is disabled until it is
@@ -760,6 +761,10 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
 
+    def set_engine_notice(self, text):
+        """The notice about the new engine (#272), on the 「狀態」 page until it was read."""
+        self.status_page.set_engine_notice(text)
+
     def show_dictionary(self, tab):
         """The 「詞庫」 page on one of its tabs (dictionary_page.TABS)."""
         self.dictionary_page.show_tab(tab)
@@ -771,25 +776,26 @@ class AppWindow(SettingsWindow):
         self.token_budget.schedule()
 
     def hotwords_context(self):
-        """Whether the model gets the hotwords and which tokenizer counts them, for the settings as
-        they are saved."""
+        """What decides how many hotwords the model takes and which tokenizer counts them, for the
+        settings as they are saved."""
         value = ConfigManager.get_config_value
-        settings = {name: value(*path.split('.')) for name, path in
-                    prompt_budget.CONTEXT_SETTINGS.items()}
-        if settings['backend'] == 'whispercpp':
-            path, name = settings['whispercpp_model_path'], None
-            folder = os.path.dirname(path) if path else None
-        else:
-            name = settings['model']
-            folder = prompt_budget.ctranslate2_model_dir(settings['model_path'])
-        return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
-                'model_dir': folder, 'model_name': name,
-                'leading_space': prompt_budget.leading_space(bool(settings['use_api']),
-                                                             settings['backend'])}
+        return prompt_budget.context({name: value(*path.split('.')) for name, path in
+                                      prompt_budget.CONTEXT_SETTINGS.items()})
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""
+        if view is self.transcripts_page.view:
+            return
         self.transcripts_page.set_view(view)
+        shown = getattr(view, 'recordingShown', None)
+        if shown is not None:
+            shown.connect(self._mark_recording)
+            self._mark_recording(view.records())
+
+    def _mark_recording(self, on):
+        """#376: a red dot on the tab while a window's sound is recorded, seen from every page."""
+        self.tabs.set_tab_mark(self.transcripts_index, theme.RED if on else None,
+                               tr(RECORDING_MARK) if on else '')
 
     def show_transcripts(self):
         """Bring the window up on the 「逐字稿」 page (the tray's item comes here)."""

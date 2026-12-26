@@ -26,6 +26,7 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from test_model_overrides import as_configured  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 from whisperwriter import config_transfer  # noqa: E402
@@ -37,7 +38,8 @@ LOCAL = {
     'model_options': {'use_api': False,
                       'common': {'initial_prompt': 'G', 'hotwords': ['Kafka']},
                       'api': {'base_url': 'http://127.0.0.1:8080/v1'},
-                      'local': {'model_path': '/home/u/models/breeze-turbo-r32', 'device': 'cpu'}},
+                      'local': {'backend': 'whispercpp'},
+                      'whispercpp': {'model_path': '/home/u/models/ggml-breeze-turbo-r32.bin', 'device': 'cpu'}},
     'misc': {'save_recordings': 30, 'recordings_dir': '/home/u/rec'},
     'model_overrides': {R32: {'model_options': {'common': {'initial_prompt': None}}}},
     'model_reviews': {R32: {'accepted': {'model_options.common.initial_prompt': None},
@@ -69,7 +71,8 @@ class Case(unittest.TestCase):
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
-        for patcher in (mock.patch('whisperwriter.app_paths.user_config_path', return_value=path),
+        for patcher in (mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured)),
+                        mock.patch('whisperwriter.app_paths.user_config_path', return_value=path),
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''})):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -101,9 +104,9 @@ class Export(Case):
     def test_no_machine_setting_no_secret_no_reviews(self):
         data = self.exported()
         self.assertNotIn('model_reviews', data)
-        self.assertNotIn('model_path', data['model_options']['local'])
-        self.assertNotIn('device', data['model_options']['local'])
-        self.assertIn('vad_filter', data['model_options']['local'], 'control: portable kept')
+        self.assertNotIn('model_path', data['model_options']['whispercpp'])
+        self.assertNotIn('device', data['model_options']['whispercpp'])
+        self.assertIn('suppress_nst', data['model_options']['whispercpp'], 'control: portable kept')
         self.assertNotIn('recordings_dir', data['misc'])
         self.assertNotIn('use_api', data['model_options'])
         self.assertNotIn('api_key', data['model_options'].get('api', {}))
@@ -150,15 +153,15 @@ class Import(Case):
 
     def test_machine_settings_keep_the_local_value(self):
         cm = self.load(LOCAL)
-        other = self.write('other.yaml', {'model_options': {'local': {'model_path': '/elsewhere'},
+        other = self.write('other.yaml', {'model_options': {'whispercpp': {'model_path': '/elsewhere'},
                                                             'use_api': True},
                                           'misc': {'save_recordings': 99}})
         prepared = config_transfer.read_import(other)
         rows = config_transfer.import_review_rows(cm, prepared)
         self.assertEqual([r.path for r in rows], ['misc.save_recordings'])
         config_transfer.apply_import(cm, rows)
-        self.assertEqual(cm.config['model_options']['local']['model_path'],
-                         '/home/u/models/breeze-turbo-r32')
+        self.assertEqual(cm.config['model_options']['whispercpp']['model_path'],
+                         '/home/u/models/ggml-breeze-turbo-r32.bin')
         self.assertIs(cm.config['model_options']['use_api'], False)
         self.assertEqual(cm.config['misc']['save_recordings'], 99)
 

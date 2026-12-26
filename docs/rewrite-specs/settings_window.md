@@ -103,8 +103,9 @@ schema entry gets. `meta` is the entry (type and the optional metadata keys of
 1. `in_window` is explicitly `False` → `None` (the entry is kept only so older files load); a
    truthy `hidden` → `None` too (0.2.1 #59: a real setting the window does not show).
 2. type `bool` with a truthy `mode_switch` → `'button_group'` (0.2.1 #59, options `[False, True]`);
-   other `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; any other type that is
-   not `str` (or missing) → `None`.
+   other `bool` → `'toggle'`; `int` → `'number'`; `float` → `'decimal'`; `'place'` → `'place'`
+   (#254: a place on the screen, `{x, y}`, set by a button); any other type that is not `str` (or
+   missing) → `None`.
 3. For `str`:
    - `list == 'hotkeys'` → `'hotkey_list'`; any other truthy `list` → `'list'`; (rc.8: a `list`
      setting has type `'list'`, a list of strings; that type, or `str`, with a truthy `list` gives
@@ -258,6 +259,19 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
   option as its hint (`Field.set_hint`; the hint line is hidden when empty), and it is run once at
   the start. A selected option without a sentence clears the hint. For a mode switch the hint line is
   the first line of the attached segment (§6.2).
+
+**A setting beside another** (#254, `meta['beside']`, the other setting's dotted path): it has no
+field of its own. Its widget (object name `<prefix>_input`) is added to the named setting's field
+with `Field.add_beside`, and `Setting.field` IS that field, so the orange bar, the error message
+and the tooltip are shared: the field is marked while either setting is unapplied, and shows the
+first error of the two. `Setting.control` is the setting's own widget (else the field's control).
+Its `applies_when` / `requires` enable or grey its own widget only; while greyed, that widget's
+tooltip is the reason, else the field's text. Settings with `beside` are made
+after the others of their tab, add no section header and nothing to the page's layout. The kind
+`place` builds `PlaceButton(value)` (`ui/place_button.py`: `value()`, `set_value()`, `changed`,
+`clicked`), and its `follow(option, applied)` is told what the setting beside it shows and its value
+in force: the first time `custom` is chosen while the place is still the default, the form takes the
+place of the fixed position in force (none, the top, when that is `custom` or unknown).
 
 ### 4.3 A stored value that is not an option
 
@@ -503,7 +517,7 @@ mode switch of the tab; of two, the one with more such conditions of its own, i.
 None for the page. The containers' contents are collected in display order and laid out at the end,
 because a mode's settings may be declared before their switch. Sections and rows work inside a
 segment as on the page. `refresh_tabs` shows a block iff its switch's field is not hidden.
-A switch with `option_help` (the backend, #272: only `ctranslate2` has a sentence) has its hint line as
+A switch with `option_help` has its hint line as
 the segment's first widget, because under the buttons it would part them from the segment.
 
 ## 7. Validation
@@ -570,34 +584,37 @@ snapshot, in window order.
 ### 8.2 `apply_settings()`
 
 Returns the strongest `apply` level of the changed settings (`'live'`, `'reload_backend'`,
-`'restart'`), `''` when nothing was changed, `None` when the form is invalid. The window stays open.
+`'restart'`), `''` when nothing was changed, `None` when nothing was applied: the form is invalid, or
+the key or the file could not be written. The window stays open. **After `None` the settings in force
+are the old ones (#400)**: the key is stored before the form's values are in force, and steps 4 and 5
+are one `ConfigManager.saved_change()`, which puts everything back when one of them fails.
 
 1. If `invalid_settings()` is not empty: return `None`; nothing is written, whatever enabled the
    call.
 2. `changed = changed_paths()`; if empty: return `''` (nothing written, no signal, nothing stored).
-3. Write **every** setting's `value()` to the configuration in **one** call,
-   `ConfigManager.set_config_values([(keys, value), ...])` with `keys` a tuple of the non-empty
-   parts of (category, sub_category, key) — not only the changed ones, and all at once, because the
-   facade validates the result as a whole (so a hidden setting's invalid value is stored as a
-   warning whatever order the settings come in). An edit that something else made to the
-   configuration behind the window's back is therefore overwritten by what the form shows.
-4. **The API key (credential store, #48).** Read `model_options.api.api_key` from the configuration
-   (what step 3 just wrote, `''` if `None`; it is what was typed in the key field). When it is not
-   empty, call `credentials.store(base_url, key)` with the `model_options.api.base_url` just
-   written; the store reads the value back and compares it before it returns. When that raises a
-   `credentials.CredentialError`, set the configuration's key to `None`, show a `Modal.message` titled
-   「Cannot save the API key」 with the error's text and return `None`: nothing is saved, the typed key
-   stays in the field and the form stays unapplied. Otherwise set the configuration's
-   `model_options.api.api_key` to `None` (`ConfigManager.set_config_value(None, 'model_options',
-   'api', 'api_key')`) so the secret is **not written to the config file**, and the key is
-   stored BEFORE the configuration is saved without it. Once it is stored, call
+3. **The API key (credential store, #48).** Take the form's own value of
+   `model_options.api.api_key` (what was typed in the key field; the configuration's when the form
+   has no such field). When it is not empty, call `credentials.store(base_url, key)` with the form's
+   `model_options.api.base_url`; the store reads the value back and compares it before it returns.
+   When that raises a `credentials.CredentialError`, show a `Modal.message` titled
+   「Cannot save the API key」 with the error's text and return `None`: nothing is saved or in force, the
+   typed key stays in the field and the form stays unapplied. Once it is stored, call
    `app_sign_in.forget(base_url)` (#48 A6): what the app remembered of the signed-in account of
    that server (its key id, expiry, an "invalid" marker) described the OLD key. An empty field means "unchanged": nothing
    is stored, deleted or written, and `os.environ` is never touched (it holds only what the user
    set; the old step wrote the key into it, which would have shadowed the store for ever). After
    step 5 the key field is emptied (`clear_secret_fields`): the key is in the store, not on the
    screen.
-5. `ConfigManager.save_config()`.
+4. Write **every** setting's `value()` to the configuration in **one** call,
+   `ConfigManager.set_config_values([(keys, value), ...])` with `keys` a tuple of the non-empty
+   parts of (category, sub_category, key) — not only the changed ones, and all at once, because the
+   facade validates the result as a whole (so a hidden setting's invalid value is stored as a
+   warning whatever order the settings come in). `model_options.api.api_key` is given as `None`, so
+   the secret is **not written to the config file**. An edit that something else made to the
+   configuration behind the window's back is therefore overwritten by what the form shows.
+5. `ConfigManager.save_config()`. When step 4 or 5 raises (`utils.SAVE_ERRORS`), show 「Cannot save」
+   with the error's text and return `None`. A key stored in step 3 stays stored; the same form can be
+   applied again.
 6. `mark_clean()` — what is on screen is now what is applied; only later edits are unapplied.
 7. `level = config_models.strongest_apply(changed)`; if it is `'restart'`: `show_restart_needed(changed)`.
 8. Emit `settings_applied(level, changed)`; return `level`.
@@ -676,6 +693,7 @@ caller either (§13).
   button) and `OK` is enabled (pressing a disabled button does nothing anyway, so this check is
   only a guard and cannot be observed). With nothing focused it presses `OK`. A focused button handles its
   own Enter (so Enter on `Reset` resets, it does not apply).
+- A repeat of Esc or Enter from a key held down does nothing (#400).
 - Anything else: the default handling.
 
 ### 9.2 `closeEvent(event)`
@@ -690,6 +708,11 @@ caller either (§13).
    - `'discard'`: `ConfigManager.reload_config()` (back to the last applied configuration),
      `update_widgets_from_config()`, `mark_clean()`, then close;
    - anything else (`'keep'`): ignore the close event; nothing changes.
+
+   Steps 2 and 3 are `settle_unapplied(program_ends=False)`: true when nothing is unapplied any more.
+   `main.py` calls it with `program_ends=True` before an exit or restart (#389); `'restart'` counts as
+   settled then, because the settings are saved and the program ends. The close that `quit()` brings
+   afterwards finds no edit and asks nothing.
 4. Closing: emit `settings_closed`, then the base class's close handling. The window is not
    destroyed: it can be shown again, and the application keeps running (the tray's Exit quits;
    `main.py` sets that policy).

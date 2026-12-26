@@ -44,12 +44,12 @@ small window/clipboard helpers that other modules use directly.
 | `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
 | `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
 | `CLIPBOARD_SETTLE_DELAY` | `0.15` | Sleep after putting text on the clipboard, before the paste keystroke. |
-| `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. |
+| `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. On Windows only the least time before the next text, when nobody knows who has read (#387, §7). |
 | `X11_READ_TIMEOUT_S` | `3.4` | X11 (#263): how long after the paste key a program may take to read the text. |
 | `WINDOWS_SETTLE_DELAY` | `0.05` | Windows (#256): sleep after putting text on the clipboard, in place of `CLIPBOARD_SETTLE_DELAY`. |
 | `WINDOWS_FREE_TIMEOUT_S` | `2.0` | Windows (#256): how long another program may keep the clipboard open before the paste fails. |
 | `WINDOWS_FREE_AT_KEY_S` | `0.3` | Windows (#256): the same with Ctrl already down, right before V. |
-| `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
+| `WINDOWS_READ_TIMEOUT_S` | `3.4` | Windows (#256): how long after the paste key a program may take to read the text. |
 | `WINDOWS_VIEWER_SETTLE_S` | `0.25` | Windows, remote viewers (#256): how long the text is on the clipboard before Ctrl goes down. |
 | `WINDOWS_VIEWER_DELAY_S` | `5.0` | Windows, remote viewers (#256): how long after V the old content goes back. |
 | `WINDOWS_OWN_COPY_WAITS_S` | `0.5` | Windows (#278): how long after V a copy in our own window waits for the program in front to read the text first (`let_the_paste_arrive()`). |
@@ -260,11 +260,18 @@ newest recording, which may have begun while the text before is still on its way
 window along with each text. Then the route hears that a recording began; on Windows only when the method is
 `clipboard`, because that starts to read the user's clipboard (§7).
 
+`own_targets` (#254, a `frozenset` of window ids, empty by default, replaced as a whole by
+`main.name_own_targets`) are windows of this program that a paste must never go to: those of the
+view that places the status label. When the window seen here is one of them, `target_window_id`
+is `OWN_TARGET` (`'own-target'`) instead: the view is gone by the time the text arrives.
+`target_for(window)` is that rule (`OWN_TARGET` for one of `own_targets`, else `window` itself); the
+correction window notes the window it is opened over through it as well.
+
 ### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
 
 `target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
 correction's; `None` is the window in front. Without it, `target_window_id`. `NO_WINDOW` (#296): nobody knows
-the window, so before anything below the text goes to the clipboard and `PasteNotSent('another-window')` is raised.
+the window, so before anything below the text goes to the clipboard and `PasteNotSent('window-unknown')` is raised.
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).
@@ -274,6 +281,10 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    `last_paste`), and return `PasteResult(False, 0, None)`.
 1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
    raises here, once, for a non-blank text; with nothing armed it does nothing.
+1aa. (#254) The window this text is for (`target`; without it `target_window_id`) is `OWN_TARGET` or is
+   in `own_targets`: for every method, put the
+   whole text on the clipboard, send no key and raise `PasteNotSent('own-window')`, in every kind of
+   session.
 1b. (0.3.4) `blocked_reason()` (§4.7a), for every method: a reason raises `PasteNotSent`.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
@@ -309,7 +320,8 @@ when the session started (`main.py` keeps it in the session's `SessionBuffer`, s
 `remember_target_window()` cannot change it).
 Holds the same lock as `typewrite`. In order:
 
-1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
+1. `target` truthy, not `OWN_TARGET` (#254: §5.3 step 1aa refuses that one) and
+   (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
    the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
    `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
    dev switch `--simulate-error target-gone` spends its kind here.
@@ -329,7 +341,7 @@ nobody named, gets `session-mismatch`.
 
 When the method is `dotool` and a child is running: send it `SIGINT` (via `os.kill` on its pid) and
 forget it (`dotool_process = None`). For every other method it does nothing. Calling it twice is
-safe. On X11 it first hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
+safe. First of all no key stays down (#404): a character that is being typed goes up and no other one goes down (waited for up to 0.5 s), and on X11 `x11_keys.leave()` does the same for the BackSpaces; when the server does not answer in that time, an `xdotool keyup BackSpace` that stays does it later. On X11 it then hands over the clipboard (§6b), on Windows it waits for a paste that is not over and hands over the text of one that broke off (§7). **[QUIRK]** the child is not waited for. Caller: `main.py` `cleanup()` on exit and restart.
 
 ## 6. The clipboard method (Linux/X11)
 
@@ -376,7 +388,8 @@ The observable sequence, in order:
      when the window is back at once: the text goes to the clipboard, no key is sent, `PasteNotSent` of that
      reason, with `replaced`. When not one had gone out yet, it is a refusal instead (a note, and the plain
      paste). An X server that goes away, or takes longer than `X11_LOOK_S` for an answer: no further one, and
-     the burst is marked failed. When some had gone out, the replacement ends as above, with `'no-paste-key'`:
+     the burst is marked failed. The connection stays open until the server has read everything (#404: closed
+     before, it lost the release of the last key, and BackSpace was repeated without an end). When some had gone out, the replacement ends as above, with `'no-paste-key'`:
      a part of the old text with the new one behind it helps nobody. When none had: note
      `'the BackSpaces could not be sent'`, and the plain paste.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
@@ -386,8 +399,13 @@ The observable sequence, in order:
    `X11_LOOK_S` may be old: `'another-window'` at once, and nothing else is asked. After BackSpaces a click
    ends it here too. Then inside
    `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>`. It was sent
-   when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s (it is
-   ended then). If it was sent and no BackSpace burst failed,
+   when it exited 0; not when it exited otherwise, could not be started, or did not end within 10 s. That one
+   is ended, or its key would come later into whatever window is in front then; and
+   `xdotool keyup v keyup Control_L keyup Control_R` (the keys of the chord, last one first) is started, which
+   is never ended (#405: the X server could have read the press of Ctrl and not its release, and Ctrl stayed
+   down). What had been sent can still come late: the reason is `'paste-key-late'` then, the text stays on the
+   clipboard for it, and the next paste first waits until the keyup has ended and the text was read (10 s, on the GUI thread
+   0.5 s; after that `'paste-key-late'` again, with the new text on the clipboard). If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
    cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.
    A chord that was not sent (#300) ends the paste here: the text stays on the clipboard and
@@ -428,6 +446,21 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   the waiting ends and our text is put there again; when another program does, or the same one has taken it
   anew, the owner is asked again. A user who copies the very same text in a third program within those 10 s
   gets the older content back instead: nobody can tell the two apart. In the target or in our own window it counts as a copy.
+- **A reading that gives up does not harm the owner (#386).** The window that asked stays open on a thread
+  `clipboard-late` until the late answer has come, all pieces of a large one too, at most 10 s (`LATE_S`). An answer to a
+  window that is gone is an X error, and `xclip` ends by that, with what the user had copied. A content that is too large
+  (`MAX_BYTES`) is given up in the same way.
+  - When 16 such windows are open (`MOST_LATE`), nobody is asked any more, and the content is `LOST`.
+  - When our program ends first, the window stays in the X server (`RetainTemporary`), until the session ends.
+  - Each window gets a number by chance: the server gives the numbers of a closed connection to the next one, and an
+    answer that comes after the 10 s must not pass for the answer to a new question.
+  - Not covered: `xclip -o`, the second way to read, which is ended after `CLIPBOARD_READ_TIMEOUT_S`. It is used only for an
+    owner that does not list its types.
+- When the owner ENDS while step 2 reads, within 10 s of the last paste, what that paste kept is still what the user had
+  (#386): it may have offered our text. When it had a new copy of the user's, that is gone with it, and the older content
+  goes back. When somebody EMPTIES the clipboard meanwhile, there is nothing to put back, as directly before the key.
+  Both hold too when the owner has given its text first and that is our own last one: nobody is there to be looked at
+  then, and the dictation must not pass for the user's content.
 - Before step 2, on any thread but the GUI's: when the program the last
   key went to has not read its text yet, wait until it has, or until its time is over; it would paste
   this text twice. The GUI's thread (a correction) waits for `X11_GUI_WAITS_S` only, and then no key is sent,
@@ -476,6 +509,10 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
   or that somebody else was faster than, is ended. It would take it later, from the next dictation.
 - `cleanup()` hands the text we still hold to such a tool: the old content when the target has read the
   text, else the text. Several types at once end with the program.
+  - When it is the text, `clipboard-later` puts nothing back any more and reports nothing (#380): the end may take
+    longer than its wait, and it would take our own tool for an echo.
+  - When another program has the clipboard at that moment, there is nothing to hand over, and the thread goes on
+    for as long as the process lives.
 
 ## 6a. The clipboard method in a Wayland session (0.3.4, #49)
 
@@ -619,13 +656,40 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     every change and paste nothing). The proof that it was read is a request of the target only: a
     process of its window or of a window inside it, one of the same program file, or one it started
     (not for Explorer, which starts every program). An asker without a window counts as another program:
-    Chromium and Electron never name one, and read again when the page pastes, seconds later if it is
-    held up.
-  - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
-    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put
-    the old content back, unless somebody has copied something else meanwhile. If another clipboard
-    manager was refused before the key, it gets the text for 0.3 s first.
-  - Another program read it: Windows then tells of no other reader. The paste returns at once, and the
+    browsers built on Chromium 147 or later never name one, and read at the key and again when the page
+    pastes, seconds later if it is held up. Once such an asker was served, no name that shows itself later
+    is the proof (#387): Chromium opens the clipboard once more with its name, only to ask where the text
+    came from.
+  - Step 10 (#387; no fixed wait comes first): wait up to `WINDOWS_READ_TIMEOUT_S`
+    for that proof, then put the old content back so long after the last moment at which somebody was seen
+    with the clipboard open (at most 1.5 s more), unless somebody has copied something else meanwhile:
+
+    | The key went to | Old content back |
+    |---|---|
+    | a program that gives its name | 0.4 s after its last reading (`QUIET_S`) |
+    | Word, Outlook, or a Chromium window (class `Chrome_WidgetWin_*`), giving its name: they read twice | 0.8 s after it (`QUIET_LONG_S`), counted from when V and Ctrl are up if that is later: never sooner than in 0.4.0 |
+    | an Electron app (`resources\app.asar` beside its program file), when the reader gave no name | 1.0 s after its last known reading (`ELECTRON_S`) |
+    | anybody else, when the reader gave no name or was another program | after `WINDOWS_READ_TIMEOUT_S` and 0.4 s of quiet, as in 0.4.0 |
+
+    If another clipboard manager was refused before the key, it gets the text for 0.3 s first.
+  - Electron has no reading at the key: that is Chrome's own search for passwords that are used twice. The file
+    is looked for once for each program file, on the thread `clipboard-later`, never on the GUI thread; not
+    there, not readable, or not beside every program of the window: the last row. So is an asker without a name
+    that asked before the key already, because it asks for every new text. Limits: an app that asks
+    once more by itself, later than 1.0 s, gets the old content. And a clipboard manager that gives no name and
+    asks only after our key looks like the app: a page held up for more than 1.0 s can then paste the old
+    content, where 0.4.0 waited 3.8 s.
+  - A program that gives its name, is not in the second row, and reads again between 0.4 and 0.8 s after its first
+    reading gets the old content then; in 0.4.0 it did not. None is known.
+  - One log line for each paste (#387): the program files that the key went to, who read the text and how long after
+    the key, who asked before it, and after how long the old content was back or what is there instead. A
+    reader without a name is `a program without a name`. No text, no window title.
+  - The typing worker sends the next text as soon as the paste returns (#387). So when nobody can tell whether the
+    program in front has read (a reader without a name, another program, a remote viewer, an old content that is
+    lost), the paste returns not before `CLIPBOARD_RESTORE_DELAY` after its keys, as in 0.4.0. That is enough for a page
+    of Chrome or Edge that is free (its second reading came 10 to 16 ms after V) or held up for 0.3 s (at most
+    284 ms; 25 December 2026), and not for one held up for longer than about 0.45 s: no better than 0.4.0 there.
+  - Another program read it: Windows then tells of no other reader. The paste returns after that time, and the
     thread `clipboard-later` waits until the target is seen with the clipboard open, or up to
     `WINDOWS_READ_TIMEOUT_S`, and puts the old content back. Nothing is reported. Two limits, accepted
     because the next dictation is never held up: a Chromium page held up for more than about 3.8 s
@@ -646,7 +710,7 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     the text, when that could not be kept) is really put there. After it no window of ours owns the clipboard (#278).
   - A correction is pasted by the typing worker, in its turn behind the dictations
     (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
-    step 10 after `CLIPBOARD_RESTORE_DELAY` on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
+    step 10 on a thread `clipboard-later`, which reports a `PasteNotRead` itself;
     the program makes none here.
 - **A remote viewer or the console of a virtual machine gets the real text before the key (#256,
   `win_clipboard.VIEWERS`).** Such a program (VNC, AnyDesk, ...) reads the local clipboard when it changes and
@@ -715,8 +779,8 @@ Pinned by `tests/test_exact_replace.py` and `tests/test_accessibility.py`.
 - Modifier wait: up to 1.5 s, polling every 20 ms.
 - Clipboard read: at most ~1 s (xclip timeout).
 - After activation: 50 ms. After `copy`: 150 ms (Windows: 50 ms). After the paste key: 400 ms before
-  restore (X11 and Windows: and until the text has been read, at most 3 s more; on X11 nobody waits for
-  that but the next paste). A remote viewer on Windows: 250 ms more before Ctrl, and 5 s after V, for which
+  restore (X11: and until the text has been read, at most 3 s more, for which nobody waits but the next
+  paste). Windows: until 0.4, 0.8 or 1.0 s after the reading, or 3.8 s when nobody can tell (§7). A remote viewer on Windows: 250 ms more before Ctrl, and 5 s after V, for which
   nobody waits.
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.

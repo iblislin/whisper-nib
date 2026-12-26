@@ -39,7 +39,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from whisperwriter import models  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
-from whisperwriter.ui.model_list import Ct2ModelList, ModelList  # noqa: E402
+from whisperwriter.ui.model_list import ModelList  # noqa: E402
 from test_model_list import APP, ControllerCase, Temp, pump  # noqa: E402,F401
 from test_models import Q8, F16, SENTINEL, FakeModelsRelease  # noqa: E402
 from wait_support import assert_within  # noqa: E402
@@ -512,14 +512,11 @@ class ListShows(ControllerBase):
         self.assertFalse(panel.message.isHidden())
         self.assertIn('GitHub', panel.message.text())
 
-    def test_check_again_is_offered_by_the_whisper_cpp_list_only(self):
+    def test_check_again_is_offered(self):
         ctl = self.make()
         panel = self.panel(ctl)
         self.assertFalse(panel.recheck_button.isHidden())
         self.assertEqual(panel.recheck_button.text(), '重新檢查')
-        ct2 = Ct2ModelList()
-        self.addCleanup(ct2.deleteLater)
-        self.assertTrue(ct2.recheck_button.isHidden())
 
     def test_check_again_from_the_list(self):
         self.put(Q8, self.gh.model)

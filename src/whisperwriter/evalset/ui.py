@@ -637,11 +637,12 @@ class ListenWindow(_EvalWindow):
         self._finish_layout()
 
         self.ref_edit.textChanged.connect(self._update_save_enabled)
-        QShortcut('Ctrl+Return', self, activated=self.save)
-        QShortcut('Ctrl+Enter', self, activated=self.save)
+        # autoRepeat=False: held down, Ctrl+Enter would save one clip after another (#400)
+        QShortcut('Ctrl+Return', self, activated=self.save, autoRepeat=False)
+        QShortcut('Ctrl+Enter', self, activated=self.save, autoRepeat=False)
         # Pause while typing without leaving the text box. Not Ctrl+Space: Chinese input
         # methods use it to switch modes.
-        QShortcut(PAUSE_SHORTCUT, self, activated=self.toggle_pause)
+        QShortcut(PAUSE_SHORTCUT, self, activated=self.toggle_pause, autoRepeat=False)
 
         self._set_controls_enabled(False)
         self.ref_edit.setEnabled(False)
@@ -989,8 +990,8 @@ class ReadWindow(_EvalWindow):
         self._refresh_mic()
 
         self.ref_edit.textChanged.connect(self._refresh_buttons)
-        QShortcut('Ctrl+Return', self, activated=self.save)
-        QShortcut('Ctrl+Enter', self, activated=self.save)
+        QShortcut('Ctrl+Return', self, activated=self.save, autoRepeat=False)
+        QShortcut('Ctrl+Enter', self, activated=self.save, autoRepeat=False)
 
         self._place_at_pointer()
         try:

@@ -35,12 +35,13 @@ import math
 import random
 from collections import namedtuple
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform,
 )
 
 from whisperwriter import icons
+from whisperwriter.ui.label_place import spot, text_on_left
 from whisperwriter.ui.label_style import evened_bands
 from whisperwriter.ui.voice_ripples import (
     MIN_GAP_S, Ripple, RippleTrigger, irregularity_of, reach,
@@ -456,34 +457,28 @@ class RoundFace:
 Layout = namedtuple('Layout', 'window centre canvas text')
 
 
-def side_of_text(position):
-    """The side of the disc a notice stands on: away from the screen's edge."""
-    return 'left' if position == 'right' else 'right'
+def centre_of(place, screen, margin, radius, reach):
+    """Where the disc's centre goes on `screen` (its available area) for `place`
+    (label_place.Place): the middle of a square that reaches `margin` beyond the disc, or as far
+    as its ripples need, so that nothing is cut off at any place."""
+    inset = inset_of(margin, radius, reach)
+    return spot(screen, 0, place, QSize(2 * inset, 2 * inset)) + QPoint(inset, inset)
 
 
-def centre_of(position, screen, margin, radius, reach):
-    """Where the disc's centre goes on `screen` (its available area): against the chosen edge,
-    `margin` in, or as far in as its ripples need so that nothing is cut off."""
-    inset = max(margin + math.ceil(radius), _canvas_half(radius, reach))
-    middle = screen.center()
-    if position == 'bottom':
-        return QPoint(middle.x(), screen.top() + screen.height() - inset)
-    if position == 'left':
-        return QPoint(screen.left() + inset, middle.y())
-    if position == 'right':
-        return QPoint(screen.left() + screen.width() - inset, middle.y())
-    return QPoint(middle.x(), screen.top() + inset)
+def inset_of(margin, radius, reach):
+    """Half the side of that square."""
+    return max(margin + math.ceil(radius), _canvas_half(radius, reach))
 
 
-def text_room(position, screen, margin, centre, radius, gap):
-    """How wide a notice beside the disc may be."""
+def text_room(place, screen, margin, centre, radius, gap):
+    """How wide a notice beside the disc may be: on the side with more room."""
     edge = centre.x() + math.ceil(radius) + gap
-    if side_of_text(position) == 'right':
+    if not text_on_left(place):
         return screen.left() + screen.width() - margin - edge
     return 2 * centre.x() - edge - screen.left() - margin
 
 
-def lay_out(position, screen, centre, radius, reach, gap, text_size=None):
+def lay_out(place, screen, centre, radius, reach, gap, text_size=None):
     """Global rectangles: the window, the disc's centre, the square the disc and its ripples live in
     (the same in every state, so nothing beside it moves), and the notice or None."""
     half = _canvas_half(radius, reach)
@@ -492,7 +487,7 @@ def lay_out(position, screen, centre, radius, reach, gap, text_size=None):
         return Layout(canvas, centre, canvas, None)
     width, height = text_size.width(), text_size.height()
     away = math.ceil(radius) + gap
-    left = centre.x() + away if side_of_text(position) == 'right' else centre.x() - away - width
+    left = centre.x() - away - width if text_on_left(place) else centre.x() + away
     top = centre.y() - height // 2
     top = max(screen.top(), min(top, screen.top() + screen.height() - height))
     text = QRect(left, top, width, height)

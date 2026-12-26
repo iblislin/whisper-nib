@@ -28,7 +28,7 @@ import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
 from whisperwriter import app_paths, main, model_delete, model_use, models  # noqa: E402
 from whisperwriter import shipped_files  # noqa: E402
-from whisperwriter import transcription, whisper_stream  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -447,7 +447,7 @@ class Start(Files):
         b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertTrue(b.preview.ready)
         b.cpu_fallback = True
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
         self.assertEqual(b.preview.reason, wp.NO_GPU)
 
@@ -533,7 +533,7 @@ class DamagedModelFile(Files):
         b = self.take()
         transcription.transcribe_local(twb.SILENCE, b)
         self.assertEqual(len(self.started()), 3, 'a take starts nothing')
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started()[3:], [(F16, None)])
         self.assertEqual((b.failed_model[0], b.preview.reason), (self.path(Q8), wp.FAILED))
         b.server.proc.kill()
@@ -832,8 +832,6 @@ class Settings(Files):
         host = Host(self, self.start(R4_Q8, preview=False, stream={}))
         self.cm.config['misc']['whisper_stream_preview'] = True
         host.on_settings_applied('live', ['misc.whisper_stream_preview'])
-        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
-        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
         self.assertEqual(len(self.started()), 1)
 
     def test_a_take_never_restarts_the_server_for_the_preview(self):
@@ -871,8 +869,6 @@ class TheState(Files):
         self.assertEqual(self.state().reason, wp.NOT_LOADED)
         options['whispercpp']['device'] = 'cpu'
         self.assertEqual(self.state().reason, wp.NO_GPU)
-        options['local']['backend'] = 'ctranslate2'
-        self.assertEqual(self.state().reason, wp.OTHER_BACKEND)
         options['use_api'] = True
         self.assertEqual(self.state().reason, wp.API_MODE)
         self.assertEqual(self.state(on=False).reason, wp.OFF)
@@ -882,14 +878,11 @@ class TheState(Files):
         engine = self.start(stream={'*': {'fail': [-4, 'stream']}})
         self.assertIs(self.state(engine), engine.preview)
 
-    def test_the_status_page_says_it_unless_pytorch_does_the_preview(self):
+    def test_the_status_page_says_it(self):
         self.put(Q8)
         self.cm = self.configure(Q8)
-        options = self.cm.config['model_options']
-        with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
-        with mock.patch.object(whisper_stream, 'available', return_value=True):
-            self.assertEqual(main._preview_problem(options, None), '')
+        self.assertIn('one more file for the model r7.1',
+                      main._preview_problem(self.cm.config['model_options'], None))
 
     def test_every_reason_the_page_shows_has_whole_words(self):
         for reason in wp.REASONS:

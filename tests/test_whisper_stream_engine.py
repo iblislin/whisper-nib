@@ -21,14 +21,14 @@ import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
 
 HAVE_TORCH = importlib.util.find_spec('torch') is not None
 
 if HAVE_TORCH:
     import torch  # noqa: E402
-    from whisperwriter import whisper_stream as ws  # noqa: E402
-    from whisperwriter import whisper_stream_engine as eng  # noqa: E402
+    import whisper_stream as ws  # noqa: E402
+    import whisper_stream_engine as eng  # noqa: E402
 
 
 @unittest.skipUnless(HAVE_TORCH, 'torch is not installed')

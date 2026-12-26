@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_upgrade  # noqa: E402
+from whisperwriter import models  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
 
 
@@ -53,11 +54,11 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_seven_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_eight_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
                          ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
-                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 8)
+                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8', 'upgrade_8_to_9'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 9)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -154,7 +155,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 8))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 9))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -380,6 +381,86 @@ class TheSevenToEightStep(unittest.TestCase):
         for rest in ({}, {'model_options': None}, {'model_options': {'common': 'broken'}},
                      {'model_overrides': None}, {'model_overrides': {'x': None, 'y': {'model_options': []}}}):
             config = dict(copy.deepcopy(rest), schema_version=7)
+            config_upgrade.upgrade(config)
+            self.assertEqual(config, rest)
+
+
+class OneEngine(unittest.TestCase):
+    """8 -> 9 (#272): faster-whisper is gone. Synthetic files, as the program saves them (every
+    setting) and as people write them (some)."""
+
+    def saved(self, backend, **local):
+        """What 0.4 saves: also the settings of the engine that is not in use, at their defaults."""
+        return {'schema_version': 8, 'model_options': {
+            'use_api': False,
+            'local': {'model': 'base', 'model_path': None, 'device': 'auto', 'compute_type': 'default',
+                      'condition_on_previous_text': False, 'vad_filter': True,
+                      'without_timestamps': True, 'backend': backend, **local},
+            'whispercpp': {'server_path': None, 'model_path': None, 'vad_model_path': None,
+                           'device': 'gpu', 'threads': None}}}
+
+    def upgraded(self, config):
+        config = copy.deepcopy(config)
+        config_upgrade.upgrade(config)
+        return config['model_options']
+
+    def valid(self, options):
+        self.assertEqual(config_models.problems({'model_options': options}), [])
+
+    def test_the_settings_of_the_old_engine_go_and_the_shared_ones_stay(self):
+        got = self.upgraded(self.saved('ctranslate2', model_path='/m/ct2/x', device='cuda'))
+        self.assertEqual(got['local'], {'condition_on_previous_text': False, 'vad_filter': True})
+        self.assertEqual(got['whispercpp']['device'], 'gpu')
+        self.valid(got)
+
+    def test_the_processor_stays_the_processor(self):
+        got = self.upgraded(self.saved('ctranslate2', device='cpu'))
+        self.assertEqual(got['whispercpp']['device'], 'cpu')
+        self.assertEqual(self.upgraded({'schema_version': 8, 'model_options': {
+            'local': {'device': 'cpu'}}}), {'local': {}, 'whispercpp': {'device': 'cpu'}})
+
+    def test_the_vad_filter_keeps_working(self):
+        """The saved null belonged to the engine that was not in use."""
+        got = self.upgraded(self.saved('ctranslate2'))
+        self.assertNotIn('vad_model_path', got['whispercpp'])
+        self.assertEqual(config_models.Config().model_options.whispercpp.vad_model_path,
+                         'models/' + models.VAD_FILE)
+        mine = self.saved('ctranslate2')
+        mine['model_options']['whispercpp']['vad_model_path'] = '/my/vad.bin'
+        self.assertEqual(self.upgraded(mine)['whispercpp']['vad_model_path'], '/my/vad.bin')
+
+    def test_who_had_whisper_cpp_changes_nothing_but_the_left_overs(self):
+        before = self.saved('whispercpp', device='cpu')
+        got = self.upgraded(before)
+        self.assertEqual(got['whispercpp'], before['model_options']['whispercpp'])  # null VAD: chosen
+        self.assertEqual(got['local'], {'condition_on_previous_text': False, 'vad_filter': True,
+                                        'backend': 'whispercpp'})
+        self.valid(got)
+
+    def test_a_profile_that_only_names_a_ct2_model_selects_nothing(self):
+        self.assertEqual(self.upgraded({'model_options': {'local': {'model_path': 'models/x-ct2'}}}),
+                         {'local': {}})
+
+    def test_a_models_own_values(self):
+        config = dict(self.saved('ctranslate2'), model_overrides={'x': {'model_options': {
+            'local': {'without_timestamps': True, 'condition_on_previous_text': True}}}})
+        config_upgrade.upgrade(config)
+        self.assertEqual(config['model_overrides']['x']['model_options'],
+                         {'local': {'condition_on_previous_text': True}})
+
+    def test_which_engine_a_file_runs(self):
+        for local, old in (({'backend': 'ctranslate2'}, True), ({'model': 'small'}, True),
+                           ({'backend': 'whispercpp', 'model': 'small'}, False),
+                           ({'vad_filter': True}, False), ({}, False), (None, False)):
+            with self.subTest(local=local):
+                config = {'model_options': {'local': local}}
+                self.assertEqual(config_upgrade.selects_faster_whisper(config), old)
+
+    def test_a_missing_or_broken_section_is_left_alone(self):
+        for rest in ({}, {'model_options': None}, {'model_options': {'local': 'broken'}},
+                     {'model_overrides': None}, {'model_overrides': {'x': None}},
+                     {'model_options': {'local': {'backend': None}, 'whispercpp': None}}):
+            config = dict(copy.deepcopy(rest), schema_version=8)
             config_upgrade.upgrade(config)
             self.assertEqual(config, rest)
 

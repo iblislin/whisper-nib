@@ -23,7 +23,7 @@ import test_paste_target as paste_target  # noqa: E402
 from test_paste_target import A, APP, B, C, WITHIN_S, np  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
-from whisperwriter import main, result_thread, unfinished  # noqa: E402
+from whisperwriter import error_log, main, result_thread, unfinished  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
 
@@ -133,7 +133,10 @@ class Case(paste_target.Case):
         self.assertEqual(self.clipboard, [text])
         [error] = self.reported
         self.assertIsInstance(error, main.PasteNotSent)
-        self.assertEqual(error.paste_blocked, 'another-window')
+        # #399: no other window came to the front, so the notice does not say that
+        self.assertEqual(error_log.classify(error), ('paste', 'window-unknown'))
+        for english in (error_log.code_title('window-unknown'), error_log.code_summary('window-unknown')):
+            self.assertNotIn('nother window', english)
 
 
 class FromTheTray(Case):

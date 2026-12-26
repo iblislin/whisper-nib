@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -48,6 +49,7 @@ from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInpu
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -138,6 +140,7 @@ class WidgetByRule(unittest.TestCase):
             'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
             'style_cards': StyleCards,    # #255
+            'place': PlaceButton,         # #254
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
@@ -165,13 +168,14 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual(kinds['recording_options.activation_key'], 'hotkey_list')
         self.assertEqual(kinds['correction_popup.hotkey'], 'hotkey')
         self.assertEqual(kinds['recording_options.sound_device'], 'sound_device')
-        for path in ('model_options.whispercpp.flash_attn', 'model_options.local.backend',
-                     'updates.channel', 'model_options.local.device'):
+        for path in ('model_options.whispercpp.flash_attn', 'updates.channel',
+                     'model_options.whispercpp.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
         # 7 until sample_rate left (rc.4 wave D); rc.5 item 25 added one, 0.2.1 #60 max_duration,
-        # 2026-12-14 misc.transcript_typing_ms, #184 post_processing.paste_key_hold_ms
-        self.assertEqual(len(numbers), 10, numbers)
+        # 2026-12-14 misc.transcript_typing_ms, #184 post_processing.paste_key_hold_ms, #376
+        # misc.capture_max_hours
+        self.assertEqual(len(numbers), 11, numbers)
 
     def test_number_ranges(self):
         w = window(self)
@@ -227,7 +231,7 @@ class WidgetByRule(unittest.TestCase):
         APP.processEvents()
         self.addCleanup(w.hide)
         minimum = theme.row_min_height()
-        for path in ('model_options.use_api', 'model_options.local.device'):
+        for path in ('model_options.use_api', 'model_options.whispercpp.device'):
             self.assertGreaterEqual(w.settings[path].field.body.height(), minimum, path)
         self.assertEqual(theme.LABEL_FONT_PT, theme.BASE_FONT_PT + 1)
 
@@ -674,35 +678,6 @@ class ConditionalDisable(unittest.TestCase):
         for path in opencc + (cjk,):
             self.assertTrue(self.state(w, path), path)
 
-    def test_model_size_has_no_widget_since_the_model_list_but_is_kept_while_the_path_is_set(self):
-        # #54: the size dropdown is gone (the model list under Model path replaces it); the
-        # setting is still read, saved and conditional: faster-whisper loads Model path when it
-        # is set, and the size in `local.model` is then ignored.
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        w = window(self, **{model: 'large-v3-turbo', model_path: '/models/r3.2'})
-        self.assertNotIn(model, w.settings)
-        self.assertTrue(w.settings[model_path].field.control.isEnabled())
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')        # never cleared
-        picker = w.settings[model_path].widget
-        picker.set_value(None, user=True)                               # 「清除」
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': '/models/r3.2'}}}
-        verdict = applicability(['model_options', 'local', 'model'], config)
-        self.assertFalse(verdict.applies)
-        self.assertIn('Model path', verdict.reason)     # the English source of the reason
-
-    def test_model_size_applies_when_model_path_is_empty(self):
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        for unset in (None, ''):
-            w = window(self, **{model: 'small', model_path: unset})
-            self.assertEqual(w.shown_value(model), 'small', repr(unset))
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': ''}}}
-        self.assertTrue(applicability(['model_options', 'local', 'model'], config).applies)
-
 
 # -- validation -------------------------------------------------------------------------------
 
@@ -789,6 +764,21 @@ class BaseUrlPlaceholder(unittest.TestCase):
 
 
 # -- sound device ------------------------------------------------------------------------------
+
+class ModelPath(unittest.TestCase):
+    def test_a_folder_is_no_model_file(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        window = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        field = window.settings['model_options.whispercpp.model_path'].widget
+        with tempfile.TemporaryDirectory() as folder:
+            field.set_value(folder)
+            self.assertEqual(field.problem(), '找不到這個檔案')
+            path = os.path.join(folder, 'ggml-x.bin')
+            with open(path, 'wb') as f:
+                f.write(b'x')
+            field.set_value(path)
+            self.assertEqual(field.problem(), '')
+
 
 class FakeSd:
     def __init__(self):

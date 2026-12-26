@@ -22,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
-from whisperwriter import audio_clip, main, record_delete, unfinished  # noqa: E402
+from whisperwriter import audio_clip, main, record_delete, training_exclusion, unfinished  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
 
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'cut_off_kill_probe.py')
@@ -447,9 +447,11 @@ class ADeletionWins(LeftBehind):
                     noted = os.path.exists(os.path.join(path, record_delete._note_name(wav)))
                     put_back.append(noted)
                     os.utime(unfinished.path(path, wav), (1, 1))
-                    gone =record_delete.finish_open_deletions(path)
+                    # the last kill is after the note went: nothing is open; and the one before is after the
+                    # deletion left it out of training, which with a sound looks like the user's choice (#389)
+                    stays = not (same and noted) or training_exclusion.is_excluded(path, wav)
+                    gone = record_delete.finish_open_deletions(path)
                     waiting = unfinished.look(path)
-                    stays = not (same and noted)        # the last kill is after the note went: nothing is open
                     with self.subTest(same=same, step=step):
                         self.assertEqual((gone, wav in waiting, os.path.exists(sound)), (not stays, stays, stays))
                         self.assertFalse(os.path.exists(os.path.join(path, record_delete._note_name(wav))))

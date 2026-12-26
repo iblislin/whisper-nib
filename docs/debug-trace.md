@@ -32,7 +32,7 @@
 `timing: segment=… audio_ms=… save_ms=… request_ms=… server_ms=… engine_ms=… opencc_ms=… opencc_convert_ms=… opencc_build_ms=… replacements_ms=… exclamation_ms=… collapse_ms=… spacing_ms=… postprocess_ms=… transcribe_ms=… paste_ms=… chime_ms=… typing=…`
 
 - `segment`：連續模式的第幾段，其他模式是 `-`。`audio_ms`：這段音訊的長度。
-- `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 與 faster-whisper 只有這一項）。
+- `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 只有這一項）。
 - `opencc_ms`：OpenCC 步驟（含保留詞處理）；`opencc_convert_ms`：其中實際做轉換的時間（含保留詞的簡體形式）；`opencc_build_ms`：取得轉換器的時間（第一次建立時才會大）。`replacements_ms`、`exclamation_ms`、`collapse_ms`、`spacing_ms`：其他文字步驟；`postprocess_ms`：整段後處理。
 - `transcribe_ms`：`transcribe()` 整體（工作執行緒）。`paste_ms`：打字／貼上（打字執行緒）；`chime_ms`：完成提示音的呼叫（GUI 執行緒）。
 - `typing`：`real`，重播時是 `suppressed`。連續模式說完才貼（#75），每一段只是併入整段文字、沒有各自的打字／貼上，這一行在併入時就印出，`paste_ms` 與 `chime_ms` 是 `-`、`typing` 是 `held`（重播時仍是 `suppressed`）；最後那一次整段貼上沒有計時。

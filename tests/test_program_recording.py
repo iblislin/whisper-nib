@@ -1,0 +1,351 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+transcripts.program_recording (#376): the one recording that can run, as the page, the end of the
+program and an update see it. The capture is a fake: no sound device, no program is recorded.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_program_recording -v
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import contextlib
+import datetime
+import functools
+import io
+import signal
+import subprocess
+import textwrap
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import shiboken6
+
+import test_live_session as tls
+from wait_support import assert_within, wait_out_timers
+from whisperwriter.transcripts import live_session as ls
+from whisperwriter.transcripts import recording_files, session_audio, store
+from whisperwriter.transcripts.program_recording import ProgramRecording
+
+E = ls.CaptureEvents
+SOURCE = ls.AudioSource('key', 'Finch Player', True)
+NOW = datetime.datetime(2026, 12, 25, 14, 5)
+
+
+class RecordingCase(tls.Case):
+    def make(self, **over):
+        self.queue = self.make_queue()
+        kwargs = dict(capture=self.capture, now=lambda: NOW, session=functools.partial(
+            ls.LiveSession, clock=self.clock, clock_every_s=3600, log=self.logged.append),
+            disk_usage=lambda _path: SimpleNamespace(free=10 ** 12))
+        kwargs.update(over)
+        recording = ProgramRecording(self.store, self.queue, **kwargs)
+        self.addCleanup(recording.interrupt)
+        self.changes, self.ends = [], []
+        recording.changed.connect(lambda: self.changes.append(recording.recording()))
+        recording.ended.connect(lambda *args: self.ends.append(args))
+        return recording
+
+    def record(self, recording):
+        self.began = self.clock.now
+        tid = recording.start(SOURCE)
+        self.capture.event(E.STARTED, tls.FORMAT)
+        self.until(lambda: recording.state().phase == ls.RECORDING, 'the start')
+        self.play_value(500)
+        return tid
+
+
+class OneRecording(RecordingCase):
+    def test_nothing_is_recorded_at_first(self):
+        recording = self.make()
+        self.assertTrue(recording.available())
+        self.assertEqual((recording.recording(), recording.state(), recording.tid(), recording.source()),
+                         (False, None, None, None))
+        recording.stop()
+        recording.interrupt()
+        self.assertEqual((self.ends, self.capture.calls), ([], []))
+
+    def test_it_records_the_program_that_was_chosen(self):
+        recording = self.make()
+        tid = self.record(recording)
+        self.assertTrue(recording.recording())
+        self.assertEqual((recording.tid(), recording.source()), (tid, SOURCE))
+        self.assertEqual(self.capture.source, 'key')
+        self.assertEqual(self.store.load(tid).source_name, 'Finch Player 2026-12-25 14:05')
+        self.assertEqual(recording.state().elapsed_s, 1.0)
+        self.assertEqual(self.changes[0], True)
+
+    def test_one_at_a_time(self):
+        recording = self.make()
+        self.record(recording)
+        with self.assertRaises(RuntimeError):
+            recording.start(SOURCE)
+        self.assertEqual(len(self.capture.runs), 1)
+
+    def test_the_stop_and_the_next_one_while_the_text_is_made(self):
+        recording = self.make()
+        first = self.record(recording)
+        with mock.patch.object(self.queue, '_pump'):        # its text has to wait
+            recording.stop()
+            self.assertEqual(self.ends, [(first, ls.STOP_USER)])
+            self.assertEqual((recording.recording(), recording.tid(), self.changes[-1]), (False, None, False))
+            second = self.record(recording)
+        self.assertNotEqual(first, second)
+        self.queue._pump()
+        self.until(lambda: self.store.head(first).status == 'done', 'the text of the first')
+        self.assertEqual(recording.tid(), second)
+        recording.stop()
+        self.until(lambda: self.store.head(second).status == 'done', 'the text of the second')
+        self.assertEqual(self.ends, [(first, ls.STOP_USER), (second, ls.STOP_USER)])
+
+    def test_an_end_that_nobody_asked_for_says_why(self):
+        recording = self.make()
+        tid = self.record(recording)
+        self.capture.event(E.TARGET_EXITED)
+        self.until(lambda: self.ends, 'the end')
+        self.assertEqual(self.ends, [(tid, ls.STOP_TARGET)])
+        self.assertFalse(recording.recording())
+
+    def test_the_program_ends(self):
+        recording = self.make()
+        tid = self.record(recording)
+        recording.interrupt()
+        self.assertEqual(self.ends, [(tid, ls.STOP_QUIT)])
+        self.assertEqual(self.store.head(tid).status, 'interrupted')
+        self.assertFalse(self.queue.active())
+
+    def test_a_session_goes_when_its_text_is_there(self):
+        recording = self.make()
+        tid = self.record(recording)
+        self.assertEqual(len(recording.findChildren(ls.LiveSession)), 1)
+        recording.stop()
+        self.until(lambda: self.store.head(tid).status == 'done', 'the text')
+        assert_within(self, lambda: not recording.findChildren(ls.LiveSession), 'the end of the session')
+
+
+class NoRecording(RecordingCase):
+    def test_a_computer_that_cannot_capture(self):
+        recording = self.make(capture=None)
+        self.assertFalse(recording.available())
+        with self.assertRaises(RuntimeError):
+            recording.start(SOURCE)
+
+    def test_a_folder_that_cannot_be_made(self):
+        recording = self.make()
+        with mock.patch.object(self.store, 'create_recording', side_effect=OSError('full')):
+            with self.assertRaises(OSError):
+                recording.start(SOURCE)
+        self.assertFalse(recording.recording())
+        self.record(recording)
+        self.assertTrue(recording.recording())
+
+
+class TheRoom(RecordingCase):
+    """How long the disk has room for, and the longest time (#376, step 7)."""
+
+    HOUR = 3600.0
+    AN_HOUR_TAKES = session_audio.bytes_needed(48000, 2, HOUR)
+
+    def room(self, free, limit=4 * HOUR):
+        recording = self.make(limit=lambda: limit, disk_usage=lambda _path: SimpleNamespace(free=free))
+        return recording.room()
+
+    def test_the_room_is_what_is_left_over_the_reserve(self):
+        room = self.room(session_audio.MIN_FREE_BYTES + 2 * self.AN_HOUR_TAKES)
+        self.assertAlmostEqual(room.seconds, 2 * self.HOUR, delta=5)
+        self.assertEqual(room.limit_s, 4 * self.HOUR)
+
+    def test_less_than_the_reserve_is_less_than_nothing(self):
+        self.assertLess(self.room(0).seconds, 0)
+
+    def test_what_has_to_be_freed_for_the_shortest_recording(self):
+        room = self.room(0)
+        again = self.room(room.missing_for(600))
+        self.assertAlmostEqual(again.seconds, 600, delta=1)
+        self.assertEqual(self.room(10 ** 12).missing_for(600), 0)
+
+    def test_a_disk_that_does_not_answer(self):
+        def broken(_path):
+            raise OSError(5, 'io')
+        self.assertIsNone(self.make(disk_usage=broken).room())
+
+    def test_a_folder_that_is_not_there_yet(self):
+        asked = []
+        recording = self.make(disk_usage=lambda path: asked.append(path) or SimpleNamespace(free=1))
+        with mock.patch.object(self.store, 'root', os.path.join(self.store.root, 'new', 'newer')):
+            recording.room()
+        self.assertTrue(os.path.isdir(asked[0]), asked)
+
+    def test_the_longest_time_is_asked_at_each_start(self):
+        limits = [7200.0, None]
+        recording = self.make(limit=lambda: limits[0])
+        tid = self.record(recording)
+        self.assertEqual(recording._session._max_s, 7200.0)
+        limits.pop(0)
+        self.assertEqual(recording._session._max_s, 7200.0, 'not for one that runs')
+        with mock.patch.object(self.queue, '_pump'):       # (no job for its text)
+            recording.stop()
+        self.record(recording)
+        self.assertIsNone(recording._session._max_s)
+        self.assertNotEqual(recording.tid(), tid)
+
+
+class ThePrograms(RecordingCase):
+    """The list of what plays: asked on a thread, only while somebody wants it."""
+
+    def setUp(self):
+        super().setUp()
+        self.found = [SOURCE]
+        self.asked = []             # the thread of each question
+        self.answer = threading.Event()
+        self.answer.set()
+
+        def list_sources():
+            self.asked.append(threading.current_thread())
+            self.answer.wait(20)
+            if isinstance(self.found, Exception):
+                raise self.found
+            return self.found
+        self.capture.list_sources = list_sources
+
+    def make(self, **over):
+        recording = super().make(look_every_s=0.01, **over)
+        self.addCleanup(self.no_thread_is_left, recording)
+        self.addCleanup(self.answer.set)
+        self.news = []
+        recording.sourcesChanged.connect(lambda: self.news.append(recording.sources()))
+        return recording
+
+    def no_thread_is_left(self, recording):
+        recording.close()
+        for thread in set(self.asked):
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+
+    def test_nobody_is_asked_before_the_list_is_wanted(self):
+        recording = self.make()
+        self.assertIsNone(recording.sources(), 'not known yet, which is not "none"')
+        wait_out_timers(self, 50)
+        self.assertEqual(self.asked, [])
+        recording.watch(True)                               # control
+        self.until(lambda: self.news, 'the list')
+        self.assertEqual(recording.sources(), [SOURCE])
+        self.assertNotIn(threading.main_thread(), self.asked)
+
+    def test_only_a_change_is_told(self):
+        recording = self.make()
+        recording.watch(True)
+        self.until(lambda: len(self.asked) > 5, 'some looks')
+        self.assertEqual(self.news, [[SOURCE]])
+        other = SOURCE._replace(playing=False)
+        self.found = [other]
+        self.until(lambda: len(self.news) == 2, 'the change')
+        self.found = []
+        self.until(lambda: len(self.news) == 3, 'the end of the program')
+        self.assertEqual(self.news, [[SOURCE], [other], []])
+
+    def test_it_is_not_asked_while_nobody_looks_nor_while_it_records(self):
+        recording = self.make()
+        for off, on in ((lambda: recording.watch(False), lambda: recording.watch(True)),
+                        (lambda: self.record(recording), recording.stop)):
+            recording.watch(True)
+            before = len(self.asked)
+            self.until(lambda: len(self.asked) > before, 'a look')
+            off()
+            wait_out_timers(self, 50)                       # one that was on its way is over
+            asked = len(self.asked)
+            wait_out_timers(self, 100)
+            self.assertEqual(len(self.asked), asked)
+            on()
+            self.until(lambda: len(self.asked) > asked, 'a look again')
+
+    def test_a_list_that_hangs_holds_nobody_up_and_makes_no_more_threads(self):
+        self.answer.clear()
+        recording = self.make()
+        for _ in range(5):
+            recording.watch(True)
+            recording.watch(False)
+        recording.watch(True)
+        self.until(lambda: self.asked, 'the question')
+        self.record(recording)
+        self.assertTrue(recording.recording())
+        self.assertEqual(len(self.asked), 1)
+        self.answer.set()
+        recording.stop()
+        self.until(lambda: self.news, 'the list')
+        self.assertEqual(len(set(self.asked)), 1)
+
+    def test_a_list_that_fails_is_empty_and_is_asked_again(self):
+        self.found = RuntimeError('Finch Player')
+        recording = self.make()
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            recording.watch(True)
+            self.until(lambda: self.news, 'an answer')
+            self.until(lambda: len(self.asked) > 3, 'more questions')
+        self.assertEqual(recording.sources(), [])
+        self.assertEqual(log.getvalue().count('RuntimeError'), 1, 'said once')
+        self.assertNotIn('Finch', log.getvalue())
+        self.found = [SOURCE]
+        self.until(lambda: recording.sources() == [SOURCE], 'the list')
+
+    def test_the_thread_ends_with_the_recording_object(self):
+        recording = self.make()
+        recording.watch(True)
+        self.until(lambda: self.asked, 'the question')
+        shiboken6.delete(recording)
+        self.asked[0].join(20)
+        self.assertFalse(self.asked[0].is_alive())
+
+    def test_without_a_capture_nobody_is_asked(self):
+        recording = self.make(capture=None)
+        recording.watch(True)
+        wait_out_timers(self, 50)
+        self.assertEqual((recording.sources(), self.asked), (None, []))
+
+
+KILLED = textwrap.dedent('''
+    import os, signal, sys
+    sys.path[:0] = [{tests!r}, {src!r}]
+    import test_live_session as tls             # (it makes the application)
+    from wait_support import wait_for
+    from whisperwriter.transcripts import live_session as ls, queue, store
+    from whisperwriter.transcripts.program_recording import ProgramRecording
+    transcripts = store.TranscriptStore({root!r})
+    waiting = queue.TranscriptQueue(transcripts, ffmpeg=lambda: None, engine=lambda: None,
+                                    unavailable=lambda: 'no_model')
+    capture = tls.FakeCapture()
+    recording = ProgramRecording(transcripts, waiting, capture)
+    recording.start(ls.AudioSource('key', 'Finch Player', True))
+    capture.event(ls.CaptureEvents.STARTED, tls.FORMAT)
+    wait_for(lambda: recording.state().phase == ls.RECORDING)
+    capture.pcm(tls.value_block(1.0, 500))
+    print('recorded', recording.state().bytes, flush=True)
+    os.kill(os.getpid(), signal.SIGKILL)
+''')
+
+
+@unittest.skipIf(sys.platform == 'win32', 'there is no SIGKILL')
+class KilledWhileItRecords(RecordingCase):
+    def test_the_next_start_makes_the_text_of_what_was_recorded(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        child = subprocess.run(
+            [sys.executable, '-c', KILLED.format(tests=here, src=os.path.join(os.path.dirname(here), 'src'),
+                                                 root=self.store.root)],
+            capture_output=True, text=True, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM='offscreen'))
+        self.assertEqual(child.returncode, -signal.SIGKILL, child.stderr)
+        self.assertIn('recorded 192000', child.stdout)
+        self.store = store.TranscriptStore(self.store.root)
+        tid, = recording_files.recover(self.store)
+        self.assertEqual(self.store.head(tid).duration_s, 1.0)
+        queue = self.make_queue()
+        self.assertTrue(queue.resume(tid))
+        self.run_to_idle(queue)
+        transcript = self.store.load(tid)
+        self.assertEqual((transcript.status, len(transcript.cues)), ('done', 1))
+
+
+if __name__ == '__main__':
+    unittest.main()

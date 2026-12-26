@@ -402,8 +402,9 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             window = Window()
             window.budget = token_budget.TokenBudget(window)
             with mock.patch.object(window.budget, 'snapshot', lambda: {
-                    'texts': {}, 'unsent': set(), 'kept': {}, 'after': {}, 'model_dir': None,
-                    'model_name': None}):
+                    'texts': {'a': 'x'}, 'members': {'a': 'prompt'}, 'after': {}, 'features': None,
+                    'model': {'use_api': True, 'base_url': '', 'api_model': '', 'model_path': None},
+                    'leading_space': False, 'model_dir': None, 'model_name': None}):
                 patcher = mock.patch.object(prompt_budget, 'tokenizer_for', work)
                 patcher.start()
                 self.addCleanup(patcher.stop)
@@ -536,7 +537,7 @@ class Crash(unittest.TestCase):
     after, 0 of 10 of 4000."""
 
     QUICK_SITES = ('token_budget', 'api_account', 'update_check', 'update_download', 'model_list',
-                   'ct2_list', 'audio_export', 'evalset_listen', 'transcript_queue')
+                   'audio_export', 'evalset_listen', 'transcript_queue')
     QUICK_ITERATIONS = 200
 
     def run_probe(self, site, iterations=PROBE_ITERATIONS):

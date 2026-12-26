@@ -29,7 +29,9 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 
+from test_model_overrides import R32_FILE, as_configured  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
@@ -193,12 +195,16 @@ class ApplyingAModelReview(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         path = os.path.join(self.tmp, 'config.yaml')
         with open(path, 'w', encoding='utf-8') as f:
-            yaml.safe_dump({'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+            yaml.safe_dump({'model_options': {'local': {'backend': 'whispercpp'},
+                                              'whispercpp': {'model_path': R32_FILE},
                                               'common': {'initial_prompt': 'mine'}}}, f)
         cm = self.cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
+        resolver = mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured))
+        resolver.start()
+        self.addCleanup(resolver.stop)
         with mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}), mock.patch('sys.stdout'):
             cm.load_user_config(path)
 

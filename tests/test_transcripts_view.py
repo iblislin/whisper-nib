@@ -1032,6 +1032,40 @@ class Lists(Case):
         report.assert_not_called()
         self.assertEqual(os.listdir(self.store.root), [])
 
+    def recording(self, status=tstore.DONE):
+        """A transcript of a recording, its sound in its folder."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        with open(os.path.join(self.store.folder(made.id), 'audio.wav'), 'wb') as f:
+            f.write(b'x' * 100)
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.set_status(made.id, status)
+        return made
+
+    def test_the_sound_is_let_go_before_its_folder_is_deleted(self):       # #376
+        # Windows removes no file that is open, and the keeper may be reading this one
+        gone, stays = self.recording(), self.recording()
+        order, window = [], self.window(None)
+        window.keeper = mock.Mock(release=lambda tid: order.append(('release', tid)),
+                                  keep=lambda tid: order.append(('keep', tid)))
+        for tid in (gone.id, stays.id):
+            window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report'), \
+                mock.patch.object(self.store, 'delete', side_effect=lambda ids: (
+                    order.append(('delete', *ids)), [stays.id])[1]):
+            window.delete_selected()
+        ids = sorted((gone.id, stays.id))
+        self.assertEqual(order, [('release', ids[0]), ('release', ids[1]), ('delete', *ids),
+                                 ('keep', stays.id)])
+
+    def test_what_is_being_recorded_is_not_deleted(self):                  # #376
+        runs, plain = self.recording(tstore.RECORDING), self.transcript()
+        window = self.window(None)
+        window._checked = {runs.id, plain.id}
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertEqual([t.id for t in self.store.list()], [runs.id])
+
     def test_the_words_of_a_deletion_that_failed(self):
         self.assertEqual(tw.error_log.classify(PermissionError(13, 'x'), tw.error_log.TRANSCRIPT_DELETE),
                          ('export', 'transcript-not-deleted'))
@@ -1614,6 +1648,32 @@ class Review(Case):
         self.assertFalse(window.missing_message.isVisible())
         self.assertEqual(self.store.load(record.id).source_path, moved)
         wait_until(lambda: window.panel.player.source() == '0', what='audio after relocating')
+
+    def test_the_sound_of_a_recording_is_gone(self):         # #376
+        """Its file is in our own folder: there is no other one to choose."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.append_cues(made.id, [tstore.TranscriptCue(0.0, 2.0, 'one')], 10.0)
+        self.store.set_status(made.id, tstore.DONE)
+        file = self.transcript(name='gone.mp4', n=2)
+        os.remove(file.source_path)
+        window = self.window(None)
+        window.open_transcript(made.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '找不到這段錄音的聲音')
+        self.assertIn('文字還在', message.text())
+        self.assertNotIn('選擇', message.text())
+        self.assertFalse(window.relocate_button.isVisible())
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'message') as said, mock.patch.object(tw.Modal, 'confirm') as asked:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(said.call_args.args[1:], (message.header_text(), message.text()))
+        asked.assert_not_called()
+        window.open_transcript(file.id)         # control: a file can be chosen again
+        self.assertTrue(window.relocate_button.isVisible())
+        self.assertEqual(message.header_text(), '找不到原始檔')
 
     def test_a_changed_file_of_the_same_name_is_treated_as_missing(self):
         record = self.transcript(n=1)

@@ -56,9 +56,7 @@ def ui(**meta):
                      empty number input reads, with {value} for the number automatic gives here
                      (English source, marked like unlimited_text)
       auto_from      the name of that number's source (ui.settings_window.AUTO_VALUES)
-      path           'file' | 'directory' | 'model_dir': a path field (read-only display + native
-                     picker). 'model_dir' is a folder that is only read, never created, and
-                     must hold model.bin (a CTranslate2 model; app_paths.model_dir_problem)
+      path           'file' | 'directory': a path field (read-only display + native picker)
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
@@ -101,17 +99,16 @@ def ui(**meta):
                      option does, updated as the choice changes (same marking as option_labels);
                      of a `mode_switch`, the first line in the segment under its buttons
       option_when    {option: [when(...), ...]}: the option is offered only while its
-                     conditions hold (#51: compute_type's options follow Device); otherwise it
+                     conditions hold (#255: the time shown needs a round style); otherwise it
                      is not offered and does not count, like another platform's option, but
                      the option selected stays in view. All conditions of one setting name ONE
                      controlling setting; the window picks the widget kind that holds for
                      every value of it (option_states) and updates the options live
       option_same_as {option: (when(...), other)}: while the condition holds, a stored
                      `option` runs as `other`, so the window selects `other` for it; the stored
-                     value is returned unchanged until another option is chosen (#51: an old
-                     int8 on CUDA is int8_float16, CUDA_COMPUTE_TYPES)
+                     value is returned unchanged until another option is chosen (#51)
       action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity' |
-                     'download_server_skill' (#67, on the Base URL) |
+                     'preview_box_width' | 'download_server_skill' (#67, on the Base URL) |
                      'install_server_skill' | 'import_connection' (#112, on the Base URL): a
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
@@ -121,13 +118,19 @@ def ui(**meta):
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
+      place          True: the value is a place on the screen, {x, y} with shares 0 to 1
+                     (misc.status_place, #254): its control is the button 「調整位置」
+                     (ui/place_button.py), and it is checked with place_error
+      beside         <dotted path>: the setting has no field of its own; its control stands in
+                     the row of that setting's field, whose orange bar, error and tooltip are
+                     then both settings'. Its applies_when / requires grey its own control only
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
       style_cards    True: the options are styles of the status window (misc.status_style): a card
                      with a moving picture for each, its option_labels and option_help on it
                      (#255, ui/style_cards.py)
-      panel          'model_list' | 'ct2_model_list' | 'api_account' | 'preview_needs' (#235, a
+      panel          'model_list' | 'api_account' | 'preview_needs' (#235, a
                      message there only while the setting is on and cannot work,
                      ui/preview_needs.py) | 'style_parts' (#255, the way back to the style as it
                      was, ui/style_parts.py): a block of its own right after the setting's
@@ -135,21 +138,16 @@ def ui(**meta):
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
                      下載／取消／使用, whose 「使用」 fills this path setting like a browse
-                     does -- nothing is stored before 套用; 'ct2_model_list' (#54) is the same
-                     for the CT2 model FOLDER, ct2_models; 'api_account' (#48,
+                     does -- nothing is stored before 套用; 'api_account' (#48,
                      ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
                      the API key)
-      token_budget  'end' | 'start': a text the model reads as a Whisper prompt; the window
-                     shows a live token counter under it (ui/token_budget.py), and the value
-                     says which end of a text over the cap the model keeps ('end': the last
-                     223 tokens; 'start': the first 223). A mapping {backend: 'end' | 'start'}
-                     where the backends differ (#73, the hotwords); in API mode the counter
-                     then names no end, the server's engine decides
+      token_budget  'prompt' | 'word_list': a text the model reads before the sound; the window
+                     shows a live counter under it (ui/token_budget.py), and the value names the
+                     member of model_details.ModelDetails that says how much of it the model takes
+                     and which end of a longer one it keeps
       budget_after   the path of another `token_budget` setting that comes first in the same
-                     prompt: with a local engine this text gets only the tokens that one leaves,
-                     and the counter says so (#315)
-      openai_unsupported  True: api.openai.com does not receive this text (the counter says so
-                     in API mode to that address)
+                     prompt: with a local engine, and with a server that says so, this text gets
+                     only the tokens that one leaves, and the counter says so (#315)
       edited_in      'words' | 'rules': a list that a tab of the 「詞庫」 page edits, each change stored
                      at once (#224). The form has no widget for it, only its title and a button that
                      opens that tab; it is loaded, saved, exported and imported like any other
@@ -195,7 +193,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -261,21 +259,6 @@ LOCAL_MODE = when('model_options.use_api', [False],
                   QT_TRANSLATE_NOOP('config_models',
                                     'Only has an effect with the local model (Use API off).'),
                   hide=True)
-WHISPERCPP_BACKEND = when('model_options.local.backend', ['whispercpp'],
-                          QT_TRANSLATE_NOOP('config_models',
-                                            'Only has an effect when Backend is whispercpp.'),
-                          hide=True)
-# 0.2.1 #59: a setting of the local model that BOTH backends use (VAD filter): it holds for
-# every backend, and places the setting in the backend switch's segment, shown with either one.
-EVERY_LOCAL_BACKEND = when('model_options.local.backend', ['ctranslate2', 'whispercpp'],
-                           QT_TRANSLATE_NOOP('config_models',
-                                             'Only has an effect with the local model.'),
-                           hide=True)
-# faster-whisper / CTranslate2 settings: the whisper.cpp backend ignores them.
-CTRANSLATE2_BACKEND = when('model_options.local.backend', ['ctranslate2'],
-                           QT_TRANSLATE_NOOP('config_models',
-                                             'Only has an effect when Backend is ctranslate2.'),
-                           hide=True)
 # result_thread.py runs the voice activity detector only in these recording modes.
 VAD_RECORDING_MODES = when(
     'recording_options.recording_mode', ['continuous', 'voice_activity_detection'],
@@ -333,29 +316,10 @@ PREVIEW_ON = when('misc.whisper_stream_preview', [True],
                   QT_TRANSLATE_NOOP('config_models',
                                     'Only has an effect while Live Whisper preview is on.'),
                   hide=True)
-# faster-whisper loads Model path when it is set and only otherwise downloads the size in Model;
-# an empty string counts as unset, like None.
-MODEL_PATH_UNSET = when(
-    'model_options.local.model_path', [None, ''],
-    QT_TRANSLATE_NOOP(
-        'config_models',
-        'Not used while Model path is set: the model in Model path is loaded instead.'))
 USES_GPU = when(
     'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
                       'Flash attention only has an effect on the GPU: set Device to GPU first.'))
-# faster-whisper's compute types follow its Device (#51, `option_when`): offered on a device
-# that can be CUDA (auto, cuda), or on the processor. NOT_OFFERED lists no value: a type that
-# is accepted in the file but never offered.
-CAN_BE_CUDA = when('model_options.local.device', ['auto', 'cuda'])
-ON_CPU = when('model_options.local.device', ['cpu'])
-NOT_OFFERED = when('model_options.local.device', [])
-# On CUDA, a stored compute type that runs as another (#51, maintainer 2026-12-10): plain int8
-# is int8_float16 there. The one home of the mapping: the loader
-# (transcription.effective_compute_type) and the settings window (`option_same_as`) read it.
-CUDA_COMPUTE_TYPES = {'int8': 'int8_float16'}
-
-
 # input_simulation.py holds the paste keys only for the clipboard method (#184).
 CLIPBOARD_INPUT_METHOD = when(
     'post_processing.input_method', ['clipboard'],
@@ -372,10 +336,9 @@ KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')   
 FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
 # #159, #184: the end of the Misc page (ui/run_as_admin_block.py follows its settings)
 COMPATIBILITY = QT_TRANSLATE_NOOP('config_models', 'Compatibility')
-# The local model's two backend segments (ctranslate2, whispercpp) use these four sections in
-# this order (#53, maintainer 2026-12-10): the same function sits at the same position in both,
-# and a setting one backend lacks is skipped. The order of first appearance in the models below
-# is the order shown (tests/test_settings_local_sections.py pins it).
+# The local model's settings use these four sections in this order (#53, maintainer 2026-12-10).
+# The order of first appearance in the models below is the order shown
+# (tests/test_settings_local_sections.py pins it).
 LOCAL_MODEL = QT_TRANSLATE_NOOP('config_models', 'Model')
 LOCAL_RUN = QT_TRANSLATE_NOOP('config_models', 'Run')
 LOCAL_DECODING = QT_TRANSLATE_NOOP('config_models', 'Decoding')
@@ -534,6 +497,15 @@ def language_error(code):
     return option_error(code)
 
 
+def place_error(value):
+    """Why `value` is no place on the screen ({x, y}, ui/label_place.py), or None."""
+    from whisperwriter.ui import label_place        # a module without widgets
+    if label_place.is_place(value):
+        return None
+    return translate('config_models',
+                     'Not a place on the screen: x and y must each be a number from 0 to 1')
+
+
 # UI metadata (key, value) -> the value check it stands for: a rule driven by the metadata,
 # never by a setting's name, so the loader and the settings window apply the same function.
 VALUE_CHECKS = {
@@ -542,6 +514,7 @@ VALUE_CHECKS = {
     ('list', 'hotkeys'): activation_keys_error,
     ('hotkey', 'windows'): win_hotkey_error,
     ('options_from', 'whisper_languages'): language_error,
+    ('place', True): place_error,
 }
 FORMAT_CHECKS = {'url': url_error}   # the `format` subset, for the settings window
 
@@ -573,7 +546,9 @@ class Section(BaseModel):
 
 def _ui_type(annotation):
     """The rc.3 schema's `type` for an annotation: bool / int / float, a list of strings 'list'
-    (rc.8), anything else 'str'."""
+    (rc.8), a place on the screen 'place' (#254), anything else 'str'."""
+    if annotation is dict:      # the one mapping setting: ui(place=True)
+        return 'place'
     if typing.get_origin(annotation) is list:
         return 'list'
     args = [a for a in typing.get_args(annotation) if a is not type(None)]
@@ -758,9 +733,6 @@ CAPABILITIES = {
         'config_models',
         'Only a version installed with the Windows installer (MSI), and the AppImage, can '
         'update themselves.'),
-    'ctranslate2': QT_TRANSLATE_NOOP(
-        'config_models',
-        'This version has no faster-whisper (CTranslate2); use whispercpp instead.'),
     'ydotool': QT_TRANSLATE_NOOP(
         'config_models',
         'The ydotool program was not found (install it first and make sure it is on PATH).'),
@@ -770,11 +742,18 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
+    'app_capture': QT_TRANSLATE_NOOP(
+        'config_models', "This computer cannot record a window's sound."),
+    'placed_windows': QT_TRANSLATE_NOOP(
+        'config_models',
+        'This desktop session gives the program no way to place its windows (Wayland without '
+        'XWayland).'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
 # (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
 # Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
-HIDDEN_WITHOUT = frozenset({'streaming_partials'})
+# #376: without a capture the 逐字稿 page has no block to record with, and no setting for it either.
+HIDDEN_WITHOUT = frozenset({'streaming_partials', 'app_capture'})
 # The same on one platform only: on Linux nothing but the AppImage updates itself, and a program
 # run from source does not show the Updates settings (#314). On Windows they stay, greyed.
 HIDDEN_WITHOUT_ON = {'linux': frozenset({'updater'})}
@@ -787,22 +766,24 @@ class Environment(typing.NamedTuple):
 
 def detect_capabilities():
     """The CAPABILITIES present in this process (cheap checks only: no import, no subprocess)."""
-    import importlib.util
     import shutil
     from whisperwriter import app_paths
+    from whisperwriter.wayland import session as wayland_session
     found = set()
+    if wayland_session.can_place_windows():     # main has chosen XWayland before this is asked
+        found.add('placed_windows')
     if app_paths.is_frozen():
         from whisperwriter import updater
         if updater.can_update():
             found.add('updater')
-    if importlib.util.find_spec('ctranslate2') is not None:
-        found.add('ctranslate2')
     for tool in ('ydotool', 'dotool'):
         if shutil.which(tool):
             found.add(tool)
-    from whisperwriter import streaming_partials
+    from whisperwriter import app_capture, streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
+    if app_capture.available():
+        found.add('app_capture')
     return frozenset(found)
 
 
@@ -929,7 +910,7 @@ def option_states(keys, environment=None):
 
 def option_shown_as(keys, option, values):
     """The option the settings window selects for a stored `option`: another one while its
-    `option_same_as` condition holds (an old int8 on CUDA is int8_float16), else itself."""
+    `option_same_as` condition holds, else itself."""
     same_as = field_meta(tuple(keys)).get('option_same_as', {}).get(option)
     if same_as is None:
         return option
@@ -1085,7 +1066,7 @@ class Common(Section):
     initial_prompt: Optional[str] = Field(
         None, title='Initial prompt',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, rows=4,
-                             token_budget='end', budget_after='model_options.common.hotwords'),
+                             token_budget='prompt', budget_after='model_options.common.hotwords'),
         description=(
             'Text that the model reads right before a recording, as if it had just been said. It '
             'steers spelling, punctuation and style.\n\n'
@@ -1098,16 +1079,13 @@ class Common(Section):
     hotwords: StringList = Field(
         [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
-                             token_budget={'ctranslate2': 'start', 'whispercpp': 'end'},
-                             openai_unsupported=True, edited_in='words'),
+                             token_budget='word_list', edited_in='words'),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
             'transcribed.\n\n'
-            'If the list is longer than the prompt can hold, which words are kept depends on '
-            'the backend:\n'
-            '• ctranslate2: the words at the start are kept, so put the important ones first.\n'
-            '• whispercpp: the words at the end are kept, so put the important ones last.\n\n'
+            'If the list is longer than the prompt can hold, the local model keeps the words at the '
+            'end, so put the important ones last. In API mode the server decides.\n\n'
             'The local model always uses them; in API mode they are sent to any server except '
             'api.openai.com, whose API has no such field and does not receive them.'))
 
@@ -1144,100 +1122,16 @@ class Api(Section):
 
 class Local(Section):
     applies_when = [LOCAL_MODE]
-    model: Literal['base', 'base.en', 'tiny', 'tiny.en', 'small', 'small.en', 'medium',
-                   'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
-                   'turbo'] = Field(
-        'base', title='Model',
-        # #54: no dropdown any more -- the model list under Model path replaces it. Still read
-        # (an older file names its size here, and the list marks that row in use) and saved.
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, in_window=False,
-                             applies_when=[CTRANSLATE2_BACKEND, MODEL_PATH_UNSET]),
-        description=(
-            'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
-            'Bigger sizes recognise more accurately and take longer; the .en sizes know only '
-            'English. The settings window no longer shows it: choose a model in the list under '
-            'Model path instead.'))
-    # declared right after `model`, so the Model section is the first of the segment (the
-    # sections are shown in the order of their first setting, #53)
-    model_path: Optional[str] = Field(
-        None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='model_dir', browse_start='models_dir', section=LOCAL_MODEL,
-            panel='ct2_model_list',     # #54: 「可用的模型」 right under the path, like whisper.cpp
-            unset_text=QT_TRANSLATE_NOOP(
-                'config_models', 'Not set: a stock Whisper model is downloaded when first used'),
-            applies_when=[CTRANSLATE2_BACKEND]),
-        description=(
-            'The folder of a faster-whisper (CTranslate2) model on this computer, the one '
-            'that holds model.bin. Choose a model in the list below, or browse for your own '
-            'folder.\n\n'
-            'Empty: faster-whisper downloads the stock Whisper size named in the settings '
-            'file (base unless changed) the first time it is used.'))
-    device: Literal['auto', 'cuda', 'cpu'] = Field(
-        'auto', title='Device',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
-                             applies_when=[CTRANSLATE2_BACKEND]),
-        description=(
-            'Where faster-whisper runs.\n'
-            '• cuda: on an NVIDIA graphics card.\n'
-            '• cpu: on the processor.\n'
-            '• auto: on the card when one is usable, otherwise on the processor.'))
-    # #51 (maintainer, 2026-12-10): the options follow Device. Every compute type CTranslate2
-    # 4.x accepts is a valid stored value (an older file keeps loading unchanged); only the
-    # ones that suit the device are offered, and an old plain int8 on CUDA runs as
-    # int8_float16 (CUDA_COMPUTE_TYPES; transcription.effective_compute_type).
-    compute_type: Literal['default', 'float16', 'int8_float16', 'int8', 'float32',
-                          'bfloat16', 'int8_bfloat16', 'int8_float32', 'int16',
-                          'auto'] = Field(
-        'default', title='Compute type',
-        json_schema_extra=ui(
-            apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
-            applies_when=[CTRANSLATE2_BACKEND],
-            option_when={
-                'float16': [CAN_BE_CUDA], 'int8_float16': [CAN_BE_CUDA], 'int8': [ON_CPU],
-                **{other: [NOT_OFFERED] for other in (
-                    'bfloat16', 'int8_bfloat16', 'int8_float32', 'int16', 'auto')}},
-            option_same_as={'int8': (CAN_BE_CUDA, CUDA_COMPUTE_TYPES['int8'])},
-            option_labels={
-                'default': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
-                                             'Default'),
-                'float16': QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'FP16'),
-                'int8_float16': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
-                                                  'INT8+FP16'),
-                'int8': QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'INT8'),
-                'float32': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
-                                             'FP32')},
-            option_help={
-                'default': QT_TRANSLATE_NOOP(
-                    'config:model_options.local.compute_type',
-                    'The number format the model was saved in (converted when the device '
-                    'cannot run it).'),
-                'float16': QT_TRANSLATE_NOOP(
-                    'config:model_options.local.compute_type',
-                    '16-bit floating point on the graphics card: the usual choice for an '
-                    'NVIDIA card.'),
-                'int8_float16': QT_TRANSLATE_NOOP(
-                    'config:model_options.local.compute_type',
-                    '8-bit integer weights, computed in 16-bit floating point on the '
-                    'graphics card: less graphics memory than FP16.'),
-                'int8': QT_TRANSLATE_NOOP(
-                    'config:model_options.local.compute_type',
-                    '8-bit integers on the processor: the fastest and smallest there.'),
-                'float32': QT_TRANSLATE_NOOP(
-                    'config:model_options.local.compute_type',
-                    '32-bit floating point: the most memory and the slowest.')}),
-        description=(
-            'The number format faster-whisper computes in. The options offered follow Device: '
-            'those for an NVIDIA card or those for the processor.'))
     condition_on_previous_text: bool = Field(
         True, title='Use previous text as context (in a take)',
-        # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
+        # max_context 224 on, the hotwords' N + 1 off (whispercpp_backend.max_context_for)
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             section=LOCAL_DECODING, applies_when=[EVERY_LOCAL_BACKEND]),
+                             section=LOCAL_DECODING),
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
             'repeating into the following windows.\n\n'
-            'With whispercpp the hotwords always come first and the previous text only fills '
+            'The hotwords always come first and the previous text only fills '
             'the room they leave, so it never pushes them out; a hotword list near the limit '
             'leaves little or no room.\n\n'
             'The same idea from one segment to the next in continuous mode is "Use previous '
@@ -1245,44 +1139,26 @@ class Local(Section):
             'independently of each other.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
-        # 0.2.1 #59: in both backends' segments, in the same section and position (#53)
-        json_schema_extra=ui(apply='live', portability=PORTABLE, section=LOCAL_DECODING,
-                             applies_when=[EVERY_LOCAL_BACKEND]),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=LOCAL_DECODING),
         description=(
             'Cut out the parts of a recording in which nobody speaks, with a voice activity '
             'detector, before transcribing. Long pauses then cannot make the model invent '
-            'text. With whispercpp it uses the VAD model listed on the Diagnostics page.'))
-    without_timestamps: bool = Field(
-        False, title='Without timestamps',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             section=LOCAL_DECODING, applies_when=[CTRANSLATE2_BACKEND]),
+            'text. It uses the VAD model listed on the Diagnostics page.'))
+    # one engine since faster-whisper went (#272), so the window has nothing to choose; the key
+    # stays for the next one (#383)
+    backend: Literal['whispercpp'] = Field(
+        'whispercpp', title='Backend',
         description=(
-            'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
-            "only without them; otherwise it may split one character's bytes between segments "
-            'and print U+FFFD (�).'))
-    backend: Literal['ctranslate2', 'whispercpp'] = Field(
-        'ctranslate2', title='Backend',
-        description=(
-            'The engine that runs the local model. ctranslate2 is faster-whisper inside this '
-            'program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp '
-            'whisper-server, which can use any graphics card its build supports, such as Vulkan '
-            'on AMD.\n\n'
-            'The settings under the buttons are those of the backend selected.'),
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, mode_switch=True,
-                             option_requires={'ctranslate2': ['ctranslate2']},
-                             # #272: only the engine that goes has a line, so the others see none
-                             option_help={'ctranslate2': QT_TRANSLATE_NOOP(
-                                 'config:model_options.local.backend',
-                                 'Will be removed in 0.5.0; whispercpp takes its place. There is '
-                                 'no need to change now. How to change earlier: '
-                                 'docs/whispercpp-backend.md.')}))
+            'The engine that runs the local model: whisper-server of whisper.cpp, on any graphics '
+            'card its build supports, or on the processor.'),
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, in_window=False))
 
 
 WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
 
 
 class WhisperCpp(Section):
-    applies_when = [LOCAL_MODE, WHISPERCPP_BACKEND]
+    applies_when = [LOCAL_MODE]
     server_path: Optional[str] = Field(
         None, title='Server path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', browse_start='install_whispercpp', unset_text=WHISPERCPP_NEEDS_FILE,
@@ -1296,15 +1172,16 @@ class WhisperCpp(Section):
             path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE,
             section=LOCAL_MODEL, panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
+    # the file every package ships and the build script fetches; only a stored null means no VAD
     vad_model_path: Optional[str] = Field(
-        None, title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+        'models/ggml-silero-v6.0.0.bin', title='VAD model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', browse_start='install_models', hidden=True,   # 0.2.1 #59: Diagnostics
             unset_text=QT_TRANSLATE_NOOP('config_models', 'Not set: no VAD'),
             applies_when=[VAD_FILTER_ON]),
         description=(
             'The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while '
-            'VAD filter is on, with the same thresholds faster-whisper uses: speech kept from '
-            '0 ms, a pause counts from 2000 ms, 400 ms of padding.'))
+            'VAD filter is on: speech is kept from 0 ms, a pause counts from 2000 ms, with 400 ms '
+            'of padding.'))
     # rc.6 item 6: was the bool `use_gpu` (migrate_stored carries an old file over). An
     # enumeration so that a further device (an NPU) can be added without another switch.
     device: Literal['gpu', 'cpu'] = Field(
@@ -1367,7 +1244,7 @@ class WhisperCpp(Section):
     suppress_nst: bool = Field(
         True, title='Suppress NST',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             section=LOCAL_DECODING),
+                             section=LOCAL_DECODING, display_after='local.vad_filter'),
         description=(
             'Stop the model from writing non-speech tokens (NST) such as sound descriptions '
             '(whisper-cli -sns). Measured on the q8_0 model with VAD: 0.32 percentage points '
@@ -1408,8 +1285,9 @@ class ModelOptions(Section):
     # key listener, which imports utils, which is still importing this module.
     common: Common = Field(default_factory=Common)
     api: Api = Field(default_factory=Api)
-    local: Local = Field(default_factory=Local)
+    # before `local`: the sections are shown in the order of their first setting (#53)
     whispercpp: WhisperCpp = Field(default_factory=WhisperCpp)
+    local: Local = Field(default_factory=Local)
 
 
 class RecordingOptions(Section):
@@ -1696,25 +1574,41 @@ class Misc(Section):
             '• Error: when it failed.\n\n'
             'Mouse and keyboard pass through it, so it never takes the focus. The tray icon '
             'shows the same states either way.'))
-    # rc.8 item 4. Four short labels: they fit one button row in both languages at the window's
-    # minimum width (tests/test_status_position.py measures it), so the window shows a button group.
-    status_position: Literal['top', 'bottom', 'left', 'right'] = Field(
+    # rc.8 item 4; #254 added `custom`. Five options are a dropdown (ui-design.md).
+    status_position: Literal['top', 'bottom', 'left', 'right', 'custom'] = Field(
         'top', title='Status window position',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
-            action='preview_status_position',
+            action='preview_status_position', option_requires={'custom': ['placed_windows']},
             option_labels={
                 'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
                 'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),
                 'left': QT_TRANSLATE_NOOP('config:misc.status_position', 'Left'),
-                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right')}),
+                'right': QT_TRANSLATE_NOOP('config:misc.status_position', 'Right'),
+                'custom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Custom')}),
         description=(
-            'Which edge of the screen the status window sits at.\n'
-            '• Top and Bottom: horizontally centred.\n'
-            '• Left and Right: vertically centred.\n\n'
+            'Where on the screen the status window sits.\n'
+            '• Top and Bottom: at that edge, horizontally centred.\n'
+            '• Left and Right: at that edge, vertically centred.\n'
+            '• Custom: anywhere on the screen.\n\n'
             'It stays on the screen the pointer is on and never covers the taskbar. The next '
             'label shown uses the new place.'))
+    # #254: where `custom` is. One key with one value, so that import shows one row and Apply
+    # writes one thing; no field of its own (`beside`). A new key with a default needs no schema
+    # step (like status_position).
+    status_place: dict = Field(
+        {'x': 0.5, 'y': 0.0}, title='Custom place of the status window',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            place=True, beside='misc.status_position', requires=['placed_windows'],
+            applies_when=[STATUS_WINDOW_ON, when(
+                'misc.status_position', ['custom'],
+                QT_TRANSLATE_NOOP('config_models',
+                                  'Only has an effect while Status window position is Custom.'))]),
+        description=(
+            'Where the status window sits while Status window position is Custom: how far across '
+            'and how far down the screen, each as a share of the room the window leaves free.'))
     # #66 option B, milestone M0 (2026-12-11): an experiment, off by default and hidden unless
     # sherpa-onnx and a streaming model are present. A new key with a default needs no schema
     # step (like status_position).
@@ -1729,9 +1623,8 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
-    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
-    # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
-    # (whisper_stream.py). With it on it replaces the small model above for the take. MACHINE: it
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper, on whisper-server with the
+    # model's adapter (#208, whispercpp_preview.py). With it on it replaces the small model above for the take. MACHINE: it
     # depends on this computer's graphics card. Live, because only whisper-server has to be started
     # again for it: main._preview_changes_engine.
     # On by default since schema version 6 (#235, config_upgrade.upgrade_5_to_6), and always shown
@@ -1873,7 +1766,7 @@ class Misc(Section):
             'Loud is measured against how you usually speak into this microphone.'))
     # #89: a new key with a default needs no schema step (like status_position).
     transcript_font: Literal['label', 'interface'] = Field(
-        'label', title='Transcript box font',
+        'label', title='Preview box font',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON], font_sample=True,
@@ -1890,7 +1783,7 @@ class Misc(Section):
     # once. The default is the UI's TYPING_CHAR_MS (20), not imported here: the model layer does not
     # import the UI. A new key with a default needs no schema step (like transcript_font).
     transcript_typing_ms: int = Field(
-        20, ge=0, le=1000, title='Transcript typing speed',
+        20, ge=0, le=1000, title='Preview box typing speed',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',
@@ -1902,6 +1795,21 @@ class Misc(Section):
             '• Recommended: 20.\n\n'
             'A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind '
             'your speech. The next text shown uses the new speed.'))
+    # #254 step 1: how wide that box may get. Declared behind transcript_font, with the same
+    # display_after target, so that it is shown between the opacity and the font. A new key with a
+    # default needs no schema step (like transcript_font).
+    transcript_box_width: int = Field(
+        100, ge=20, le=100, title='Preview box width',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            slider=True, step=1, suffix='%', action='preview_box_width'),
+        description=(
+            'How wide the box that shows what you have said so far may get, as a share of the '
+            'width of the screen.\n\n'
+            'A short text makes it only as wide as the text. Beside the bar it is never narrower '
+            'than the recording label. It shows at most five lines, so a narrower box shows less '
+            'of the text. The next text shown uses the new width.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
@@ -1986,6 +1894,20 @@ class Misc(Section):
             'This helps most when the processor does the transcribing. It does not change the '
             'graphics card: there the file waits between its sentences while you dictate, with '
             'this setting on or off. The next file uses the new choice.'))
+    # #376. A file without it gets the default (no schema step: the default is valid).
+    capture_max_hours: int = Field(
+        4, ge=0, le=24, title="Longest recording of a window's sound",
+        json_schema_extra=ui(apply='live', portability=PORTABLE, requires=['app_capture'], step=1, suffix=' h',
+                             unlimited=0,
+                             unlimited_text=QT_TRANSLATE_NOOP(
+                                 'config:misc.capture_max_hours', 'No limit')),
+        description=(
+            "How long a recording of a window's sound (the Transcripts page) may run. It then stops by "
+            'itself, so that a forgotten one does not fill the disk. What was recorded is kept, and its '
+            'transcript is made.\n\n'
+            'One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.\n\n'
+            'Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly '
+            'full. The next recording uses the new choice.'))
 
 
 class CorrectionPopup(Section):

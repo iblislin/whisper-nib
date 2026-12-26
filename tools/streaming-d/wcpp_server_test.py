@@ -73,7 +73,8 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'start_prompt', 'detection', 'windows', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'start_prompt', 'detection', 'windows', 'threads', 'api', 'bad_adapter', 'kv_growth',
+         'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -98,6 +99,27 @@ int posix_memalign(void ** p, size_t align, size_t size) {
         if (at > 0 && i >= at && (k == 0 || i < at + k)) return ENOMEM;
     }
     return real(p, align, size);
+}
+'''
+# While the file NO_THREADS is there, every second std::thread that is made fails as when the system gives no more (EAGAIN).
+# Only those: ggml makes its own, and OpenMP too, and both end the process when they get none.
+THREADS_SHIM = r'''
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static atomic_int n;
+int pthread_create(pthread_t * t, const pthread_attr_t * attr, void * (*run)(void *), void * arg) {
+    static int (*real)(pthread_t *, const pthread_attr_t *, void * (*)(void *), void *);
+    if (!real) real = (int (*)(pthread_t *, const pthread_attr_t *, void * (*)(void *), void *)) dlsym(RTLD_NEXT, "pthread_create");
+    Dl_info from;
+    if (access(getenv("NO_THREADS"), F_OK) == 0 && dladdr(__builtin_return_address(0), &from) && strstr(from.dli_fname, "libstdc++")
+        && atomic_fetch_add(&n, 1) % 2 == 1) return EAGAIN;
+    return real(t, attr, run, arg);
 }
 '''
 
@@ -500,14 +522,84 @@ class Suite:
         with self.server('language', self.a.adapter, ['--stream-language', 'xx']) as s:
             c.same(s.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
 
+    def library(self, name, source):
+        """The path of the LD_PRELOAD library made from `source`."""
+        src, lib = (os.path.join(self.tmp, name + end) for end in ('.c', '.so'))
+        if not os.path.exists(lib):
+            with open(src, 'w') as f:
+                f.write(source)
+            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        return lib
+
+    def case_threads(self):
+        """#402. Each request on another thread of httplib made one more team of OpenMP threads, until the system gave no
+        more (patch 0032; a build without OpenMP has no teams, so this can only fail with a build as the releases are).
+        And a std::thread that could not be made ended the server (patch 0031)."""
+        c = self.check
+        with self.server('threads', self.a.adapter) as s:
+            def threads():
+                """The fewest in a moment: one that has just ended is still listed."""
+                counts = []
+                for _ in range(20):
+                    counts.append(len(os.listdir(f'/proc/{s.proc.pid}/task')))
+                    time.sleep(0.01)
+                return min(counts)
+            c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
+            seen = []
+            for _ in range(8):
+                status, r = self.feed(s, self.clip[:6 * SAMPLE_RATE])       # long enough for a step
+                c.same((status, bool(r['steps']), s.infer(self.clip, NO_VAD)[0]), (200, True, 200), 'a feed and /inference')
+                seen.append(threads())
+            c(max(seen) == seen[0], 'the number of threads does not grow with the requests', seen)
+            self.queue(s)
+        if not self.a.alloc_failures:
+            return
+        no_threads = os.path.join(self.tmp, 'no-threads')
+        s = self.server('no-threads', env={'LD_PRELOAD': self.library('threads', THREADS_SHIM), 'NO_THREADS': no_threads})
+        ask = [NO_VAD, dict(NO_VAD, temperature='0.40', beam_size='1', temperature_inc='0.00').items()]    # beam, best of 5
+        want = [tokens_of(s.infer(self.clip, list(fields))[1]) for fields in ask]
+        c('whisper_run_parallel' not in s.log(), 'every thread was there (control)')
+        open(no_threads, 'w').close()
+        for fields, tokens in zip(ask, want):
+            before = len(s.log())
+            try:
+                got = tokens_of(s.infer(self.clip, list(fields))[1])
+            except OSError as e:
+                got = type(e).__name__
+            c.same(got, tokens, 'the text with fewer threads than asked for')
+            c(re.search(r'whisper_run_parallel: \d of 4 threads', s.log()[before:]), 'threads were missing (control)')
+        os.remove(no_threads)
+        c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def queue(self, s):
+        """Requests are answered in the order they came, and one whose client has left is given up, also when it
+        was still waiting."""
+        c, gone, answered = self.check, 'client disconnected, aborted processing', []
+        body, ctype = multipart(NO_VAD, wav_bytes(np.tile(self.long, 5)))
+        before, left = s.log().count(gone), [s.connect(), s.connect()]
+        for client in left:                             # one that runs, and one that waits behind it
+            client.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+            time.sleep(self.a.settle)
+
+        def ask(name):
+            answered.append((name, s.infer(self.clip, NO_VAD)[0]))
+        threads = [threading.Thread(target=ask, args=(name,)) for name in 'abc']
+        for t in threads:
+            t.start()
+            time.sleep(self.a.settle)
+        c.same(answered, [], 'all of them wait (else the case proves nothing)')
+        c.same(s.request('GET', '/health')[0], 200, '/health is answered while they wait')
+        for client in left:
+            client.close()
+        for t in threads:
+            t.join()
+        c.same(answered, [('a', 200), ('b', 200), ('c', 200)], 'first come, first served')
+        c.same(s.log().count(gone) - before, 2, 'the requests of the clients that left are given up')
+
     def failing(self, name, adapter, at, times=0, at_least=None):
         """A server whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),
         and a function that says how many it has made. `at_least` None: --alloc-min."""
-        src, lib, count = (os.path.join(self.tmp, f) for f in ('fail.c', 'fail.so', name + '.count'))
-        if not os.path.exists(lib):
-            with open(src, 'w') as f:
-                f.write(SHIM)
-            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        lib, count = self.library('fail', SHIM), os.path.join(self.tmp, name + '.count')
         open(count, 'w').close()
 
         def made():
@@ -602,7 +694,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'windows', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'windows', 'threads', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

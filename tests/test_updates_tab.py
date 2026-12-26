@@ -255,6 +255,14 @@ class TheCheck(Case):
         self.assertIn('檢查更新失敗', self.said()[1])
         self.assertIn('&lt;img src=x&gt;', self.said()[1])
 
+    def test_why_nothing_was_checked_is_said_as_it_is(self):
+        """#401: the AppImage's old file under its second name; no word of a check that failed."""
+        self.ctl.last_check = ('told', 'rename <X.previous>')
+        self.ctl.stateChanged.emit()
+        self.assertEqual(self.said()[0], 'warning')
+        self.assertIn('rename &lt;X.previous&gt;', self.said()[1])
+        self.assertNotIn('檢查更新失敗', self.said()[1])
+
     def test_a_new_version_with_a_link_to_its_notes(self):
         self.available()
         self.assertEqual(self.ctl.state, 'available')
@@ -887,6 +895,14 @@ class WhatCountsAsBusy(Case):
         self.assertEqual(self.found(), [])
         self.assertIn('逐字稿', update_ui.blocker_text('unsaved'))
 
+    def test_the_sound_of_a_window_that_is_recorded(self):          # #376
+        running = [True]
+        self.app.program_recording = SimpleNamespace(recording=lambda: running[0])
+        self.assertEqual(self.found(), ['recording'])
+        running[0] = False
+        self.assertEqual(self.found(), [])
+        self.assertIn('錄製', update_ui.blocker_text('recording'))
+
     def test_a_recording_and_its_text_until_it_is_typed(self):
         running = [True]
         self.app.result_thread = SimpleNamespace(isRunning=lambda: running[0])
@@ -1049,7 +1065,6 @@ class WhatCountsAsBusy(Case):
                 ('transcripts', {'transcripts_queue': SimpleNamespace(active=lambda: True)}),
                 ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
-                ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),
                 ('engine', {'_engine_loading': True}),
                 ('dictation', {'_activating': True})):      # #355: the key is down, no recorder yet
@@ -1058,7 +1073,7 @@ class WhatCountsAsBusy(Case):
 
     def test_every_name_has_a_text(self):
         names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'unsaved', 'export',
-                 'model', 'engine', 'installer'}
+                 'model', 'engine', 'installer', 'recording'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
@@ -1266,7 +1281,9 @@ class InTheApplication(unittest.TestCase):
         host = self.host()
         host.error_toaster = mock.Mock()
         host.show_error({'code': 'screen-locked', 'category': 'paste', 'stage': 'paste'})
-        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True):
+        # (a recording of an earlier module may count as being written)
+        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True), \
+                mock.patch.object(update_blockers.transcription, 'writing_recordings', return_value=False):
             self.assertEqual(update_blockers.find(host), ['clipboard'])
 
     def test_a_click_on_a_notification(self):

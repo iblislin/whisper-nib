@@ -42,6 +42,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 from whisperwriter import app_paths
+from whisperwriter import bounded_http
 from whisperwriter import credentials
 from whisperwriter import local_http
 from whisperwriter import server_version
@@ -55,6 +56,7 @@ TOKEN_PATH = '/app/token'
 REVOKE_PATH = '/app/revoke'
 METADATA_FILE = 'api-accounts.json'
 HTTP_TIMEOUT_S = 15.0
+MAX_TOKEN_BYTES = 65536
 MAX_DEVICE_NAME = 100            # the service's MAX_NAME
 LOOPBACK_HOSTS = ('127.0.0.1', '::1', 'localhost')
 
@@ -219,11 +221,13 @@ def _revoke(accounts_url, key, http):
     """POST /app/revoke with `key` as the Bearer; True when the key is dead afterwards (revoked,
     or the server already refused it), False when that is not known (unreachable, a server error)."""
     try:
-        response = http.post(accounts_url + REVOKE_PATH, headers={'Authorization': f'Bearer {key}'})
+        reply = bounded_http.request(        # only the status counts
+            http, 'POST', accounts_url + REVOKE_PATH, limit=0, whole_s=HTTP_TIMEOUT_S,
+            headers={'Authorization': f'Bearer {key}'})
     except (httpx.HTTPError, OSError, ValueError) as error:
         _log.info('revoke request failed (%s)', type(error).__name__)
         return False
-    return response.status_code in (200, 204, 401)
+    return reply.status in (200, 204, 401)
 
 
 def _expiry_text(value):
@@ -240,14 +244,11 @@ def _expiry_text(value):
     return None
 
 
-def _read_token(response):
+def _read_token(reply):
     """(key, key_id, prefix, expires) of a /app/token reply, or SignInFailed."""
-    if response.status_code != 200:
+    if reply.status != 200:
         raise SignInFailed('rejected')
-    try:
-        body = response.json()
-    except ValueError:
-        raise SignInFailed('bad_reply') from None
+    body = reply.json()
     if not isinstance(body, dict):
         raise SignInFailed('bad_reply')
     key, key_id = body.get('key'), body.get('key_id')
@@ -270,13 +271,15 @@ def finish(attempt, http=None):
     http = http or make_client(attempt.accounts_url)
     try:
         try:
-            response = http.post(attempt.accounts_url + TOKEN_PATH, data={
-                'grant_type': 'authorization_code', 'code': result.code,
-                'code_verifier': attempt.verifier, 'redirect_uri': attempt.listener.redirect_uri})
+            reply = bounded_http.request(
+                http, 'POST', attempt.accounts_url + TOKEN_PATH, limit=MAX_TOKEN_BYTES,
+                whole_s=2 * HTTP_TIMEOUT_S, data={
+                    'grant_type': 'authorization_code', 'code': result.code,
+                    'code_verifier': attempt.verifier, 'redirect_uri': attempt.listener.redirect_uri})
         except (httpx.HTTPError, OSError, ValueError) as error:
             _log.info('token request failed (%s)', type(error).__name__)
             raise SignInFailed('offline') from None
-        key, key_id, prefix, expires = _read_token(response)
+        key, key_id, prefix, expires = _read_token(reply)
         previous_key = credentials.get(attempt.base_url)
         previous = account(attempt.base_url)
         try:

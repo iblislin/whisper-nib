@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-One queue of model downloads (#246), shared by the whisper.cpp list, the CT2 list and the preview
+One queue of model downloads (#246), shared by the model list and the preview
 files: they come over one line, so one runs at a time and the others wait their turn, in the order
 they were asked for. Nothing is kept over a restart.
 

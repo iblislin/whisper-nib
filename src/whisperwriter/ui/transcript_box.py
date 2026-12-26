@@ -45,6 +45,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 
 from whisperwriter.ui import motion
+from whisperwriter.ui.label_place import box_left, widest_box
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
@@ -183,6 +184,8 @@ class TranscriptBox(QWidget):
         self._single_line = False   # the shown text is one line: centred in the box (#93 follow-up)
         self._scale = 1.0           # the label's size on its screen (#253), from the last place()
         self._joined = True         # it touches the label and the two read as one shape (#93)
+        self._width_percent = 100   # misc.transcript_box_width (#254), from the last place()
+        self._least = 0             # ... and the width the limit does not go under
         self._ends = []             # grapheme_ends(self._text): where each character ends
         self._placement = None      # (font, label rect, above, screen) of the last place() with text
         self._step_ms = 0           # the interval between two characters now (see _take_new_text)
@@ -354,7 +357,7 @@ class TranscriptBox(QWidget):
         return round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
 
     def _max_width(self, screen):
-        return max(1, screen.width() - 2 * self.screen_margin())
+        return widest_box(screen.width(), self._width_percent, self.screen_margin(), self._least)
 
     def wrap_width(self):
         """How wide a line of text may be: the whole width of the screen less the margins and the
@@ -370,7 +373,8 @@ class TranscriptBox(QWidget):
     # -- placing ---------------------------------------------------------------------------------
 
     def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS,
-              recognising=False, provisional='', grey=None, scale=1.0, joined=True):
+              recognising=False, provisional='', grey=None, scale=1.0, joined=True,
+              width_percent=100, least=0):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
@@ -388,9 +392,13 @@ class TranscriptBox(QWidget):
         stretches of text + provisional as [(start, end)] instead (a held segment's preview between
         settled text). `scale` (#253) is the label's size on its screen, for the lengths that do not
         come from `font`. With `joined` False (#255, a round label) `label_rect` is only the room
-        to keep clear of: the box is as narrow as its text and keeps its four rounded corners."""
+        to keep clear of: the box is as narrow as its text and keeps its four rounded corners.
+        `width_percent` (#254) is how much of the screen's width a line may take, and `least` the
+        width that limit does not go under (REC's), as far as the whole screen allows."""
         self._scale = scale
         self._joined = joined
+        self._width_percent = width_percent
+        self._least = least
         if recognising and not self._recognising:
             self._spin_started = self._clock()      # a turn starts when the spinner comes on
         self._recognising = recognising             # kept while the box is closed (no text yet)
@@ -547,12 +555,7 @@ class TranscriptBox(QWidget):
         if self._joined:
             width = max(width, label_rect.width())
         height = max(1, len(self._lines)) * metrics.height() + 2 * pad_v
-        margin = self.screen_margin()
-        # Centred on REC (#93): the floor division puts a box of REC's width exactly on REC's left
-        # edge for odd and even widths alike. The screen's edge then moves it.
-        centred = label_rect.left() + (label_rect.width() - width) // 2
-        left = min(max(centred, screen.left() + margin),
-                   screen.left() + screen.width() - margin - width)
+        left = box_left(screen, self.screen_margin(), label_rect, width)
         top = label_rect.top() - height if above else label_rect.bottom() + 1
         top = min(max(top, screen.top()), screen.top() + screen.height() - height)
         self.setGeometry(left, top, width, height)

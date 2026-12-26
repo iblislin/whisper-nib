@@ -14,8 +14,14 @@ whole box again for each new size: 60 to 90 ms for the 1000 x 2200 px of the mod
 each frame of a group that slides in the model list. All that shows of it is the line under the
 box (`flush` cuts the sides off), and that line does not depend on the height.
 
-A workaround for fomantic-qt up to 0.20.1: remove it with the pin of a release whose outer shadow
-does not cost the area of the box.
+fomantic-qt 0.21.0 blurs a small box only and repeats its edges, but it still builds an image of the
+whole box for each new size, and while the window is resized by hand each new WIDTH is a new size:
+one for each segment and step (40 in 20 steps with the two nested segments of the model page).
+Paint of a new width, 1000 px wide and 2200 px high: 4.2 to 4.6 ms with this workaround, 5.8 to
+6.3 ms without (no difference at 600 px high), on a fast computer. So it stays. A slide in the model
+list does not need it any more: it paints the page 3 times, in about 1 ms more with it.
+
+Remove it with the pin of a release whose outer shadow does not cost such an image.
 """
 from dataclasses import replace
 

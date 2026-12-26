@@ -214,9 +214,79 @@ def upgrade_7_to_8(config, ask):
                 del own['initial_prompt']
 
 
+# The settings of model_options.local that only faster-whisper read, up to version 8 (#272).
+FASTER_WHISPER_KEYS = ('model', 'model_path', 'device', 'compute_type', 'without_timestamps')
+
+
+def _section_of(node, name):
+    options = node.get('model_options') if isinstance(node, dict) else None
+    section = options.get(name) if isinstance(options, dict) else None
+    return section if isinstance(section, dict) else {}
+
+
+def selects_faster_whisper(config):
+    """Whether a file of version 8 or older runs its local model with faster-whisper: it says so, or
+    it names no engine and has a setting of that one, which was the default."""
+    local = _section_of(config, 'local')
+    if local.get('backend') is not None:
+        return local['backend'] == 'ctranslate2'
+    return any(key in local for key in FASTER_WHISPER_KEYS)
+
+
+def loses_its_engine(config):
+    """Whether step 8 to 9 takes the engine away that this file, as it was read, transcribes with."""
+    options = config.get('model_options')
+    return (stored_version(config) < 9 and selects_faster_whisper(config)
+            and not (isinstance(options, dict) and options.get('use_api')))
+
+
+def upgrade_8_to_9(config, ask):
+    """0.5.0 #272: the faster-whisper (CTranslate2) engine is gone, whisper.cpp is the only one.
+
+    Its settings are dropped, with every engine's name but the one that is left. What the user chose
+    for faster-whisper is taken over only where it means the same:
+    - Device cpu: the program saves every setting, so the `gpu` stored for the engine that was not
+      in use is nobody's choice;
+    - a null VAD model, saved for the same reason, goes: the new default is the file that the
+      packages ship, and without it the VAD filter would be off.
+    The model is not taken over. A CTranslate2 folder cannot run, and with no model path the
+    program takes the newest whisper.cpp file on this computer or offers the download.
+
+    With whisper.cpp selected already, only the left-over settings go."""
+    was_faster_whisper = selects_faster_whisper(config)
+    local = _section_of(config, 'local')
+    on_cpu = was_faster_whisper and local.get('device') == 'cpu'
+    overrides = config.get('model_overrides')
+    for node in [config, *(overrides.values() if isinstance(overrides, dict) else ())]:
+        section = _section_of(node, 'local')
+        for key in FASTER_WHISPER_KEYS:
+            section.pop(key, None)
+        if section.get('backend') == 'ctranslate2':
+            del section['backend']
+    if on_cpu:
+        options = config['model_options']
+        if not isinstance(options.get('whispercpp'), dict):
+            options['whispercpp'] = {}
+        options['whispercpp']['device'] = 'cpu'
+    whispercpp = _section_of(config, 'whispercpp')
+    if was_faster_whisper and 'vad_model_path' in whispercpp and not whispercpp['vad_model_path']:
+        del whispercpp['vad_model_path']
+
+
+def without_engine(overlay):
+    """A profile as it was read, for `upgrade`: when it names no engine, the settings that only
+    faster-whisper read go before the steps. In a file they mean that this engine ran, the default
+    then; a profile is laid over settings that say which one did, so step 8 to 9 must not take its
+    `device: cpu` over to whisper.cpp."""
+    if stored_version(overlay) < 9 and _section_of(overlay, 'local').get('backend') is None:
+        for key in FASTER_WHISPER_KEYS:
+            _section_of(overlay, 'local').pop(key, None)
+    return overlay
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
-         upgrade_6_to_7, upgrade_7_to_8)
+         upgrade_6_to_7, upgrade_7_to_8, upgrade_8_to_9)
 
 
 # -- running the chain -----------------------------------------------------------------------

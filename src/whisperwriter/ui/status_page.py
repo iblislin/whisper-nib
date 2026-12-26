@@ -398,6 +398,15 @@ class StatusPage(QWidget):
         self.no_model_message.add_action(self.no_model_button)
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
+        # #272: the engine is another one now; only where no balloon could say it
+        self.engine_message = Message(None, '', variant='info')
+        self.engine_message.setObjectName('status_engine_notice')
+        self.engine_read_button = Button(translate('status_page', 'OK'))
+        self.engine_read_button.setObjectName('status_engine_notice_read')
+        self.engine_read_button.clicked.connect(self._engine_notice_read)
+        self.engine_message.add_action(self.engine_read_button)
+        self.engine_message.hide()
+        layout.addWidget(self.engine_message)
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
@@ -476,6 +485,16 @@ class StatusPage(QWidget):
             translate('status_page', '%n recommended setting(s) for {model}', '', count)
             .format(model=model))
         self.review_message.show()
+
+    def set_engine_notice(self, text):
+        """engine_notice.text(), until 「確定」 is pressed."""
+        self.engine_message.setText(text)
+        self.engine_message.show()
+
+    def _engine_notice_read(self):
+        from whisperwriter import engine_notice
+        engine_notice.dismiss()
+        self.engine_message.hide()
 
     # -- wiring ------------------------------------------------------------------------------
     def set_facts_provider(self, provider):

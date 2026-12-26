@@ -14,13 +14,13 @@ This module is the one place that decides what a failure is called and remembers
 - `classify(exc, stage)` -> (category, code). The category is what the floating label, the toast
   title and the diagnostics table say (GPU, model load, transcription, paste, network); the code
   picks the plain-language sentences. The stage says what was being done ('recording',
-  'transcribe', 'model_load', 'paste'). A CUDA runtime failure is recognised by its message
-  (`is_cuda_error`), which is also what makes transcription.py retry the take on the CPU.
+  'transcribe', 'model_load', 'paste'). A CUDA runtime failure is recognised by its message.
 - `ErrorLog` keeps the last 50 failures in one small JSON file in the per-user data dir
   (`app_paths.error_log_path`), so they are still there after a restart: time, category, code,
   the exception's type and message, its traceback, and `fallback` ('cpu' when the take was
-  retried there and succeeded). Only the language-neutral facts are stored; the sentences are
-  made when they are shown, in the interface language (`code_title`, `entry_hint` ...).
+  retried there and succeeded, which the faster-whisper engine did up to 0.4). Only the
+  language-neutral facts are stored; the sentences are made when they are shown, in the interface
+  language (`code_title`, `entry_hint` ...).
 - `report()` records one failure and tells the listeners (main.py's: the toast and the label's
   reason). It never raises: a log that cannot be written must not turn one failure into two.
 - `ToastMerger` is the 60 s rule: the same category within a minute is one toast with a count.
@@ -84,16 +84,18 @@ CUDA_OOM = 'cuda-oom'
 CUDA_DEVICE = 'cuda-device'
 CUDA_OTHER = 'cuda-other'
 NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (result_thread.NoAudioError, #76)
-CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
+CPU_FAILED = 'cpu-failed'       # up to 0.4: the CPU retry of a take failed too; the list may still have one
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 SCREEN_LOCKED = 'screen-locked'     # no key is sent to a lock screen (#142)
 OWN_WINDOW = 'own-window'       # nor, in a Wayland session, into a window of this program (#141)
 NO_PASTE_KEY = 'no-paste-key'   # Linux: no way to press the paste key worked (#49, #300)
+PASTE_KEY_LATE = 'paste-key-late'   # X11: no answer for 10 s; the key, and the text, may come yet (#405)
 NOT_TYPED = 'not-typed'         # ydotool did not type the text, or not all of it (#300)
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
+WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a text that came late is for (#399)
 INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
 CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'  # pasted, but the old clipboard is gone (#257)
@@ -113,9 +115,10 @@ TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tr
 # #357: the server answers its health checks, but no text came
 SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
 SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
-CODES = (SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upload or after it (#383)
+CODES = (RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY,
+         NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
 # tables below, its words are those of ui.failure_words for the text that the entry keeps.
@@ -177,11 +180,13 @@ _TITLES = {
     SCREEN_LOCKED: QT_TRANSLATE_NOOP('error_log', 'The screen was locked'),
     OWN_WINDOW: QT_TRANSLATE_NOOP('error_log', 'WhisperNib was in front'),
     NO_PASTE_KEY: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
+    PASTE_KEY_LATE: QT_TRANSLATE_NOOP('error_log', 'The text is not pasted yet'),
     NOT_TYPED: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP('error_log', 'Pasting is not set up'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'The clipboard was not restored'),
@@ -201,6 +206,7 @@ _TITLES = {
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'The server is too slow'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'The connection to the server was cut'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'The recording is too long for the server'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -226,6 +232,8 @@ _SUMMARIES = {
     NO_PASTE_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The desktop did not let WhisperNib press the paste key, so the text was not '
         'pasted'),
+    PASTE_KEY_LATE: QT_TRANSLATE_NOOP(
+        'error_log', 'The desktop does not answer, so the text is not pasted yet. It may still be pasted'),
     NOT_TYPED: QT_TRANSLATE_NOOP('error_log', 'The text could not be typed or pasted'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'GNOME lets WhisperNib press the paste key only after you allow it once, so '
@@ -237,6 +245,8 @@ _SUMMARIES = {
         'was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
+    WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
+        'error_log', 'WhisperNib does not know which window this recording was for, so the text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP(
         'error_log', 'You clicked or pressed a key while the old text was being deleted, so the corrected '
         'text was not pasted'),
@@ -278,6 +288,8 @@ _SUMMARIES = {
         'error_log', 'The server is running, but it sent no text for several minutes'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
         'error_log', 'The server was still working, but the connection was ended before the text came'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
+        'error_log', 'The server says that it takes no recording of this length'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -309,6 +321,9 @@ _ADVICE = {
     NO_PASTE_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    PASTE_KEY_LATE: QT_TRANSLATE_NOOP(
+        'error_log', 'The text is on the clipboard and in the correction window. Wait a moment before you '
+        'paste it yourself'),
     NOT_TYPED: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
@@ -323,6 +338,9 @@ _ADVICE = {
         'error_log', 'The text is in the correction window: paste it from there. The clipboard keeps what '
         'was copied'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
+        'error_log', 'The text is on the clipboard and in the correction window: paste it where '
+        'you want it'),
+    WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
     INTERRUPTED: QT_TRANSLATE_NOOP(
@@ -379,6 +397,9 @@ _ADVICE = {
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
         'error_log', 'Try a shorter recording. If it happens again, tell the person who runs the '
         'server: a proxy in front of it probably has a time limit that is too short'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
+        'error_log', 'Make shorter recordings, or use the continuous mode. If the program keeps your '
+        'recordings, this one is on the Corrections page, where you can send it all the same'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -397,6 +418,7 @@ _HINTS = {
     SCREEN_LOCKED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     OWN_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     NO_PASTE_KEY: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    PASTE_KEY_LATE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard and may still be pasted'),
     NOT_TYPED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard; press "Set up" in Settings > Recording '
@@ -404,6 +426,7 @@ _HINTS = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text is in the correction window'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'Check the text; it is on the clipboard'),
     CLIPBOARD_NOT_KEPT: QT_TRANSLATE_NOOP('error_log', 'Copy it again when you need it'),
@@ -425,6 +448,7 @@ _HINTS = {
         'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
+    RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'Make shorter recordings'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -540,17 +564,15 @@ def classify(exc, stage=None):
     the caller was doing; a CUDA runtime failure and a connection failure are recognised by the
     exception itself and win over it."""
     chain = _chain(exc)
-    if any(getattr(error, 'cpu_retry_failed', False) for error in chain):
-        return TRANSCRIBE, CPU_FAILED       # the CUDA error in its chain is not the whole story
     if any(getattr(error, 'no_audio', False) for error in chain):
         return MICROPHONE, NO_AUDIO         # #76: the stream opened and never delivered; its
         # message holds a device name, which no pattern below may read as a CUDA or network error
     if any(getattr(error, 'target_gone', False) for error in chain):
         return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
     for error in chain:
-        if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY, NOT_TYPED,
-                                                     PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN,
-                                                     ANOTHER_WINDOW, INTERRUPTED, PROGRAM_BUSY):
+        if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY, PASTE_KEY_LATE,
+                                                     NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN,
+                                                     ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
         return PASTE, CLIPBOARD_NOT_KEPT    # #257
@@ -566,6 +588,8 @@ def classify(exc, stage=None):
         return TRANSCRIBE, SERVER_TOO_SLOW      # #357: not "unreachable": it answers its checks
     if any(getattr(error, 'server_cut_off', False) for error in chain):
         return TRANSCRIBE, SERVER_CUT_OFF
+    if any(getattr(error, 'recording_too_long', False) for error in chain):
+        return TRANSCRIBE, RECORDING_TOO_LONG   # #383
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):
@@ -602,12 +626,6 @@ def classify(exc, stage=None):
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'
-
-
-def is_cuda_error(exc):
-    """Whether `exc` is a CUDA runtime failure (out of memory, invalid device, driver mismatch,
-    ...): the case where the same take may well work on the CPU."""
-    return classify(exc)[0] == GPU
 
 
 # -- the persisted list -------------------------------------------------------------------------

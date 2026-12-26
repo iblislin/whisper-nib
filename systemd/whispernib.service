@@ -19,8 +19,7 @@ Type=simple
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 Environment=PYTHONUNBUFFERED=1
-# The launcher sets LD_LIBRARY_PATH for the pip CUDA libraries and cds to the repo,
-# which ConfigManager needs in order to find src/config.yaml.
+# The launcher cds to the repo, which ConfigManager needs in order to find src/config.yaml.
 ExecStart=%h/bin/whispernib
 # The journal tag, fixed rather than derived from the ExecStart name; bin/whisper-review-web
 # and tools/dictation_stats.py also read older lines tagged whisperwriter[pid].

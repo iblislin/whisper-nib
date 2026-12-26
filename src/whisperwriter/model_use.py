@@ -19,7 +19,10 @@ is unused. A file is unused when for UNUSED_DAYS days
 - every start was with a file of a newer round (`_newer_since`): somebody who runs another model, or
   an API, has not settled on the newer round.
 A file that is newer than that itself, a link, and what `model_delete.why_not` holds are never named.
-Neither is a model without a round: one the user put there, or an original OpenAI one.
+Neither is a model without a round: one the user put there.
+
+What the program downloaded for faster-whisper, the engine that went in 0.5.0 (#272), is one entry
+of its own (OLD_ENGINE), whatever the days: nothing can use it any more.
 
 The clock is a parameter. A day that is written is never before the latest day on record, so a clock
 that is wrong for a while (an empty battery: 1970) does not make a start look old later on; what
@@ -35,7 +38,6 @@ import os
 import threading
 
 from whisperwriter import app_paths
-from whisperwriter import ct2_models
 from whisperwriter import model_delete
 from whisperwriter import models
 
@@ -43,10 +45,12 @@ UNUSED_DAYS = 30
 FIRST_DAY = datetime.date(2026, 12, 25)     # there was no such record before
 OTHER, NOTHING = 'other', 'none'
 MAX_TURNS = 400                             # the oldest go: the 30 days then begin later
-FILE, PART = 'file', 'part'
+FILE, PART, OLD_ENGINE = 'file', 'part', 'old_engine'
+OLD_ENGINE_NAME = model_delete.CT2_SUBDIR   # what the record calls all of it
 
 # One thing to ask about: `name` (what `keep` remembers), the catalogue's `spec`, `kind` FILE or PART
-# (what an unfinished download left), the bytes it takes, and for how many days nobody used it.
+# (what an unfinished download left), the bytes it takes, and for how many days nobody used it. The
+# faster-whisper models together are one of kind OLD_ENGINE, with no spec.
 Unused = collections.namedtuple('Unused', 'name spec kind size days')
 
 _lock = threading.Lock()                    # a record is read, changed and written under it
@@ -55,13 +59,11 @@ _lock = threading.Lock()                    # a record is read, changed and writ
 # -- names and rounds --------------------------------------------------------------------------
 
 def _specs():
-    return models.downloadable_assets() + ct2_models.own_models()
+    return models.downloadable_assets()
 
 
 def name_of(spec):
-    """What the record calls the file of a catalogue row; a CT2 model is a folder."""
-    if isinstance(spec, ct2_models.Ct2Spec):
-        return f'{ct2_models.SUBDIR}/{spec.key}'
+    """What the record calls the file of a catalogue row."""
     return spec.file
 
 
@@ -70,9 +72,7 @@ def part_name(spec):
 
 
 def round_of(spec):
-    """The ModelRound of a row of either list, or None."""
-    if isinstance(spec, ct2_models.Ct2Spec):
-        return next((r for r in models.ROUNDS if r.tag == spec.tag), None)
+    """The ModelRound of a row of the list, or None."""
     return models.round_of(spec)
 
 
@@ -89,13 +89,6 @@ def name_of_file(path):
         name = os.path.basename(path)
         asset = next((a for a in models.ADAPTER_ASSETS if name in models.asset_names(a)), None)
     return OTHER if asset is None else name_of(asset)
-
-
-def name_of_ct2(model_path, model_name=None, environ=None):
-    """The record's name of the CT2 model that the settings select; else OTHER."""
-    key = ct2_models.in_use_key(model_path, model_name, environ)
-    spec = next((s for s in ct2_models.own_models() if s.key == key), None)
-    return OTHER if spec is None else name_of(spec)
 
 
 # -- the record --------------------------------------------------------------------------------
@@ -209,11 +202,6 @@ def note_start(paths, environ=None, today=None):
     _note([name_of_file(path) for path in paths if path], environ, today)
 
 
-def note_ct2_start(model_path, model_name=None, environ=None, today=None):
-    """faster-whisper runs with the model that these two settings select."""
-    _note([name_of_ct2(model_path, model_name, environ)], environ, today)
-
-
 def note_no_engine(environ=None, today=None):
     """The program runs without a local engine: an API transcribes, or there is no model."""
     _note([NOTHING], environ, today)
@@ -247,14 +235,15 @@ def _written(paths):
         return None
 
 
-def look(model_options, preview_on, engine=None, environ=None, today=None):
+def look(model_options, preview_on, engine=None, environ=None, today=None, below=None):
     """[Unused], the newest round first, of what is on the disk now. `model_options`, `preview_on`
-    and `engine` as in model_delete.in_use. Looks at the disk and reads the profiles: for a worker."""
+    and `engine` as in model_delete.in_use, `below` as in profile_selections. Looks at the disk and
+    reads the profiles: for a worker."""
     today = today or datetime.date.today()
     record = _change(lambda record, day: record.see(_present(environ), day), environ, today)
     if record is None:
         return []
-    held = {**model_delete.profile_selections(environ),
+    held = {**model_delete.profile_selections(environ, below),
             **model_delete.in_use(model_options, preview_on, engine, environ)}
     ranks = _ranks()
     found = []
@@ -264,8 +253,11 @@ def look(model_options, preview_on, engine=None, environ=None, today=None):
             found.append(file)
         part = _old_part(spec, record, environ, today)
         # deleting a whisper.cpp file takes its part with it: one entry
-        if part is not None and (file is None or isinstance(spec, ct2_models.Ct2Spec)):
+        if part is not None and file is None:
             found.append(part)
+    old_engine = model_delete.old_engine_files(environ)
+    if old_engine and OLD_ENGINE_NAME not in record.kept:
+        found.append(Unused(OLD_ENGINE_NAME, None, OLD_ENGINE, model_delete.size_of(old_engine), 0))
     return found
 
 
@@ -281,8 +273,7 @@ def _unused_file(spec, record, ranks, held, environ, today):
     days = (today - max(since, written, *record.files[name].values())).days
     if days < UNUSED_DAYS:
         return None
-    if not isinstance(spec, ct2_models.Ct2Spec):
-        paths = paths + model_delete.parts_of(spec, environ)
+    paths = paths + model_delete.parts_of(spec, environ)
     return Unused(name, spec, FILE, model_delete.size_of(paths), days)
 
 

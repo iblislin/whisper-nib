@@ -21,10 +21,14 @@ takes effect at call time. There is no GUI in here and no locking.
 import contextlib
 import copy
 import datetime
+import errno
 import os
 import re
+import secrets
 import shutil
+import stat
 import tempfile
+import time
 import typing
 
 import yaml
@@ -95,6 +99,10 @@ class ConfigReadOnlyError(RuntimeError):
 class ConfigUnreadableError(RuntimeError):
     """The configuration file is there but cannot be read (someone may be editing it): it is not
     overwritten for the sake of one word."""
+
+
+# What save_config raises when the settings cannot be saved
+SAVE_ERRORS = (ConfigReadOnlyError, OSError, ValueError)
 
 
 class ProfileListError(RuntimeError):
@@ -211,6 +219,114 @@ def _copy_whole(source, target):
         raise
 
 
+# -- the settings file is always a whole one (#400) ------------------------------------------------
+WINDOWS = os.name == 'nt'
+# On Windows a rename is refused while another program has the file open (a virus scanner, a backup, an
+# editor): waited for, 0.75 s in all, because the window stands still meanwhile.
+RENAME_WAITS_S = (0.05, 0.1, 0.2, 0.4)
+# No new file may be made or put here, but the file itself may take the text: a folder without the
+# right to write, another's file in a folder like /tmp, a file mounted by itself (a container).
+IN_PLACE_ERRORS = (errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY)
+LEFT_OVER_AGE_S = 3600
+
+
+def write_settings_file(path, data):
+    """Write the settings `data` (without the version line) to `path`. The one way in which this program
+    writes that file. The old file stays as it was until the new one is whole and on the disk, so a full
+    disk or a kill costs the change and never the settings. A link stays a link; rights and owner stay.
+    Raises OSError when it cannot be saved."""
+    text = (f'{config_upgrade.VERSION_KEY}: {config_models.SCHEMA_VERSION}\n'
+            + yaml.dump(data, default_flow_style=False))
+    path = os.path.realpath(path)
+    try:
+        old = os.stat(path)
+    except FileNotFoundError:
+        old = None
+    if old is not None and not os.access(path, os.W_OK):    # a rename would not ask
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+    if (old is None or stat.S_ISREG(old.st_mode)) and _replaced_whole(path, text, old):
+        return
+    if old is not None:
+        print('Configuration note: no new file can be put in the folder of the settings file, so it is '
+              'written in place. That is not safe when the disk is full.')
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _replaced_whole(path, text, old):
+    """Put a new file with `text` in the place of `path` (`old`: its stat, None when there is none). False
+    when the folder does not take one (IN_PLACE_ERRORS); nothing is left then, nor after an error."""
+    beside = f'{path}.{secrets.token_hex(4)}.tmp'       # sweep_settings_temp knows this name
+    try:
+        fd = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
+                     0o666 if old is None else 0o600)
+    except OSError as error:
+        if error.errno in IN_PLACE_ERRORS:
+            return False
+        raise
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+            handle.flush()
+            if old is not None:
+                _take_after(handle.fileno(), path, old)
+            os.fsync(handle.fileno())
+        _rename(beside, path)
+    except BaseException as error:
+        with contextlib.suppress(OSError):
+            os.remove(beside)
+        if not WINDOWS and isinstance(error, OSError) and error.errno in IN_PLACE_ERRORS:
+            return False
+        raise
+    return True
+
+
+def _take_after(fd, path, old):
+    """Give the new file, open as `fd`, the owner, the rights and the further attributes (an access list)
+    of `path` (`old`: its stat). Never by the new file's name: whoever may write in the folder could put a
+    link in its place meanwhile. Windows has no such calls; there the file takes the folder's rights."""
+    if hasattr(os, 'fchown'):
+        mine = os.fstat(fd)
+        if (mine.st_uid, mine.st_gid) != (old.st_uid, old.st_gid):
+            os.fchown(fd, old.st_uid, old.st_gid)
+    if not WINDOWS:
+        os.fchmod(fd, stat.S_IMODE(old.st_mode))
+    if hasattr(os, 'listxattr'):
+        with contextlib.suppress(OSError):
+            for name in os.listxattr(path):
+                with contextlib.suppress(OSError):
+                    os.setxattr(fd, name, os.getxattr(path, name))
+
+
+def _rename(new, path):
+    for wait in RENAME_WAITS_S:
+        try:
+            os.replace(new, path)
+            return
+        except PermissionError:
+            if not WINDOWS:
+                raise
+            time.sleep(wait)
+    os.replace(new, path)
+
+
+def sweep_settings_temp(config_path=None):
+    """Remove what a kill in the middle of a save left beside the settings file, and beside the file that
+    it is a link to: our own names only, older than an hour (another program may be saving now)."""
+    path = config_path or app_paths.user_config_path()
+    for beside in {os.path.abspath(path), os.path.realpath(path)}:
+        folder, name = os.path.split(beside)
+        ours = re.compile(re.escape(name) + r'(\.v\d+(\.\d{4}-\d{2}-\d{2}(-\d+)?)?\.bak)?'
+                                            r'\.[a-z0-9_]{8}\.tmp')
+        for found in os.listdir(folder):
+            left = os.path.join(folder, found)
+            if (ours.fullmatch(found) and os.path.isfile(left)
+                    and time.time() - os.stat(left).st_mtime > LEFT_OVER_AGE_S):
+                os.remove(left)
+
+
 def _joined(findings):
     return '; '.join(f'{path}: {message}' for path, message in findings)
 
@@ -325,6 +441,8 @@ class ConfigManager:
         self._migrations_unsaved = False
         # #224: (file, _list_layers()) as last read or written; None before the first load
         self._lists_on_disk = None
+        # #272: the file, as it was read, ran the engine that went in 0.5.0 (engine_notice.py)
+        self._replaced_engine = False
 
     # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
     # None). A class attribute so that a test can put a resolver that never reads the disk.
@@ -451,6 +569,7 @@ class ConfigManager:
         self.default_migrations = []
         self._migrations_unsaved = False
         self._lists_on_disk = None
+        self._replaced_engine = False
 
         if config_path and os.path.isfile(config_path):
             try:
@@ -461,7 +580,9 @@ class ConfigManager:
             else:
                 if not isinstance(parsed, dict):
                     parsed = {}
+                replaced = config_upgrade.loses_its_engine(parsed)
                 outcome = config_upgrade.upgrade(parsed, self.upgrade_answers)
+                self._replaced_engine = replaced
                 self.file_version = outcome.from_version
                 self.read_only = outcome.newer
                 self.pending_questions = config_upgrade.unanswered(outcome, self.upgrade_answers)
@@ -502,7 +623,7 @@ class ConfigManager:
         overlay = _read_yaml(path)
         if overlay is None:
             overlay = {}
-        config_upgrade.upgrade(overlay, self.upgrade_answers)
+        config_upgrade.upgrade(config_upgrade.without_engine(overlay), self.upgrade_answers)
         replaced = self._overlay(self.config, overlay, ())
         self.active_profile = name
         print(f"Profile '{name}' applied: {', '.join(replaced)}")
@@ -606,9 +727,7 @@ class ConfigManager:
             if not there:
                 _copy_whole(config_path, backup)
 
-        with open(config_path, 'w', encoding='utf-8') as handle:
-            handle.write(f'{config_upgrade.VERSION_KEY}: {program_version}\n')
-            yaml.dump(data, handle, default_flow_style=False)
+        write_settings_file(config_path, data)
         instance._migrations_unsaved = False
         instance._note_lists(config_path)
         return adopted
@@ -748,7 +867,7 @@ class ConfigManager:
 
     @staticmethod
     def _write_one_list(path, parsed, name, keys, value):
-        """Write `parsed` (the file as read) with one list replaced: a temporary file, one rename."""
+        """Write `parsed` (the file as read) with one list replaced."""
         node = parsed
         if name is not None:
             sections = parsed.setdefault(OVERRIDES_KEY, {})
@@ -761,21 +880,8 @@ class ConfigManager:
                 node[key] = {}
             node = node[key]
         node[keys[-1]] = value
-        data = {key: item for key, item in parsed.items() if key != config_upgrade.VERSION_KEY}
-        path = os.path.realpath(path)       # a link stays a link
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp',
-                                   dir=os.path.dirname(path))
-        try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-                handle.write(f'{config_upgrade.VERSION_KEY}: {config_models.SCHEMA_VERSION}\n')
-                yaml.dump(data, handle, default_flow_style=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            shutil.copymode(path, tmp)
-            os.replace(tmp, path)
-        except BaseException:
-            os.remove(tmp)
-            raise
+        write_settings_file(path, {key: item for key, item in parsed.items()
+                                   if key != config_upgrade.VERSION_KEY})
 
     def _set_file_list(self, keys, value):
         """The global value of a list; a profile's stays in force."""
@@ -867,6 +973,26 @@ class ConfigManager:
 
     def _restore(self, snapshot):
         self.config, self._overrides, self._globals, self._model_id = snapshot
+
+    @classmethod
+    @contextlib.contextmanager
+    def saved_change(cls):
+        """`with ConfigManager.saved_change():` changes the settings and saves them at the end, or
+        changes nothing: when the block or the saving raises, everything in memory is as it was and
+        the error (SAVE_ERRORS) goes on (#400). Without it the program works with settings that are
+        not in the file, after it told the user that nothing was saved."""
+        instance = cls._require()
+        # Everything but the schema: a save also takes lists over from the file and remembers them
+        # (_lists_on_disk), and the answers to an upgrade read the whole file again. _ABSENT is
+        # compared by identity, so it is not copied.
+        before = copy.deepcopy({name: value for name, value in vars(instance).items()
+                                if name != 'schema'}, {id(_ABSENT): _ABSENT})
+        try:
+            yield
+            cls.save_config()
+        except Exception:
+            vars(instance).update(before)
+            raise
 
     def _take_globals(self):
         """Remember the global value of every model-scoped setting (the default merged with the
@@ -962,6 +1088,12 @@ class ConfigManager:
         return instance.value_source(keys), instance._model_id, instance.active_profile
 
     @classmethod
+    def below_profile(cls):
+        """(the name of the active profile or '', the settings as they are without it): a copy."""
+        instance = cls._require()
+        return instance.active_profile, instance._without_profile(copy.deepcopy(instance.config))
+
+    @classmethod
     def profile_setting(cls, keys):
         """The name of the active profile when it sets the value at `keys`, else ''."""
         instance = cls._require()
@@ -1031,6 +1163,11 @@ class ConfigManager:
                             instance.read_only, list(instance.pending_questions))
 
     @classmethod
+    def replaced_engine(cls):
+        """Whether the file, as it was read, ran faster-whisper (#272)."""
+        return cls._require()._replaced_engine
+
+    @classmethod
     def get_default_migrations(cls):
         """The values this load moved from an old default to the current one (#68), as
         config_defaults.Migration; the Diagnostics page lists them."""
@@ -1057,9 +1194,9 @@ class ConfigManager:
         if instance.read_only:
             raise ConfigReadOnlyError('the configuration file is newer than this program; '
                                       'it cannot be upgraded or saved')
-        instance.upgrade_answers.update(answers)
-        cls.reload_config()
-        cls.save_config()
+        with cls.saved_change():
+            instance.upgrade_answers.update(answers)
+            cls.reload_config()
 
     # -- the terminal log ------------------------------------------------------------------
     @classmethod

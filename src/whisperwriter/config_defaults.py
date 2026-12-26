@@ -50,6 +50,9 @@ HISTORICAL_DEFAULTS = {
 CHANGED_BY_A_STEP = {
     'misc.whisper_stream_preview': 6,       # #235: off until then, on once, then the user's word
     'model_options.whispercpp.threads': 7,  # #272: 4 until then, automatic once, then the same
+    'model_options.local.backend': 9,       # #272: faster-whisper until then, and gone since
+    # #272: null until then; it stays null for who had chosen whisper.cpp, where it means no VAD
+    'model_options.whispercpp.vad_model_path': 9,
 }
 
 # Defaults that changed for NEW configurations only (setting -> why): a stored value is kept on

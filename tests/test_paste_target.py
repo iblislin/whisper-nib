@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import input_simulation, main, result_thread  # noqa: E402
+from whisperwriter import engine_gate, input_simulation, main, result_thread  # noqa: E402
 from whisperwriter.input_simulation import WaylandRoute, WindowsRoute, X11Route  # noqa: E402
 from whisperwriter.last_paste import LastPaste  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -53,6 +53,9 @@ class Case(unittest.TestCase):
         self.before_the_paste = lambda: None        # what happens while a paste is on its way
         self.settings = {'recording_mode': 'press_to_toggle', 'input_method': 'clipboard'}
         for target, name, value in (
+                # a test can end before the GUI thread has heard of the recorder's end: the shared gate would
+                # stay paused, and a later module wait for it without an end
+                (engine_gate, 'GATE', engine_gate.EngineGate()),
                 (main, 'ResultThread', self.new_recorder),
                 (main, '_current_grace_s', lambda: 0),
                 (main.models, 'model_missing', lambda options: False),

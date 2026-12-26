@@ -350,8 +350,8 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
         self.paths.make_dirs()
 
     def publish(self, *labels):
-        write(os.path.join(self.repo, 'src', 'whisperwriter', 'ct2_catalogue.json'),
-              json.dumps({'own': [round_entry(label) for label in labels]}))
+        write(os.path.join(self.repo, 'tools', 'gpu-train', 'rounds.json'),
+              json.dumps({'rounds': [round_entry(label) for label in labels]}))
         self.info = ch.load_skill(self.tools, 'newest_round').newest(self.repo)
 
     def fetch(self, net, kind='hf'):
@@ -368,8 +368,8 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
 
     def test_the_real_list_gives_the_round_the_app_recommends(self):
         info = ch.base_round(TOOLS, self.paths, log=self.logs.append)
-        own = json.loads(read(os.path.join(REPO, 'src', 'whisperwriter', 'ct2_catalogue.json')))['own'][0]
-        self.assertEqual((info['key'], info['tag']), (own['key'], own['tag']))
+        first = json.loads(read(os.path.join(REPO, 'tools', 'gpu-train', 'rounds.json')))['rounds'][0]
+        self.assertEqual((info['key'], info['tag']), (first['key'], first['tag']))
 
     def test_a_round_without_hf_weights_stops_and_downloads_nothing(self):
         net = FakeGitHub(self.info, hf=False)
@@ -722,7 +722,7 @@ class AfterTraining(unittest.TestCase):
     def test_install_text_says_for_whom_each_ggml_file_is(self):
         p = ch.plan_paths('colab', 'r1')
         files = ['/d/ggml-r1-q8_0.bin', '/d/ggml-r1-q6_k.bin', '/d/ggml-r1-f16.bin']
-        lines = ch.install_text(p, 'b', '/x', files).splitlines()
+        lines = ch.install_text(p, 'b', files).splitlines()
         for path, words in zip(files, ('有獨立顯示卡的電腦用', '沒有獨立顯示卡的電腦用', '比較大')):
             at = lines.index('        ' + path)
             self.assertTrue(lines[at + 1].strip().startswith(words), lines[at + 1])
@@ -732,28 +732,18 @@ class AfterTraining(unittest.TestCase):
 
     def test_install_text_covers_both_platforms_and_both_languages(self):
         p = ch.plan_paths('colab', 'My Run'.replace(' ', '-'))
-        text = ch.install_text(p, 'whisper-turbo-zhtw r9', '/content/drive/x/ct2',
-                               ['/content/drive/x/ggml-a-q8_0.bin'])
+        text = ch.install_text(p, 'whisper-turbo-zhtw r9', ['/content/drive/x/ggml-a-q8_0.bin'])
         self.assertIn('%LOCALAPPDATA%\\WhisperNib\\models', text)
         self.assertIn('ggml-a-q8_0.bin', text)
-        self.assertIn('whisper-profile my-run', text)
-        self.assertIn('model_path: models/my-run-ct2', text)
+        self.assertNotIn('ct2', text)               # the program cannot run that folder (#272)
+        self.assertNotIn('faster-whisper', text)
         self.assertIn('Windows', text)
         self.assertIn('Linux', text)
         self.assertIn('NEWEST', text)
         self.assertIn('4 層 decoder', text)
         self.assertIn('LoRA fine-tune of whisper-turbo-zhtw r9', text)
         self.assertNotIn('large-v3 (', text)
-        self.assertIn('no ggml file', ch.install_text(p, 'b', '/x', []))
-
-    def test_profile_yaml_has_the_shape_of_the_shipped_profile(self):
-        import yaml
-        mine = yaml.safe_load(ch.profile_yaml('x', 'models/x-ct2', 'whisper-turbo-zhtw r9'))
-        shipped = yaml.safe_load(read(os.path.join(REPO, 'profiles', 'whisper-turbo-zhtw-r3.2.yaml')))
-        self.assertEqual(set(mine), set(shipped))
-        self.assertEqual(set(mine['model_options']), set(shipped['model_options']))
-        self.assertEqual(mine['model_options']['local']['model_path'], 'models/x-ct2')
-        self.assertIsNone(mine['model_options']['common']['initial_prompt'])
+        self.assertIn('no ggml file', ch.install_text(p, 'b', []))
 
     def test_model_slug(self):
         self.assertEqual(ch.model_slug('R32_v3.final'), 'r32-v3-final')
@@ -1327,13 +1317,13 @@ class WatchingAndTexts(unittest.TestCase):
     def test_the_install_text_points_at_the_repo_when_the_results_are_there(self):
         p = ch.plan_paths('colab', 'r1', store='huggingface')
         store, _ = hub_store()
-        text = ch.install_text(p, 'whisper-turbo-zhtw r9', p.persist + '/outputs/r1-ct2', [], store=store)
+        text = ch.install_text(p, 'whisper-turbo-zhtw r9', [], store=store)
         self.assertIn(f'{REPO_ID}', text)
         self.assertIn('r1/outputs/', text)
         self.assertNotIn('from Google Drive', text)
-        drive = ch.install_text(ch.plan_paths('colab', 'r1'), 'b', '/x', [])
+        drive = ch.install_text(ch.plan_paths('colab', 'r1'), 'b', [])
         self.assertIn('from Google Drive', drive)
-        self.assertEqual(drive, ch.install_text(ch.plan_paths('colab', 'r1'), 'b', '/x', [], store=ch.FolderStore()))
+        self.assertEqual(drive, ch.install_text(ch.plan_paths('colab', 'r1'), 'b', [], store=ch.FolderStore()))
 
 
 if __name__ == '__main__':

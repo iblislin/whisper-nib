@@ -83,7 +83,8 @@ extend this section rather than styling a page by hand.
 - **No JavaScript**, Fomantic's included: every page works without it and the Content Security
   Policy stays strict (`default-src 'none'`; only `style-src 'self'`, `font-src 'self'` and
   `img-src 'self'` (the logo and the menu icons) are opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
-  not used; use its no-script form (a plain `select`, a separate page).
+  not used; use its no-script form (a plain `select`, a separate page; for a date the browser's own
+  `<input type="date">`, #342).
 - **Wording follows the app's**: the same words for the same things as in the desktop app's
   windows, in Traditional Chinese (Taiwan) and English (#39: `server/accounts/i18n.py`; after
   changing a string run `tools/update_accounts_translations.py`).
@@ -220,8 +221,9 @@ environments and asserts the widget class from this table.
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. replacements; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
-| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, and the irregularity of its ripples, 0–100 %, #255) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today the status window's opacity, 1–100 %, #10, user 2026-12-09, the irregularity of its ripples, 0–100 %, #255, and the preview box width, 20–100 %, #254) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
 | a **look** that words cannot say (today only the status window's style, `misc.status_style`, #255, maintainer 2026-12-23) | **cards with a picture each** (`ui/style_cards.py` `StyleCards`, `ui(style_cards=True)`): the picture is painted by the real thing's own code, moves only while it can be seen, from invented data, and is still with less motion asked for; one keyboard stop, the arrow keys choose |
+| a **place on the screen** (today only the status label's, `misc.status_place`, #254) | **a button that opens the editing view** (`ui/place_button.py` `PlaceButton`, 「調整位置」, `ui(place=True)`): it holds the value, {x, y} as shares of the free room, and shows none of it; greyed unless the choice beside it asks for a place. Never two number inputs |
 | file / directory path | **read-only** path display + 「瀏覽」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
@@ -279,16 +281,15 @@ Order is declaration order in the model (plus `display_after`); the window never
 A setting whose options need explaining gives `option_help`: one line under the control saying
 what the selected option does, updated as the choice changes.
 
-**The local model's two backend segments share one structure** (#53, maintainer 2026-12-10):
-ctranslate2 and whispercpp both use the sections Model, Run, Decoding, Advanced, in that order
-(`config_models.LOCAL_SECTIONS`, declared on the fields, never in the window). The same function
-sits at the same position in both (device first in Run; previous-text context and VAD filter first
-in Decoding), a setting one backend lacks is skipped, and a section left empty shows no header.
+**The local model's segment has one structure** (#53, maintainer 2026-12-10; one engine since #272):
+the sections Model, Run, Decoding, Advanced, in that order (`config_models.LOCAL_SECTIONS`, declared
+on the fields, never in the window). Device comes first in Run; previous-text context and VAD filter
+come first in Decoding; a section left empty shows no header.
 A new local-model setting declares one of the four sections and is declared after the setting it
 should follow; `display_after` is not used to place it.
-`tests/test_settings_local_sections.py` pins the order of both segments in both languages.
-The Model section of both segments is a model path plus the list 「可用的模型」 under it (a table with
-a download per row, `ui(panel='model_list' | 'ct2_model_list')`, docs/models.md); the ctranslate2 list
+`tests/test_settings_local_sections.py` pins the order in both languages.
+The Model section is a model path plus the list 「可用的模型」 under it (a table with
+a download per row, `ui(panel='model_list')`, docs/models.md), which
 is `compact` so that it fits the narrowest window in both languages (#54).
 
 **Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
@@ -298,6 +299,24 @@ is `compact` so that it fits the narrowest window in both languages (#54).
 the conformance test are the setting's own. Counters, notes and companion widgets of a field
 (`Field.add_note`, `Field.add_companion`; a token counter)
 are likewise generic, driven by metadata, never by the setting's name.
+**A setting that only completes another one has no field of its own** (#254): `ui(beside='<dotted path>')`
+puts its control in the row of that field (`Field.add_beside`), and the field's orange bar, error and
+tooltip speak for both.
+
+**The status label is placed by one formula and edited on the real screen** (#254, maintainer 2026-12-23):
+- `ui/label_place.py` is the only place that computes where the label, a round label's notice and the
+  preview box stand; the four fixed positions are four shares in it. `tests/test_label_place.py` scans for
+  a second formula.
+- The editing view (`ui/label_editor.py`) shows the program's own label and preview box
+  (`ui/label_sample.py`), so what it shows is what a recording shows (`tests/test_label_what_you_see.py`).
+  Its windows are MANAGED ones: with the recording label's bypass flag GNOME takes the keyboard away.
+  The recording label keeps its flags and never takes input.
+- Where a sample is, is computed and never read back from the window manager; a place that nobody asked
+  for is answered at most twice.
+- The settings window is hidden meanwhile, not minimised (KDE would minimise the samples with it), and gets
+  its old geometry before it is shown again (GNOME would move it by the height of its title bar).
+- A dictation has priority: it ends the view, what was dragged stays in the form, and its text goes to the
+  clipboard. After a change here run `tools/wm-test/run.sh --view`.
 
 **"No limit" has one form** (0.2.1 #67, user 2026-12-08): a number setting that can be unlimited
 declares it only with `ui(unlimited=<the stored value>)` (-1 for Save recordings, 0 for Max
@@ -400,7 +419,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `bottom attached segment` (`ui/widgets/attached_segment.py` `AttachedSegment`) right under it. Both options are
   always in view; the segment holds only the selected mode's settings. Which settings belong
   in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
-  (the inner switch when there are two: the backend inside the local-model segment); a setting
+  (the inner switch when there are two); a setting
   both modes use gives a condition listing both (VAD filter). Switching changes the segment
   only; the switch itself never moves. Where a switch sits is metadata too: `use_api` is
   declared first, so 「本機模型｜API」 opens the Model tab (user 2026-12-08). The 4-option
@@ -448,12 +467,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     stored value (`continuous`); an option with no label reads as its stored value;
   - **a setting with `option_help` gets its option list in the tooltip automatically**: one
     bullet per option in view, `<option label>: <option help>` in the interface language, after
-    the description's first paragraph and following the options that follow another setting
-    (compute type follows Device). It is built from the metadata (`settings_window.
+    the description's first paragraph and following the options that follow another setting. It is built from the metadata (`settings_window.
     setting_tooltip`), never by a setting's name; the description therefore is one intro
     sentence and does not repeat the options.
-  A statement that depends on the backend says so per backend (the hotwords' head is kept by
-  ctranslate2, its tail by whispercpp).
+  A statement that depends on the backend says so per backend (the local engine, a server).
 
 ## Windows and layout
 
@@ -622,6 +639,35 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   highlight and open that transcript (Up with nothing open takes the last row, Down the first),
   Enter or Space opens the highlighted one; each tick box is its own tab stop and Space toggles it
   while it has the focus. Guarded by `tests/test_transcripts_view.py::OpeningFromTheList`.
+- **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
+  with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
+  While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
+  arrives, at the very TOP of the page, with the red edge; the drop zone is its slim strip then, the
+  tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.
+  - **The first recording asks once** (a `Message` with 「我知道了」 under the chosen program), kept in
+    `ui-state.json` (`capture_notice_seen`). A program that leaves the list empties the choice; the
+    block never takes another one by itself.
+  - **A block that changes its place after the user's click glides** (`ui/block_glide.py`,
+    `BlockGlide`): the page is at its end at once, and pictures of before and after cover it for
+    `GLIDE_MS`. None with less motion, none for an end that nobody clicked, and that one leaves the
+    scroll bar alone.
+  - **What comes to lie under the pointer gets no rest of a double click** (`ClickGuard`): for the
+    system's double click time the page takes no press and no Enter or Space, with or without a glide.
+  - **An end that nobody asked for is said** (`failure_words.ended_words`: what happened, what is kept,
+    what to do) as a `Message` in the block until 「我知道了」 or the next recording, and as a notice that
+    opens the page. Orange where something went wrong; blue when the program was closed or the longest
+    time is over. The disk is looked at when a program is chosen and at each press of 「開始錄製」; with
+    too little room the press says how much to free, and the button is not greyed.
+  - **The small label outside the page** (`ui/capture_label.py`): one look for every style of the status
+    label, the grey, the font and the ink of its transcribing, at 0.75 of its size; orange when no sound
+    arrives. No microphone, for it does not listen to the user. Alone it stands at the status label's
+    place, also with that one switched off. During a dictation it glides aside: to its right at the top
+    and the bottom, below it at the left and the right, where the transcript box then opens above. The
+    status label never waits for it, and nothing changes its side during a dictation. A dictation that
+    begins on another screen brings it there: it appears beside it, without a glide, and stays there. A
+    click opens the page and stops nothing. Guarded by `tests/test_capture_label.py`.
+  - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
+    `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
   (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`

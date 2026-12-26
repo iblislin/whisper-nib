@@ -48,7 +48,11 @@ def entries(schema):
 # rc.3 settings the models no longer have (rc.5 item 10 merged them into misc.status_indicator;
 # config_models.migrate_stored carries an old file over): rc3_entries() leaves them out.
 REMOVED_SINCE_RC3 = ('misc.hide_status_window', 'misc.recording_indicator',
-                     'model_options.whispercpp.use_gpu')    # rc.6 item 6: became device
+                     'model_options.whispercpp.use_gpu',    # rc.6 item 6: became device
+                     # #272: only faster-whisper read them
+                     'model_options.local.model', 'model_options.local.model_path',
+                     'model_options.local.device', 'model_options.local.compute_type',
+                     'model_options.local.without_timestamps')
 
 
 # rc.8 item 3: the four list settings were comma-separated strings in rc.3; they are lists of the
@@ -65,6 +69,8 @@ def as_list(text):
 # base URL is empty (null) and the window shows OpenAI's address as a placeholder.
 CHANGED_SINCE_RC3 = {'model_options.api.base_url': None,
                      'model_options.whispercpp.threads': None,      # #272: automatic
+                     'model_options.local.backend': 'whispercpp',   # #272: the only one
+                     'model_options.whispercpp.vad_model_path': 'models/ggml-silero-v6.0.0.bin',  # #272
                      'misc.print_to_terminal': False}               # #310: no dictated text in the log
 
 
@@ -78,6 +84,7 @@ def rc3_entries():
     for path, value in CHANGED_SINCE_RC3.items():
         assert out[path]['value'] != value     # control: the fixture still has the old default
         out[path]['value'] = value
+    out['model_options.local.backend']['options'] = ['whispercpp']     # #272: one engine
     for path in LISTS_SINCE_RC3:
         assert out[path]['type'] == 'str' and 'list' in out[path]   # control: rc.3 had a string
         out[path]['type'] = 'list'
@@ -119,6 +126,9 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
+                   'misc.transcript_box_width': 100,                  # #254
+                   'misc.status_place.x': 0.5,                        # #254 (one mapping
+                   'misc.status_place.y': 0.0,                        # setting, two leaves)
                    'misc.status_style': 'bar',                        # #255, 2026-12-23
                    'misc.status_style_custom': False,                 # #255
                    'misc.status_waveform': 'time',                    # #255
@@ -128,6 +138,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'recording_options.max_duration': 300000,          # 0.2.1 #60
                    'recording_options.normalise_audio': True,         # #83
                    'misc.recording_quality': 'original',              # #247, 2026-12-23
+                   'misc.capture_max_hours': 4,                       # #376, 2026-12-25
                    'misc.transcripts_low_priority': True}             # #79
 
 
@@ -135,8 +146,8 @@ class K1KeysAndDefaults(unittest.TestCase):
     def test_every_yaml_key_exists_in_the_models_with_the_same_default(self):
         from whisperwriter.config_models import Config
         expected = {path: (e['value'], type(e['value'])) for path, e in rc3_entries().items()}
-        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged and use_gpu, which rc.6 made `device`).
-        self.assertEqual(len(expected), 47)
+        # Control: the reference really was read (hand count: 24 + 7 + 11 + 5 + 1 + 2, less the two settings rc.5 merged, use_gpu, which rc.6 made `device`, and the five of #272).
+        self.assertEqual(len(expected), 42)
         expected.update({p: (v, type(v)) for p, v in ADDED_SINCE_RC3.items()})
         got = {path: (v, type(v)) for path, v in flatten(Config().model_dump()).items()}
         self.assertEqual(got, expected)
@@ -169,18 +180,12 @@ class K2TypesAndMetadata(unittest.TestCase):
         # (0.2.1 #59 placed VAD filter after the whispercpp model path with display_after; #53
         # put it in the shared Decoding section instead, so it carries none)
         expected['model_options.local.vad_filter'].pop('display_after', None)
-        # a CTranslate2 model is a folder, not a file: it is checked as a model folder
-        # (app_paths.model_dir_problem), where rc.3 declared it a file
-        expected['model_options.local.model_path']['path'] = 'model_dir'
+        # #272: the shared two settings still come first in Decoding (#53)
+        expected['model_options.whispercpp.suppress_nst']['display_after'] = 'local.vad_filter'
         # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
         del expected['model_options.use_api']['display_after']
-        # #51: every compute type CTranslate2 accepts is valid (older files keep loading); the
-        # ones offered follow Device (option_when), the rest are never offered
-        expected['model_options.local.compute_type']['options'] = [
-            'default', 'float16', 'int8_float16', 'int8', 'float32', 'bfloat16',
-            'int8_bfloat16', 'int8_float32', 'int16', 'auto']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
-               if p not in ADDED_SINCE_RC3}
+               if p not in ADDED_SINCE_RC3 and f'{p}.x' not in ADDED_SINCE_RC3}    # (a place)
         self.assertEqual(got, expected)
 
 
@@ -218,8 +223,7 @@ SAMPLE_USER_CONFIG = {
     'model_options': {
         'use_api': False,
         'common': {'language': 'zh', 'temperature': 0.2, 'hotwords': 'Kafka, GitLab'},
-        'local': {'model': 'large-v3-turbo', 'device': 'cuda', 'vad_filter': True,
-                  'backend': 'whispercpp'},
+        'local': {'vad_filter': True, 'backend': 'whispercpp'},
         'whispercpp': {'device': 'cpu', 'threads': 8, 'flash_attn': 'off'},
     },
     'recording_options': {'activation_key': 'f13, ctrl+shift+space', 'sample_rate': 16000,
@@ -378,7 +382,8 @@ class A3MissingSections(FacadeCase):
         self.assertEqual(cm.get_config_section('correction_popup'),
                          {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
-            'server_path': None, 'model_path': None, 'vad_model_path': None, 'device': 'gpu',
+            'server_path': None, 'model_path': None,
+            'vad_model_path': 'models/ggml-silero-v6.0.0.bin', 'device': 'gpu',      # #272: was null
             'flash_attn': 'auto', 'threads': None, 'stream_precision': 'q8_0',
             'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
@@ -407,22 +412,22 @@ class A5ProfileOverlay(FacadeCase):
         from whisperwriter import utils
         profiles = os.path.join(self.tmp, 'profiles')
         os.makedirs(profiles)
-        self.write({'model_options': {'local': {'model': 'small'},
+        self.write({'model_options': {'local': {'vad_filter': False},
                                       'whispercpp': {'threads': 2}}},
                    os.path.join('profiles', 'fast.yaml'))
         with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
                 mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'fast'}):
             cm = self.load(SAMPLE_USER_CONFIG)
         self.assertEqual(cm.get_problems(), [])
-        self.assertEqual(cm.get_config_value('model_options', 'local', 'model'), 'small')
+        self.assertIs(cm.get_config_value('model_options', 'local', 'vad_filter'), False)
         self.assertEqual(cm.get_config_value('model_options', 'whispercpp', 'threads'), 2)
-        self.assertEqual(cm.get_config_value('model_options', 'local', 'device'), 'cuda')
+        self.assertEqual(cm.get_config_value('model_options', 'whispercpp', 'device'), 'cpu')
         out = os.path.join(self.tmp, 'saved.yaml')
         cm.save_config(out)
         with open(out, encoding='utf-8') as f:
             saved = yaml.safe_load(f)
         # The base values come back, not the profile's.
-        self.assertEqual(saved['model_options']['local']['model'], 'large-v3-turbo')
+        self.assertIs(saved['model_options']['local']['vad_filter'], True)
         self.assertEqual(saved['model_options']['whispercpp']['threads'], 8)
 
 
@@ -476,14 +481,14 @@ class B2Options(unittest.TestCase):
     def test_every_option_field_accepts_its_options_and_nothing_else(self):
         from whisperwriter.config_models import field_error
         fields = {p: e['options'] for p, e in rc3_entries().items() if 'options' in e}
-        # control (hand count): local 4, whispercpp 1, recording 2, post 2, updates 1
-        self.assertEqual(len(fields), 10)
+        # control (hand count): local 1, whispercpp 1, recording 2, post 2, updates 1
+        self.assertEqual(len(fields), 7)
         for path, options in fields.items():
             keys = path.split('.')
             for option in options:
                 self.assertIsNone(field_error(keys, option), f'{path}={option}')
             self.assertIsNotNone(field_error(keys, 'not-an-option'), path)
-        self.assertIsNotNone(field_error(['model_options', 'local', 'device'], 'rocm'))
+        self.assertIsNotNone(field_error(['model_options', 'whispercpp', 'device'], 'rocm'))
 
 
 class B3UrlFormat(unittest.TestCase):
@@ -598,7 +603,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 77)   # control: 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 76)  # control: 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -707,7 +712,7 @@ class C4ApiVersusLocal(unittest.TestCase):
     def test_local_sections_do_not_apply_with_use_api(self):
         from whisperwriter.config_models import applicability
         local = self.section_keys('local') + self.section_keys('whispercpp')
-        self.assertEqual(len(local), 15)   # control
+        self.assertEqual(len(local), 10)  # control
         for keys in local:
             got = applicability(keys, config_with(**{'model_options.use_api': True}))
             self.assertEqual((got.applies, got.hidden), (False, True), keys)
@@ -720,36 +725,17 @@ class C4ApiVersusLocal(unittest.TestCase):
             self.assertTrue(got.applies, use_api)
 
 
-class C5BackendSections(unittest.TestCase):
-    # By hand, from rc.3's settings_window.model_option_visible.
-    CTRANSLATE2_ONLY = ('model', 'device', 'compute_type', 'without_timestamps', 'model_path')
-    # condition_on_previous_text: whisper.cpp too since 0.3.0 (it chooses -mc, 224 or N + 1)
-    BOTH = ('backend', 'vad_filter', 'condition_on_previous_text')
-
-    def check(self, keys, backend):
+class C5LocalSections(unittest.TestCase):
+    def test_every_local_setting_applies_with_the_local_model(self):
         from whisperwriter.config_models import applicability
-        return applicability(keys, config_with(**{'model_options.use_api': False,
-                                                  'model_options.local.backend': backend}))
-
-    def test_whispercpp_section_applies_only_to_whispercpp(self):
-        keys = [tuple(p.split('.')) for p in rc3_entries() if p.startswith('model_options.whispercpp.')]
-        self.assertEqual(len(keys), 7)   # control
+        keys = [tuple(p.split('.')) for p in rc3_entries()
+                if p.startswith(('model_options.whispercpp.', 'model_options.local.'))]
+        self.assertEqual(len(keys), 10)   # control
         for k in keys:
-            self.assertEqual(self.check(k, 'ctranslate2')[:2], (False, True), k)
-            # Their own conditions besides the backend: flash_attn needs the GPU device (C1),
-            # vad_model_path needs local.vad_filter, off by default (C11).
+            # Their own conditions: flash_attn needs the GPU device (C1), vad_model_path needs
+            # local.vad_filter, off by default (C11).
             if k[-1] not in ('flash_attn', 'vad_model_path'):
-                self.assertTrue(self.check(k, 'whispercpp').applies, k)
-
-    def test_faster_whisper_local_keys_apply_only_to_ctranslate2(self):
-        for key in self.CTRANSLATE2_ONLY:
-            k = ('model_options', 'local', key)
-            self.assertTrue(self.check(k, 'ctranslate2').applies, key)
-            self.assertEqual(self.check(k, 'whispercpp')[:2], (False, True), key)
-        for key in self.BOTH:
-            k = ('model_options', 'local', key)
-            for backend in ('ctranslate2', 'whispercpp'):
-                self.assertTrue(self.check(k, backend).applies, (key, backend))
+                self.assertTrue(applicability(k, config_with(**WHISPERCPP)).applies, k)
 
 
 class C6NotApplicableKeepsValue(FacadeCase):
@@ -758,13 +744,12 @@ class C6NotApplicableKeepsValue(FacadeCase):
         data = {'model_options': {'use_api': False, 'common': {'language': 'en'},
                                   'api': {'model': 'gpt-4o-transcribe',
                                           'base_url': 'http://127.0.0.1:9000/v1'},
-                                  'local': {'backend': 'ctranslate2'},
-                                  'whispercpp': {'threads': 12}},
+                                  'whispercpp': {'device': 'cpu', 'flash_attn': 'on'}},
                 'post_processing': {'opencc_config': 's2tw', 'cjk_latin_spacing': True}}
         cm = self.load(data)
         kept = {'model_options.api.model': 'gpt-4o-transcribe',
                 'model_options.api.base_url': 'http://127.0.0.1:9000/v1',
-                'model_options.whispercpp.threads': 12,
+                'model_options.whispercpp.flash_attn': 'on',
                 'post_processing.opencc_config': 's2tw',
                 'post_processing.cjk_latin_spacing': True}
         for path in kept:   # control: each really is not applicable here
@@ -834,7 +819,7 @@ class C11VadModelNeedsVadFilter(unittest.TestCase):
 
 
 MO = 'model_options'
-USE_API, BACKEND, LANGUAGE = f'{MO}.use_api', f'{MO}.local.backend', f'{MO}.common.language'
+USE_API, LANGUAGE = f'{MO}.use_api', f'{MO}.common.language'
 
 
 class C8ApplicabilitySweep(unittest.TestCase):
@@ -848,24 +833,20 @@ class C8ApplicabilitySweep(unittest.TestCase):
         f'{MO}.common.temperature': set(), f'{MO}.common.initial_prompt': set(),
         f'{MO}.common.hotwords': set(),          # C13: unknowable, kept enabled
         **{f'{MO}.api.{k}': {USE_API} for k in ('model', 'base_url', 'api_key')},
-        **{f'{MO}.local.{k}': {USE_API, BACKEND} for k in (
-            'device', 'compute_type', 'condition_on_previous_text',
-            'without_timestamps', 'model_path')},
-        # greyed while Model path is set: the model in Model path is loaded instead
-        f'{MO}.local.model': {USE_API, BACKEND, f'{MO}.local.model_path'},
-        # 0.2.1 #59: VAD filter is in both backends' segments, so it names the backend too
-        f'{MO}.local.vad_filter': {USE_API, BACKEND}, f'{MO}.local.backend': {USE_API},
-        **{f'{MO}.whispercpp.{k}': {USE_API, BACKEND} for k in (
+        **{f'{MO}.local.{k}': {USE_API} for k in (
+            'backend', 'vad_filter', 'condition_on_previous_text')},
+        **{f'{MO}.whispercpp.{k}': {USE_API} for k in (
             'server_path', 'model_path', 'device', 'threads', 'suppress_nst', 'extra_args')},
-        f'{MO}.whispercpp.vad_model_path': {USE_API, BACKEND, f'{MO}.local.vad_filter'},
-        f'{MO}.whispercpp.flash_attn': {USE_API, BACKEND, f'{MO}.whispercpp.device'},
+        f'{MO}.whispercpp.vad_model_path': {USE_API, f'{MO}.local.vad_filter'},
+        f'{MO}.whispercpp.flash_attn': {USE_API, f'{MO}.whispercpp.device'},
         # #208: which of the model's files runs while the live preview is on
-        f'{MO}.whispercpp.stream_precision': {USE_API, BACKEND, 'misc.whisper_stream_preview'},
+        f'{MO}.whispercpp.stream_precision': {USE_API, 'misc.whisper_stream_preview'},
         'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
         'recording_options.normalise_audio': set(),    # #83: always applies
         'misc.transcripts_low_priority': set(),        # #79: always applies
+        'misc.capture_max_hours': set(),               # #376: always applies
         'recording_options.max_duration': set(),      # 0.2.1 #60: always applies
         'recording_options.silence_duration': {'recording_options.recording_mode'},
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
@@ -901,6 +882,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'misc.transcript_typing_ms': {'misc.status_indicator'},    # 2026-12-14: the same box
+        'misc.transcript_box_width': {'misc.status_indicator'},    # #254: the same box
+        'misc.status_place': {'misc.status_indicator', 'misc.status_position'},    # #254
         'misc.recording_quality': {'misc.save_recordings'},    # #247: nothing kept, no quality
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'correction_popup.history_length': set(),   # rc.5 item 25: always applies
@@ -910,7 +893,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 76)   # control: the review covers all 76 (#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
+        self.assertEqual(len(self.REVIEWED), 74)   # control: the review covers all 74 (#254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1009,22 +992,6 @@ class E1SwitchUseApi(ModeSwitchCase):
         self.assertEqual(changed, {'model_options.use_api'})
 
 
-class E2SwitchBackend(ModeSwitchCase):
-    def test_backend_flips_the_backend_sections_and_touches_no_value(self):
-        keys = ('model_options', 'local', 'backend')
-        before, after, changed = self.switch(keys, 'ctranslate2', ('whispercpp',))
-        self.assertEqual((before, after), ({'whispercpp': True}, {'whispercpp': False}))
-        self.assertEqual(changed, {'model_options.local.backend'})
-        # the faster-whisper keys of local go the other way
-        from whisperwriter.config_models import applicability
-        cm = self.load(SAMPLE_USER_CONFIG)
-        model = ('model_options', 'local', 'model')
-        self.assertFalse(applicability(model, cm.config).applies)
-        cm.set_config_value('ctranslate2', *keys)
-        self.assertTrue(applicability(model, cm.config).applies)
-        self.assertEqual(cm.get_config_value(*model), 'large-v3-turbo')
-
-
 class A2WindowsTemplate(FacadeCase):
     def test_the_windows_template_loads_with_no_problems_and_no_changed_values(self):
         cm, raw = self.load_copy(os.path.join(REPO, 'config.zh-TW.windows.yaml'))
@@ -1045,7 +1012,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 77)   # control: 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 76)  # control: 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

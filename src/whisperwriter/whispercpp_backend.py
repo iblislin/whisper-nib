@@ -3,9 +3,8 @@
 """
 whisper.cpp backend: a resident whisper-server child process on 127.0.0.1.
 
-Selected by `model_options.local.backend: whispercpp`. The point is GPU portability:
-faster-whisper (CTranslate2) only accelerates on NVIDIA CUDA, while whisper.cpp builds
-for Vulkan (AMD, Intel), Metal and CUDA from one source tree.
+The program's local engine. The point is GPU portability: whisper.cpp builds for Vulkan (AMD,
+Intel, NVIDIA), Metal and CUDA from one source tree.
 
 Decoding follows the settings measured on 249 labelled clips
 (whisper-dictate-ios docs/STEP1-EVAL.md, "建議的 iOS 解碼設定") and mirrors the iOS app's
@@ -96,6 +95,7 @@ from whisperwriter import config_models
 from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
+from whisperwriter import model_details
 from whisperwriter import models
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
@@ -508,7 +508,8 @@ def parse_options(model_options):
     local = model_options.get('local') or {}
     common = model_options.get('common') or {}
 
-    server_path = section.get('server_path')
+    # #252, #272: a path that points nowhere, or none, gives way to the shipped or the built server
+    server_path = shipped_files.used('server_path', section.get('server_path') or None)
     model_path = section.get('model_path')
     if not server_path:
         raise WhisperCppError('model_options.whispercpp.server_path is not set '
@@ -554,7 +555,7 @@ def parse_options(model_options):
         vad_model_path = None
     temperature = common.get('temperature')
     return {
-        'server_path': shipped_files.used('server_path', server_path),
+        'server_path': server_path,
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
         # what the settings say for the two paths above, which may name shipped stand-ins
@@ -946,6 +947,18 @@ class _LogRing:
             return [line for _, line in list(self._lines)[-n:]]
 
 
+def _features_of(reply):
+    """The names under `features` in the answer of GET /health: form fields of /inference that this build
+    knows and whisper.cpp v1.9.6 does not. A server ignores such a field without a word, so nothing else
+    tells. Empty for a stock server and for an answer that cannot be read; the server is ready anyway."""
+    try:
+        body = json.loads(reply.read(65536))
+    except (OSError, http.client.HTTPException, ValueError):
+        return frozenset()
+    names = body.get('features') if isinstance(body, dict) else None
+    return frozenset(name for name in names if isinstance(name, str)) if isinstance(names, list) else frozenset()
+
+
 class WhisperCppServer:
     """
     One whisper-server child process: start, health-wait, POST, stop.
@@ -975,6 +988,7 @@ class WhisperCppServer:
         self.stream_log = whispercpp_preview.StartupLog()
         self._reader = None         # the thread that reads the running server's output
         self.load_s = None
+        self.features = frozenset()     # what GET /health says this build adds (patch 0030)
         # Called with every log line (on the log reader thread): the first load's progress (#51).
         self.line_hook = None
         # Called with the server's decoding progress (0..1) while a request runs, on the log
@@ -1110,6 +1124,7 @@ class WhisperCppServer:
             try:
                 with self._urlopen(url, timeout=2.0) as resp:
                     if resp.status == 200:
+                        self.features = _features_of(resp)
                         return
             except (urllib.error.URLError, ConnectionError, OSError):
                 pass   # not listening yet, or 503 "loading model"
@@ -1227,6 +1242,10 @@ class WhisperCppBackend:
             ('on' | 'off' | 'auto' = server default).
         running_model (str): the model file the running server was started with: the q8_0 one after
             an f16 preview did not fit, where opts['model_path'] is what was asked for.
+        details (model_details.ModelDetails | None): what that model can do, in the form in which a
+            server says it (#383).
+        features (frozenset[str]): what the running server adds to whisper.cpp v1.9.6, such as
+            'start_prompt'; empty for a stock one.
         failed_model (tuple[str, WhisperCppError] | None): the preview's model file that did not load
             even without the preview, and the error, while the server runs the selected file.
         preview (whispercpp_preview.State | None): whether the live preview is possible on the
@@ -1274,6 +1293,8 @@ class WhisperCppBackend:
         self.vendor = None
         self.flash_attn = None
         self.running_model = None
+        self.details = None
+        self.features = frozenset()
         self.failed_model = None
         self.preview = None
         self.serves_preview = None
@@ -1421,6 +1442,8 @@ class WhisperCppBackend:
                 state = state._replace(earlier=earlier)
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
+        self.details = model_details.of_whisper_file(model)
+        self.features = server.features
         from whisperwriter import model_use
         model_use.note_start((model, adapter))      # the day, for the files nobody uses (#309)
         if state is None and self.vendor != 'cpu':

@@ -1,0 +1,84 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+app_capture (#376): which capture this system has, and the invented one of dev mode, over a real session.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_app_capture -v
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import test_transcript_queue as tq
+from wait_support import assert_within
+from whisperwriter import app_capture, audio_clip, config_models
+from whisperwriter.app_capture import fake
+from whisperwriter.transcripts import live_session as ls
+
+
+class WhichOne(unittest.TestCase):
+    def test_the_invented_one_only_in_dev_mode_and_when_asked_for(self):
+        for argv, environ, wanted in (([], {}, False), (['--fake-capture'], {}, False),
+                                      (['--dev'], {}, False),
+                                      (['--dev', '--fake-capture'], {}, True),
+                                      (['--fake-capture'], {'WHISPERNIB_DEV': '1'}, True)):
+            with self.subTest(argv, environ=environ):
+                self.assertEqual(isinstance(app_capture.backend(argv, environ), fake.FakeCapture), wanted)
+                self.assertEqual(app_capture.available(argv, environ), wanted, 'the setting follows it')
+
+    def test_its_setting_is_not_shown_where_no_program_can_be_recorded(self):
+        path = ('misc', 'capture_max_hours')
+        for platform in ('linux', 'win32'):
+            for there in (False, True):
+                environment = config_models.Environment(platform, frozenset({'app_capture'} if there else ()))
+                verdict = config_models.applicability(path, lambda _path: None, environment)
+                self.assertEqual((verdict.applies, verdict.hidden), (there, not there), platform)
+        for there in (False, True):
+            with mock.patch.object(app_capture, 'available', return_value=there):
+                self.assertEqual('app_capture' in config_models.detect_capabilities(), there)
+
+
+class TheInventedPrograms(tq.QueueCase):
+    AFTER_S = 0.3
+
+    def record(self, key):
+        """A finished recording of `key`: (its state at the end, its transcript)."""
+        capture, ended = fake.FakeCapture(self.AFTER_S), []
+        session = ls.LiveSession(self.store, capture, source=key, name='x', log=lambda _line: None)
+        session.finished.connect(lambda *args: ended.append(args))
+        self.addCleanup(session.interrupt)
+        tid = session.start()
+        if key in (fake.TALKS, fake.PAUSES):
+            enough = self.AFTER_S + 4 * ls.GAP_S        # a shorter gap could be sound that is late
+            assert_within(self, lambda: session.state().elapsed_s > enough, 'some time')
+            session.stop()
+        assert_within(self, lambda: ended, 'the end')
+        return session.state(), self.store.load(tid)
+
+    def test_what_each_one_does(self):
+        for key, reason in ((fake.TALKS, ls.STOP_USER), (fake.PAUSES, ls.STOP_USER),
+                            (fake.ENDS, ls.STOP_TARGET), (fake.FAILS, ls.STOP_CAPTURE),
+                            (fake.WRONG, ls.STOP_VIOLATION)):
+            with self.subTest(key):
+                state, transcript = self.record(key)
+                self.assertEqual(state.stop_reason, reason)
+                if key == fake.WRONG:
+                    continue        # what was held back at that moment is thrown away, perhaps all
+                sound = audio_clip.read_original(transcript.source_path).samples
+                self.assertEqual(sound.shape[1], 2)
+                self.assertGreater(np.abs(sound).max(), 1000, 'there is a tone')
+                if key == fake.PAUSES:
+                    self.assertEqual(np.abs(sound[-4800:]).max(), 0, 'then nothing')
+
+    def test_every_program_in_the_list_can_be_recorded(self):
+        self.assertEqual({source.key for source in fake.FakeCapture().list_sources()},
+                         {fake.TALKS, fake.PAUSES, fake.ENDS, fake.FAILS, fake.WRONG})
+
+
+if __name__ == '__main__':
+    unittest.main()

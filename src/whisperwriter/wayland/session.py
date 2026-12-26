@@ -34,6 +34,16 @@ def prefer_xwayland(environ=None):
     return 'xcb'
 
 
+def can_place_windows(environ=None):
+    """Whether the program can put a window where it wants (#254, the status window's free place):
+    not in a Wayland session whose Qt does not run on XWayland. Ask after prefer_xwayland()."""
+    environ = os.environ if environ is None else environ
+    if not is_wayland(environ):
+        return True
+    platform = (environ.get('QT_QPA_PLATFORM') or '').split(';')[0].split(':')[0]
+    return platform == 'xcb'
+
+
 def windows_on(platform_name, environ=None):
     """In a Wayland session, what this program's windows run on: 'xwayland' or 'wayland', from
     QGuiApplication.platformName(). None in any other session and for any other platform (#236)."""

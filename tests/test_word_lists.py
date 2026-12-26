@@ -19,7 +19,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from test_model_overrides import CT2_R32, HOTWORDS, R32, Case as ConfigCase, at, deep  # noqa: E402
+from test_model_overrides import HOTWORDS, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from whisperwriter import config_models, utils, word_lists as wl  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -40,7 +40,7 @@ def own(*words, model=R32):
 
 class Case(ConfigCase):
     def start(self, *data, profile=''):
-        self.data = deep(CT2_R32, {'schema_version': config_models.SCHEMA_VERSION},
+        self.data = deep(WITH_R32,{'schema_version': config_models.SCHEMA_VERSION},
                          hotwords('Kafka', 'Redis', 'Vim'), rules('a => b', 'c => d'), *data)
         return self.load(self.data, profile)
 
@@ -208,7 +208,7 @@ class TheFile(Case):
             self.assertEqual(self.bytes().decode(), broken)
 
     def test_an_older_file_is_upgraded_with_its_backup(self):
-        self.load(deep(CT2_R32, hotwords('Kafka')))
+        self.load(deep(WITH_R32,hotwords('Kafka')))
         self.tell('Docker')
         self.assertWords('Kafka', 'Docker')
         self.assertEqual(self.saved()['schema_version'], config_models.SCHEMA_VERSION)

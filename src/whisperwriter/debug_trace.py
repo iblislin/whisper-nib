@@ -208,7 +208,7 @@ def say(message):
 #   save_ms           handing the recording to the thread that writes it (misc.save_recordings)
 #   request_ms         whisper.cpp: WAV encoding, request fields and the multipart body
 #   server_ms          whisper.cpp: the HTTP round trip (send, server work, reply)
-#   engine_ms          everything the engine did: request_ms + server_ms, or the API / faster-whisper call
+#   engine_ms          everything the engine did: request_ms + server_ms, or the API call
 #   opencc_ms          the OpenCC step incl. the kept-word handling; opencc_convert_ms is the
 #                      conversions inside it, opencc_build_ms the time spent obtaining converters
 #   replacements_ms, exclamation_ms, collapse_ms, spacing_ms   the other text steps

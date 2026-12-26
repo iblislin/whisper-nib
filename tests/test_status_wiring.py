@@ -100,17 +100,6 @@ class Facts(unittest.TestCase):
         self.assertIsNone(facts['model'])
         self.assertTrue(facts['model_missing'])
 
-    def test_ctranslate2_shows_its_model_name_and_the_configured_device(self):
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.model', 'large-v3')
-        self.set('model_options.local.model_path', None)
-        self.set('model_options.local.device', 'cuda')
-        self.host.local_model = object()
-        facts = self.host.status_facts()
-        self.assertEqual(facts['model'], 'large-v3')
-        self.assertEqual(facts['device'], 'cuda')
-
     def test_the_window_gets_the_provider_and_a_sampler(self):
         window = mock.MagicMock()
         host = build_app(self, window)
@@ -249,6 +238,9 @@ class ReloadOffTheGuiThread(unittest.TestCase):
         patch = mock.patch.object(main, 'create_local_model', side_effect=create)
         self.create = patch.start()
         self.addCleanup(patch.stop)
+        there = mock.patch.object(main.shipped_files, 'missing', return_value=[])
+        there.start()                   # whisper-server, wherever this runs
+        self.addCleanup(there.stop)
         self.addCleanup(self.release.set)
         self.host.attach_backend_notices = mock.Mock()
         self.host.result_thread = None

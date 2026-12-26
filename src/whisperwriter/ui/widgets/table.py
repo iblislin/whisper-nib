@@ -210,7 +210,8 @@ class Table(fomantic_table.Table):
             self.set_active_row(row)
             self.rowActivated.emit(row)
         elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.rowActivated.emit(self._active if self._active is not None else 0)
+            if not event.isAutoRepeat():    # a held key acts once (#400); a held arrow moves on
+                self.rowActivated.emit(self._active if self._active is not None else 0)
         else:
             return super().keyPressEvent(event)
         event.accept()

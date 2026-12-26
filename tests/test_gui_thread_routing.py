@@ -422,7 +422,9 @@ class WorkersReachTheGuiThroughTheSameMechanism(Base):
 
     def test_a_failed_rebuild_notice_is_shown_on_the_gui_thread(self):
         self.host.local_model = None
-        with mock.patch.object(main, 'create_local_model', side_effect=RuntimeError('boom')):
+        # (whisper-server is there, wherever this runs)
+        with mock.patch.object(main, 'create_local_model', side_effect=RuntimeError('boom')), \
+                mock.patch.object(main.shipped_files, 'missing', return_value=[]):
             self.host.reload_backend()
             self.assertTrue(self.settle(lambda: not self.host._backend_reloading))
         self.assertIn('boom', self.host.tray.messages[-1][1])

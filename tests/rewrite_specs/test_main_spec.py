@@ -101,6 +101,8 @@ class Base(unittest.TestCase):
             mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now,
                                                             strftime=time.strftime)),
             mock.patch('sys.stdout', self.out),
+            # whisper-server is there, wherever this runs (what is said without it: #252, #272)
+            mock.patch.object(main.shipped_files, 'missing', return_value=[]),
         ]
         for p in patches:
             p.start()
@@ -253,40 +255,6 @@ class ImportTimeSpec(Base):
     def test_no_dump_handler_where_the_platform_has_no_usr1(self):
         register, _ = self.run_top_level(signal_module=SimpleNamespace())
         register.assert_not_called()
-
-    def test_windows_imports_ctranslate2_first_when_it_is_installed(self):
-        fake = SimpleNamespace(marker=True)
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': fake})
-        self.assertIn('WhisperWriterApp', ns)       # the module still finished loading
-
-    def test_windows_without_ctranslate2_loads_fine(self):
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': None})
-        self.assertIn('WhisperWriterApp', ns)
-
-    def test_windows_import_happens_before_any_qt_import(self):
-        order = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            if name in ('ctranslate2', 'PySide6.QtCore'):
-                order.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='nt', modules={'ctranslate2': SimpleNamespace()})
-        self.assertEqual(order[:2], ['ctranslate2', 'PySide6.QtCore'])
-
-    def test_other_platforms_do_not_import_ctranslate2(self):
-        seen = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            seen.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='posix', modules={'ctranslate2': SimpleNamespace()})
-        self.assertNotIn('ctranslate2', seen)
 
 
 # --------------------------------------------------------------------------------------------
@@ -732,6 +700,10 @@ class InitializeSpec(Base):
     def test_popup_in_use_flag_is_handed_to_last_paste(self):
         self.init()
         self.assertIs(self.sim.last_paste.popup_active, self.popup.in_use)
+
+    def test_the_popup_notes_its_target_as_the_simulator_says(self):
+        self.init()
+        self.assertEqual(self.popup.target_for, self.sim.target_for)        # (#254)
 
     def test_the_local_engine_is_built_unless_the_api_is_used(self):
         self.set('model_options.use_api', False)
@@ -1189,7 +1161,7 @@ class SettingsAppliedSpec(Base):
 
     def test_the_reload_level_rebuilds_the_engine(self):
         host = self.make()
-        host.on_settings_applied('reload_backend', ['model_options.local.model'])
+        host.on_settings_applied('reload_backend', ['model_options.whispercpp.model_path'])
         self.reload.assert_called_once_with()
 
     def test_the_level_and_the_paths_act_independently(self):
@@ -1564,31 +1536,15 @@ class StatusFactsSpec(Base):
             facts = self.host(local_model=mock.Mock(opts={'model_path': None})).status_facts()
         self.assertEqual(facts['model'], 'x.bin')
 
-    def test_ctranslate2_shows_the_configured_path_or_model_name_and_device(self):
+    def test_the_device_is_the_engines_device_name(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.model', 'large-v3')
-        self.set('model_options.local.model_path', None)
-        self.set('model_options.local.device', 'cuda')
-        facts = self.host(local_model=object()).status_facts()
-        self.assertEqual((facts['model'], facts['device'], facts['model_missing']),
-                         ('large-v3', 'cuda', False))
-        self.set('model_options.local.model_path', '/models/some/dir/fw-large')
-        self.assertEqual(self.host(local_model=object()).status_facts()['model'], 'fw-large')
-
-    def test_the_engines_device_name_beats_the_configured_device(self):
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cuda')
         facts = self.host(local_model=mock.Mock(device_name='RTX')).status_facts()
         self.assertEqual(facts['device'], 'RTX')
 
     def test_a_missing_local_model_attribute_counts_as_no_engine(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cpu')
         facts = self.host().status_facts()
-        self.assertEqual(facts['device'], 'cpu')
+        self.assertIsNone(facts['device'])
 
 
 class RuntimeFactsSpec(Base):
@@ -1673,6 +1629,23 @@ class NoteStatusSpec(Base):
             host.note_status(status)
         self.assertFalse(hasattr(host, '_transcribing_since'))
         self.assertFalse(hasattr(host, 'last_transcription_s'))
+
+    def test_recording_ends_the_view_that_places_the_label_and_no_other_status_does(self):
+        # #254: a dictation has priority over the view
+        window = mock.Mock()
+        host = self.host(settings_window=window)
+        for status in ('transcribing', 'idle', 'error', ''):
+            host.note_status(status)
+        window.end_place_editor.assert_not_called()
+        host.note_status('recording')
+        window.end_place_editor.assert_called_once_with()
+
+    def test_no_window_is_built_for_it(self):
+        host = self.host(settings_window=None)
+        build = self.stub(host, '_ensure_settings_window')
+        host.note_status('recording')
+        build.assert_not_called()
+        self.host().note_status('recording')        # nor is one asked of a host without any
 
 
 # --------------------------------------------------------------------------------------------
@@ -1960,14 +1933,10 @@ class ModelDownloadSpec(Base):
             host.on_model_installed(other)
         reload.assert_not_called()
 
-    def test_api_mode_or_another_engine_leaves_the_file_alone(self):
+    def test_api_mode_leaves_the_file_alone(self):
         host = self.host()
         reload = self.stub(host, 'reload_backend')
         self.set('model_options.use_api', True)
-        self.set('model_options.local.backend', 'whispercpp')
-        host.on_model_installed('p')
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
         host.on_model_installed('p')
         reload.assert_not_called()
 
@@ -2562,10 +2531,14 @@ class TraySpec(Base):
         self.assertEqual(kw['on_open_logs'], host.open_log_folder)
         self.assertEqual(kw['on_exit'], host.exit_app)
         self.assertEqual(kw['log_dir_text'], '/the/logs')
-        # #14 (plan Task 11): the 「逐字稿」 item is the one addition to the rc.5 menu
+        # two additions to the rc.5 menu: #14 (plan Task 11) the 「逐字稿」 item, #376 the one that stops the
+        # recording of a window's sound, there only while one runs
         self.assertEqual(kw['on_transcripts'], host.open_transcripts_page)
-        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
-                                   'add_update_actions', 'log_dir_text', 'on_transcripts'})
+        host.program_recording = mock.Mock()
+        kw['on_stop_recording']()
+        host.program_recording.stop.assert_called_once_with()
+        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit', 'add_update_actions',
+                                   'log_dir_text', 'on_transcripts', 'on_stop_recording'})
 
     def test_the_attributes_other_code_reads_are_kept_and_the_tray_is_shown(self):
         host, cls = self.create(None)

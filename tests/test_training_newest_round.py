@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #68: the training skill builds on the NEWEST recommended model round and never names one
-(`scripts/newest_round.py`). What is pinned: the script reads the app's own model list
-(`ct2_catalogue.json`, `own`, newest first) so it names the same round as `models.NEWEST`; a list
+(`scripts/newest_round.py`). What is pinned: the script reads the list of our rounds
+(`tools/gpu-train/rounds.json`, newest first), which names the rounds of `models.ROUNDS`; a list
 with another first entry gives another round (nothing is hard-coded); `fetch` writes the round's
 CTranslate2 files under their bare names only after each SHA-256 matches the release's
 SHA256SUMS.txt, and leaves no partial file when one does not; and no file of the skill pins a round
@@ -48,13 +48,13 @@ def load():
 newest_round = load()
 
 
-def source_with(own):
-    """A fake release source whose model list has the given `own` entries."""
+def source_with(rounds):
+    """A fake release source whose list of rounds has the given entries."""
     tmp = tempfile.TemporaryDirectory()
-    folder = os.path.join(tmp.name, 'src', 'whisperwriter')
+    folder = os.path.join(tmp.name, 'tools', 'gpu-train')
     os.makedirs(folder)
-    with open(os.path.join(folder, 'ct2_catalogue.json'), 'w', encoding='utf-8') as f:
-        json.dump({'own': own, 'models': []}, f)
+    with open(os.path.join(folder, 'rounds.json'), 'w', encoding='utf-8') as f:
+        json.dump({'rounds': rounds}, f)
     return tmp
 
 
@@ -65,11 +65,18 @@ def entry(label):
 
 class Resolution(unittest.TestCase):
     def test_it_names_the_round_the_app_names_newest(self):
-        """The skill and the app read the same model list: the first round of ROUNDS is the first `own`."""
+        """A new round needs an entry in the app's list and in the skill's: this fails if one is forgotten."""
         info = newest_round.newest(REPO)
         self.assertEqual(info['tag'], models.NEWEST.tag)
         self.assertEqual(info['round'], models.NEWEST.key)
         self.assertTrue(info['prefix'].startswith('ct2-whisper-turbo-zhtw-'))
+
+    def test_the_list_names_the_apps_rounds_in_the_apps_order(self):
+        with open(os.path.join(REPO, newest_round.CATALOGUE), encoding='utf-8') as f:
+            rounds = json.load(f)['rounds']
+        # the list begins with r4: the round with the old file names was never in it
+        self.assertEqual([(r['name'], r['tag']) for r in rounds],
+                         [(r.name, r.tag) for r in models.ROUNDS if r.key != models.LEGACY_ROUND])
 
     def test_the_first_entry_wins_and_nothing_is_hard_coded(self):
         for labels in (['r9', 'r7.1', 'r6'], ['r7.1', 'r6'], ['r6']):
