@@ -439,7 +439,8 @@ class ChipEditor(QWidget):
         index = self.index_of(chip)
         key, mods = event.key(), event.modifiers()
         if key in (Qt.Key_Delete, Qt.Key_Backspace) and not mods:
-            self.remove_row(index)
+            if not event.isAutoRepeat():    # held down, it would remove chip after chip (#400)
+                self.remove_row(index)
             return True
         if mods == Qt.AltModifier:
             step = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Up: -self.columns,

@@ -123,7 +123,8 @@ from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
+from whisperwriter.utils import sweep_settings_temp  # noqa: E402
 
 # A second activation this soon after an accepted one is a bouncing pedal, not a new request.
 ACTIVATION_GRACE_S = 0.5
@@ -514,6 +515,14 @@ def _sweep_transcript_temp():
         print(f'Startup: the transcript temp sweep failed: {error!r}')
 
 
+def _sweep_settings_temp():
+    """What a kill in the middle of a save left beside the settings file (#400). Never raises."""
+    try:
+        sweep_settings_temp()
+    except Exception as error:  # noqa: BLE001
+        print(f'Startup: the sweep beside the settings file failed: {type(error).__name__}')
+
+
 def _finish_deletions(host):
     """What the user deleted in an earlier run and what did not go then, recordings and transcripts
     (#358). On the sweep's worker; never raises."""
@@ -628,6 +637,7 @@ def _start_transcript_sweep(host=None):
     for the dictations that were cut off."""
     def work():
         _sweep_transcript_temp()
+        _sweep_settings_temp()
         if host is not None:
             _finish_deletions(host)
     if host is not None:        # from now on one that fails is listed at once (any thread)
@@ -2034,14 +2044,21 @@ class WhisperWriterApp(QObject):
                           '\n'.join(ConfigManager.get_notices()))
             return
         dialog = ReviewDialog(rows, MODEL, model.family, self.settings_window)
+        failed = None
         if dialog.exec() == ReviewDialog.Accepted:
-            config_review.apply_model_review(ConfigManager, rows)
-            ConfigManager.save_config()
+            try:
+                with ConfigManager.saved_change():
+                    config_review.apply_model_review(ConfigManager, rows)
+            except SAVE_ERRORS as error:
+                failed = error
             window = self.settings_window
             if hasattr(window, 'show_model_scoped_values'):
                 window.show_model_scoped_values()
         dialog.dispose()
         self.refresh_model_review()
+        if failed is not None:
+            from whisperwriter.ui.settings_window import cannot_save
+            cannot_save(self.settings_window, failed)
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
         """`first`: the run's first load, worded 'Loading the model', not 'Reloading' (#51)."""
@@ -2716,11 +2733,9 @@ class WhisperWriterApp(QObject):
 
     def _confirm_transcripts_exit(self):
         """True to go on with an exit or restart. While the sound of a window is recorded (#376), and
-        with a transcript running or waiting, it asks first; nothing ends before both answers are in.
-        Cancelling stops the queue (the finished cues stay, the transcript becomes interrupted) before
-        the engine is closed. The recording goes on: there may be another question
-        (_confirm_unsaved_exit) with a way to stay, and nobody can get back the sound that was missed.
-        cleanup() ends it, when the end is certain."""
+        with a transcript running or waiting, it asks first. It only asks: _may_end stops the queue, and
+        cleanup() ends the recording, when the end is certain. Another question with a way to stay may
+        follow, and nobody can get back the sound that was missed."""
         window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
         recording = getattr(self, 'program_recording', None)
@@ -2729,19 +2744,34 @@ class WhisperWriterApp(QObject):
                 yes=tr(RECORDING_EXIT_STOP), no=tr(RECORDING_EXIT_KEEP)):
             return False
         queue = getattr(self, 'transcripts_queue', None)
-        busy = queue is not None and queue.active()
-        if busy and not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
-                                      yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
+        if queue is None or not queue.active():
+            return True
+        return Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
+                             yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP))
+
+    def _may_end(self, go_on):
+        """Ask everything there is to ask before an exit or restart (`go_on`: its word on a button); True
+        when the program may end. Nothing ends before the last answer (#400): whoever then chose "keep
+        editing" had lost the running transcript, or the changes given up a question earlier. The
+        settings come last, because "discard" there is done at once."""
+        self._unsaved_given_up = False
+        if (not self._confirm_transcripts_exit()
+                or not self._confirm_unsaved_exit(go_on)
+                or not self._confirm_settings_exit()):
             return False
-        if busy:
+        queue = getattr(self, 'transcripts_queue', None)
+        if queue is not None and queue.active():
+            # the finished cues stay, the transcript becomes interrupted, before the engine is closed
             self._stop_transcripts(queue)
+        if self._unsaved_given_up:
+            self.transcripts_store.discard_unsaved()    # or the clean-up would keep a copy of them
         return True
 
     def _confirm_unsaved_exit(self, go_on):
         """True to go on with an exit or restart (`go_on`: the word on that button). With a transcript
         that cannot be saved (#351) it is written to another place, and the user is told where. Only
-        without such a place does it ask whether the changes may be lost: never the temporary folder
-        here, for the user can still do something about it."""
+        without such a place does it ask whether the changes may be lost (_may_end then drops them):
+        never the temporary folder here, for the user can still do something about it."""
         store = getattr(self, 'transcripts_store', None)
         if store is None:
             return True
@@ -2769,8 +2799,9 @@ class WhisperWriterApp(QObject):
             finally:
                 modal.dispose()
             if answer == 'discard':
-                store.discard_unsaved()
-            elif answer != 'retry':         # also when the session ends under the question
+                self._unsaved_given_up = True
+                return True
+            if answer != 'retry':           # also when the session ends under the question
                 return False
             _write_open_text(self)
         return True
@@ -2884,18 +2915,14 @@ class WhisperWriterApp(QObject):
         return finish
 
     def exit_app(self, why='Exit was chosen in the tray menu'):
-        if (not self._confirm_transcripts_exit()
-                or not self._confirm_unsaved_exit(tr(UNSAVED_EXIT))
-                or not self._confirm_settings_exit()):
+        if not self._may_end(tr(UNSAVED_EXIT)):
             return
         _say_ending(self, why)
         self.cleanup()
         QApplication.quit()
 
     def restart_app(self):
-        if (not self._confirm_transcripts_exit()
-                or not self._confirm_unsaved_exit(tr(UNSAVED_RESTART))
-                or not self._confirm_settings_exit()):
+        if not self._may_end(tr(UNSAVED_RESTART)):
             return
         _say_ending(self, 'a restart was chosen')
         self.cleanup()

@@ -845,12 +845,14 @@ offered to the status page as the fact `last_api_timing`.
   run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
   only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
   It leaves the transcripts alone when their store has looked at them already in this run.
-- `exit_app()` and `restart_app()` first ask every question, in this order: `_confirm_transcripts_exit()`,
+- `exit_app()` and `restart_app()` first ask every question (`_may_end(go_on)`), in this order: `_confirm_transcripts_exit()`,
   `_confirm_unsaved_exit()` (#351), `_confirm_settings_exit()` (#389). When one says no, the rest is not
   asked and nothing of the program ends. The second asks nothing when all is saved. Else the text goes
   to a lasting place (not the temporary folder) and the user is told where; without such a place the
   user chooses: try again, cancel, or lose the changes. The third asks about settings that are not
   applied (`settings_window.settle_unapplied(program_ends=True)`), and nothing without a window or edits.
+  **The questions only ask (#400):** after the last yes `_may_end` stops a transcript that is still
+  running or waiting (`_stop_transcripts`), then drops the changes given up in the second question.
 - The program says once why it ends (#362): `Ending at <YYYY-MM-DD HH:MM:SS>: <why>` on stdout, flushed,
   after the questions and before the clean-up begins; only the first reason is printed, and a failed write
   is ignored. The reasons: `Exit was chosen in the tray menu`, `a restart was chosen`, `an update is being installed`

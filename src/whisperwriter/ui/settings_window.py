@@ -69,12 +69,14 @@ from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
 
 # No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
 # (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
 # file would win over the store for ever.
 
+API_KEY = ('model_options', 'api', 'api_key')
+BASE_URL = ('model_options', 'api', 'base_url')
 KEY_SAVED_HINT = QT_TRANSLATE_NOOP('settings_window', 'Saved. Type a new key to replace it.')
 KEY_ENV_HINT = QT_TRANSLATE_NOOP(
     'settings_window',
@@ -450,6 +452,11 @@ def tab_icon(name, base_px):
     """The column icon of a settings tab or window page (a category name, or a Phosphor name)."""
     return icons.icon(TAB_ICONS.get(name, name), theme.px(theme.VTAB_ICON_EM, base_px),
                       qcolor(theme.TEXT))
+
+
+def cannot_save(parent, error):
+    """Say that a change was not saved, and why (`error`: one of SAVE_ERRORS)."""
+    Modal.message(parent, translate('settings_window', 'Cannot save'), str(error))
 
 
 def ask_unapplied(parent):
@@ -1370,8 +1377,8 @@ class SettingsWindow(Window):
         if role == 'accept':
             try:
                 ConfigManager.answer_upgrade(answers)
-            except (OSError, ValueError) as error:
-                Modal.message(self, translate('settings_window', 'Cannot save'), str(error))
+            except SAVE_ERRORS as error:
+                cannot_save(self, error)
             else:
                 self.update_widgets_from_config()
                 self.mark_clean()
@@ -1722,32 +1729,39 @@ class SettingsWindow(Window):
 
     def apply_settings(self):
         """Write the form. Returns the strongest apply level of what changed, '' when nothing
-        did, None when the form is invalid (nothing written)."""
+        did, None when nothing was applied: the form is invalid, or the key or the file could not
+        be written. Then the settings in force are the old ones (#400): the program must not work
+        with values it said it did not take ("keep 1 recording" deletes at the next dictation)."""
         if self.invalid_settings() or self.is_read_only():
             return None
         changed = self.changed_paths()
         if not changed:
             return ''
-        # the baseline: what the model-scoped settings showed, so a value the user did not touch
-        # is never copied into a layer (utils.set_config_values)
-        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
-                                        baseline=getattr(self, 'scoped_baseline', None))
         # The API key lives in the credential store, never in the configuration file (#48). An
         # empty field means "unchanged": the stored key is not shown, so it cannot be emptied
-        # here. It is stored (and read back) BEFORE the configuration is saved without it.
-        key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
+        # here. It is stored (and read back) BEFORE anything of the form is in force: the store may
+        # refuse it, and it may take seconds while other threads read the settings.
+        values = {s.keys: s.value() for s in self.settings.values()}
+        key = values.get(API_KEY, ConfigManager.get_config_value(*API_KEY))
         if key:
-            base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+            base_url = values.get(BASE_URL, ConfigManager.get_config_value(*BASE_URL))
             try:
                 credentials.store(base_url, key)
             except credentials.CredentialError as error:
-                ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
                 Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
                 return None
             # a key typed in is not the one the sign-in details (or an "invalid" marker) described
             app_sign_in.forget(base_url)
-        ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
-        ConfigManager.save_config()
+        values[API_KEY] = None
+        try:
+            with ConfigManager.saved_change():
+                # the baseline: what the model-scoped settings showed, so a value the user did not
+                # touch is never copied into a layer (utils.set_config_values)
+                ConfigManager.set_config_values(list(values.items()),
+                                                baseline=getattr(self, 'scoped_baseline', None))
+        except SAVE_ERRORS as error:
+            cannot_save(self, error)
+            return None
         self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()
@@ -1808,11 +1822,11 @@ class SettingsWindow(Window):
         key = (setting.category, setting.sub_category, setting.key)
         edited = self.saved_values is not None and setting.raw() != self.saved_values.get(key)
         try:
-            ConfigManager.set_scope(setting.keys, scope)
-            ConfigManager.save_config()
-        except Exception as e:     # read-only file, or no model: say so, change nothing shown
-            print(f'Scope of {setting.path} not changed: {e}')
+            with ConfigManager.saved_change():
+                ConfigManager.set_scope(setting.keys, scope)
+        except SAVE_ERRORS as error:        # nothing has changed: the switch goes back
             self.refresh_scopes()
+            cannot_save(self, error)
             return
         after = ConfigManager.get_config_value(*setting.keys)
         if after != before:
@@ -1946,8 +1960,12 @@ class SettingsWindow(Window):
         ticked = [row for row in rows if row.checked]
         if not ticked:
             return
-        config_transfer.apply_import(ConfigManager, rows)
-        ConfigManager.save_config()
+        try:
+            with ConfigManager.saved_change():
+                config_transfer.apply_import(ConfigManager, rows)
+        except SAVE_ERRORS as error:
+            cannot_save(self, error)
+            return
         self.update_widgets_from_config()
         self.mark_clean()
         self.refresh_scopes()
@@ -1971,7 +1989,9 @@ class SettingsWindow(Window):
 
     # keys and closing ------------------------------------------------------------------------
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
+        if event.isAutoRepeat() and event.key() in (Qt.Key_Escape, Qt.Key_Return, Qt.Key_Enter):
+            event.accept()      # a key still held after it closed or answered something else (#400)
+        elif event.key() == Qt.Key_Escape:
             self.close()
             event.accept()
         elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
