@@ -153,20 +153,25 @@ struct Contest {
     double ratio = 0;     // ln P(candidate) - ln P(best), from the text before alone
 };
 
-// The tokens of one place against the best one. They are compared from the first unit in which they differ, on as many
-// units as both have. A word in Latin letters, or a character, that `before` has begun belongs to both sides.
+// The tokens of one place against the best one, from the first place where they differ. Two ways:
+// - the general n-gram alone (G): on as many Chinese characters as both hold there, nothing else;
+// - with the user's own (P, GP): on as many units as both have. A word in Latin letters that `before` has begun belongs to
+//   both sides, as a character that is not complete does in both ways.
 class Contests {
 public:
-    Contests(const Likelihood * likelihood, const std::string & before, const std::string & best) : likelihood_(likelihood) {
+    Contests(const Likelihood * likelihood, const std::string & before, const std::string & best)
+        : likelihood_(likelihood), in_units_(likelihood && likelihood->knows_latin()) {
         size_t begun = open_bytes(before);
-        if (begun == 0) {
+        if (begun == 0 && in_units_) {
             const auto letter = [](char c) { return alnum(c) && c > '9'; };
             while (begun < before.size() && letter(before[before.size() - 1 - begun])) { ++begun; }
         }
         begun_ = before.substr(before.size() - begun);
-        head_  = ngram_units(before.substr(0, before.size() - begun));
+        before_ = before.substr(0, before.size() - begun);
+        head_   = ngram_units(before_);
         best_  = characters(side(best));
-        units_ = units_of(side(best), false);
+        units_ = in_units_ ? units_of(side(best), false) : std::vector<Unit>();
+        shared_ = characters(begun_).size();
     }
 
     Contest with(const std::string & other) const {
@@ -175,32 +180,46 @@ public:
         size_t n = 0;
         while (n < best_.size() && n < text.size() && best_[n] == text[n]) { ++n; }
         if (n == std::min(best_.size(), text.size())) {
-            out.same = n > 0;
+            out.same = n > shared_; // what `before` has begun is no text of the token
             return out;
         }
-        const auto units = units_of(side(other), false);
-        const size_t to = std::min(units_.size(), units.size());
-        size_t from = 0;
-        while (from < to && units_[from] == units[from]) { ++from; }
-        if (from == to) { return out; }
-        bool latin = false;
-        for (size_t i = from; i < to; ++i) { latin = latin || units_[i].latin || units[i].latin; }
-        if (latin && likelihood_ && !likelihood_->knows_latin()) { return out; }
-        out.held = true;
-        if (!likelihood_) { return out; }
         std::vector<std::string> before = head_;
-        for (size_t i = 0; i < from; ++i) { before.push_back(units_[i].text); }
-        out.ratio = likelihood_->ln_p(before, { units.begin() + from, units.begin() + to }, latin) -
-                    likelihood_->ln_p(before, { units_.begin() + from, units_.begin() + to }, latin);
+        std::vector<Unit> a, b;
+        bool latin = false;
+        if (in_units_) {
+            const auto units = units_of(side(other), false);
+            const size_t to = std::min(units_.size(), units.size());
+            size_t from = 0;
+            while (from < to && units_[from] == units[from]) { before.push_back(units_[from++].text); }
+            a.assign(units_.begin() + from, units_.begin() + to);
+            b.assign(units.begin() + from, units.begin() + to);
+            for (size_t i = 0; i < a.size(); ++i) { latin = latin || a[i].latin || b[i].latin; }
+        } else {
+            for (size_t i = n; i < best_.size() && i < text.size() && is_han(best_[i]) && is_han(text[i]); ++i) {
+                a.push_back({ best_[i], false, false });
+                b.push_back({ text[i], false, false });
+            }
+        }
+        out.held = !a.empty();
+        if (!out.held || !likelihood_) { return out; }
+        if (!in_units_ && n > 0) { // the characters that both have may end a sentence or go on with a word
+            std::string known = before_;
+            for (size_t i = 0; i < n; ++i) { known += best_[i]; }
+            before = ngram_units(known);
+        }
+        out.ratio = likelihood_->ln_p(before, b, latin) - likelihood_->ln_p(before, a, latin);
         return out;
     }
 
 private:
     std::string side(const std::string & token) const {
-        return begun_.empty() && token[0] == ' ' ? token.substr(1) : begun_ + token;
+        const std::string s = begun_ + token;
+        return (begun_.empty() || !in_units_) && s[0] == ' ' ? s.substr(1) : s;
     }
     const Likelihood * likelihood_;
-    std::string begun_;
+    bool in_units_;
+    size_t shared_ = 0; // characters of begun_
+    std::string before_, begun_; // the text before the token, without and with only what is begun in it
     std::vector<std::string> head_, best_;
     std::vector<Unit> units_; // of the best token
 };
@@ -397,17 +416,36 @@ inline float highest(const float * x, int n) {
     return *std::max_element(m, m + W);
 }
 
-inline std::vector<int> closer_than(const float * x, int n, float top, double gap, double scale) {
-    std::vector<int> out;
-    for (int i = 0; i < n; i += 64) {
-        const int to = std::min(i + 64, n);
-        if (!((double) (top - highest(x + i, to - i))*scale < gap)) { continue; }
-        for (int k = i; k < to; ++k) {
-            if ((double) (top - x[k])*scale < gap) { out.push_back(k); }
-        }
+// The scores are read once; what is asked of them afterwards is answered from the highest of each block.
+class Scan {
+public:
+    Scan(const float * x, int n) : x_(x), n_(n) {
+        for (int i = 0; i < n; i += BLOCK) { blocks_.push_back(highest(x + i, std::min(BLOCK, n - i))); }
+        top_ = blocks_.empty() ? -INFINITY : *std::max_element(blocks_.begin(), blocks_.end());
     }
-    return out;
-}
+    float top() const { return top_; }
+    int best() const { // the first of the highest
+        const int i = (int) (std::find(blocks_.begin(), blocks_.end(), top_) - blocks_.begin())*BLOCK;
+        return (int) (std::find(x_ + i, x_ + std::min(i + BLOCK, n_), top_) - x_);
+    }
+    std::vector<int> closer_than(double gap, double scale) const {
+        std::vector<int> out;
+        for (int b = 0; b < (int) blocks_.size(); ++b) {
+            if (!((double) (top_ - blocks_[b])*scale < gap)) { continue; }
+            for (int k = b*BLOCK; k < std::min((b + 1)*BLOCK, n_); ++k) {
+                if ((double) (top_ - x_[k])*scale < gap) { out.push_back(k); }
+            }
+        }
+        return out;
+    }
+
+private:
+    static constexpr int BLOCK = 64;
+    const float * x_;
+    int n_;
+    std::vector<float> blocks_;
+    float top_;
+};
 
 // ---- the plan of one step -----------------------------------------------------------------------------------------
 
@@ -465,9 +503,10 @@ inline bool fits(const std::string & t, const std::string & rest) {
 // `before`: all text so far; `run`: where the text after the last time stamp begins in it (a word does not go over one).
 // `logits`: with every token taken out that the decoder will take out; `scale`: the temperature, 1 when it is 0;
 // `text_allowed`: false when a time stamp comes next in any case; `end`: the logit of the end of the text.
+// `scan`: of the text tokens, when the caller has made it already.
 inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, const Rule & rule, const Likelihood * likelihood,
                  const std::string & before, size_t run, const std::vector<Live> & live,
-                 const float * logits, double scale, bool text_allowed, float end) {
+                 const float * logits, double scale, bool text_allowed, float end, const Scan * scan = nullptr) {
     Plan out;
     for (const Live & l : live) {
         out.open = std::max(out.open, l.credit);
@@ -475,9 +514,11 @@ inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, cons
     }
     if (!text_allowed) { return out; }
 
-    const float top = highest(logits, vocab.size());
+    const Scan own(logits, scan ? 0 : vocab.size());
+    const Scan & scores = scan ? *scan : own;
+    const float top = scores.top();
     if (top == -INFINITY) { return out; }
-    out.best = (int) (std::find(logits, logits + vocab.size(), top) - logits);
+    out.best = scores.best();
     const bool text_is_best = top >= end;
     const double reference = std::max(top, end);
     const std::string & best = vocab.text(out.best);
@@ -523,7 +564,7 @@ inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, cons
         bool looked = false;
         const auto close = [&]() -> const std::vector<int> & { // the other tokens within G, when somebody asks
             if (!looked) {
-                found = closer_than(logits, vocab.size(), top, rule.gap, scale);
+                found = scores.closer_than(rule.gap, scale);
                 found.erase(std::remove(found.begin(), found.end(), out.best), found.end());
                 looked = true;
             }
@@ -556,7 +597,7 @@ inline Plan plan(const Vocabulary & vocab, const std::vector<Pair> & pairs, cons
                 }
             }
         }
-        if (rule.wants_pieces()) {
+        if (rule.wants_pieces() && !close().empty()) {
             double to_best = 0;
             std::vector<int> as_best;
             const Contests contests(likelihood, before, best);

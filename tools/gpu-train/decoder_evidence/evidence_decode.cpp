@@ -14,7 +14,7 @@
 // The arms: N nothing, G a general n-gram, P the user's own, GP the own one on top of the general one (rule P of #224),
 // E pairs from corrections, GE pairs and G. Between the best token and another less than `gap` behind it, the side that
 // d speaks against pays weight*min(|d|, most) when |d| >= threshold (natural logarithm; evidence_hook.h, from_loser).
-// --to-winner: the other side gets it instead.
+// --to-winner: the other side gets it instead. --from-loser and --ngram-from-loser say the default in words.
 //
 // A job: {"id": "1", "sound": "a.wav", "language": "zh", "prompt": "", "start": "", "known": 0, "evidence": [{"from":
 // "A", "to": "B", "weight": 0.13}]}; all but `sound` may be left out. `prompt` is the list of words (arm L is N with
@@ -107,12 +107,13 @@ struct Hook {
     void run(whisper_context & ctx, whisper_state & state, float * logits);
 };
 
-static bool time_comes_next(const whisper_vocab & vocab, const float * logits, int n_logits) {
+// `others`: the highest of all tokens that are no time stamps
+static bool time_comes_next(const whisper_vocab & vocab, const float * logits, int n_logits, float others) {
     const float * times = logits + vocab.token_beg;
     const int     n     = n_logits - vocab.token_beg;
     const float   top   = whisper_max(times, n);
     const float   sum   = whisper_sum_exp(times, n, top);
-    return sum > 0.0f && logf(sum) + top > whisper_max(logits, vocab.token_beg);
+    return sum > 0.0f && logf(sum) + top > others;
 }
 
 void Hook::run(whisper_context & ctx, whisper_state & state, float * logits) {
@@ -160,13 +161,17 @@ void Hook::run(whisper_context & ctx, whisper_state & state, float * logits) {
     // the temperature by which the scores were divided
     const float * raw = state.logits.data() + (size_t) decoder->i_batch*n_logits;
     double scale = 1;
-    const int top = std::min<int>(std::find(logits, logits + n_logits, whisper_max(logits, n_logits)) - logits, n_logits - 1); // NaN: none
+    const evidence::Scan text(logits, v.token_eot);
+    const float * rest = std::max_element(logits + v.token_eot, logits + n_logits); // the few that are no text
+    const int top = text.top() >= *rest && std::isfinite(text.top()) ? text.best() : rest - logits;
     if (logits[top] != raw[top] && logits[top] != 0 && std::isfinite(logits[top])) { scale = raw[top]/logits[top]; }
 
-    const bool text_allowed = !time_comes_next(v, logits, n_logits);
-    evidence::Plan plan = evidence::plan(*vocab, pairs, *rule, likelihood, before, run, open, logits, scale, text_allowed, logits[v.token_eot]);
+    const bool text_allowed = !time_comes_next(v, logits, n_logits, std::max(text.top(), whisper_max(logits + v.token_eot, v.token_beg - v.token_eot)));
+    evidence::Plan plan = evidence::plan(*vocab, pairs, *rule, likelihood, before, run, open, logits, scale, text_allowed, logits[v.token_eot], &text);
     if (!plan.idle()) {
-        const double shift = evidence::apply_guarded(plan, *vocab, logits, n_logits, [&](const float * x) { return time_comes_next(v, x, n_logits); });
+        const double shift = evidence::apply_guarded(plan, *vocab, logits, n_logits, [&](const float * x) {
+            return time_comes_next(v, x, n_logits, whisper_max(x, v.token_beg));
+        });
         decoder->sequence.sum_logprobs_all += shift; // orders the paths of the beam search
         tokens.back().plog += shift;                 // what whisper_sequence_score adds up at the end
     }
@@ -368,6 +373,7 @@ static int decode(std::map<std::string, std::string> & o) {
     rule.ngram_least = std::stod(o["threshold"]);
     rule.ngram_most  = std::stod(o["most"]);
     rule.from_loser  = !o.count("to-winner");
+    if (!rule.from_loser && (o.count("from-loser") || o.count("ngram-from-loser"))) { throw std::runtime_error("either the loser pays or the winner gets it"); }
     rule.look        = known.likelihood() != nullptr;
     auto jobs = read_jobs(o["jobs"]);
     for (auto & j : jobs) {
@@ -469,7 +475,7 @@ static int compare(std::map<std::string, std::string> & o) {
 int main(int argc, char ** argv) {
     std::map<std::string, std::string> o = { { "arm", "N" }, { "gap", "1.5" }, { "beta", "2" }, { "weight", "0.2" }, { "threshold", "4.605170186" },
         { "most", "5" }, { "mu", "4" }, { "floor", "5e-5" }, { "known", "0" }, { "threads", "4" } };
-    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "to-winner", "compare" };
+    const std::set<std::string> flags = { "cpu", "no-flash-attn", "no-previous-text", "from-loser", "ngram-from-loser", "to-winner", "compare" };
     const std::set<std::string> values = { "model", "vad", "jobs", "out", "arm", "ngram", "personal", "known", "gap", "weight", "threshold", "most", "mu", "floor",
         "beta", "trace", "threads" };
     try {

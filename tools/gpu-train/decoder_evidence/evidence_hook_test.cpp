@@ -413,10 +413,12 @@ static Contest contest(const Ngram * ngram, const std::string & before, const st
 
 static void contests() {
     Toy toy;
-    CHECK(contest(&toy, "", "2", "他").held);      // a number is a unit
-    CHECK(!contest(&toy, "", "他", "a他").held);   // Latin letters on one side: nothing in G
-    CHECK(contest(&toy, "", "2", "他a").held);     // one unit against one: the letters are not compared
+    CHECK(!contest(&toy, "", "2", "他").held);     // G: Chinese characters alone, as far as they go
+    CHECK(!contest(&toy, "", "他", "a他").held);
+    CHECK(contest(&toy, "", "他a", "她b").held);
     CHECK(!contest(&toy, "", "Git", "Gix").held);
+    CHECK(contest(&toy, "Gi", "他", "她").held);
+    CHECK(!contest(&toy, "Gi", "\xE7\xBD", "他").same);
     CHECK(!contest(&toy, "", "他", "a").held);
     CHECK(contest(&toy, "", "部", "部署").same);
     CHECK(contest(&toy, "", "不屬", "部署").held);
@@ -506,6 +508,9 @@ static void a_word_that_is_not_finished() {
     NEAR(d("處 GitHu", "，", "b"), std::log(hub + f) - std::log(none)); // the mark ends the word "githu", which nobody wrote
     NEAR(d("處 GitHu", "他", "b"), std::log(hub + f) - std::log(none)); // 他 is a second unit, and "github" is one
     CHECK(!Contests(t.get(), "處 Gi", "tHub").with("thub").held);       // capitals make no other word
+    CHECK(!Contests(t.get(), "處 Gi", "tHub").with("\xE7\xBD").same);    // "Gi" alone makes them no equal texts
+    CHECK(Contests(t.get(), "處 Gi", "tHub").with("t").same);
+    CHECK(Contests(t.get(), "處", "2").with("他").held);                // a number is a unit here
 }
 
 static void both_ngrams() {
