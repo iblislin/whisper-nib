@@ -2479,7 +2479,7 @@ class WhisperWriterApp(QObject):
     def open_correction_popup_from_tray(self):
         # The tray click has just moved the focus, so the target is the window of the newest entry, which the
         # popup selects. Not target_window_id: that is a recording's that may still be going on (#287).
-        # A text that came late has a window of its own (#296).
+        # Another entry goes into the window it was dictated in (correction_paste._window_for, #289).
         self.open_correction_popup(getattr(self, '_entry_window', self.input_simulator.target_window_id),
                                    from_tray=True)
 
@@ -3183,7 +3183,6 @@ class WhisperWriterApp(QObject):
             # another window, before the report arrives (#287). `_session` is only the newest one.
             thread.mark = functools.partial(OfSession, self._session)
             thread.note_session_id = self._session.set_session_id
-            thread.window = self._session.target
             indicator = self.rec_indicator
             if indicator:
                 # Queued before thread.start(), so it reaches the label before the session's
@@ -3239,8 +3238,10 @@ class WhisperWriterApp(QObject):
             if self._session is None:
                 # The window that was in front NOW travels with the text (a session's is in its buffer):
                 # when the text arrives, the next recording may have begun in another window.
-                thread.window = self.input_simulator.target_window_id
-                thread.mark = functools.partial(TakeText, target=thread.window)
+                thread.mark = functools.partial(TakeText, target=self.input_simulator.target_window_id)
+            # #289: and with the file, for a correction later, also of an older text
+            thread.on_saved = functools.partial(self.input_simulator.entry_windows.note,
+                                                window=self.input_simulator.window_of_this_take())
             thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
         late = getattr(self, 'late_transcriber', None)

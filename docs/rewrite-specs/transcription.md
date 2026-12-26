@@ -643,6 +643,10 @@ sessions.tsv is a single take.
    of all files (sessions, index, decode) are written before the return when the clip is complete by
    then, which is the normal case; otherwise the writer thread writes them as soon as it is (#247).
    So a row never names a file that is not there.
+   `on_saved` (#289; default `None`) is called as `on_saved(name, has_text)`. For a result with words: with
+   `(name, True)` right before the rows, on the thread that writes them, so whoever sees the row can know its
+   window; with `(None, True)` when the recording is not kept. When the recognition failed: with
+   `(name, False)` before the list hears of it (#296). For a result without words it is not called.
 7. Return `result`.
 
 ## 6. Logging

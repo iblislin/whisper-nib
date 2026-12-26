@@ -794,9 +794,8 @@ offered to the status page as the fact `last_api_timing`.
 - `open_correction_popup(prev=None, **how)`: `correction_popup.open_popup(prev, **how)` (`prev` = the window
   the result will be pasted into).
 - `open_correction_popup_from_tray()`:
-  `self.open_correction_popup(<the window of the newest entry>, from_tray=True)` (#296: opened this way, a text
-  that came late goes to the window of its own recording instead, or, when that is not known, to the clipboard
-  only: the target is `input_simulation.NO_WINDOW`). The window of the newest entry is the
+  `self.open_correction_popup(<the window of the newest entry>, from_tray=True)` (opened this way, every
+  entry is `Submission.unrelated`, see `paste_correction`). The window of the newest entry is the
   window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
   session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
   just moved focus), nor that of a recording that is still going on (#287).
@@ -816,6 +815,14 @@ offered to the status page as the fact `last_api_timing`.
   A submission of the whole session that `_session` still is (#321, the same `session_id`) is handed on with
   `missing=True`: more is to come, so the user is told that a part is missing.
   At the exit a correction that is still queued is dropped, as a dictation is.
+  **Changed in #289**: `target` is only for the entry on top (no newer text was pasted), and only when the user
+  chose `target` for it: `Submission.unrelated` is true when the correction window was opened from the tray, or
+  before the entry was there. Any other entry goes into the window it was dictated in, which
+  `input_simulator.entry_windows` knows by the file name (`Submission.wav`), also a text that came late (#296).
+  Nothing is pasted and the text is on the clipboard when that window is closed or its number is another
+  window's now (`TargetWindowGone`), does not come to the front (`PasteNotSent('another-window')`), or is not known
+  (`PasteNotSent('window-unknown')`): an entry from before the start of the program, the newest one included, or
+  an older one whose window the desktop did not name.
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
@@ -990,8 +997,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over); then, when `_take` is not None and no session is made, the
   recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
-  recording began in arrives with its text (§17.5). Where `mark` is set, `window` is set to the same window
-  (#296: a recording that fails is listed with it). Then (#180) when `_take` is not None, `finished` →
+  recording began in arrives with its text (§17.5). When `_take` is not None, for both recorders,
+  `on_saved` becomes `partial(input_simulator.entry_windows.note, window=input_simulator.window_of_this_take())`
+  (#289, #296), read now, so that a correction later finds the window by the file name. Then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the

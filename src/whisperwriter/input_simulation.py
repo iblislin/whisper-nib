@@ -34,7 +34,9 @@ import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
 from whisperwriter import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
+from whisperwriter.click_place import X11Desktop
 from whisperwriter.clipboard_types import LOST, TEXT
+from whisperwriter.entry_windows import EntryWindow, EntryWindows
 from whisperwriter.key_listener import KeyCode
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
@@ -553,6 +555,33 @@ def _x11_window_class(window_id):
             disp.close()
         except Exception:
             pass
+
+
+def window_identity(window_id):
+    """(process, class) of a window, or None when there is no such window or nobody can tell; never raises.
+    A window that got the number of a closed one is found out by it (#289), unless both the process and the
+    class are the same."""
+    try:
+        number = int(window_id, 0)
+        if sys.platform == 'win32':
+            process = ctypes.c_ulong()
+            if not _user32.GetWindowThreadProcessId(number, ctypes.byref(process)) or not process.value:
+                return None
+            return process.value, window_class(window_id)
+        return _x11_window_identity(number)
+    except Exception:
+        return None
+
+
+def _x11_window_identity(number):
+    from Xlib.display import Display
+    disp = Display()
+    try:
+        # (asks the window itself: the server names the program also for a window that is closed)
+        found = disp.create_resource_object('window', number).get_wm_class()
+        return X11Desktop._process_of(disp, number), found[1].lower() if found else ''
+    finally:
+        disp.close()
 
 
 def activate_window(window_id):
@@ -1927,6 +1956,19 @@ class InputSimulator:
         OWN_TARGET for one of own_targets. Marked now: that window is gone before the paste."""
         return OWN_TARGET if window in self.own_targets else window
 
+    _entry_windows = None
+
+    @property
+    def entry_windows(self):
+        """Which window each entry of the correction window was dictated in (#289); see `route` for why here."""
+        if self._entry_windows is None:
+            self._entry_windows = EntryWindows()
+        return self._entry_windows
+
+    def window_of_this_take(self):
+        """The EntryWindow of the recording that has just begun (remember_target_window())."""
+        return EntryWindow(self.target_window_id, window_identity(self.target_window_id))
+
     def take_over(self, take):
         """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
         reaches typewrite(), so this is where the route hears that it is over. Nothing when a newer
@@ -1936,7 +1978,7 @@ class InputSimulator:
             if take == self.takes:
                 self.route.paste_over()
 
-    def typewrite(self, text, replace=None, target=REMEMBERED):
+    def typewrite(self, text, replace=None, target=REMEMBERED, only_there=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
         Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
@@ -1945,12 +1987,16 @@ class InputSimulator:
         remember_target_window() saw last, which may be that of a newer recording by now. NO_WINDOW: nobody
         knows it, so this is PasteNotSent(WINDOW_UNKNOWN).
 
+        `only_there`: the EntryWindow that `target` is of (#289). TargetWindowGone when that window is closed,
+        also when another one has its number now; PasteNotSent(ANOTHER_WINDOW) when it does not come to the
+        front, also in a Wayland session, where a window that has a name is an X11 one.
+
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
         correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
         time, so the keystrokes of two never interleave.
 
         Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys, or when they
-        could not be sent.
+        could not be sent; so does TargetWindowGone.
         """
         with _TYPING_LOCK:
             try:
@@ -1959,7 +2005,7 @@ class InputSimulator:
                     raise PasteNotSent(WINDOW_UNKNOWN)
                 if target is REMEMBERED:
                     return self._typewrite(text, replace)
-                return self._typewrite(text, replace, target)
+                return self._typewrite(text, replace, target, only_there)
             finally:
                 self.route.paste_over()
                 ending, self.route.ending = self.route.ending, None
@@ -1987,7 +2033,7 @@ class InputSimulator:
             finally:
                 self.route.paste_over()
 
-    def _typewrite(self, text, replace, target=REMEMBERED):
+    def _typewrite(self, text, replace, target=REMEMBERED, only_there=None):
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
@@ -1998,13 +2044,17 @@ class InputSimulator:
             self.route.set_selections(text)
             raise PasteNotSent(OWN_WINDOW)
         _stop_if_blocked(text, self.route)
+        if only_there is not None and window_identity(target) != only_there.identity:
+            self.route.set_selections(text)
+            raise TargetWindowGone(target)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
         if method == 'clipboard':
-            return self._typewrite_clipboard(text, replace, target)
+            return self._typewrite_clipboard(text, replace, target, only_there)
         window = getattr(self, 'target_window_id', None) if target is REMEMBERED else target
-        if window and not wayland_session.is_wayland():     # (there most windows have no name)
+        # (in a Wayland session most windows have no name)
+        if window and (only_there is not None or not wayland_session.is_wayland()):
             # #353: these type into the window in front, whichever that is
             self.route.activate(window)
             self.route.only_into(window, text, again=False)
@@ -2043,7 +2093,7 @@ class InputSimulator:
         pipe.write(f'type {text}\n')
         pipe.flush()
 
-    def _typewrite_clipboard(self, text, replace=None, target=REMEMBERED):
+    def _typewrite_clipboard(self, text, replace=None, target=REMEMBERED, only_there=None):
         """Paste `text` through the clipboard into the target window, then restore it."""
         if not wait_for_modifiers_released():
             ConfigManager.console_print(
@@ -2082,6 +2132,8 @@ class InputSimulator:
 
         route.set_selections(text)
         route.settle()
+        if only_there is not None and wayland_session.is_wayland():     # (elsewhere press_paste() looks itself)
+            route.only_into(target, text)
         route.report = self._report_paste
         route.deleted, route.ending = 0, Ending()
 

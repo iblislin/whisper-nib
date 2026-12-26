@@ -1325,7 +1325,7 @@ def is_only_punctuation(text):
 
 
 def transcribe(audio_data, local_model=None, context=None, session=None, original=None, saved=None,
-               window=None):
+               on_saved=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
@@ -1335,7 +1335,9 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     `original`: the same sound as the microphone gave it (capture.Original), the one to keep
     (#247); None when it is the 16 kHz sound itself.
     `saved`: what `keep_recording` gave for it, when the caller has kept it already (#296).
-    `window`: the one that was in front when the recording began, for a text that comes later (#296).
+    `on_saved`: called as (the name of its file, whether it has a text), right before the row in index.tsv is
+    written, or, when the recognition failed, before the list hears of it; on this thread or the writer's (#289).
+    With (None, True) when the text has words and the recording is not kept. Not for a text without words.
 
     Hands the recording to the writer's thread when misc.save_recordings is not 0 (a failure there
     is logged and the dictation goes on), times engine plus post-processing, and logs the final
@@ -1368,18 +1370,28 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     except Exception as error:
         if saved is not None:           # #296: it stands in the list, with a button
             reason = unfinished.reason_of(error)
-            saved.add_done_callback(lambda done: done.exception() is None and unfinished.mark_failed(
-                saved.folder, done.result(), window, reason))
+
+            def failed(done):
+                if done.exception() is None:
+                    if on_saved is not None:
+                        on_saved(done.result(), False)
+                    unfinished.mark_failed(saved.folder, done.result(), reason)
+            saved.add_done_callback(failed)
         raise
     decoded_with = decode_log.take_note()
+    tell = on_saved if on_saved is not None and result.strip() else lambda _name, _has_text: None
 
-    if saved is not None:
+    if saved is None:
+        tell(None, True)
+    else:
         elapsed = time.monotonic() - started
         here = threading.get_ident()
 
         def write_rows(done):
             if done.exception() is not None:    # hand_in_recording has said so
+                tell(None, True)
                 return
+            tell(done.result(), True)
             if not _write_rows(done.result(), elapsed, result, context, session, decoded_with):
                 return
             unfinished.remove(saved.folder, done.result())      # last: it has its text now (#296)
