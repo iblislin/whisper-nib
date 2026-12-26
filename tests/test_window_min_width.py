@@ -271,7 +271,8 @@ class EveryPageEnglish(unittest.TestCase):
     def check_kept_copies(self):
         """#369: the message about kept copies, its box in width and height."""
         from whisperwriter.transcripts import unsaved_copies
-        paths = [os.path.join(self.root, f'{n}.kept-{n}.json') for n in range(12)]
+        # two folders: the button has its longer words
+        paths = [os.path.join(self.root, f'folder-{n % 2}', f'{n}.kept-{n}.json') for n in range(12)]
         with self.subTest(state='kept copies'), \
                 mock.patch.object(unsaved_copies, 'kept', return_value=paths):
             view, _store = self.transcripts_view(3, 0, None)
@@ -281,6 +282,8 @@ class EveryPageEnglish(unittest.TestCase):
             self.settle()
             self.assert_transcripts_fit(view, 'kept copies')
             self.assertTrue(message.isVisible(), 'control')
+            self.assertEqual(message.folder_button.text(),
+                             'Open the folders' if self.language == 'en' else '開啟資料夾')
             self.assertLessEqual(message.minimumSizeHint().width(), message.width())
             self.assertGreaterEqual(message.height(), message.heightForWidth(message.width()))
             for button in (message.folder_button, message.delete_button):

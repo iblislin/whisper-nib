@@ -6584,6 +6584,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>程式結束時，逐字稿存不了檔，所以另外存了副本。裡面可能有逐字稿沒有的文字。</translation>
     </message>
     <message>
+        <source>Open the folders</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>

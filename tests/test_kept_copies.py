@@ -134,6 +134,18 @@ class TheButtons(KeptCase):
         window.kept_message.folder_button.click()
         self.assertEqual([os.path.dirname(path) for path in self.opened], [self.folder])
 
+    def test_open_folder_opens_each_folder_that_holds_copies_once(self):
+        """The red button deletes what is in all of them, so all of them can be looked at."""
+        paths = []
+        for folder, name in (('one', '1-a'), ('one', '1-b'), ('two', '1-c'), ('gone', '1-d')):
+            os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
+            paths.append(os.path.join(self.tmp, folder, f'{name}.kept-1.json'))
+        with mock.patch.object(unsaved_copies, 'kept', return_value=paths):
+            window = self.page()
+        os.rmdir(os.path.join(self.tmp, 'gone'))        # since the look
+        window.kept_message.folder_button.click()
+        self.assertEqual(self.opened, [paths[0], paths[2]])
+
     def test_delete_is_red_and_asks_once(self):
         _tid, window = self.one_kept()
         message = window.kept_message
