@@ -166,6 +166,15 @@ class Loan:
         """The paste key goes out now, to the window `target`."""
         self._clipboard._ask(self._clipboard._key_is_next, self, target)
 
+    def key_came_late(self, at):
+        """The key of key_is_next() went out only `at` (#405). Who has read the text until now is no proof that
+        the target has it; when it was the target itself, verdict() is UNSURE and nobody waits for it."""
+        if self.key_at is None:
+            return
+        readers, self.readers = self.readers, []
+        self._early.update(process for process, _when in readers)
+        self.key_at, self.sent = at, True
+
     def verdict(self):
         """READ: the target has the text. LOOKED: it has only had its first look (BROWSERS). UNSURE:
         somebody has it who may work for the target, or the target took it before the key already.

@@ -14,14 +14,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import shutil
 import subprocess
+import textwrap
+import threading
 import time
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'src'))
 
 from wait_support import assert_within  # noqa: E402
-from whisperwriter import x11_keys  # noqa: E402
+from whisperwriter import input_simulation, x11_keys  # noqa: E402
 
 BACKSPACE, ANSWER_S = x11_keys.BACKSPACE, 0.5
 
@@ -207,20 +210,160 @@ class TheServer(OnAnXServer):
             self.delete(after=(3, lambda: self.server.send_signal(signal.SIGSTOP)))
         self.assertGreaterEqual(time.monotonic() - begun, ANSWER_S)
         self.assertEqual(caught.exception.sent, 3)
+        self.goes_on(3)
+
+    def test_it_stands_still_after_the_last_key(self):
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        self.assertIsNone(self.delete(3, after=(3, lambda: self.server.send_signal(signal.SIGSTOP))))
+        self.goes_on(3)
+
+    def test_the_program_ends_meanwhile(self):
+        """The server stands still, and the program ends for good (os._exit) before it goes on."""
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        program = textwrap.dedent('''
+            import os, signal, sys, threading, time
+            from whisperwriter import x11_keys
+            window, server, how = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+            stopped = threading.Event()
+            def sent(number):
+                if number == 3:
+                    os.kill(server, signal.SIGSTOP)
+                    stopped.set()
+            def delete():
+                try:
+                    x11_keys.backspaces(10, window, lambda: True, sent, 0.002, 0.5)
+                except x11_keys.Failed:
+                    pass
+            threading.Thread(target=delete, daemon=True).start()
+            stopped.wait()
+            if how == 'later':          # nobody waits for an answer any more
+                time.sleep(0.8)
+            x11_keys.leave(0.3)
+            os._exit(0)
+        ''')
+        env = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(HERE), 'src'))
+        for how in ('at once', 'later'):
+            with self.subTest(how):
+                self.typed()
+                subprocess.run([sys.executable, '-c', program, str(self.window.id), str(self.server.pid), how],
+                               env=env, check=True, timeout=60)
+                self.server.send_signal(signal.SIGCONT)
+                assert_within(self, lambda: not self.is_down(), 'BackSpace is up again')
+                self.typed()
+                time.sleep(1)
+                self.assertEqual(self.typed(), [], 'nothing is repeated')
+
+    def goes_on(self, wanted):
+        """The server has read what we sent before it stood still. #404: it found our connection closed, and
+        dropped the release of the last key: BackSpace was down, and repeated without an end."""
         self.server.send_signal(signal.SIGCONT)
-        self.assertEqual(self.typed(), [BACKSPACE] * 3, 'and nothing comes later')
+        found = []
+        assert_within(self, lambda: found.extend(self.typed()) or len(found) >= wanted, 'the keys that were sent')
+        assert_within(self, lambda: not self.is_down(), 'BackSpace is up again')
+        self.nobody_is_left()
+        time.sleep(1)                   # (test_a_key_that_stays_down_is_repeated is the control)
+        self.assertEqual(found + self.typed(), [BACKSPACE] * wanted, 'and nothing comes later')
+
+    def is_down(self):
+        code = self.user.keysym_to_keycode(BACKSPACE)
+        return bool(self.user.query_keymap()[code // 8] >> code % 8 & 1)
+
+    def test_a_key_that_stays_down_is_repeated(self):
+        self.key(BACKSPACE, release=False)
+        time.sleep(1)
+        self.assertGreater(len(self.typed()), 3)
+        self.assertTrue(self.is_down())
+        self.key(BACKSPACE, press=False)
+
+    def nobody_is_left(self):
+        assert_within(self, lambda: not any(t.name == 'x11-keys' for t in threading.enumerate()),
+                      'the end of the thread that has the connection')
 
     def test_nobody_is_left_behind(self):
-        import threading
         self.delete(2)
-        assert_within(self, lambda: not any(t.name == 'x11-keys' for t in threading.enumerate()),
-                      'the end of the thread that watches the server')
+        self.nobody_is_left()
 
     def test_no_server(self):
         with mock.patch.dict(os.environ, {'DISPLAY': ':65000'}):
             with self.assertRaises(x11_keys.Failed) as caught:
                 self.delete()
         self.assertEqual((caught.exception.sent, self.sent), (0, []))
+
+
+class ThePasteKey(OnAnXServer):
+    """xdotool presses Ctrl + V. Ended while the server stood still, it left Ctrl or V down (#405)."""
+
+    def test_the_server_stands_still(self):
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        real, started = subprocess.run, []
+
+        def run(command, **named):
+            if command[:2] == ['xdotool', 'key']:
+                started.append(command)
+                # xdotool needs some ms to connect: from then on the server stands still, each time a bit later
+                threading.Timer(0.004 + 0.001 * len(started), self.server.send_signal, (signal.SIGSTOP,)).start()
+            return real(command, **named)
+        inside = 0
+        for _ in range(25):
+            started_before = len(started)
+            with mock.patch.object(input_simulation.subprocess, 'run', run), \
+                    mock.patch.object(input_simulation, '_KEY_TIMEOUT_S', 0.3):
+                if input_simulation._press_with_xdotool('ctrl+v'):
+                    time.sleep(0.05)        # (it was through before the server stopped)
+                else:
+                    inside += 1
+                    self.assertFalse(input_simulation._press_with_xdotool('ctrl+v'), 'while the first one waits')
+                    self.assertEqual(len(started), started_before + 1, 'no second one')
+            self.server.send_signal(signal.SIGCONT)
+            self.assertTrue(input_simulation._xdotool_is_through(20))
+            self.assertFalse(any(self.user.query_keymap()), 'no key is down')
+        self.assertGreater(inside, 5, 'the control: the server stopped while xdotool was at work')
+
+    def test_it_does_not_come_later_into_another_window(self):
+        """What xdotool had not sent when it was ended never comes: 9 of 30 times it went into the window that the
+        user had clicked meanwhile."""
+        self.addCleanup(self.server.send_signal, signal.SIGCONT)
+        real = subprocess.run
+
+        def run(command, **named):
+            if command[:2] == ['xdotool', 'key']:
+                self.server.send_signal(signal.SIGSTOP)     # it cannot even connect
+            return real(command, **named)
+        with mock.patch.object(input_simulation.subprocess, 'run', run), \
+                mock.patch.object(input_simulation, '_KEY_TIMEOUT_S', 0.3):
+            self.assertFalse(input_simulation._press_with_xdotool('ctrl+v'))
+            self.server.send_signal(signal.SIGCONT)
+            self.assertTrue(input_simulation._xdotool_is_through(20))
+        self.assertEqual(self.typed(), [])
+        self.assertTrue(input_simulation._press_with_xdotool('ctrl+v'), 'the control')
+        self.assertIn(ord('v'), self.typed())
+
+
+class TypingAtTheEnd(unittest.TestCase):
+    """The program ends while a text is typed key by key: the key that is down goes up first."""
+
+    def test_no_key_stays_down(self):
+        events, is_down, go_on = [], threading.Event(), threading.Event()
+
+        class Keyboard:
+            def press(self, char):
+                events.append(('down', char))
+                is_down.set()
+                go_on.wait(10)
+
+            def release(self, char):
+                events.append(('up', char))
+        simulator = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
+        simulator.keyboard, simulator.dotool_process, simulator._replacer = Keyboard(), None, None
+        simulator._route = mock.Mock()
+        typing = threading.Thread(target=simulator._type_with_pynput, args=('abc', 0.001), daemon=True)
+        typing.start()
+        self.assertTrue(is_down.wait(10))
+        threading.Timer(0.1, go_on.set).start()
+        simulator.cleanup()
+        events.append('the program ends')
+        typing.join(10)
+        self.assertEqual(events, [('down', 'a'), ('up', 'a'), 'the program ends'])
 
 
 if __name__ == '__main__':

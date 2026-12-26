@@ -29,6 +29,12 @@ class AtOnce:
     def __init__(self, target, args=(), **_named):
         self.start = lambda: target(*args)
 
+    def join(self, _timeout=None):
+        pass
+
+    def is_alive(self):
+        return False
+
 
 # in place of input_simulation's `threading`
 no_threads = SimpleNamespace(Thread=AtOnce, current_thread=threading.current_thread,
