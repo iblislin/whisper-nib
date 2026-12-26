@@ -120,7 +120,9 @@ accounts:
     key: accounts-session-secret
   sessionHours: 8
   maxKeysPerUser: 20
-  # Unset: web keys last at most 90 days and app keys are not capped by it.
+  # The longest lifetime of a web key, in days. Unset (null): 365, and an administrator can change it
+  # on the page /admin. Set: the page cannot change it, and it caps app keys too. 0: keys that never
+  # expire are allowed.
   maxKeyDays: null
   appKeyDays: 180
   # Whose X-Forwarded-For is believed (host names or addresses, comma-separated). Empty: nobody.

@@ -1,0 +1,17 @@
+<h2 class="ui header">{{How long new keys may last}}</h2>
+<p>{{This is for keys that people create on the Keys page from now on. Keys that exist already keep their end. A key that the WhisperNib app gets by signing in lasts $app_lifetime.}}</p>
+$note
+<form class="ui form initial" method="post" action="/admin/key-policy">
+<input type="hidden" name="csrf" value="$csrf">
+<div class="required field">
+<label for="max-days">{{Longest lifetime (days, 1–$most)}}</label>
+<input id="max-days" name="max_days" type="number" min="1" max="$most" step="1" required value="$max_days"$disabled>
+</div>
+<div class="field">
+<label for="allow-never">{{Keys without an end}}</label>
+<select id="allow-never" name="allow_never"$disabled>
+$never
+</select>
+</div>
+$button
+</form>

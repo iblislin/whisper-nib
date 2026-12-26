@@ -83,7 +83,8 @@ extend this section rather than styling a page by hand.
 - **No JavaScript**, Fomantic's included: every page works without it and the Content Security
   Policy stays strict (`default-src 'none'`; only `style-src 'self'`, `font-src 'self'` and
   `img-src 'self'` (the logo and the menu icons) are opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
-  not used; use its no-script form (a plain `select`, a separate page).
+  not used; use its no-script form (a plain `select`, a separate page; for a date the browser's own
+  `<input type="date">`, #342).
 - **Wording follows the app's**: the same words for the same things as in the desktop app's
   windows, in Traditional Chinese (Taiwan) and English (#39: `server/accounts/i18n.py`; after
   changing a string run `tools/update_accounts_translations.py`).
