@@ -1,0 +1,225 @@
+From 4fd3e521f4f67eac0e19f9b5433e38a282483ad8 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 21:53:49 +0800
+Subject: [PATCH 34/40] whisper : whisper_full and whisper_full_parallel for a
+ given state
+
+whisper_full() was the only entry with voice detection for one processor,
+and it works on the context's own state. whisper_full_with_state() ignores
+params.vad, and has to: whisper_full_parallel() calls it after the voice
+detection with params.vad still set.
+
+So there is one entry more, whisper_full_vad_with_state(), and
+whisper_full_parallel_with_state() for a caller that lets the user choose
+the processors, like the server. The old functions call them with the
+context's own state: there is one path.
+
+whisper_full_parallel() with several processors now clears the segments
+when the voice detection finds no speech, as whisper_full() does. It gave
+the text of the recording before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ include/whisper.h | 19 ++++++++++++
+ src/whisper.cpp   | 78 +++++++++++++++++++++++++++++------------------
+ 2 files changed, 68 insertions(+), 29 deletions(-)
+
+diff --git a/include/whisper.h b/include/whisper.h
+index 3c3996a..e9d16e3 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -618,6 +618,16 @@ extern "C" {
+                            const float * samples,
+                                    int   n_samples);
+ 
++    // whisper_full() for a given state: voice detection (params.vad), then whisper_full_with_state(), which
++    // ignores params.vad. All that the call leaves behind is in the state, so several threads can use one
++    // context at the same time when each has a state of its own.
++    WHISPER_API int whisper_full_vad_with_state(
++                struct whisper_context * ctx,
++                  struct whisper_state * state,
++            struct whisper_full_params   params,
++                           const float * samples,
++                                   int   n_samples);
++
+     // Split the input audio in chunks and process each chunk separately using whisper_full_with_state()
+     // Result is stored in the default state of the context
+     // Not thread safe if executed in parallel on the same context.
+@@ -630,6 +640,15 @@ extern "C" {
+                                    int   n_samples,
+                                    int   n_processors);
+ 
++    // The same with the result in the given state. It makes n_processors - 1 more states for the call
++    WHISPER_API int whisper_full_parallel_with_state(
++                struct whisper_context * ctx,
++                  struct whisper_state * state,
++            struct whisper_full_params   params,
++                           const float * samples,
++                                   int   n_samples,
++                                   int   n_processors);
++
+     // Number of generated text segments
+     // A segment can be a few words, a sentence, or even a paragraph.
+     WHISPER_API int whisper_full_n_segments           (struct whisper_context * ctx);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index d8b9725..b919460 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -9561,8 +9561,9 @@ int whisper_full_with_state(
+     return 0;
+ }
+ 
+-int whisper_full(
++int whisper_full_vad_with_state(
+         struct whisper_context * ctx,
++          struct whisper_state * state,
+     struct whisper_full_params   params,
+                    const float * samples,
+                            int   n_samples) {
+@@ -9570,20 +9571,28 @@ int whisper_full(
+     std::vector<float> vad_samples;
+     if (params.vad) {
+         WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+-        if (!whisper_vad(ctx, ctx->state, params, samples, n_samples, vad_samples)) {
++        if (!whisper_vad(ctx, state, params, samples, n_samples, vad_samples)) {
+             WHISPER_LOG_ERROR("%s: failed to compute VAD\n", __func__);
+             return -1;
+         }
+         if (vad_samples.empty()) {
+-            ctx->state->result_all.clear();
++            state->result_all.clear();
+             return 0;
+         }
+         samples = vad_samples.data();
+         n_samples = vad_samples.size();
+     } else {
+-        whisper_state_clear_vad(ctx->state);
++        whisper_state_clear_vad(state);
+     }
+-    return whisper_full_with_state(ctx, ctx->state, params, samples, n_samples);
++    return whisper_full_with_state(ctx, state, params, samples, n_samples);
++}
++
++int whisper_full(
++        struct whisper_context * ctx,
++    struct whisper_full_params   params,
++                   const float * samples,
++                           int   n_samples) {
++    return whisper_full_vad_with_state(ctx, ctx->state, params, samples, n_samples);
+ }
+ 
+ int whisper_full_parallel(
+@@ -9592,25 +9601,36 @@ int whisper_full_parallel(
+         const float * samples,
+         int n_samples,
+         int n_processors) {
++    return whisper_full_parallel_with_state(ctx, ctx->state, params, samples, n_samples, n_processors);
++}
++
++int whisper_full_parallel_with_state(
++        struct whisper_context * ctx,
++        struct whisper_state * state,
++        struct whisper_full_params params,
++        const float * samples,
++        int n_samples,
++        int n_processors) {
+ 
+     if (n_processors == 1) {
+-        return whisper_full(ctx, params, samples, n_samples);
++        return whisper_full_vad_with_state(ctx, state, params, samples, n_samples);
+     }
+ 
+     std::vector<float> vad_samples;
+     if (params.vad) {
+         WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+-        if (!whisper_vad(ctx, ctx->state, params, samples, n_samples, vad_samples)) {
++        if (!whisper_vad(ctx, state, params, samples, n_samples, vad_samples)) {
+             WHISPER_LOG_ERROR("%s: failed to compute VAD\n", __func__);
+             return -1;
+         }
+         if (vad_samples.empty()) {
++            state->result_all.clear();
+             return 0;
+         }
+         samples = vad_samples.data();
+         n_samples = vad_samples.size();
+     } else {
+-        whisper_state_clear_vad(ctx->state);
++        whisper_state_clear_vad(state);
+     }
+     int ret = 0;
+ 
+@@ -9635,8 +9655,8 @@ int whisper_full_parallel(
+             // We need to disable the print real-time for this one as well, otherwise it will show only for the first chunk.
+             params_cur.print_realtime = false;
+ 
+-            // Run the first transformation using default state but only for the first chunk.
+-            ret = whisper_full_with_state(ctx, ctx->state, std::move(params_cur), samples, offset_samples + n_samples_per_processor);
++            // Run the first transformation using the given state but only for the first chunk.
++            ret = whisper_full_with_state(ctx, state,std::move(params_cur), samples, offset_samples + n_samples_per_processor);
+             return;
+         }
+ 
+@@ -9677,40 +9697,40 @@ int whisper_full_parallel(
+             result.t1 += chunk_offset_t;
+ 
+             // make sure that segments are not overlapping
+-            if (!ctx->state->result_all.empty()) {
+-                result.t0 = std::max(result.t0, ctx->state->result_all.back().t1);
++            if (!state->result_all.empty()) {
++                result.t0 = std::max(result.t0, state->result_all.back().t1);
+             }
+ 
+-            ctx->state->result_all.push_back(std::move(result));
++            state->result_all.push_back(std::move(result));
+ 
+             // call the new_segment_callback for each segment
+             if (params.new_segment_callback) {
+-                params.new_segment_callback(ctx, ctx->state, 1, params.new_segment_callback_user_data);
++                params.new_segment_callback(ctx, state, 1, params.new_segment_callback_user_data);
+             }
+         }
+ 
+-        ctx->state->t_mel_us += states[i]->t_mel_us;
++        state->t_mel_us += states[i]->t_mel_us;
+ 
+-        ctx->state->t_sample_us += states[i]->t_sample_us;
+-        ctx->state->t_encode_us += states[i]->t_encode_us;
+-        ctx->state->t_decode_us += states[i]->t_decode_us;
+-        ctx->state->t_batchd_us += states[i]->t_batchd_us;
+-        ctx->state->t_prompt_us += states[i]->t_prompt_us;
++        state->t_sample_us += states[i]->t_sample_us;
++        state->t_encode_us += states[i]->t_encode_us;
++        state->t_decode_us += states[i]->t_decode_us;
++        state->t_batchd_us += states[i]->t_batchd_us;
++        state->t_prompt_us += states[i]->t_prompt_us;
+ 
+-        ctx->state->n_sample += states[i]->n_sample;
+-        ctx->state->n_encode += states[i]->n_encode;
+-        ctx->state->n_decode += states[i]->n_decode;
+-        ctx->state->n_batchd += states[i]->n_batchd;
+-        ctx->state->n_prompt += states[i]->n_prompt;
++        state->n_sample += states[i]->n_sample;
++        state->n_encode += states[i]->n_encode;
++        state->n_decode += states[i]->n_decode;
++        state->n_batchd += states[i]->n_batchd;
++        state->n_prompt += states[i]->n_prompt;
+ 
+         whisper_free_state(states[i]);
+     }
+ 
+     // average the timings
+-    ctx->state->t_mel_us    /= n_processors;
+-    ctx->state->t_sample_us /= n_processors;
+-    ctx->state->t_encode_us /= n_processors;
+-    ctx->state->t_decode_us /= n_processors;
++    state->t_mel_us    /= n_processors;
++    state->t_sample_us /= n_processors;
++    state->t_encode_us /= n_processors;
++    state->t_decode_us /= n_processors;
+ 
+     // print information about the audio boundaries
+     WHISPER_LOG_WARN("\n");
+-- 
+2.56.1
+
