@@ -6592,8 +6592,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>刪除副本</translation>
     </message>
     <message>
-        <source>Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.</source>
-        <translation>要刪除留下的 {count} 份副本嗎？只在副本裡的文字會不見，無法復原。</translation>
+        <source>Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their transcript is still in the list. That text is lost. This cannot be undone.</source>
+        <translation>要刪除留下的 {count} 份副本嗎？有些副本可能有別處沒有的文字，逐字稿還在清單上的也一樣。這些文字會不見，無法復原。</translation>
     </message>
     <message>
         <source>Delete transcripts</source>

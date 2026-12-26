@@ -35,7 +35,8 @@ DELETE = QT_TRANSLATE_NOOP('transcripts', 'Delete')
 CANCEL = QT_TRANSLATE_NOOP('transcripts', 'Cancel')
 DELETE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Delete the copies')
 DELETE_TEXT = QT_TRANSLATE_NOOP(
-    'transcripts', 'Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.')
+    'transcripts', 'Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their '
+                   'transcript is still in the list. That text is lost. This cannot be undone.')
 
 
 class KeptCopies(Message):

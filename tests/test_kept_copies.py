@@ -143,6 +143,12 @@ class TheButtons(KeptCase):
             message.delete_button.click()
         self.assertEqual((self.on_disk(), ask.call_count), (before, 1), 'declining deletes nothing')
         self.assertEqual((ask.call_args.kwargs['yes'], ask.call_args.kwargs['variant']), ('刪除', 'red'))
+        # how many go, and that text may be lost which is nowhere else, also with the transcript there
+        self.assertEqual(ask.call_args.args[2], '要刪除留下的 1 份副本嗎？有些副本可能有別處沒有的文字，'
+                                                '逐字稿還在清單上的也一樣。這些文字會不見，無法復原。')
+        self.assertEqual(kept_copies.DELETE_TEXT,
+                         'Delete the kept copies ({count})? Some may hold text that is nowhere else, even if their '
+                         'transcript is still in the list. That text is lost. This cannot be undone.')
         self.assertNotIn(self.tmp, str(ask.call_args.args[1:]))
         self.assertTrue(message.isVisible())
         with mock.patch.object(kept_copies.Modal, 'confirm', return_value=True) as ask:

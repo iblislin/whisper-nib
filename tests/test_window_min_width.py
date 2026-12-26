@@ -269,7 +269,7 @@ class EveryPageEnglish(unittest.TestCase):
         self.assert_transcripts_fit(view, 'open with the advanced export')
 
     def check_kept_copies(self):
-        """#369: the message about kept copies, its box in width and in height."""
+        """#369: the message about kept copies, its box in width and height."""
         from whisperwriter.transcripts import unsaved_copies
         paths = [os.path.join(self.root, f'{n}.kept-{n}.json') for n in range(12)]
         with self.subTest(state='kept copies'), \
