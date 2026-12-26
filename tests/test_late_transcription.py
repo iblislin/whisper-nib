@@ -272,6 +272,32 @@ class WhileItWorks(Late):
         self.assertEqual((len(self.asked), len(self.rows())), (1, 1))
         self.assertEqual(self.transcribe(second), (second, DONE))
 
+    def test_the_next_one_need_not_wait_for_the_end_of_the_thread(self):
+        """The answer is there, so the window offers the next one; the thread that gave it still ends."""
+        first, second = self.dictate(None), self.dictate(None)
+        held, go_on = threading.Event(), threading.Event()
+        deliver = late_transcription.WorkerRelay.deliver
+
+        def held_up(relay, value):
+            deliver(relay, value)
+            if value[0] == first:
+                held.set()
+                go_on.wait(WAIT)
+        self.addCleanup(go_on.set)
+        with mock.patch.object(late_transcription.WorkerRelay, 'deliver', held_up):
+            self.assertEqual(self.transcribe(first), (first, DONE))
+            self.assertTrue(held.wait(WAIT))
+            before = self.late._thread
+            self.assertTrue(before.is_alive())          # the control: it has not ended
+            self.assertFalse(self.late.running())
+            self.assertFalse(self.late.end(0))          # the end of the program does wait for it
+            self.late._turns.ends.clear()
+            self.assertEqual(self.transcribe(second), (second, DONE))
+            go_on.set()
+            before.join(WAIT)
+            self.assertFalse(before.is_alive())
+        self.assertEqual((len(self.asked), len(self.rows())), (2, 2))
+
     def test_asked_again_after_the_text_is_there(self):
         wav = self.dictate(None)
         self.transcribe(wav)
