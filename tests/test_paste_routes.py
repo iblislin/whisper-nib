@@ -582,12 +582,17 @@ class WhenTheClipboardOfOurOwnIsGone(unittest.TestCase):
 
     def test_the_end_of_the_program_on_wayland(self):
         """What is still lent through XWayland would end with the program: a tool takes it."""
-        clipboards = {which: mock.Mock(**{'text_to_leave.return_value': text})
-                      for which, text in (('clipboard', 'copied'), ('primary', None))}
-        with mock.patch.object(sim_mod, '_xwayland_clipboards', clipboards), \
-                mock.patch.object(sim_mod, '_start_a_tool') as start:
-            sim_mod.WaylandRoute.leave(mock.Mock(spec=sim_mod.WaylandRoute))
-        start.assert_called_once_with('copied', 'clipboard')
+        loans = {which: mock.Mock(**{'was_read.return_value': read})
+                 for which, read in (('clipboard', False), ('primary', True))}
+        for lent, read in ((None, False), (loans, True)):       # (read from one of the two: it is over for both)
+            clipboards = {which: mock.Mock(**{'leave.return_value': text})
+                          for which, text in (('clipboard', 'copied'), ('primary', None))}
+            with self.subTest(read=read), mock.patch.object(sim_mod, '_xwayland_clipboards', clipboards), \
+                    mock.patch.object(sim_mod, '_start_a_tool') as start:
+                sim_mod.WaylandRoute.leave(mock.Mock(spec=sim_mod.WaylandRoute, _xwayland=lent))
+                start.assert_called_once_with('copied', 'clipboard')
+                for clipboard in clipboards.values():
+                    clipboard.leave.assert_called_once_with(read)
 
 
 if __name__ == '__main__':
