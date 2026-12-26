@@ -86,6 +86,7 @@ from whisperwriter import model_check  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import idle_queue  # noqa: E402
+from whisperwriter import pace_watch  # noqa: E402
 from whisperwriter import pause_watch  # noqa: E402
 from whisperwriter import record_delete  # noqa: E402
 from whisperwriter import server_details  # noqa: E402
@@ -500,6 +501,13 @@ def _watch_pauses(host):
         return window.tabs.tabText(window.tabs.currentIndex())
     host.pause_watch = pause_watch.PauseWatch(host.app, page)
     return host.pause_watch
+
+
+def _watch_pace(host):
+    """#407: from now on a line in the log when a movement was not smooth."""
+    watch = pace_watch.PaceWatch().start()
+    host.app.aboutToQuit.connect(watch.stop)
+    return watch
 
 
 def _start_idle_queue(host):
@@ -1634,6 +1642,7 @@ class WhisperWriterApp(QObject):
             return
         # not before: what the start itself needs is not a pause of the window
         _run_logged('the watch for pauses', lambda: _watch_pauses(self))
+        _run_logged('the watch for the pace', lambda: _watch_pace(self))
         _run_logged('the work for a quiet moment', lambda: _start_idle_queue(self))
 
     def _attach_built_window(self):
@@ -2676,7 +2685,8 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
+                # (nothing to tell after a take: the user sees the text)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 

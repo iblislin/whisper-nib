@@ -231,7 +231,7 @@ class WhenItShows(Base):
         badge = self.label()
         badge.set_progress(0.5)
         badge.show_notice('x', rec_indicator.RED)
-        self.assertIsNone(badge.progress())
+        self.assertEqual(badge.progress(), 0.5, 'a message leaves the take alone (#433)')
 
     def test_a_hidden_label_forgets_it(self):
         badge = self.label()

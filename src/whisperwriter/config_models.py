@@ -1147,7 +1147,7 @@ class Local(Section):
     # one engine since faster-whisper went (#272), so the window has nothing to choose; the key
     # stays for the next one (#383)
     backend: Literal['whispercpp'] = Field(
-        'whispercpp', title='Backend',
+        'whispercpp', title='Engine',
         description=(
             'The engine that runs the local model: whisper-server of whisper.cpp, on any graphics '
             'card its build supports, or on the processor.'),
@@ -1214,11 +1214,10 @@ class WhisperCpp(Section):
                                  'config:model_options.whispercpp.threads', 'Automatic ({value})')),
         description=(
             "How many processor threads whisper-server uses (-t). Leave the field empty for "
-            "automatic: it follows this computer's processor cores, at most 8.\n\n"
+            "automatic.\n\n"
             '• Device GPU: the model runs on the graphics card, and these threads prepare the '
             'audio and choose the words.\n'
-            '• Device CPU: they run the whole model.\n\n'
-            'The voice activity detector always uses 4 threads of its own.'))
+            '• Device CPU: they run the whole model.'))
     # #208: the small file for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection).
     # #308: the stored 'q8_0' means "the small file", q6_k when that one is selected. It chooses the
     # file of the selected model's round while the preview is on; whispercpp_preview.wanted_precision.

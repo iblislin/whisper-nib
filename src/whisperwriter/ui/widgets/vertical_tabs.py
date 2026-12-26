@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
+from whisperwriter import pace_watch
 from whisperwriter.ui import motion, tokens
 from whisperwriter.ui.stylesheet import ROLE
 
@@ -266,6 +267,7 @@ class _Highlight(QWidget):
         column.resized.connect(self._cover)
         self.glide = motion.Glide(tokens.VTAB_GLIDE_MS, tokens.EASE_IN_OUT, self)
         self.glide.moved.connect(self._moved)
+        pace_watch.follow('page marker', self, self.glide.animation)
 
     def _cover(self):
         self.setGeometry(self.parentWidget().rect())

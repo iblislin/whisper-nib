@@ -33,7 +33,7 @@ model_options:
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
 
-`threads`（`-t`）留空是自動（`src/whisperwriter/cpu_threads.py`，#272）：取快的實體核心數，最多 8；有快慢兩種核心的處理器再少 2；不少於 4，也不超過本程式可用的處理器數（affinity、cgroup v2 `cpu.max`）。讀不到時是 4。不論 `device` 是什麼都會傳給 server（沒有顯示卡的電腦 `device` 仍是 `gpu`）。填了數字就用那個數字；`extra_args` 裡的 `-t`／`--threads` 在指令列較後面，以它為準。VAD 固定用 1 個執行緒，不受這個設定影響（patch 0018；原版是 4 個，反而比較慢）。「診斷」頁寫出目前的數字與來源。
+`threads`（`-t`）留空是自動（`src/whisperwriter/cpu_threads.py`，#272）：取快的實體核心數，最多 8；有快慢兩種核心的處理器再少 2；不少於 4，也不超過本程式可用的處理器數（affinity、cgroup v2 `cpu.max`）。讀不到時是 4。不論 `device` 是什麼都會傳給 server（沒有顯示卡的電腦 `device` 仍是 `gpu`）。填了數字就用那個數字。設定欄最多填到本程式可用的處理器數（讀不到時是 64）。設定檔裡的數字比較大時，server 用上限啟動，記錄檔寫一行，設定檔不改（#435）。這台電腦的核心數和「自動」的結果寫在欄位的提示裡。`extra_args` 裡的 `-t`／`--threads` 在指令列較後面，以它為準。VAD 固定用 1 個執行緒，不受這個設定影響（patch 0018；原版是 4 個，反而比較慢）。「診斷」頁寫出目前的數字與來源。
 
 `server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動，只有一個例外：目前的安裝資料夾裡，以前內附的 VAD 檔會換成現在內附的（見「VAD 模型」）。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
 

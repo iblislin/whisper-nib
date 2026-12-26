@@ -45,6 +45,7 @@ from whisperwriter.ui import motion, rec_indicator, round_label, tokens, transcr
 from whisperwriter.ui.label_style import (  # noqa: E402
     BAR, SPECTRUM_BANDS, STYLES, LabelStyle, style_named)
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.voice_ripples import LIFE_S  # noqa: E402
 
 ROUND = ('ring', 'round', 'wavy')
 LONG = '已刪除 12 個字，但貼上失敗；修正後的文字在剪貼簿，請按 Ctrl+V。' * 3
@@ -155,9 +156,11 @@ class Place(Case):
                     badge = self.make()
                     where = (width, name, self.position)
                     centres = set()
-                    for show in (lambda: badge.updateStatus('recording'),
+                    for show in (lambda: badge.show_notice(LONG, '#21BA45', icon='copy'),
+                                 lambda: badge.updateStatus('recording'),
                                  lambda: badge.updateStatus('transcribing'),
                                  lambda: badge.updateStatus('error'),
+                                 badge.hide,
                                  lambda: badge.show_notice(LONG, '#21BA45', icon='copy')):
                         show()
                         area = self.screen.availableGeometry()
@@ -388,6 +391,28 @@ class Repaint(Case):
         self.assertFalse(region.isEmpty())
         self.assertFalse(region.contains(badge._disc_centre().toPoint()))
 
+    def test_the_bars_lines_are_made_when_the_bands_change_not_in_each_frame_of_a_ripple(self):
+        self.style = STYLES['ring']
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 40)
+        made = []
+        bar = round_label.RoundFace._bar
+        with mock.patch.object(round_label.RoundFace, '_bar',
+                               staticmethod(lambda *a: made.append(a) or bar(*a))):
+            painted(badge)
+            made.clear()
+            for _ in range(5):              # the screen's frames between two levels
+                self.now += 1 / 144
+                painted(badge)
+            self.assertTrue(badge.face().rippling(), 'control: a ripple is on its way')
+            self.assertEqual(made, [])
+            badge.push_bands((0.9,) * SPECTRUM_BANDS)
+            kept = painted(badge)
+            self.assertEqual(len(made), 2 * SPECTRUM_BANDS)
+        badge.face()._spectrum = None
+        self.assertEqual(kept, painted(badge), 'the kept lines give the same picture')
+
     def test_at_most_one_repaint_a_tick_and_no_other_animation(self):
         for name in ROUND:
             self.style = STYLES[name]
@@ -400,7 +425,6 @@ class Repaint(Case):
             badge._repaint_levels()
             self.assertEqual(len(asked), 1)
             self.assertNotEqual(badge.pulse.state(), QAbstractAnimation.Running)
-            self.assertLessEqual(1000 / badge._level_timer.interval(), 31)
             badge.hide()
             self.assertFalse(badge._level_timer.isActive())
 
@@ -448,6 +472,7 @@ class WithoutRipples(Case):
             corner = QPoint(1, 1)
             self.assertFalse(badge.mask().contains(corner))
             self.assertTrue(badge.mask().contains(badge._disc_centre().toPoint()))
+            badge.updateStatus('idle')
             badge.show_notice('已複製', '#21BA45')
             self.assertTrue(badge.mask().contains(badge._notice_rect().center()))
             badge.hide()
@@ -688,11 +713,11 @@ class Ring(Case):
 class Pace(Case):
     """#297: what moves on the label is stepped at its screen's pace, evenly; nothing else is."""
 
-    SLOW = (Qt.PreciseTimer, round(1000 / rec_indicator.WAVE_FPS))
+    SLOW = 1000 / round(1000 / rec_indicator.WAVE_FPS)
 
     def pace(self, badge):
         self.assertEqual(badge._level_timer.isActive(), badge.isVisible())
-        return badge._level_timer.timerType(), badge._level_timer.interval()
+        return badge._level_timer.rate()
 
     def tick(self, badge, ms):
         self.now += ms / 1000
@@ -705,22 +730,30 @@ class Pace(Case):
         badge.updateStatus('transcribing')
         return badge
 
-    def test_the_rate_is_the_screens_divided_by_a_whole_number(self):
-        for refresh, frames in ((60, 60), (75, 75), (90, 90), (100, 50), (120, 60), (144, 72), (165, 82.5),
-                                (240, 80), (360, 90), (59.94, 60), (143.98, 144 / 2), (48, 48), (50, 50),
-                                (30, 30), (40, 40), (500, 500 / 6)):
-            self.assertEqual(rec_indicator.frame_rate(refresh), frames, refresh)
-        for nonsense in (None, 0, -1, 1, 29, 501, 1000, float('nan'), float('inf')):
-            self.assertEqual(rec_indicator.frame_rate(nonsense), 60, nonsense)
-        self.assertEqual([rec_indicator.frame_ms(r) for r in (60, 144, 165, 240, 30)], [17, 14, 12, 12, 33])
+    def test_a_ripple_has_the_screens_pace_and_the_bars_alone_that_of_the_levels(self):
+        """#407: a ripple's front moves by the clock, not with the levels."""
+        self.style = STYLES['wavy']
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.assertEqual(self.pace(badge), self.SLOW, 'silence')
+        for _ in range(60):
+            if badge.face().ripples:
+                break
+            self.speak(badge, 1)
+        self.assertTrue(badge.face().ripples, 'control: a ripple began')
+        self.tick(badge, 1)
+        self.assertEqual(self.pace(badge), 60, 'a ripple')
+        self.tick(badge, 1000 * LIFE_S + 1)     # the frame that wipes it off
+        self.tick(badge, 1)
+        self.assertEqual((badge.face().ripples, self.pace(badge)), ([], self.SLOW), 'it is over')
 
     def test_only_what_moves_takes_the_screens_pace(self):
-        fast = (Qt.PreciseTimer, 17)
+        fast = 60
         self.style = STYLES['ring']
         badge = self.make()
         badge.updateStatus('recording')
         self.speak(badge, 20)
-        self.assertEqual(self.pace(badge), self.SLOW, 'the voice')
+        self.assertEqual(self.pace(badge), fast, 'the ripples of the voice')
         badge.updateStatus('transcribing')
         self.assertEqual(self.pace(badge), fast, 'the arc')
         self.tick(badge, 1000)
@@ -753,7 +786,7 @@ class Pace(Case):
         badge.updateStatus('transcribing')
         self.assertEqual(self.pace(badge), self.SLOW)
         badge.set_progress(0.3)
-        self.assertEqual(self.pace(badge), (Qt.PreciseTimer, 17))
+        self.assertEqual(self.pace(badge), 60)
         self.tick(badge, tokens.PROGRESS_GLIDE_MS)
         self.assertEqual((self.pace(badge), badge.progress_shown()), (self.SLOW, 0.3))
 
@@ -771,12 +804,13 @@ class Pace(Case):
     def test_each_dictation_asks_its_own_screen(self):
         self.style = STYLES['ring']
         badge = self.make()
-        for refreshes, ms in ((60.0, 17), (144.0, 14), (0.0, 17), (59.94, 17)):
+        badge.screen = lambda: self.screen          # (offscreen, a window moves to no other one)
+        for refreshes, rate in ((60.0, 60), (144.0, 72), (0.0, 60), (59.94, 60)):
             self.screen = Screen(2560, 1440, refreshes)
             badge.updateStatus('recording')
             self.assertEqual(self.pace(badge), self.SLOW)
             badge.updateStatus('transcribing')
-            self.assertEqual(self.pace(badge), (Qt.PreciseTimer, ms), refreshes)
+            self.assertEqual(self.pace(badge), rate, refreshes)
             badge.updateStatus('idle')
 
     def test_the_change_of_colour_goes_by_the_clock_and_ends(self):
@@ -963,6 +997,7 @@ class Engraving(CarvedLogo):
         for show, colour in ((lambda: badge.updateStatus('error'), tokens.RED),
                              (lambda: badge.show_notice('已複製', '#21BA45'), '#21BA45'),
                              (lambda: badge.show_notice('請稍候', tokens.ORANGE), tokens.ORANGE)):
+            badge.updateStatus('idle')
             show()
             disc = self.disc_of(badge)
             floor, shadow = icons.groove_tones(QColor(colour))
@@ -1219,8 +1254,10 @@ class FromRaisedToEngraved(CarvedLogo):
             self.assertEqual(self.disc_of(badge), settled, style)
 
     def test_what_comes_in_the_middle_of_it_is_shown_whole(self):
-        for show, colour in ((lambda b: b.updateStatus('error'), tokens.RED),
-                             (lambda b: b.show_notice('已複製', '#21BA45'), '#21BA45')):
+        def notice(label):      # (it comes when the take is over)
+            label.updateStatus('idle')
+            label.show_notice('已複製', '#21BA45')
+        for show, colour in ((lambda b: b.updateStatus('error'), tokens.RED), (notice, '#21BA45')):
             badge, _last = self.stopping(self.SMALLER)
             self.at(badge, 0.4)
             show(badge)
@@ -1254,6 +1291,7 @@ class FromRaisedToEngraved(CarvedLogo):
         badge = self.make()
         badge.updateStatus('recording')
         painted(badge)
+        badge.updateStatus('idle')
         badge.show_notice('已複製', '#21BA45')
         badge.updateStatus('transcribing')
         self.assertEqual(badge.morph.state(), QAbstractAnimation.Stopped)

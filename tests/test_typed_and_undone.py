@@ -46,7 +46,7 @@ class TypedAndUndone(Case):
         if text is not None:
             self.type_text(text)
         self.views[0].label_only()
-        workers_done()
+        workers_done()          # the tests read the label's file
 
     def type_text(self, text, view=None):
         view = view or self.views[0]

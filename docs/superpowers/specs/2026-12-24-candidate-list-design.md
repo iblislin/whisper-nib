@@ -159,12 +159,33 @@ second half was seen, so only the reserved clips can judge it.
   for each character the syllables below the limit, and their ranges in the sound index.
 - Fused syllables stay as they are. They are rare: 9 of 2,442 places [M].
 
-**Built, a small form of it** (2026-12-26, #406): one part of one syllable may be another one, for the exchanges in
-`close_sounds.PRICES`. No numpy, no file.
+**Built, a small form of it** (2026-12-26, #406): 卡住 for 卡出. One syllable of the selected text may differ in aspiration, and only when that text is no word
+(`close_sounds.NARROW`). No numpy, no file.
 
 **Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** The nine rows are exactly those of the list without close sounds. At most ONE close word stands
 behind them, a little apart, and only when it is clearly better than the selected text. The first form put close words among the nine rows. It broke the fifth condition
 of #229 (below), and that was found only after `test` had been opened.
+
+**Judged once on 2026-12-26: six more exchanges, counted ones (`close_sounds.PRICES`), did NOT pass and are not offered.** The data: 200 recordings of FormosaSpeech that no model
+of ours had decoded, written down by r7.1 q6_k, 694 wrong places. The rule was written before, and the program was frozen. Trigram:
+
+| | narrow case only (it ships) | with the counted exchanges | limit |
+|---|---|---|---|
+| A. lists whose nine rows or selection changed | 0 of 5,462 | 0 of 5,462 | 0 |
+| B. the row on right text, a click / a selected word | 0.05 / 0.00 % | 0.84 / 0.62 % | 5 % |
+| C. the row on a wrong place without the right word, a click / a selected word | 4.21 / 5.74 % | 14.25 / 16.64 % | 33.3 % |
+| D1. it holds the right word, when it is there | 2 of 80 | 2 of 247 | not below row 9: 6 of 1,605 |
+| D2. the ordinary tenth word would be right in the same lists | 0 of 80 | **2 of 247** | **fewer than D1** |
+| D3. places that no row of the nine puts right | 2 | **2** | **5** |
+
+- **The narrow case is thin.** The row held the right word in 2 of 80 lists. D was no condition for it, because it rests on a report from daily use and not on a count.
+- The counted exchanges added no right word: both places come from the narrow case.
+- **The fall from `dev` is not explained.** There the row with both kinds was right in 6.70 % of its lists, here in 0.81 % [0.10, 2.89]; the narrow case 5.48 % and 2.50 % [0.30, 8.74].
+- The data are weak in one point: read passages, a kind of speech that `dev` has too. They say little about dictation.
+- The result is final for this form. The 200 recordings are used up.
+- By word frequency the nine rows did not change either (0 of 5,503). The row was there in 2 lists and right in 1 (narrow), 16 and 1 (with the counted ones).
+
+What follows is the way there. "Both kinds" is the form that did not pass.
 
 - **The table is counted** from r7.1 and r8.1, each alone, with `tools/sound_exchanges.py`; its docstring has the rule, written before the
   count. 72,646 syllables of Common Voice zh-TW, FormosaSpeech and NTUML2021; 269 and 273 cases. Six exchanges came in, said > written:
@@ -210,9 +231,9 @@ of #229 (below), and that was found only after `test` had been opened.
   | places that no row of the nine puts right | 54 | 147 | 5 |
 
   So when the row is there, the right word is in it about once in 15 times. By word frequency it appears seldom (0.2 % of the clicks, 1.2 % of the selected words) and holds the
-  right word in 42 of 193 cases; the nine rows never changed. It is judged once on 200 recordings of FormosaSpeech that no model of ours had decoded.
-- **Time,** one process on one core of a busy test host (load 60), median and 95 % of the lists: a click 23.5 and 50.7 ms with the trigram (22.3 and 46.9 without close words), 19.7 and
-  62.6 ms with the frequencies (18.4 and 55.8). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
+  right word in 42 of 193 cases; the nine rows never changed.
+- **Time,** one process on one core of a busy test host (load 60), median and 95 % of the lists: a click 22.3 and 46.4 ms with the trigram (with both kinds 23.5 and 50.7), 18.3 and
+  55.7 ms with the frequencies (19.7 and 62.6). On a slow computer it is not measured. The list is made on the thread `candidates` (`CorrectionPanel._candidate_work`), never on the
   thread of the window. The window goes on meanwhile, a little slower, because the worker holds the interpreter lock (the real correction panel, 2 x 400 lists, load 52): the longest
   stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.

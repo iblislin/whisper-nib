@@ -32,6 +32,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, QRe
 from PySide6.QtGui import QContextMenuEvent, QPainter, QPainterPath, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
+from whisperwriter import pace_watch
 from whisperwriter.ui import motion, tokens
 from .live_animation import live_animation, while_alive
 from .page_picture import WindowPicture, to_window_pixels
@@ -176,6 +177,7 @@ class FoldSlide(QWidget):
         self.animation.setEasingCurve(slide.easingCurve())
         self.animation.valueChanged.connect(while_alive(self, self._step))
         self.animation.finished.connect(while_alive(self, self.finish))
+        pace_watch.follow('fold', self, self.animation)
         area.verticalScrollBar().valueChanged.connect(self._scrolled)
         area.verticalScrollBar().rangeChanged.connect(self._ranged)
         self._show_part()

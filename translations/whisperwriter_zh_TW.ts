@@ -1441,18 +1441,14 @@ f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「�
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer&apos;s processor cores, at most 8.
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic.
 
 • Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
-• Device CPU: they run the whole model.
-
-The voice activity detector always uses 4 threads of its own.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。欄位留空是自動：依這台電腦的處理器核心數決定，最多 8。
+• Device CPU: they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。欄位留空是自動。
 
 • 「運算裝置」選 GPU：模型在顯示卡上執行，這些執行緒負責音訊前處理和選字。
-• 「運算裝置」選 CPU：整個模型由它們執行。
-
-語音活動偵測固定使用自己的 4 個執行緒。</translation>
+• 「運算裝置」選 CPU：整個模型由它們執行。</translation>
     </message>
     <message>
         <source>Automatic ({value})</source>
@@ -6061,6 +6057,54 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Typing speed preview</source>
         <translation>預覽打字速度</translation>
+    </message>
+    <message>
+        <source>The cores of this computer cannot be read. Automatic uses {n}.</source>
+        <translation>讀不到這台電腦的核心數。自動用 {n} 個。</translation>
+    </message>
+    <message>
+        <source>This computer: {fast} fast cores, {slow} power-saving cores.</source>
+        <translation>這台電腦：{fast} 個高效能核心、{slow} 個省電核心。</translation>
+    </message>
+    <message>
+        <source>This computer: {cores} cores.</source>
+        <translation>這台電腦：{cores} 個核心。</translation>
+    </message>
+    <message>
+        <source>More threads than fast cores are usually not faster.</source>
+        <translation>超過高效能核心數，通常不會更快。</translation>
+    </message>
+    <message>
+        <source>More threads than cores are usually not faster.</source>
+        <translation>超過核心數，通常不會更快。</translation>
+    </message>
+    <message>
+        <source>The most on this computer is {limit}.</source>
+        <translation>這台電腦最多 {limit}。</translation>
+    </message>
+    <message>
+        <source>The settings file says {stored}. This computer takes at most {limit}, so {limit} is used.</source>
+        <translation>設定檔裡是 {stored}，這台電腦最多 {limit}，所以用 {limit}。</translation>
+    </message>
+    <message>
+        <source>The system limits this program. Automatic uses {n}.</source>
+        <translation>系統限制了本程式。自動用 {n} 個。</translation>
+    </message>
+    <message>
+        <source>Automatic uses at most {most}.</source>
+        <translation>自動最多用 {most} 個。</translation>
+    </message>
+    <message>
+        <source>Automatic counts at most {most} and leaves {left} for other programs: it uses {n}.</source>
+        <translation>自動最多算 {most} 個，留 {left} 個給其他程式，用 {n} 個。</translation>
+    </message>
+    <message>
+        <source>Automatic uses {n} and leaves {left} for other programs.</source>
+        <translation>自動用 {n} 個，留 {left} 個給其他程式。</translation>
+    </message>
+    <message>
+        <source>Automatic uses {n}.</source>
+        <translation>自動用 {n} 個。</translation>
     </message>
 </context>
 <context>

@@ -141,7 +141,8 @@ class ParseOptions(unittest.TestCase):
         self.assertEqual(command[-2:], ['-t', '2'])     # whisper-server takes the last one
 
     def test_the_threads_in_use_and_their_origin(self):
-        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7):
+        with mock.patch.object(wcpp.cpu_threads, 'automatic', return_value=7), \
+                mock.patch.object(wcpp.cpu_threads, 'known_limit', return_value=20):
             for section, expected in (
                     ({}, (7, 'automatic')),
                     ({'threads': None, 'extra_args': '-nfa'}, (7, 'automatic')),
@@ -151,6 +152,22 @@ class ParseOptions(unittest.TestCase):
                     ({'threads': 4, 'extra_args': '"open'}, (4, 'setting'))):
                 with self.subTest(section=section):
                     self.assertEqual(wcpp.threads_in_use(section), expected)
+
+    def test_a_number_over_the_limit_is_cut_and_said_once(self):
+        # #435: a configuration from a bigger computer is no error
+        wcpp._say_limited.cache_clear()
+        self.addCleanup(wcpp._say_limited.cache_clear)
+        section = {'threads': 32}
+        with mock.patch.object(wcpp.cpu_threads, 'known_limit', return_value=20), \
+                mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            for _ in range(2):
+                command = wcpp.build_server_command(
+                    wcpp.parse_options(model_options(threads=32, extra_args='-t 24')), 1)
+                self.assertEqual(command[command.index('-t') + 1], '20')
+                self.assertEqual(command[-2:], ['-t', '24'])    # the extra arguments stay
+            self.assertEqual(wcpp.threads_in_use(section), (20, 'setting'))
+        self.assertEqual(section, {'threads': 32})
+        self.assertEqual(out.getvalue().count('threads is 32'), 1, out.getvalue())
 
     def test_bad_threads(self):
         for bad in (0, -1, 'four', True, 2.5):
@@ -212,7 +229,10 @@ class Schema(unittest.TestCase):
 
 class RequestBuilding(unittest.TestCase):
     def test_server_command(self):
-        o = wcpp.parse_options(model_options(vad_model_path=SILERO, threads=6, extra_args='-nfa'))
+        # whatever this computer has (#435)
+        with mock.patch.object(wcpp.cpu_threads, 'known_limit', return_value=64):
+            o = wcpp.parse_options(model_options(vad_model_path=SILERO, threads=6,
+                                                 extra_args='-nfa'))
         cmd = wcpp.build_server_command(o, 41234)
         self.assertEqual(cmd[:2], ['/opt/whisper-server', '-m'])
         self.assertEqual(cmd[cmd.index('--host') + 1], '127.0.0.1')

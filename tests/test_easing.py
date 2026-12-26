@@ -289,7 +289,7 @@ class IndicatorWaveform(unittest.TestCase):
         self.assertEqual(len(self.badge.findChildren(QTimer)), timers)
         self.assertEqual(len(animations_of(self.badge)), animations)
         self.assertEqual(len(self.badge.children()), children)
-        self.assertEqual(self.badge._level_timer.interval(), round(1000 / rec_indicator.WAVE_FPS))
+        self.assertFalse(self.badge._level_timer.moving())      # WAVE_FPS: levels come no faster
 
     def test_the_envelope_owns_no_timer(self):
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py'),
