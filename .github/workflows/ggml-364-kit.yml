@@ -1,0 +1,47 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Two whisper-servers for Windows, to compare the old and a newer ggml on a graphics card (#364). For this branch only:
+# nothing is published, and the branch is not merged.
+name: ggml-364-kit
+
+on:
+  push:
+    branches: [ggml-364]
+    paths: ['tools/ggml-364/**', '.github/workflows/ggml-364-kit.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [old, new]
+    env:
+      WHISPER_CPP_TAG: v1.9.6
+      WHISPER_CPP_PATCHED_TREE: 9ac1c45549ee45fecf4a9db8f4a943a850ce66d3
+      SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+        with:
+          vulkan_version: 1.4.341.1
+          install_runtime: false
+          cache: false
+          stripdown: false
+          github_token: ${{ github.token }}
+
+      - name: Build whisper-server and let it hear a sample
+        shell: pwsh
+        run: ./tools/ggml-364/build.ps1 -Arm ${{ matrix.arm }} -Out out -Llama 9835ebd03ce75497e8c6ab04397d1ef4a5c47ebe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-${{ matrix.arm }}
+          path: out
+          retention-days: 5

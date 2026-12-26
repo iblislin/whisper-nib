@@ -1,0 +1,307 @@
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index a3ead4f..5b64469 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -864,2 +864,11 @@ int main(int argc, char ** argv) {
+ 
++        struct clock_request {
++            clock_request()  { whisper_clock_start(); }
++            ~clock_request() { whisper_clock_stop();  }
++        } clock_request;
++        struct clock_part {
++            explicit clock_part(int write) { whisper_clock_enter(write); }
++            ~clock_part()                  { whisper_clock_leave();      }
++        };
++
+         // first check user requested fields of the request
+@@ -914,2 +923,3 @@ int main(int argc, char ** argv) {
+         } else {
++            clock_part clock(0);
+             if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize)) {
+@@ -1051,2 +1061,3 @@ int main(int argc, char ** argv) {
+         // return results to user
++        clock_part clock(1);
+         if (params.response_format == text_format)
+diff --git a/include/whisper.h b/include/whisper.h
+index 545084e..b0a24e5 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -448,2 +448,8 @@ extern "C" {
+ 
++    // The clocks of tools/whispercpp_stages.py (whisper-clock.h): a request from start to stop, on one thread
++    WHISPER_API void whisper_clock_start(void);
++    WHISPER_API void whisper_clock_stop(void);      // prints one line of numbers to stderr
++    WHISPER_API void whisper_clock_enter(int write);
++    WHISPER_API void whisper_clock_leave(void);
++
+     // Print system information
+diff --git a/src/whisper-clock.h b/src/whisper-clock.h
+new file mode 100644
+index 0000000..75ad14d
+--- /dev/null
++++ b/src/whisper-clock.h
+@@ -0,0 +1,151 @@
++// Clocks for tools/whispercpp_stages.py of WhisperNib. Never part of a released build.
++//
++// One stack: a clock that starts stops the one around it, so each nanosecond of a request belongs to one line
++// and the lines add up to the whole. Only the thread that called whisper_clock_start() is clocked.
++#pragma once
++
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <thread>
++
++enum whisper_clock_id {
++    WC_HANDLER, WC_READ, WC_WRITE,              // the server's request handler; its rest is WC_HANDLER itself
++    WC_FULL,                                    // whisper_full: what no other clock takes
++    WC_VAD_LOAD, WC_VAD_CUT, WC_MEL, WC_NOSPEECH, WC_CHOOSE,
++    // four of each: prepare (the function itself), copy in, compute, copy out
++    WC_VAD, WC_ENCODER = WC_VAD + 4, WC_PROMPT = WC_ENCODER + 4, WC_TOKEN = WC_PROMPT + 4,
++    WC_COUNT = WC_TOKEN + 4,
++};
++
++static const char * const whisper_clock_names[WC_COUNT] = {
++    "server.rest", "server.read", "server.write", "full.rest",
++    "vad.load", "vad.cut", "mel", "nospeech", "choose",
++    "vad.prepare", "vad.copy_in", "vad.compute", "vad.copy_out",
++    "encoder.prepare", "encoder.copy_in", "encoder.compute", "encoder.copy_out",
++    "prompt.prepare", "prompt.copy_in", "prompt.compute", "prompt.copy_out",
++    "token.prepare", "token.copy_in", "token.compute", "token.copy_out",
++};
++
++struct whisper_clock {
++    using clock = std::chrono::steady_clock;
++
++    bool on = false;
++    std::thread::id owner;
++    clock::time_point last, started;
++    int64_t ns[WC_COUNT] = {}, n[WC_COUNT] = {}, readings = 0;
++    int stack[16], depth = 0;
++    int slow_id = -1, slow_ms = 0;
++
++    void add_to_top() {
++        const auto now = clock::now();
++        ns[stack[depth - 1]] += std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count();
++        last = now;
++        readings++;
++    }
++
++    void start() {
++        memset(ns, 0, sizeof(ns));
++        memset(n, 0, sizeof(n));
++        slow_id = -1;
++        if (const char * slow = getenv("WN_SLOW")) {        // "encoder.compute:20": sleep 20 ms at each of them
++            const char * colon = strchr(slow, ':');
++            for (int i = 0; colon && i < WC_COUNT; i++) {
++                if (strlen(whisper_clock_names[i]) == size_t(colon - slow) && !strncmp(slow, whisper_clock_names[i], colon - slow)) {
++                    slow_id = i;
++                    slow_ms = atoi(colon + 1);
++                }
++            }
++            if (slow_id < 0) {
++                fprintf(stderr, "wn-clock: WN_SLOW names no stage: %s\n", slow);
++            }
++        }
++        owner = std::this_thread::get_id();
++        readings = 1;
++        depth = 1;
++        stack[0] = WC_HANDLER;
++        n[WC_HANDLER] = 1;
++        on = true;
++        started = last = clock::now();
++    }
++
++    bool mine() const { return on && std::this_thread::get_id() == owner; }
++
++    void enter(int id) {
++        add_to_top();
++        stack[depth++] = id;
++        n[id]++;
++        if (id == slow_id) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(slow_ms));
++        }
++    }
++
++    void leave() {
++        add_to_top();
++        depth--;
++    }
++
++    void stop() {
++        if (!mine()) {
++            return;
++        }
++        add_to_top();
++        on = false;
++        const int64_t whole = std::chrono::duration_cast<std::chrono::nanoseconds>(last - started).count();
++        // the price of one reading, here and now
++        const auto t0 = clock::now();
++        for (int i = 0; i < 1000; i++) {
++            last = clock::now();
++        }
++        const int64_t price = std::chrono::duration_cast<std::chrono::nanoseconds>(last - t0).count();
++        fprintf(stderr, "wn-clock: {\"whole_ns\": %lld, \"readings\": %lld, \"ns_per_1000_readings\": %lld",
++                (long long) whole, (long long) readings, (long long) price);
++        for (int i = 0; i < WC_COUNT; i++) {
++            fprintf(stderr, ", \"%s\": [%lld, %lld]", whisper_clock_names[i], (long long) ns[i], (long long) n[i]);
++        }
++        fprintf(stderr, "}\n");
++        fflush(stderr);
++    }
++};
++
++static whisper_clock g_clock;
++static int g_clock_group = WC_TOKEN;            // whose copies and computing come next
++static bool g_clock_prompt = false;             // the decoder call that comes next reads the prompt
++
++struct whisper_clock_scope {
++    bool active;
++    explicit whisper_clock_scope(int id) : active(g_clock.mine()) {
++        if (active) {
++            g_clock.enter(id);
++        }
++    }
++    void end() {
++        if (active) {
++            g_clock.leave();
++            active = false;
++        }
++    }
++    ~whisper_clock_scope() { end(); }
++};
++
++// a group with its four lines: the scope itself is "prepare"
++struct whisper_clock_group {
++    int before;
++    whisper_clock_scope scope;
++    explicit whisper_clock_group(int group) : before(g_clock_group), scope(group) {
++        if (scope.active) {
++            g_clock_group = group;
++        }
++    }
++    ~whisper_clock_group() {
++        if (scope.active) {
++            g_clock_group = before;
++        }
++    }
++};
++
++#define WC_COPY_IN  (g_clock_group + 1)
++#define WC_COMPUTE  (g_clock_group + 2)
++#define WC_COPY_OUT (g_clock_group + 3)
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 50b6d22..37e0a25 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -5,2 +5,3 @@
+ #include "whisper-unicode.h"
++#include "whisper-clock.h"
+ 
+@@ -182,2 +183,3 @@ static bool ggml_graph_compute_helper(
+                       bool   sched_reset = true) {
++    whisper_clock_scope clock(WC_COMPUTE);
+     for (int i = 0; i < ggml_backend_sched_get_n_backends(sched); ++i) {
+@@ -2450,2 +2452,3 @@ static bool whisper_encode_internal(
+                    void * abort_callback_data) {
++    whisper_clock_group clock(WC_ENCODER);
+     const int64_t t_start_us = ggml_time_us();
+@@ -2467,2 +2470,3 @@ static bool whisper_encode_internal(
+         {
++            whisper_clock_scope clock(WC_COPY_IN);
+             const auto & mel_inp = wstate.mel;
+@@ -2960,2 +2964,3 @@ static bool whisper_decode_internal(
+                    void * abort_callback_data) {
++    whisper_clock_group clock(g_clock_prompt ? WC_PROMPT : WC_TOKEN);
+     const int64_t t_start_us = ggml_time_us();
+@@ -2998,2 +3003,3 @@ static bool whisper_decode_internal(
+ 
++        whisper_clock_scope clock_in(WC_COPY_IN);
+         // set the inputs
+@@ -3044,2 +3050,3 @@ static bool whisper_decode_internal(
+ 
++        clock_in.end();
+         logits = ggml_graph_node(gf, -1);
+@@ -3051,2 +3058,3 @@ static bool whisper_decode_internal(
+ 
++    whisper_clock_scope clock_out(WC_COPY_OUT);
+     logits_out.resize(n_tokens*n_vocab);
+@@ -3064,2 +3072,3 @@ static bool whisper_decode_internal(
+ 
++    clock_out.end();
+     if (batch.n_tokens > 1) {
+@@ -4200,2 +4209,3 @@ void whisper_free_params(struct whisper_full_params * params) {
+ int whisper_pcm_to_mel_with_state(struct whisper_context * ctx, struct whisper_state * state, const float * samples, int n_samples, int n_threads) {
++    whisper_clock_scope clock(WC_MEL);
+     if (!log_mel_spectrogram(*state, samples, n_samples, WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_HOP_LENGTH, ctx->model.filters.n_mel, n_threads, ctx->model.filters, false, state->mel)) {
+@@ -5844,2 +5854,22 @@ struct whisper_timings * whisper_get_timings(struct whisper_context * ctx) {
+ 
++void whisper_clock_start(void) {
++    g_clock.start();
++}
++
++void whisper_clock_stop(void) {
++    g_clock.stop();
++}
++
++void whisper_clock_enter(int write) {
++    if (g_clock.mine()) {
++        g_clock.enter(write ? WC_WRITE : WC_READ);
++    }
++}
++
++void whisper_clock_leave(void) {
++    if (g_clock.mine()) {
++        g_clock.leave();
++    }
++}
++
+ void whisper_print_timings(struct whisper_context * ctx) {
+@@ -6704,2 +6734,3 @@ bool whisper_vad_detect_speech_no_reset(
+         int n_samples) {
++    whisper_clock_group clock(WC_VAD);
+     int n_chunks = n_samples / vctx->n_window;
+@@ -6757,3 +6788,6 @@ bool whisper_vad_detect_speech_no_reset(
+         // Set the frame tensor data with the samples.
+-        ggml_backend_tensor_set(frame, window.data(), 0, ggml_nelements(frame) * sizeof(float));
++        {
++            whisper_clock_scope clock_in(WC_COPY_IN);
++            ggml_backend_tensor_set(frame, window.data(), 0, ggml_nelements(frame) * sizeof(float));
++        }
+ 
+@@ -6766,2 +6800,3 @@ bool whisper_vad_detect_speech_no_reset(
+         // Get the probability for this chunk.
++        whisper_clock_scope clock_out(WC_COPY_OUT);
+         ggml_backend_tensor_get(prob, &vctx->probs[i], 0, sizeof(float));
+@@ -8380,3 +8415,5 @@ static bool whisper_vad(
+ 
++    whisper_clock_scope clock_cut(WC_VAD_CUT);
+     if (state->vad_context == nullptr) {
++        whisper_clock_scope clock_load(WC_VAD_LOAD);
+         struct whisper_vad_context_params vad_ctx_params = whisper_vad_default_context_params();
+@@ -8911,3 +8948,6 @@ int whisper_full_with_state(
+ 
+-                if (!whisper_decode_internal(*ctx, *state, state->batch, params.n_threads, false, params.abort_callback, params.abort_callback_user_data)) {
++                g_clock_prompt = true;
++                const bool prompt_read = whisper_decode_internal(*ctx, *state, state->batch, params.n_threads, false, params.abort_callback, params.abort_callback_user_data);
++                g_clock_prompt = false;
++                if (!prompt_read) {
+                     WHISPER_LOG_ERROR("%s: failed to decode\n", __func__);
+@@ -8919,2 +8959,3 @@ int whisper_full_with_state(
+                 {
++                    whisper_clock_scope clock(WC_NOSPEECH);
+                     const int n_logits = ctx->vocab.id_to_token.size();
+@@ -8931,2 +8972,3 @@ int whisper_full_with_state(
+                 {
++                    whisper_clock_scope clock(WC_CHOOSE);
+                     const int64_t t_start_sample_us = ggml_time_us();
+@@ -8952,2 +8994,3 @@ int whisper_full_with_state(
+             for (int i = 0, n_max = whisper_n_text_ctx(ctx)/2 - 4; i < n_max; ++i) {
++                whisper_clock_scope clock(WC_CHOOSE);       // but for the decoder call, which has its own
+                 const int64_t t_start_sample_us = ggml_time_us();
+@@ -9523,2 +9566,3 @@ int whisper_full(
+                            int   n_samples) {
++    whisper_clock_scope clock(WC_FULL);
+ 
