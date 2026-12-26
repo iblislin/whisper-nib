@@ -1420,7 +1420,10 @@ def check_tokenizer(rep):
     if rep['token_probe_count'] != expect['token_probe_count']:
         fail(f"{expect['token_probe']!r} counted as {rep['token_probe_count']} tokens, "
              f"expected {expect['token_probe_count']}")
-    ok(f"token counting: {rep['token_probe_count']} tokens, as expected")
+    if rep.get('token_probe_table') is not True:
+        fail('the app read the tokenizer and did not use its table (#381): assets/whisper-tokens.bin is missing '
+             'or is not of this whisper-tokenizer.json (a checkout with CRLF?)')
+    ok(f"token counting: {rep['token_probe_count']} tokens, as expected, with the table")
 
 
 def smoke_expect():

@@ -41,7 +41,12 @@
 #                                          --cpuset-cpus do not work on every host (measured on the
 #                                          one this was written for: the kernel has no CFS quota)
 #   --cpu-list L    WN_SUITE_CPU_LIST      an explicit core list for taskset (e.g. 0-39); beats
-#                                          --cpus (the run still takes a slot)
+#                                          --cpus (the run still takes a slot). 0-3 is kept for tests
+#                                          that measure time, one at a time. Such a run says how busy
+#                                          these cores and their other threads were (thread_siblings_list
+#                                          under /sys/devices/system/cpu; 40-43 on an 80-CPU machine).
+#                                          Were they busy, its times only compare two versions that ran
+#                                          by turns
 #   --slots N       WN_SUITE_SLOTS         how many runs may be active at once on the host (default 2)
 #   --slot-wait S   WN_SUITE_SLOT_WAIT     seconds to wait for a free slot (default 3600)
 #   --memory SIZE   WN_SUITE_MEMORY        container memory limit (default 64g)
@@ -120,7 +125,7 @@ while [[ $# -gt 0 ]]; do
     --rebuild) REBUILD=1 ;;
     --pull-logs) PULL_LOGS="${2:?--pull-logs needs a directory}"; shift ;;
     --fqt-dir) FQT_DIR="${2:?--fqt-dir needs a directory}"; shift ;;
-    -h|--help) sed -n '5,70p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '5,75p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --) shift; RUNNER_ARGS=("$@"); break ;;
     *) die "unknown option $1 (flags for the runner go after --)" ;;
   esac
