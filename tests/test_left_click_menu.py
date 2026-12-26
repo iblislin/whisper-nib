@@ -32,6 +32,10 @@ ALLOWED = {'ui/widgets/danger_menu.py': "`danger_rules` is never shown: only its
 
 
 class Clicks(unittest.TestCase):
+    def setUp(self):
+        # a button that Qt still takes for held changes the clicks of every later test in this process
+        self.addCleanup(lambda: self.assertEqual(APP.mouseButtons(), Qt.MouseButton.NoButton, 'left held'))
+
     def open(self, menu):
         self.chosen = []
         for name in ('first', 'second'):
@@ -59,6 +63,7 @@ class Clicks(unittest.TestCase):
                     for row in range(3):
                         QTest.mouseClick(menu, button, pos=self.place(menu, row))
                         QTest.mouseDClick(menu, button, pos=self.place(menu, row))
+                        QTest.mouseRelease(menu, button, pos=self.place(menu, row))     # (it ends with the press)
                     self.assertEqual((self.chosen, menu.isVisible()), ([], True))
                     QTest.mouseClick(menu, LEFT, pos=self.place(menu, 1))
                     self.assertEqual((self.chosen, menu.isVisible()), (['second'], False))
