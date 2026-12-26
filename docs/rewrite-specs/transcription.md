@@ -292,15 +292,28 @@ does that later.
    is part of a word of `numerals.STANDING_WORDS` (idioms, titles and names). In the middle of a
    clause it also needs a counter after it (`席`, `世紀`, `分` ...) or a naming word before it (`附件`,
    `房號是` ...; `numerals._says_what`). And where another number of its clause stays in Chinese, it
-   stays too (`十五加五`). Behind `ticket issue PR MR 井字號 編號 號碼` none of the last three applies.
+   stays too (`十五加五`). Behind `ticket issue PR MR 井字號 編號 號碼` the last two do not apply.
    `井字號` with a number right behind it becomes `#` and the number (`井字號四百二` → `#420`, `井字號五`
-   → `#5`), not before `下 次 個`; without a number the word stays.
-   Rule 4 also writes an ordinal of 100 or more in digits (`第兩百九十一張` → `第291張`), and
+   → `#5`), not before `下 次 個`; without a number the word stays (`井字號一定要加`, `井字號兩邊`).
+   Rule 4 also writes an ordinal of 100 or more in digits (`第兩百九十一張` → `第291張`), when a measure
+   word, a counter, a mark or the end follows it (`第一百貨公司`, `第一千萬不要` stay), and
    `五十步笑百步` is a fixed word of rule 1.
+   - **Where the number ends.** The run is greedy, so it can hold the first character of the next word
+     (`兩百一起買`, `附件三千萬不要`). Rule 9 changes a number only when what follows shows that it ends
+     there: a mark, a space, a Latin letter, the end, a counter, or a character of the closed list
+     `numerals._AFTER_A_NUMBER` (a shorter one behind `一`). A noun may also follow a number of `萬` or
+     `億` (`五百萬選民`), unless `萬` and that character make a word (`萬能`). A number with `萬` behind a
+     name that carries a number stays (`方案一百萬預算`), and so does one end of a range (`一分到一百分`)
+     and the number of a heading (`十一、`).
+   - The rules above follow the same idea with a list of words (`numerals._WORDS_FROM_A_DIGIT`):
+     `分機六三七一直`, `百分之五十一定`, `下午三點二十一起` keep the numeral. A short form before a measure
+     word is two numbers and stays (`十萬一個月`, `一百三個`; `台幣` may follow it).
+   - In doubt the number stays. The value never changes (`tests/test_numerals.py`, `TheValueNeverChanges`).
 
 A version with dots (`版本三點二` → `版本3.2`, `零點四點十二` → `0.4.12`) becomes digits when `版`, `版本`,
 `rc`, `r` or `v` stands directly before it (`r`, `v`, `rc` not after a Latin letter) or `版` or `rc`
-after it, and not when `起 次 下 些 定 直 樣 般 分 鐘 點` or a numeral follows it.
+after it, and when what follows shows that it ends, as in rule 9 (`新版一點一滴` stays). Beside `版` or
+`版本`, two parts that can be read as a time stay (`正式版九點三十上線`); `版本三點十二` becomes `版本3.12`.
 
 Each call that changes something logs one line, `numerals to digits: '五' -> '5' (rule 2), ...`.
 The step is linear in the text (the gateway runs it on a stranger's text).

@@ -189,6 +189,7 @@ _APPROXIMATE_AFTER = frozenset('幾多餘來')
 _APPROXIMATE_BEFORE = frozenset('幾數')
 # 、 joins an enumeration (七、八、九章), which stays like a range.
 _RANGE_WORDS = frozenset('到至～~、')
+_TO = _RANGE_WORDS - {'、'}
 _NUMERAL_SET = frozenset(_NUMERAL_CHARS)
 
 
@@ -513,7 +514,8 @@ def _standing_hold(text, start, end, value, standing):
     if not announced and not _says_what(text, start, end, value):
         return 'nothing says what it counts'
     counter = next((word for word in _COUNTS_AFTER if text.startswith(word, end)), '')
-    if counter and _counted_enumeration(text, start, end, counter):
+    if (counter and (text[start - 1:start] in _TO or text[end + len(counter):end + len(counter) + 1] in _TO)
+            and _counted_enumeration(text, start, end, counter)):
         return 'one end of a range'             # 從一分到一百分
     return _runs_on(text, start, end)
 
