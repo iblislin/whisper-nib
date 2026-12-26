@@ -1165,7 +1165,7 @@ class Room(unittest.TestCase):
                 if apart:
                     ninth, tenth = rects[8], rects[9]
                     gap = max(tenth.top() - ninth.bottom(), ninth.top() - tenth.bottom()) - 1
-                    self.assertGreater(gap, 0, 'it stands a little apart')
+                    self.assertGreater(gap, rows.row_px / 8, 'it stands a little apart')
                     self.assertEqual([rows.number(r) for r in range(10)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
                     self.assertIn('9 字8, 0 住', popup.accessibleDescription())
                 popup.close_list()

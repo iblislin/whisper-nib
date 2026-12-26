@@ -76,7 +76,8 @@ class Rests(Case):
             self.clock.slept.clear()
             list(with_rests(range(40), every=1))
         self.assertEqual((set(calm), set(self.clock.slept)), ({CALM[1]}, {URGENT[1]}))
-        self.assertGreater(len(calm), len(self.clock.slept))
+        self.assertGreater(CALM[1], CALM[0], 'the window has the lock for more than half of the time')
+        self.assertGreater(CALM[1] / CALM[0], URGENT[1] / URGENT[0])
 
     def test_it_is_this_thread_alone_and_ends_with_the_block(self):
         with beside_a_window():
