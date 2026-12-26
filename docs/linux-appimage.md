@@ -88,7 +88,7 @@ X11 的貼上靠 `xdotool` 與剪貼簿工具，標準桌面兩個都沒有，�
 
 | 沒有放 | 原因 |
 |---|---|
-| CUDA、faster-whisper（CTranslate2） | 超過 1 GB；要用 CUDA 的人用原始碼安裝 |
+| CUDA | 超過 1 GB；NVIDIA 顯示卡用 Vulkan |
 | 語音模型 | 0.9 GB；第一次啟動時「狀態」頁有「下載模型」按鈕，走 Windows 同一套下載與 SHA-256 檢查。VAD 模型（0.9 MB）有附 |
 | Qt 的 GTK 主題、OpenGL、TLS plugin | 程式用不到（`linux_bundle_prune.py`） |
 
@@ -244,7 +244,7 @@ hl.bind("Control_R", hl.dsp.exec_cmd("~/Apps/WhisperNib.AppImage --record toggle
 
 **KDE Plasma**：系統設定 → 鍵盤 → 快捷鍵 → 新增 → 指令，同樣寫完整路徑。預設的右 Ctrl 在 KDE 不必這樣設定就能用。
 
-**程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 README 寫同樣的內容。
+**程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 [`guide-linux.md`](guide-linux.md) 寫同樣的內容。
 
 ## 輸入法、系統匣、檔案對話框
 
@@ -277,6 +277,7 @@ Terminal=false
 3. 舊檔案多一個名字 `<檔名>.previous`，新檔案再改名蓋過去：檔名在任何一刻都存在，斷電也是。
 4. 舊程式放掉一切（快捷鍵、鎖、whisper-server），啟動新版，**等它回報**才結束。新版回報時刪掉 `.previous`，並顯示「已更新到 …」。
 5. 新版還沒回報就以錯誤結束：舊檔案換回來、重新啟動，並說明。新版既不回報也不結束（電腦很慢）時，三分鐘後舊程式自己結束，不去終止新版，`.previous` 留著；這時要退回，把 `.previous` 改回原名即可。
+6. 舊檔案換不回來時（例如資料夾變成唯讀），直接啟動 `.previous`（#401）。它會說出自己的位置，請使用者刪除新檔案，再把它改回原名。改好以前，每次啟動都會再說一次，也不檢查更新；手動檢查時會說同一句話。連 `.previous` 也不能啟動時，舊程式會先跳出視窗說明，然後才結束。
 
 **檔名不變**，即使裡面有版本號：選單、自動啟動、捷徑與 AppImageLauncher 的項目都指著那個路徑。檔名有舊版本號時，更新後的通知會說明；在意的人把檔名的版本號拿掉。
 
@@ -374,6 +375,6 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 6. **檔案對話框**：匯出設定，要是桌面自己的對話框。
 7. **開瀏覽器**：「關於」頁的連結。開啟後結束 WhisperNib，`mount | grep mount_` 要是空的。
 8. **VMware 虛擬機（#127 的第一個使用者）**：沒有 GPU，API 模式接 Windows 主機。登入時選「Ubuntu on Xorg」。
-9. **Wayland**：Fedora 45 的 GNOME 與 KDE、Ubuntu 26.04 的 GNOME 已經在虛擬機的真桌面上測過（[上面的表](#wayland-什麼能用什麼不能用)）。還沒測的：Hyprland，以及真的電腦。
+9. **Wayland**：GNOME、KDE、Hyprland 與 sway 已經在虛擬機的真桌面上測過（[上面的表](#wayland-什麼能用什麼不能用)）。還沒測的：真的電腦。
 10. **更新**：用兩個真的 release（第一個 `-rc`，頻道 `beta`），放在 `~/Applications`，從「更新」頁更新；用檔案管理員啟動的、用自動啟動項目啟動的、用 AppImageLauncher 整合過的各一次。更新後選單項目還能開。
 11. **原始碼安裝正在執行時開 AppImage**：要看到「另一個 WhisperNib 已經在執行」，而不是原始碼安裝的視窗。

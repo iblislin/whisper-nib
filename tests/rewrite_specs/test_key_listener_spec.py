@@ -466,8 +466,8 @@ class ActivationKeysSpec(ListenerBase):
         listener = self.make()
         self.feed(listener, (K.A, PRESS), (K.A, RELEASE))
         self.assertEqual(self.events_log, [])          # active from the start: no transition
-        listener.on_activity('key', K.A, True)
-        self.assertEqual(self.events_log, [('activity', 'key', K.A, True, True)])
+        listener.on_activity('key', K.A, True)         # (#353: but A is no key of it)
+        self.assertEqual(self.events_log, [('activity', 'key', K.A, True, False)])
 
     def test_update_activation_keys_reloads_with_nothing_held(self):
         listener = self.make()
@@ -557,6 +557,17 @@ class ListenerEventsSpec(ListenerBase):
             'on_deactivate', ('activity', 'key', K.F13, False, False),
             ('activity', 'key', None, True, False),
             ('activity', 'mouse', K.MOUSE_LEFT, True, False)])
+
+    def test_only_a_key_of_the_chord_is_part_of_the_activation(self):
+        listener = self.make()
+        listener.set_activation_keys({GENERIC_MODIFIERS['CTRL']})
+        self.events_log.clear()
+        for key in (K.CTRL_RIGHT, K.A, K.CTRL_LEFT):
+            listener.on_input_event((key, PRESS))
+            listener.on_activity('key', key, True)
+        self.assertEqual(self.events_log, [
+            'on_activate', ('activity', 'key', K.CTRL_RIGHT, True, True), ('activity', 'key', K.A, True, False),
+            ('activity', 'key', K.CTRL_LEFT, True, True)])
 
     def test_activity_without_a_chord_is_not_activation(self):
         listener = self.make()
@@ -839,7 +850,7 @@ class PynputBackendSpec(unittest.TestCase):
         self.events, self.activity = [], []
         self.backend = kl.PynputBackend()
         self.backend.on_input_event = self.events.append
-        self.backend.on_activity = lambda *a: self.activity.append(a)
+        self.backend.on_activity = lambda *a, **where: self.activity.append((*a, where) if where else a)
         self.backend.start()
         self.kb, self.ms = FakeListener.instances[-2:]
 
@@ -919,8 +930,9 @@ class PynputBackendSpec(unittest.TestCase):
         self.click(self.mouse.Button.button8, True)
         self.assertEqual(self.events, [(K.MOUSE_LEFT, PRESS), (K.MOUSE_LEFT, RELEASE),
                                        (None, PRESS)])     # quirk: unmapped button delivered
-        self.assertEqual(self.activity, [('mouse', K.MOUSE_LEFT, True), ('mouse', K.MOUSE_LEFT, False),
-                                         ('mouse', None, True)])
+        self.assertEqual([each[:3] for each in self.activity], [
+            ('mouse', K.MOUSE_LEFT, True), ('mouse', K.MOUSE_LEFT, False), ('mouse', None, True)])
+        self.assertTrue(all(set(each[3]) == {'point'} for each in self.activity))      # #343
 
     def test_activity_errors_are_printed_and_swallowed(self):
         self.backend.on_activity = mock.Mock(side_effect=RuntimeError('boom'))

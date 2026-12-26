@@ -26,6 +26,7 @@ import queue
 import threading
 import time
 import traceback
+import weakref
 from datetime import datetime
 from threading import Event
 from time import monotonic
@@ -35,20 +36,20 @@ import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
 from whisperwriter import api_timing
+from whisperwriter import api_watch
 from whisperwriter import audio_stats
 from whisperwriter import error_log
+from whisperwriter import record_delete
 from whisperwriter import simulate
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
-from whisperwriter import whisper_stream
 from whisperwriter import whisper_stream_wcpp
-from whisperwriter import whispercpp_preview
 from whisperwriter.capture import FRAME_MS, Microphone, TakeSound
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import original_rate, resolve_input_device
 from whisperwriter.transcribe_progress import Progress
-from whisperwriter.transcription import SessionSegment, transcribe
+from whisperwriter.transcription import SessionSegment, keep_recording, recordings_dir, transcribe
 from whisperwriter.utils import ConfigManager
 
 log = logging.getLogger('result_thread')
@@ -70,6 +71,20 @@ class _LazySounddevice:
 
 
 sd = _LazySounddevice()
+
+
+def _waits_of(recorder):
+    """The api_watch.Waits of a recorder (#357), which announces a long wait. It does not hold the recorder:
+    the two would hold each other, and only the garbage collector would free the QThread, on whichever thread it
+    runs (#134). A wait goes on inside the recorder's own run(), which holds it."""
+    held = weakref.ref(recorder)
+
+    def on_long():
+        recorder = held()           # held until the emit is over
+        if recorder is not None:
+            recorder.longWaitSignal.emit()
+    return api_watch.Waits(on_long)
+
 
 IGNORED_START_MS = 150        # start of the take hidden from the detector
 VAD_AGGRESSIVENESS = 2
@@ -144,9 +159,8 @@ def max_duration_frames(options):
 
 def start_preview(recorder):
     """The take's preview, or None; never two. With the live Whisper preview's setting on: the one
-    whisper-server makes (#208, whisper_stream_wcpp) when the engine has it ready, else #71's
-    PyTorch one (whisper_stream) when its model is in place. Else #66's partials
-    (streaming_partials). All take the kept frames through feed(), reset() and close(), and
+    whisper-server makes (#208, whisper_stream_wcpp) when the engine has it ready. Else #66's
+    partials (streaming_partials). Both take the kept frames through feed(), reset() and close(), and
     close() never waits. The functions they emit through hold the recorder while a worker that
     close() does not wait for emits (#134), and post-process the text on the worker's thread, so that
     it looks like the text that will be pasted (#238, preview_text)."""
@@ -157,14 +171,8 @@ def start_preview(recorder):
         if texts is not None:
             recorder.previewSignal.emit(take, *texts)
 
-    preview = None
-    state = whisper_stream_wcpp.state(recorder.local_model)
-    if state.ready:
-        preview = whisper_stream_wcpp.start_for_take(recorder.local_model, emit_preview)
-    elif whispercpp_preview.leaves_it_to_pytorch(state):
-        preview = whisper_stream.start_for_take(emit_preview)
-    if preview is not None:
-        return preview
+    if whisper_stream_wcpp.state(recorder.local_model).ready:
+        return whisper_stream_wcpp.start_for_take(recorder.local_model, emit_preview)
     return streaming_partials.start_for_take(
         lambda take, text: recorder.partialSignal.emit(take, shown.partial(text)))
 
@@ -199,6 +207,9 @@ class ResultThread(QThread):
     # the start: when the text arrives, a newer take may have begun, and nothing else tells which take it is of.
     resultSignal = Signal(object)
     mark = staticmethod(lambda text: text)
+    # The window that was in front when the recording began, set by main.py before the start when there is one:
+    # a recording that fails is listed with it, for the text that it may get later (#296)
+    window: object = None
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
     # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
@@ -221,6 +232,8 @@ class ResultThread(QThread):
     # right after `resultSignal` of the same take, so a queued slot runs after the text's slot.
     # Only for a take that was transcribed; main.py checks it for a regular clicking noise.
     takeSignal = Signal(object)
+    # #357: the server is alive but slow, and the wait goes on past the usual limit. Once a recorder.
+    longWaitSignal = Signal()
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # the loop's wait, so a stop is seen with a silent device
 
@@ -238,6 +251,7 @@ class ResultThread(QThread):
         self._released = None
         # #247: the take as the microphone gave it (capture.Original), None at 16 kHz
         self._original = None
+        self._waits = _waits_of(self)
         self.mutex = QMutex()
 
     def _set_flag(self, name, value):
@@ -253,9 +267,20 @@ class ResultThread(QThread):
         self._released = self._released or monotonic()
         self._set_flag('is_recording', False)
 
+    def cancel(self):
+        """The part of stop() that neither waits nor announces anything (the program ends, #285)."""
+        self._set_flag('is_running', False)
+        self._waits.end()
+
+    def press_in_long_wait(self):
+        """#357: the hotkey during the wait for a slow server (`api_watch.Waits.press`): None when no
+        request waits past the usual limit, ASKED for the first press, which ends nothing, GIVEN_UP
+        for the second one soon after, which ends the wait. Any thread."""
+        return self._waits.press()
+
     def stop(self):
         """Cancel the dictation: announce 'idle', then block until the thread body returns."""
-        self._set_flag('is_running', False)
+        self.cancel()
         self.statusSignal.emit('idle')
         self.wait()
 
@@ -265,7 +290,7 @@ class ResultThread(QThread):
         Exit paths and what they emit (after the initial 'recording'):
         - cancelled by `stop()` while recording or transcribing: nothing more ('idle' came from
           `stop()` itself), and a transcription that finished meanwhile is dropped;
-        - take too short: 'idle', no result;
+        - take too short, or the wait for a slow server was ended (#357): 'idle', no result;
         - success: 'idle', then the text exactly as `transcribe()` returned it;
         - any exception: traceback to stderr, the failure into the error log (error_log, 0.3.0
           #69: its listeners show the toast and tell the label the reason), 'error', then an
@@ -291,8 +316,10 @@ class ResultThread(QThread):
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
             started = time.time()
-            with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)):
+            with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)), self._waits:
                 kept = {} if self._original is None else {'original': self._original}
+                if self.window is not None:
+                    kept['window'] = self.window
                 text = transcribe(audio, self.local_model, **kept)
             api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
@@ -315,6 +342,10 @@ class ResultThread(QThread):
             transcription_timing.report_async(
                 lambda timing: self.timingSignal.emit(timing), elapsed, self.audio_seconds, text,
                 ConfigManager.get_config_section('model_options'), api=api)
+        except api_watch.WaitEnded:
+            ConfigManager.console_print('The wait for the server was ended.')
+            if self.is_running:
+                self.statusSignal.emit('idle')
         except Exception as error:
             traceback.print_exc()
             error_log.report(error, stage=stage)
@@ -531,6 +562,9 @@ class ContinuousRecorder(QThread):
     # One segment's text, as `mark` made it; see ResultThread. main.py's mark names the session (#287).
     resultSignal = Signal(object)
     mark = staticmethod(lambda report: report)
+    window: object = None            # as ResultThread's
+    # Told the session's id once, on this thread, before anything is reported (#321).
+    note_session_id = staticmethod(lambda session_id: None)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     bandsSignal = Signal(object)     # #255: the spectrum of each frame, as ResultThread.bandsSignal
     wants_bands = False
@@ -550,6 +584,7 @@ class ContinuousRecorder(QThread):
     # emitted by the listening thread at the moment the segment is handed to the workers, so in
     # the order the segments were cut and while the session is still going. Like ResultThread's.
     takeSignal = Signal(object)
+    longWaitSignal = Signal()        # #357: as ResultThread's
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
@@ -569,11 +604,12 @@ class ContinuousRecorder(QThread):
         self._next_to_emit = 0
         self._queued = 0
         self._outstanding = 0                # queued and not yet emitted
-        self._originals = {}                 # #247: sequence number -> capture.Original to keep
+        self._kept = {}                      # sequence number -> what keep_recording gave (#296)
         # True while the stream is open: the label says REC for the whole session and turns
         # to Transcribing only after the user ends it, so a segment error in between hands
         # the label back to 'recording' once the error is shown.
         self._listening = False
+        self._waits = _waits_of(self)
 
     # -- control (GUI thread) ---------------------------------------------------------------
 
@@ -581,10 +617,20 @@ class ContinuousRecorder(QThread):
         """End the session after finishing the current segment and everything queued."""
         self._blocks.put(None)
 
-    def stop(self):
-        """Cancel the session: announce 'idle', then block until the thread has returned."""
+    def cancel(self):
+        """As ResultThread.cancel()."""
         self.is_running = False
         self._blocks.put(None)
+        self._waits.end()
+
+    def press_in_long_wait(self):
+        """As ResultThread.press_in_long_wait(), once the recording is over (None before): given up,
+        the segments that have no text yet are left out, and the session delivers the others."""
+        return None if self._listening else self._waits.press()
+
+    def stop(self):
+        """Cancel the session: announce 'idle', then block until the thread has returned."""
+        self.cancel()
         self.statusSignal.emit('idle')
         self.wait()
 
@@ -597,6 +643,7 @@ class ContinuousRecorder(QThread):
         threads = []
         try:
             self.session_id = session_id_now()
+            self.note_session_id(self.session_id)
             self.statusSignal.emit('recording')
             ConfigManager.console_print('Recording...')
             options = ConfigManager.get_config_section('recording_options')
@@ -709,37 +756,44 @@ class ContinuousRecorder(QThread):
             self._outstanding += 1
             self.recognisingSignal.emit(self._outstanding)      # #108: a segment is in flight
         self.segments_cut = self._queued
-        if original is not None:
-            self._originals[sequence] = original
+        # #296: now, not when a worker takes it: the program may end while it waits for its turn
+        saved = keep_recording(audio, original, SessionSegment(self.session_id, sequence + 1))
+        if saved is not None:
+            self._kept[sequence] = saved
         self._jobs.put((sequence, audio))
         self.takeSignal.emit(audio)
 
     # -- the workers ------------------------------------------------------------------------
 
     def _transcribe_jobs(self, use_context):
-        previous = None
+        previous, spoken = None, 0      # the last text, and the number of its segment
         while True:
             job = self._jobs.get()
             if job is None:
                 return
             sequence, audio = job
-            original = self._originals.pop(sequence, None)
+            saved = self._kept.pop(sequence, None)
             if not self.is_running:
                 continue                       # cancelled: nothing is emitted any more
             text = None
             try:
                 started = time.time()
-                kept = {} if original is None else {'original': original}
-                text = transcribe(audio, self.local_model,
-                                  context=previous if use_context else None,
-                                  session=SessionSegment(self.session_id, sequence + 1), **kept)
+                if previous and record_delete.was_deleted(recordings_dir(), self.session_id, spoken):
+                    previous = None             # #354: a deleted text is not sent any more
+                kept = {} if saved is None else {'saved': saved}
+                if self.window is not None:
+                    kept['window'] = self.window
+                with self._waits:
+                    text = transcribe(audio, self.local_model,
+                                      context=previous if use_context else None,
+                                      session=SessionSegment(self.session_id, sequence + 1), **kept)
                 api = api_timing.take()     # this worker's own note (#47)
                 elapsed = time.time() - started
                 ConfigManager.console_print(
                     f'Transcription completed in {elapsed:.2f} seconds. '
                     f'Post-processed line: {text}')
                 if text:
-                    previous = text
+                    previous, spoken = text, sequence + 1
                 # #26: this segment's own time and length for the status page, in the order
                 # the segments finish (the most recent one is the last transcription). A lambda
                 # as in ResultThread: the counting worker holds this recorder (#134).
@@ -747,6 +801,8 @@ class ContinuousRecorder(QThread):
                     lambda timing: self.timingSignal.emit(timing), elapsed,
                     audio.size / self.sample_rate, text,
                     ConfigManager.get_config_section('model_options'), api=api)
+            except api_watch.WaitEnded:
+                ConfigManager.console_print('The wait for the server was ended.')
             except Exception as error:
                 traceback.print_exc()
                 error_log.report(error, stage='transcribe')      # #69

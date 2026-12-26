@@ -318,6 +318,14 @@ class Importing(ImportHelpers, Case):
         self.assertNotIn('plain http', hint)
         self.assertIn('imported', out)
 
+    def test_a_key_in_the_query_of_the_address_is_not_printed_to_the_log(self):
+        # #355: the address goes into the form as it is; the log gets it without query and fragment
+        url = 'https://whisper.example.com/v1?api_key=sk-SENTINEL#sk-SENTINEL-too'
+        _, _, out = self.click_import(self.write(connection(server_url=url)))
+        self.assertEqual(self.base_url_text(), url)
+        self.assertIn('https://whisper.example.com/v1,', out)
+        self.assertNotIn('SENTINEL', out)
+
     def test_a_server_without_sign_in_says_to_enter_a_key_if_it_asks_for_one(self):
         self.click_import(self.write(connection(sign_in=False)))
         hint = self.field.hint()

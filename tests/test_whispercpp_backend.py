@@ -191,15 +191,13 @@ class ParseOptions(unittest.TestCase):
 
 
 class Schema(unittest.TestCase):
-    """The default must stay ctranslate2: the live service must not change backend."""
-
     def setUp(self):
         self.schema = ConfigManager.load_config_schema()
 
-    def test_backend_default_and_options(self):
+    def test_whispercpp_is_the_only_backend(self):      # #272
         backend = self.schema['model_options']['local']['backend']
-        self.assertEqual(backend['value'], 'ctranslate2')
-        self.assertEqual(backend['options'], ['ctranslate2', 'whispercpp'])
+        self.assertEqual(backend['value'], 'whispercpp')
+        self.assertEqual(backend['options'], ['whispercpp'])
 
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
@@ -210,17 +208,6 @@ class Schema(unittest.TestCase):
             self.assertIn('value', meta)
             self.assertIn(meta['type'], ('str', 'int', 'bool'))
             self.assertTrue(meta['description'])
-
-    def test_schema_defaults_select_ctranslate2(self):
-        cm = ConfigManager()
-        cm.schema = self.schema
-        config = cm.load_default_config()
-        self.assertEqual(config['model_options']['local']['backend'], 'ctranslate2')
-        with mock.patch.object(ConfigManager, '_instance', cm):
-            cm.config = config
-            self.assertEqual(transcription.local_backend(), 'ctranslate2')
-            del config['model_options']['local']['backend']     # an old config without the key
-            self.assertEqual(transcription.local_backend(), 'ctranslate2')
 
 
 class RequestBuilding(unittest.TestCase):
@@ -311,6 +298,33 @@ class RequestBuilding(unittest.TestCase):
         self.assertEqual(f['max_context'], '0')
         self.assertEqual(f['vad'], 'false')
         self.assertNotIn('vad_min_silence_duration_ms', f)
+
+    def test_the_initial_prompt_is_a_field_of_its_own(self):      # #315
+        mo = model_options()
+        mo['common']['initial_prompt'] = ' 會議紀錄。\n'
+        for previous, words, context, carry in ((True, 'Kafka, Docker', '224', 'true'),
+                                                (False, 'Kafka, Docker', '10', 'true'),
+                                                (True, '', '224', 'false'), (False, '', '0', 'false')):
+            mo['local']['condition_on_previous_text'] = previous
+            mo['common']['hotwords'] = words
+            f = dict(wcpp.build_request_fields(wcpp.parse_options(mo), 9 if words else 0))
+            with self.subTest(previous=previous, words=words):
+                # max_context and the hotwords are as without it: the engine gives it its room
+                self.assertEqual((f['start_prompt'], f.get('prompt', ''), f['max_context'],
+                                  f['carry_initial_prompt']), (' 會議紀錄。', words, context, carry))
+
+    def test_without_an_initial_prompt_the_request_has_no_such_field(self):
+        mo = model_options()
+        for empty in (None, '', '  \n'):
+            mo['common']['initial_prompt'] = empty
+            fields = wcpp.build_request_fields(wcpp.parse_options(mo), 9)
+            self.assertNotIn('start_prompt', dict(fields))
+
+    def test_a_changed_initial_prompt_starts_no_new_server(self):
+        mo = model_options()
+        before = wcpp.build_server_command(wcpp.parse_options(mo), 0)
+        mo['common']['initial_prompt'] = '會議紀錄。'
+        self.assertEqual(wcpp.build_server_command(wcpp.parse_options(mo), 0), before)
 
     def test_multipart_round_trip(self):
         wav = wcpp.wav_bytes(SILENCE, 16000)
@@ -467,6 +481,40 @@ class FakeServerCase(unittest.TestCase):
         return [e for e in self.events() if 'fields' in e and not e['probe']]
 
 
+class WithoutADiscreteCard(FakeServerCase):
+    """#272: what the running server's start-up log says decides the recommended model file."""
+
+    def test_no_gpu_or_an_integrated_one_is_without_a_card_and_anything_unknown_is_not(self):
+        def said(*lines):
+            log = wcpp.DeviceLog()
+            for line in lines:
+                log.feed(line)
+            return log.without_discrete_card()
+
+        integrated = 'ggml_vulkan: 0 = Some Chip (driver) | uma: 1 | fp16: 1'
+        card = 'ggml_vulkan: 1 = Some Card (driver) | uma: 0 | fp16: 1'
+
+        def using(name):
+            return f'whisper_backend_init_gpu: using {name} backend'
+
+        self.assertTrue(said('whisper_backend_init_gpu: no GPU found'))
+        self.assertTrue(said(integrated, card, using('Vulkan0')))
+        self.assertFalse(said(integrated, card, using('Vulkan1')))
+        for unknown in ((), (integrated,), (using('CUDA0'),), (using('Metal0'),),
+                        (using('Vulkan0'),)):
+            self.assertFalse(said(*unknown), unknown)
+
+    def test_a_started_server_says_it_and_a_closed_one_takes_it_back(self):
+        from whisperwriter import models
+        self.addCleanup(models.note_server_device, False)
+        backend = self.backend(device_lines=[
+            'ggml_vulkan: 0 = Some Chip (driver) | uma: 1 | fp16: 1',
+            'whisper_backend_init_gpu: using Vulkan0 backend'])
+        self.assertEqual(models.recommended_asset().key, 'r7.1-q6_k')
+        backend.close()
+        self.assertEqual(models.recommended_asset().key, 'r7.1-q8_0')
+
+
 class Lifecycle(FakeServerCase):
     def test_start_transcribe_close(self):
         b = self.backend(prompt_tokens=7, loading_s=0.3)
@@ -525,7 +573,9 @@ class LocalPromptCount(FakeServerCase):
 
     # 'Kafka, Docker' (no leading space, as whisper.cpp tokenizes it) is K a f k a | , | ' Docker'
     # = 5 + 1 + 1 = 7 tokens here; ' Kafka' would be one, which the prompt does not use.
-    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' Docker')
+    # A byte pair vocabulary holds the steps that build a token (' D', ' Do', ...): without them the
+    # fork's cutting (#294) could not make ' Docker', and the two counts would not agree.
+    TOKENS = small_vocabulary_tokens(b' Kafka', b',', b' D', b' Do', b' Doc', b' Dock', b' Docke', b' Docker')
 
     def model(self, tokens=None):
         path = os.path.join(self.tmp.name, 'ggml-tiny.bin')
@@ -579,6 +629,18 @@ class LocalPromptCount(FakeServerCase):
             self.assertEqual((b.prompt_tokens, b.prompt_source), (9, 'server probe'))
         self.assertEqual(len(self.probes()), 2)
 
+    def test_the_count_is_of_the_cutting_the_running_server_has(self):
+        # #294: the fork says at load time that it cuts by byte pair encoding; a server that says
+        # nothing takes the longest entry. With ' Kaf' and no steps to it the two differ.
+        from whisperwriter import transcription
+        path = self.model(small_vocabulary_tokens(b'Kaf'))
+        for lines, tokens in (([], 3), (['whisper_model_load: prompt tokenizer = bpe'], 5)):
+            b = self.backend(whispercpp={'model_path': path}, device_lines=lines)
+            b.update_options(dict(b.opts, hotwords='Kafka'))
+            self.assertEqual((b.prompt_bpe, b.prompt_tokens), (bool(lines), tokens))
+            # the text before is counted the same way
+            self.assertEqual(transcription._whispercpp_token_counter(path, b.prompt_bpe)('Kafka'), tokens)
+
     def test_the_ready_event_says_where_the_count_came_from(self):
         lines = []
         self.backend(whispercpp={'model_path': self.model()}, log=lines.append)
@@ -623,7 +685,7 @@ class PromptProbe(FakeServerCase):
     def test_server_flag_change_restarts(self):
         b = self.backend(prompt_tokens=12)
         old = b.server.proc
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))    # automatic: 2 with two cores
         self.assertIsNotNone(old.poll())
         self.assertTrue(b.server.alive())
 
@@ -876,13 +938,12 @@ class TimedRequests(FakeServerCase):
 class TranscriptionWiring(unittest.TestCase):
     """transcribe_local / create_local_model dispatch on model_options.local.backend."""
 
-    def config(self, backend):
+    def config(self):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         cm.config['misc']['print_to_terminal'] = False
         mo = cm.config['model_options']
-        mo['local']['backend'] = backend
         # rc.5 item 22: the model must exist (a configured path that is missing falls through
         # to the models directory, and with none there is no engine)
         tmp = tempfile.TemporaryDirectory()
@@ -895,7 +956,7 @@ class TranscriptionWiring(unittest.TestCase):
         return mock.patch.object(ConfigManager, '_instance', cm)
 
     def test_whispercpp_backend_is_used(self):
-        with self.config('whispercpp'):
+        with self.config():
             fake = mock.Mock()
             fake.opts = wcpp.parse_options(ConfigManager.get_config_section('model_options'))
             fake.transcribe.return_value = ' 文字'
@@ -908,20 +969,10 @@ class TranscriptionWiring(unittest.TestCase):
             self.assertEqual(fake.update_options.call_args.args[0]['hotwords'], 'Kubernetes')
 
     def test_create_local_model_starts_the_backend(self):
-        with self.config('whispercpp'), \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch('faster_whisper.WhisperModel') as faster:
+        with self.config(), \
+                mock.patch.object(wcpp, 'WhisperCppBackend') as backend:
             transcription.create_local_model()
         backend.assert_called_once()
-        faster.assert_not_called()
-
-    def test_default_backend_still_uses_faster_whisper(self):
-        with self.config('ctranslate2'), \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend, \
-                mock.patch('faster_whisper.WhisperModel') as faster:
-            transcription.create_local_model()
-        faster.assert_called_once()
-        backend.assert_not_called()
 
 
 if __name__ == '__main__':

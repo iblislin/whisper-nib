@@ -13,14 +13,45 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 4 → 5 | `upgrade_4_to_5` | 0.2.1 #13: the file may carry the top-level keys `model_overrides` and `model_reviews`; the step changes no content |
 | 5 → 6 | `upgrade_5_to_6` | 0.4.0 #235: a stored `misc.whisper_stream_preview: false` is dropped, so the new default (on) holds |
 | 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
+| 7 → 8 | `upgrade_7_to_8` | #315: a stored `model_options.common.initial_prompt` that is exactly a text we shipped is cleared |
+| 8 → 9 | `upgrade_8_to_9` | #272: the settings of the faster-whisper engine go; whisper.cpp is the only engine |
+
+### Version 9: one engine
+
+Up to version 8 `model_options.local.backend` chose between faster-whisper (`ctranslate2`, the default)
+and whisper.cpp. The step drops `ctranslate2` and the five settings that only that engine read: `model`,
+`model_path`, `device`, `compute_type` and `without_timestamps` of `model_options.local`, also in
+`model_overrides`. Two things are done only when the file ran faster-whisper (it says so, or it names no
+engine and has one of the five):
+
+- `device: cpu` becomes `model_options.whispercpp.device: cpu`. The program saves every setting, so the
+  `gpu` stored for the engine that was not in use was nobody's choice.
+- A null `whispercpp.vad_model_path` goes, for the same reason: the default is now the shipped file, and
+  with null the VAD filter would be off.
+
+A profile that names no engine moves nothing (`without_engine`): which engine ran is in the settings below it.
+
+The model is not taken over, because a CTranslate2 folder cannot run in whisper.cpp. Without a model path
+the program takes the newest ggml file on the computer, or offers the download. Somebody who lost the
+engine this way is told once (`engine_notice.py`). With whisper.cpp selected already only the left-over
+settings go. An older program opens a version-9 file read-only.
+
+### Version 8: no prompt text of ours
+
+Up to version 7 our configurations came with a text in `initial_prompt`, and every save wrote it. It did
+nothing with the whisper.cpp engine; from 0.5.0 on that engine reads the setting. The step clears the
+value once, in the shared settings and in `model_overrides`, and only when it is character for character
+one of the four texts we ever shipped (`config_upgrade.SHIPPED_INITIAL_PROMPTS`). Any other text is the
+user's and stays, and so does one of the four in a version-8 file. A 0.4.0 program opens a version-8 file
+read-only; it works with it as before and saves nothing.
 
 ### Version 7: automatic threads
 
 Up to version 6 the default was 4 threads on every computer, and every save wrote it. The step drops
 a stored 4 once; any other number is the user's choice and stays, and so is a 4 in a version-7 file.
 A profile that means its 4 declares `schema_version: 7`. A program of an older version opens a
-version-7 file read-only; with the whisper.cpp engine, 0.4.0 also reports an empty `threads` as a
-configuration problem and uses 4.
+version-7 file read-only; with the whisper.cpp engine, 0.4.0-rc.1 and rc.2 also report an empty `threads` as a
+configuration problem and use 4.
 
 ### Version 6: the live preview is on by default
 
@@ -123,12 +154,12 @@ a current one and reloading makes it writable again.
 Every setting carries `ui(portability=...)` (a test fails for one without it):
 
 * `portable`: an ordinary preference (hotkeys, language, text adjustments, decoding options).
-* `machine`: tied to this computer: folders and model paths, the whisper.cpp / faster-whisper
-  engine and device choices, the sound device, the input backend and input method, the API
+* `machine`: tied to this computer: folders and model paths, the engine
+  and device choices, the sound device, the input backend and input method, the API
   address (it may be a tunnel on this machine), `use_api`.
 * `secret`: the API key. Never exported, never logged.
 
-The classes are for the configuration export / import planned for 0.2.1: export writes the
+The classes are for the configuration export / import (`config_transfer.py`): export writes the
 `portable` fields plus `schema_version`; import runs the same upgrade chain (with its questions),
 lists every change for confirmation, keeps `machine` fields from the current computer and never
 reads `secret` fields from the imported file.

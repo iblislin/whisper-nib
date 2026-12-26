@@ -224,6 +224,16 @@ def model_digests_path(environ=None):
     return os.path.join(user_data_dir(environ), MODEL_DIGESTS_FILE)
 
 
+MODEL_USE_FILE = 'model-use.json'
+
+
+def model_use_path(environ=None):
+    """The day on which an engine was last started with each model file, and which files the user
+    keeps (model_use.py, #309): a small JSON in the per-user data dir. It has the names of our own
+    models only, never a path."""
+    return os.path.join(user_data_dir(environ), MODEL_USE_FILE)
+
+
 RELEASE_CACHE_FILE = 'release-cache.json'
 
 
@@ -380,26 +390,6 @@ def file_problem(path):
     return None
 
 
-CT2_WEIGHTS_FILE = 'model.bin'
-
-
-def model_dir_problem(path):
-    """Why a configured CTranslate2 (faster-whisper) model folder cannot be used (interface
-    language), or None. The folder is only read, so unlike `folder_problem` it is never
-    created and needs no write permission; what makes it a model is `model.bin` inside."""
-    if not path:
-        return None
-    from whisperwriter.i18n import translate
-    resolved = resolve_install_path(path)
-    if not os.path.exists(resolved):
-        return translate('app_paths', 'Folder not found')
-    if not os.path.isdir(resolved):
-        return translate('app_paths', 'This is not a folder')
-    if not os.path.isfile(os.path.join(resolved, CT2_WEIGHTS_FILE)):
-        return translate('app_paths', 'No model.bin in this folder')
-    return None
-
-
 def seed_user_config(config_path, default_path):
     """
     Copy the bundled default config to `config_path` if no config exists there yet.
@@ -421,7 +411,8 @@ def prepare_frozen_environment():
     Set up a frozen run before anything reads config or assets; a no-op in development.
 
     - stdout/stderr go to %APPDATA%\\WhisperWriter\\whisperwriter.log when the windowed
-      executable has none (print() would otherwise vanish, and a traceback with it);
+      executable has none (print() would otherwise vanish, and a traceback with it); the file is
+      rotated at 2 MB with two old ones (rotating_log);
     - the working directory becomes the bundle dir, so the relative 'assets/...' paths
       used throughout the UI resolve;
     - recordings go to %APPDATA%\\WhisperWriter\\recordings by default (recordings_dir());
@@ -435,7 +426,9 @@ def prepare_frozen_environment():
     data = user_data_dir()
     os.makedirs(data, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
-        log = open(os.path.join(data, LOG_FILE), 'a', encoding='utf-8', buffering=1)
+        # one stream for both, kept small (#310); imported here: only a windowed build needs it
+        from whisperwriter.rotating_log import RotatingTextLog
+        log = RotatingTextLog(os.path.join(data, LOG_FILE))
         if sys.stdout is None:
             sys.stdout = log
         if sys.stderr is None:

@@ -75,11 +75,10 @@ from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
-LINUX = config_models.Environment('linux', frozenset({'ctranslate2'}))
-LINUX_NOTHING = config_models.Environment('linux', frozenset())
-LINUX_TOOLS = config_models.Environment('linux', frozenset({'ctranslate2', 'ydotool', 'dotool'}))
-WIN = config_models.Environment('win32', frozenset({'updater', 'ctranslate2'}))
-WIN_NO_UPDATER = config_models.Environment('win32', frozenset({'ctranslate2'}))
+LINUX = LINUX_NOTHING = config_models.Environment('linux', frozenset())
+LINUX_TOOLS = config_models.Environment('linux', frozenset({'ydotool', 'dotool'}))
+WIN = config_models.Environment('win32', frozenset({'updater'}))
+WIN_NO_UPDATER = config_models.Environment('win32', frozenset())
 DEVICES = (['Mic A', 'Mic B'], 'Mic A')
 
 # settings of the real schema the tests drive (all in the real rules)
@@ -140,6 +139,7 @@ class Case(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = copy.deepcopy(schema) if schema is not None else cm.load_config_schema()
         cm.config = cm.load_default_config()
+        set_path(cm.config, LIVE, True)     # the tests start with the LIVE toggle on (#310: default off)
         for path, value in {**(extra_config or {}), **(overrides or {})}.items():
             set_path(cm.config, path, value)
         self.cm = cm
@@ -277,6 +277,7 @@ class WidgetKind(unittest.TestCase):
         self.assertEqual(self.kind({'type': 'str', 'rows': 3, 'path': 'file'}), 'textarea')
         self.assertEqual(self.kind({'type': 'str', 'path': 'file'}), 'path')
         self.assertEqual(self.kind({'type': 'str', 'path': 'directory'}), 'path')
+        self.assertEqual(self.kind({'type': 'place', 'place': True}), 'place')     # #254
 
     def test_fixed_options_up_to_three_are_a_button_group(self):
         for count in (0, 1, 2, 3):
@@ -400,17 +401,16 @@ class TextHelpers(unittest.TestCase):
     def test_model_option_visible_is_the_mode_part_of_the_rules(self):
         visible = sw.model_option_visible
         # API-only settings
-        self.assertTrue(visible('api', 'model', True, 'ctranslate2'))
-        self.assertFalse(visible('api', 'model', False, 'ctranslate2'))
-        # local-only settings, and the ones of one backend
-        self.assertFalse(visible('local', 'device', True, 'ctranslate2'))
-        self.assertTrue(visible('local', 'device', False, 'ctranslate2'))
-        self.assertFalse(visible('local', 'device', False, 'whispercpp'))
+        self.assertTrue(visible('api', 'model', True, 'whispercpp'))
+        self.assertFalse(visible('api', 'model', False, 'whispercpp'))
+        # local-only settings, in either section
+        self.assertFalse(visible('local', 'vad_filter', True, 'whispercpp'))
+        self.assertTrue(visible('local', 'vad_filter', False, 'whispercpp'))
+        self.assertFalse(visible('whispercpp', 'device', True, 'whispercpp'))
         self.assertTrue(visible('whispercpp', 'device', False, 'whispercpp'))
-        self.assertFalse(visible('whispercpp', 'device', False, 'ctranslate2'))
         # a setting of a section without a sub-category, and one that always shows
-        self.assertTrue(visible(None, 'use_api', True, 'ctranslate2'))
-        self.assertTrue(visible('common', 'language', True, 'ctranslate2'))
+        self.assertTrue(visible(None, 'use_api', True, 'whispercpp'))
+        self.assertTrue(visible('common', 'language', True, 'whispercpp'))
 
     def test_the_constants(self):
         self.assertEqual(sw.PREFERRED_SIZE, (700, 820))
@@ -624,8 +624,9 @@ class SettingKinds(Case):
             self.assertAlmostEqual(w.settings[path].widget.width(), body[path], delta=2, msg=path)
 
     def test_a_plain_line_edit_fades_its_border_on_focus_like_the_other_inputs(self):
-        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms,
-        # CSS `ease`) is its own (the stylesheet inputs get theirs from `FocusFade`)
+        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms) is
+        # its own (the stylesheet inputs get theirs from `FocusFade`); tests/test_easing.py has the
+        # curve of both
         from fomantic_qt.input import declared_transitions
         w = self.synthetic(KINDS)
         for path in ('misc.name', 'misc.secret', 'misc.count'):     # #207: the number input too
@@ -684,7 +685,11 @@ class SettingKinds(Case):
         line = w.settings['misc.name']
         self.assertEqual(line.field.error_targets, [line.widget])
         path = w.settings['misc.folder']
-        self.assertEqual(path.field.error_targets, [path.widget.display])
+        self.assertEqual(path.field.error_targets, [path.widget])
+        path.field.set_error('wrong')
+        self.assertTrue(path.widget.display.error)
+        path.field.set_error('')
+        self.assertFalse(path.widget.display.error)
         number = w.settings['misc.count']
         self.assertEqual(number.field.error_targets, [number.widget])
         tags = w.settings['misc.tags']
@@ -694,6 +699,19 @@ class SettingKinds(Case):
         self.assertTrue(has_error_state(line.widget))
         line.field.set_error('')
         self.assertFalse(has_error_state(line.widget))
+
+    def test_the_problem_of_a_path_stays_red_when_the_form_finds_nothing_wrong(self):
+        """#286: the live validation gives every field its own message, None for a path."""
+        w = self.synthetic(KINDS)
+        path = w.settings['misc.folder']
+        path.widget.set_value(__file__)                 # a file where a folder is wanted
+        self.assertTrue(path.widget.problem())
+        w.refresh_validation()
+        self.assertEqual(path.field.error(), '')        # control: the form has nothing against it
+        self.assertTrue(path.widget.display.error)
+        path.widget.set_value(None)
+        w.refresh_validation()
+        self.assertFalse(path.widget.display.error)
 
 
 class SettingValues(Case):
@@ -983,14 +1001,6 @@ class SettingOptions(Case):
 
     def test_an_option_whose_requirement_is_missing_is_greyed_with_the_reason_and_still_counts(self):
         w = self.make(LINUX_NOTHING)
-        s = w.settings['model_options.local.backend']
-        self.assertEqual(s.kind, 'button_group')
-        self.assertEqual(s.widget.options(), ['ctranslate2', 'whispercpp'])
-        self.assertEqual(s.value(), 'ctranslate2')              # the stored choice stays selected
-        reason = sw.reason_text(config_models.CAPABILITIES['ctranslate2'])
-        self.assertFalse(s.widget.buttons[0].isEnabled())
-        self.assertEqual(s.widget.buttons[0].toolTip(), reason)
-        self.assertTrue(s.widget.buttons[1].isEnabled())
         # four options of the input method: ydotool and dotool are greyed, both still there
         method = w.settings['post_processing.input_method']
         self.assertEqual(method.kind, 'button_group' if method.kind == 'button_group' else 'dropdown')
@@ -1194,8 +1204,14 @@ class Structure(Case):
         for category in w.tab_categories:
             layout = w.tab_pages[category].widget().layout()
             # rc.6 items 12, 13: a setting that declares `tab` is laid out on that tab
+            # #254: a setting with `beside` has no field of its own in the page: its control
+            # stands in the named setting's field
             fields = {s.field: path for path, s in w.settings.items()
-                      if s.meta.get('tab', s.category) == category}
+                      if s.meta.get('tab', s.category) == category and not s.meta.get('beside')}
+            for path, s in w.settings.items():
+                if s.meta.get('beside'):
+                    self.assertIs(s.field, w.settings[s.meta['beside']].field, path)
+                    self.assertTrue(s.field.isAncestorOf(s.widget), path)
             seen = []
             placed = {}          # container (a mode switch's path, None: the page) -> paths
             blocks = {block: path for path, block in w.mode_blocks.items()}
@@ -1216,7 +1232,7 @@ class Structure(Case):
             for paths in placed.values():
                 seen.extend(paths)
             expected = [p for p, s in w.settings.items()
-                        if s.meta.get('tab', s.category) == category]
+                        if s.meta.get('tab', s.category) == category and not s.meta.get('beside')]
             # top to bottom in display order within the page and within each mode segment
             # (0.2.1 #59: a mode's settings follow their switch, wherever they are declared)
             for container, paths in placed.items():
@@ -1259,7 +1275,7 @@ class Structure(Case):
             self.assertIsInstance(header, DividingHeader)
             self.assertTrue(members)
             tab = tabs[header.text()]
-            layout = (w.mode_segments['model_options.local.backend'].content_layout
+            layout = (w.mode_segments['model_options.use_api'].content_layout
                       if tab == 'model_options' else w.tab_pages[tab].widget().layout())
             index = layout.indexOf(header)
             self.assertGreaterEqual(index, 0)
@@ -1475,19 +1491,15 @@ class Applicability(Case):
         shown = lambda path: not w.settings[path].field.isHidden()    # noqa: E731
         self.assertFalse(shown('model_options.api.model'))
         self.assertFalse(shown(BASE_URL))
-        # (`local.model` has no widget since #54: the model list replaces it; the device is
-        # another ctranslate2-only setting)
-        self.assertTrue(shown('model_options.local.device'))
-        self.assertFalse(shown('model_options.whispercpp.threads'))
+        self.assertTrue(shown('model_options.whispercpp.threads'))
+        self.assertTrue(shown('model_options.local.vad_filter'))
         toggle_widget(w.settings[RELOAD])                              # Use API on
         self.assertTrue(shown('model_options.api.model'))
         self.assertTrue(shown(BASE_URL))
-        self.assertFalse(shown('model_options.local.device'))
+        self.assertFalse(shown('model_options.whispercpp.threads'))
+        self.assertFalse(shown('model_options.local.vad_filter'))
         toggle_widget(w.settings[RELOAD])
-        w.settings['model_options.local.backend'].set_value('whispercpp')
         self.assertTrue(shown('model_options.whispercpp.threads'))
-        self.assertFalse(shown('model_options.local.device'))
-        self.assertFalse(shown('model_options.local.device'))
 
     def test_hidden_settings_are_not_greyed_out_and_keep_their_value(self):
         w = self.make(overrides={'model_options.api.model': 'gpt-4o-transcribe'})
@@ -2221,7 +2233,7 @@ class Reset(Case):
         self.assertFalse(w.settings[BASE_URL].field.isHidden())
         w.reset_settings()
         self.assertTrue(w.settings[BASE_URL].field.isHidden())
-        self.assertFalse(w.settings['model_options.local.device'].field.isHidden())
+        self.assertFalse(w.settings['model_options.whispercpp.device'].field.isHidden())
 
     def test_reset_clears_the_errors_it_fixes(self):
         w = self.make()

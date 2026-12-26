@@ -133,7 +133,7 @@ class DefaultConfig(unittest.TestCase):
         # issue #43: no maintainer's vocabulary in the shipped default; users add their own
         self.assertEqual(self.config['model_options']['common']['hotwords'], [])
         self.assertEqual(self.config['post_processing']['replacements'], [])
-        self.assertTrue(self.config['model_options']['common']['initial_prompt'])
+        self.assertIsNone(self.config['model_options']['common']['initial_prompt'])     # #315
 
     def test_switches_to_the_bundled_whisper_cpp(self):
         mo = self.config['model_options']
@@ -169,8 +169,9 @@ class DefaultConfig(unittest.TestCase):
         self.assertGreater(len(known), 40, 'control: the schema was walked')
         self.assertGreater(len(list(leaf_paths(self.config))), 40, 'control: the config was walked')
         # rc.7 item 1: `schema_version` is the file's version, not a setting
+        # (#254: misc.status_place is one setting whose value is a mapping)
         unknown = [p for p in leaf_paths(self.config)
-                   if p not in known and p != ('schema_version',)]
+                   if p not in known and p[:-1] not in known and p != ('schema_version',)]
         self.assertEqual(unknown, [])
         self.assertEqual(self.config['schema_version'], config_models.SCHEMA_VERSION)
 

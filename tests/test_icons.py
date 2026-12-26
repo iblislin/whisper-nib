@@ -161,10 +161,23 @@ class EngravedLogo(unittest.TestCase):
             self.assertLess(pm.width(), pm.height(), 'the glyph is taller than wide, not a square')
 
     def test_the_highlight_offset_is_one_device_pixel_per_unit_of_ratio(self):
-        # max(1, round(dpr)) device px: 1 at 100 %, 2 at 200 %; the pixmap makes room for it
-        for dpr, offset in ((1.0, 1), (2.0, 2)):
+        # max(1, round(dpr)) device px: 1 at 100 %, 2 at 200 %; the pixmap makes room for what it
+        # reaches: from 2 on it fades over half as much again (#297)
+        for dpr, rows in ((1.0, 1), (1.25, 1), (2.0, 3), (3.0, 5)):
             pm, _ = self.image(30, dpr)
-            self.assertEqual(pm.height(), round(30 * dpr) + offset, dpr)
+            self.assertEqual(pm.height(), round(30 * dpr) + rows, dpr)
+            self.assertAlmostEqual(sum(icons.engraved_logo_size(30, dpr)[1:]) * dpr, pm.height(), msg=dpr)
+
+    def test_the_highlight_fades_where_it_has_room(self):
+        # below the lowest point of the microphone's arc, where the line lies flat
+        _, image = self.image(48, 3.0)
+        x = round(image.width() * 0.3)
+        column = [image.pixelColor(x, y) for y in range(image.height())]
+        last = max(y for y, c in enumerate(column) if c.alpha() > 250 and c.red() < 0xA9 + 20)
+        faded = [c.alpha() for c in column[last + 1:] if c.alpha()]
+        self.assertEqual(faded, sorted(faded, reverse=True))
+        self.assertGreater(faded[0], 240)
+        self.assertGreater(len({a // 40 for a in faded}), 2, faded)
 
 
 class WithoutQtSvg(unittest.TestCase):

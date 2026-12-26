@@ -15,11 +15,20 @@ class NoX11Clipboard:
 
     text_to_leave = last
 
+    def leave(self, read=False):
+        return None
+
     def is_empty(self):
         return True
 
     def wait_for_the_last(self, seconds):
         pass
 
-    def lend(self, text, saved, why=''):
+    def not_read_yet(self):
+        return False
+
+    def moment(self):
+        return None
+
+    def lend(self, text, saved, why='', since=None):
         raise Busy('not in this test')

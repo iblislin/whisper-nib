@@ -82,6 +82,9 @@ class FakeScreen:
     def geometry(self):
         return self.rect
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 class A_Maths(unittest.TestCase):
     def test_alpha_is_one_on_the_edge_half_at_the_boundary_and_zero_at_the_end_of_the_run_on(self):

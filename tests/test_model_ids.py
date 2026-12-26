@@ -91,34 +91,6 @@ class FromAGgmlFile(unittest.TestCase):
         self.assertEqual(seen, ['x.bin'])
 
 
-class FromCTranslate2(unittest.TestCase):
-    def test_a_model_directory_is_its_basename(self):
-        options = {'local': {'backend': 'ctranslate2',
-                             'model_path': '/home/u/.local/share/whisper-models/breeze-asr-25-ct2/'}}
-        self.assertEqual(model_ids.model_id(options),
-                         ModelId('breeze-asr-25-ct2', 'breeze-asr-25-ct2'))
-
-    def test_the_r32_directory_keeps_its_old_name_but_is_the_renamed_model(self):
-        # #42 decision 8: the local directory is never renamed
-        options = {'local': {'model_path': '/home/u/.local/share/whisper-models/breeze-turbo-r32'}}
-        self.assertEqual(model_ids.model_id(options), ModelId(R32, R32))
-
-    def test_a_windows_directory(self):
-        options = {'local': {'model_path': 'D:\\models\\breeze-turbo-r3\\'}}
-        self.assertEqual(model_ids.model_id(options).family, 'breeze-turbo-r3')
-
-    def test_without_a_path_the_size_is_the_id_with_aliases_resolved(self):
-        for size, expected in (('turbo', 'large-v3-turbo'), ('large', 'large-v3'),
-                               ('large-v3-turbo', 'large-v3-turbo'), ('base', 'base')):
-            with self.subTest(size=size):
-                options = {'local': {'model': size, 'model_path': None}}
-                self.assertEqual(model_ids.model_id(options), ModelId(expected, expected))
-
-    def test_a_blank_path_counts_as_no_path(self):
-        options = {'local': {'model': 'small', 'model_path': '   '}}
-        self.assertEqual(model_ids.model_id(options).family, 'small')
-
-
 class FromTheApi(unittest.TestCase):
     def test_the_model_name_with_a_prefix(self):
         options = {'use_api': True, 'api': {'model': 'whisper-1'},

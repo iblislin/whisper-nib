@@ -50,25 +50,28 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.ui.widgets.buttons import Button, Buttons
-from whisperwriter import error_log
+from whisperwriter import config_models, error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.field_row import FieldRow
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
-from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.table import Table, scroll_area_of
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.transcripts import audio_export, failure, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
+from whisperwriter.ui.block_glide import BlockGlide, ClickGuard
+from whisperwriter.ui.capture_block import CaptureBlock
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
-from whisperwriter.ui.export_toolbox import ExportToolbox
+from whisperwriter.ui.export_toolbox import ExportToolbox, open_in_file_manager
 from whisperwriter.ui.failure_words import (
-    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text,
+    DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text, recording_end,
 )
-from whisperwriter.ui.transcript_source import TranscriptSource
+from whisperwriter.ui.kept_copies import KeptCopies
+from whisperwriter.ui.transcript_source import TranscriptSource, is_another_file, source_problem
 from whisperwriter.ui.window_base import em
 
 CONTEXT = 'transcripts'
@@ -161,12 +164,31 @@ MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The text is kept, but there is no audio to play until you point to the '
                    'recording again.')
+SOUND_GONE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its sound file was deleted or moved outside WhisperNib. The text is still here, and '
+                   'you can correct and export it. It cannot be played any more.')
+CHANGED_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its size or its time is not what it was. The text is kept, but it cannot be played '
+                   'or resumed. If it is the same recording, choose it again.')
 RELOCATE = QT_TRANSLATE_NOOP('transcripts', 'Choose the file again')
 RELOCATE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Choose the recording')
 RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same recording')
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
+UNREADABLE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'This transcript cannot be read')
+UNREADABLE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its file is damaged or cannot be opened. WhisperNib has not changed the file. '
+                   'It is here:')
+GONE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'This transcript is no longer there')
+GONE_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'Its file was deleted or moved outside WhisperNib. It was here:')
+OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
+UNSAVED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Not saved yet: {names}')
+UNSAVED_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'The text is still there while WhisperNib runs, and saving is tried again every 30 '
+                   'seconds. Check that the disk has room and that you may write to the folder.')
+TRY_AGAIN = QT_TRANSLATE_NOOP('transcripts', 'Try again')
 EXPORT_AUDIO_MISSING = QT_TRANSLATE_NOOP(
     'transcripts', 'The audio is cut from the recording, and the recording was not found. Choose '
                    'the file again, then export.')
@@ -180,6 +202,11 @@ def hms(seconds):
     hours, rest = divmod(whole, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}'
+
+
+def joined(names):
+    """`names` in a sentence, at most five of them."""
+    return config_models.list_separator().join(names[:5]) + ('…' if len(names) > 5 else '')
 
 
 class _Column(QWidget):
@@ -274,7 +301,8 @@ class QueueItem(QFrame):
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-            self.clicked.emit(self.tid)
+            if not event.isAutoRepeat():    # a held key acts once (#400)
+                self.clicked.emit(self.tid)
         else:
             super().keyPressEvent(event)
 
@@ -290,14 +318,22 @@ class TranscriptsView(QWidget):
     'no_model' or 'cpu' (see the module docstring). `on_switch_to_local()` and
     `on_download_model()` are the actions of the two messages. `ffmpeg` (keyword) returns the
     FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel,
-    `open_folder` (keyword) what the export's folder button calls with the last file written (the
-    file manager by default)."""
+    `open_folder` (keyword) what the export's folder button calls with the last file written, and the
+    message about a damaged transcript with its file (the file manager by default), `keeper` (keyword)
+    the recording_files.FlacKeeper, which may be reading the sound of a transcript that is deleted,
+    `recording` (keyword) the program_recording.ProgramRecording behind 「錄製視窗的聲音」 (#376)."""
+
+    recordingShown = Signal(bool)       # a window's sound is recorded, or no longer
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
-                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None):
+                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None,
+                 recording=None):
         super().__init__(parent)
         self.queue = queue
         self.store = store
+        self.keeper = keeper
+        self.recording = recording if recording is not None and recording.available() else None
+        self.capture_block = None   # 「錄製視窗的聲音」, where this computer can
         self.engine_status = engine_status
         self._on_switch_to_local = on_switch_to_local
         self._on_download_model = on_download_model
@@ -305,6 +341,9 @@ class TranscriptsView(QWidget):
         self._player_factory = player_factory
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
+        self._unreadable = None     # the id of the one asked for whose lines cannot be read
+        self._gone = False          # because somebody else has deleted its file
+        self._open_folder = open_folder or open_in_file_manager
         self._notice = ''           # the queue's last engine notice code
         self._exports = {}          # transcript id -> the files exported for it, oldest first
         self._audio_job = None      # the AudioExportJob running (#123), one at a time
@@ -327,6 +366,21 @@ class TranscriptsView(QWidget):
         self.main_layout = QVBoxLayout(self)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(gap)
+
+        # what could not be saved (#351): over both columns, for it need not be the open one
+        self.unsaved_message = Message(variant='warning')
+        self.unsaved_message.setObjectName('transcripts_unsaved')
+        self.retry_button = Button(translate(CONTEXT, TRY_AGAIN), 'basic')
+        self.retry_button.clicked.connect(store.retry)
+        self.unsaved_folder_button = Button(translate(CONTEXT, OPEN_FOLDER), 'basic')
+        self.unsaved_folder_button.clicked.connect(self._open_unsaved_folder)
+        self.unsaved_message.add_action(self.retry_button)
+        self.unsaved_message.add_action(self.unsaved_folder_button)
+        self.unsaved_message.hide()
+        self.main_layout.addWidget(self.unsaved_message)
+        # what an earlier end of the program saved elsewhere and nobody could put back (#369)
+        self.kept_message = KeptCopies(store.copy_places(), store.delete_copies, self._open_folder)
+        self.main_layout.addWidget(self.kept_message)
 
         # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
         # so a wide page has it over the queue only and a narrow one over everything
@@ -354,6 +408,11 @@ class TranscriptsView(QWidget):
         left_layout = QVBoxLayout(self.queue_column)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(self.drop_zone)
+        if self.recording is not None:
+            self.capture_block = CaptureBlock(room=self.recording.room)
+            self.capture_block.startRequested.connect(self._start_recording)
+            self.capture_block.stopRequested.connect(self._stop_recording)
+            left_layout.addWidget(self.capture_block)
         left_layout.addWidget(self.requirement)
         left_layout.addWidget(self.status_line)
         # #103: one `ui buttons` group of two icon-only buttons, 「加入檔案」 and the red 「刪除選取」
@@ -382,7 +441,9 @@ class TranscriptsView(QWidget):
         # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
-                                 ''], collapsing=(0, 2, 3, 4, 5))
+                                 ''], collapsing=(0, 2, 3, 4, 5), overflow_wrap='anywhere')
+        # a name breaks where it must: its longest word would otherwise set the width of the page,
+        # which has no horizontal scroll bar (#374)
         # (the tick box, the date, the length, the cue count and the buttons on one line each,
         # as wide as their text: only the file name gives way and wraps)
         # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript
@@ -409,6 +470,13 @@ class TranscriptsView(QWidget):
         self.relocate_button.clicked.connect(self.relocate)
         self.missing_message.add_action(self.relocate_button)
         right_layout.addWidget(self.missing_message)
+        # in place of the review: a transcript that is in the list, but its lines cannot be read (#324)
+        self.unreadable_message = Message(translate(CONTEXT, UNREADABLE_HEADER), variant='warning')
+        self.unreadable_message.setObjectName('transcripts_unreadable')
+        self.unreadable_button = Button(translate(CONTEXT, OPEN_FOLDER), 'basic')
+        self.unreadable_button.clicked.connect(self._open_unreadable_folder)
+        self.unreadable_message.add_action(self.unreadable_button)
+        right_layout.addWidget(self.unreadable_message)
         # the sentences (#122): they take all the height the column has, and the export toolbox
         # is the last thing under them
         self.review_box = QWidget()
@@ -442,9 +510,17 @@ class TranscriptsView(QWidget):
         queue.engineNotice.connect(self._on_notice)
         store.listChanged.connect(self._list_changed)
         store.transcriptChanged.connect(self._on_transcript_changed)
+        store.saveFailed.connect(self._on_save_failed)
+        store.saveWorked.connect(self._show_unsaved)
         self.refresh_engine()
         self.refresh_lists()
         self._show_review(None)
+        if self.recording is not None:
+            self.recording.changed.connect(self._recording_changed)
+            self.recording.sourcesChanged.connect(self._sources_changed)
+            self.recording.ended.connect(self._recording_ended)
+            self._sources_changed()
+            self._recording_changed()
 
     def two_columns(self):
         """Whether the queue and the detail are side by side at the width the page has now."""
@@ -469,6 +545,9 @@ class TranscriptsView(QWidget):
         self.render_icons()
         if self._stale:
             self.refresh_lists()
+        self.kept_message.refresh()         # after the store has looked, which keeps or puts back
+        if self.recording is not None:
+            self.recording.watch(True)
         if self.panel is not None:
             QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
@@ -477,11 +556,90 @@ class TranscriptsView(QWidget):
         progress is saved."""
         super().hideEvent(event)
         self.flush_drafts()
+        if self.recording is not None:
+            self.recording.watch(False)
 
     def flush_drafts(self):
         """Give the store the text that was typed a moment ago (main.py at the end, too)."""
         if self.source is not None:
             self.source.flush_drafts()
+
+    # -- the sound of a window (#376) --------------------------------------------------------
+
+    def records(self):
+        """Whether a window's sound is being recorded."""
+        return self.recording is not None and self.recording.recording()
+
+    @Slot()
+    def _sources_changed(self):
+        self.capture_block.set_sources(self.recording.sources())
+
+    @Slot()
+    def _recording_changed(self):
+        """Some times a second while one runs. The block stands at the top of the page then, and under
+        the drop zone at all other times."""
+        block, source = self.capture_block, self.recording.source()
+        if (source is not None) != block.is_live():
+            block.set_live(source)
+            column = self.queue_column.layout()
+            column.removeWidget(block)
+            column.insertWidget(0 if source is not None else 1, block)      # (1: the drop zone is 0)
+            self.refresh_lists()
+            self.recordingShown.emit(source is not None)
+        if source is not None and self.isVisible():
+            block.show_state(self.recording.state())
+
+    @Slot(str, str)
+    def _recording_ended(self, tid, reason):
+        words = recording_end(self.store, tid, reason)
+        if words is not None:
+            self.capture_block.show_end(words)
+
+    def _start_recording(self, source):
+        def start():
+            try:
+                self.recording.start(source)
+            except OSError as e:            # no folder for it: a full disk, or no right to write
+                error_log.report(e, stage=error_log.TRANSCRIPT_SAVE)
+        self._move_block(start)
+
+    def _stop_recording(self):
+        self._move_block(self.recording.stop)
+
+    def _move_block(self, action):
+        """`action`, a click of the user's, moves the block (_recording_changed): it glides (#146), and
+        what comes to lie under the pointer does not get the second half of a double click."""
+        ClickGuard(self)
+        area = scroll_area_of(self)
+        if area is None:
+            action()
+        else:
+            BlockGlide.start(area, self.capture_block, action)
+
+    # -- what could not be saved (#351) ------------------------------------------------------
+
+    @Slot(str)
+    def _on_save_failed(self, tid):
+        """Once for a transcript: the toast and 診斷's list. The message on the page stays until all
+        are saved."""
+        self._show_unsaved()
+        error_log.report(self.store.save_error(tid), stage=error_log.TRANSCRIPT_SAVE)
+
+    @Slot(str)
+    def _show_unsaved(self, _tid=None):
+        ids = self.store.told_unsaved()
+        if ids:
+            self.unsaved_message.set_header(translate(CONTEXT, UNSAVED_HEADER).format(
+                names=joined(self.store.names(ids))))
+            self.unsaved_message.setText(translate(CONTEXT, UNSAVED_TEXT))
+        self.unsaved_message.setVisible(bool(ids))
+
+    def _open_unsaved_folder(self):
+        """The folder of the first one; the folder of all transcripts when that could not be made."""
+        ids = self.store.told_unsaved()
+        folder = self.store.folder(ids[0]) if ids else self.store.root
+        self._open_folder(os.path.join(folder if os.path.isdir(folder) else self.store.root,
+                                       transcript_store.FILE_NAME))
 
     # -- what stops us from starting ---------------------------------------------------------
 
@@ -571,9 +729,10 @@ class TranscriptsView(QWidget):
 
     def _list_changed(self):
         self.refresh_lists()
-        if self.source is not None:
+        shown = self.source.tid if self.source is not None else self._unreadable
+        if shown is not None:
             try:
-                self.store.load(self.source.tid)
+                self.store.head(shown)
             except (KeyError, OSError, ValueError):
                 self._show_review(None)
 
@@ -588,7 +747,7 @@ class TranscriptsView(QWidget):
         rows = []
         for tid in active:
             try:
-                transcript = self.store.load(tid)
+                transcript = self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 continue
             rows.append((tid, transcript, tid == current))
@@ -606,9 +765,11 @@ class TranscriptsView(QWidget):
         has_queue = bool(rows)
         self.queue_header.setVisible(has_queue)
         self.queue_box.setVisible(has_queue)
-        self.drop_zone.set_compact(has_queue)       # the full zone while the queue is empty
+        self.drop_zone.set_compact(has_queue or self.records())     # the full zone while nothing goes on
 
-        shown = [t for t in self.store.list() if t.id not in set(active)]
+        # (what is being recorded is in the block at the top, not in the list)
+        shown = [t for t in self.store.list()
+                 if t.id not in set(active) and t.status != transcript_store.RECORDING]
         self._checked &= {t.id for t in shown}
         self._show_past(shown)
         self._sync_open_row()
@@ -626,7 +787,7 @@ class TranscriptsView(QWidget):
         for t in shown:
             action = (translate(CONTEXT, RESUME), can_start) if self._can_continue(t) else None
             said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
-                         hms(t.duration_s), str(len(t.cues)), action))
+                         hms(t.duration_s), str(t.line_count), action))
         if said != self._past_said:
             cells = {}
             for tid, *_texts, action in said:
@@ -722,6 +883,7 @@ class TranscriptsView(QWidget):
     def _resume(self, tid):
         if not self.queue.resume(tid):      # something went away since the list was built
             self._offered.pop(tid, None)
+            self.open_transcript(tid)       # which says what: the file, its source, its lines (#359)
             self.refresh_lists()
 
     def _sync_resume(self, tid, offered):
@@ -739,8 +901,9 @@ class TranscriptsView(QWidget):
 
     def _sync_open_row(self):
         """The row of the open transcript is the highlighted one; none when it is not in the list
-        (a file still in the queue, nothing open)."""
-        tid = self.source.tid if self.source is not None else None
+        (a file still in the queue, nothing open). Also of one that cannot be read: Up and Down go on
+        from it."""
+        tid = self.source.tid if self.source is not None else self._unreadable
         row = self._past_ids.index(tid) if tid in self._past_ids else None
         self.past_table.set_active_row(row)
 
@@ -831,39 +994,67 @@ class TranscriptsView(QWidget):
     # -- deleting ----------------------------------------------------------------------------
 
     def delete_selected(self):
-        """Delete the ticked transcripts after asking; True when they were deleted."""
+        """Delete the ticked transcripts after asking; True when they were deleted. One that could
+        not be deleted is reported (#354), and stays in the list and ticked."""
         ids = sorted(self._checked)
         if not ids:
             return False
         text = translate(CONTEXT, DELETE_TEXT).format(count=len(ids))
         if not Modal.confirm(self, translate(CONTEXT, DELETE_TITLE), text,
-                             yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL)):
+                             yes=translate(CONTEXT, DELETE), no=translate(CONTEXT, CANCEL),
+                             variant='red'):
             return False
         # The program went on during the question: a recording can have ended and be in the queue.
         held = {self.queue.current_id(), *self.queue.queued_ids()}
+        held.update(t.id for t in self.store.list() if t.status == transcript_store.RECORDING)
         ids = [tid for tid in ids if tid not in held]
         if not ids:
             return False
         if self.source is not None and self.source.tid in ids:
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
-        self.store.delete(ids)
-        for tid in ids:
+        if self.keeper is not None:
+            for tid in ids:
+                self.keeper.release(tid)        # Windows removes no file that is open
+        failed = self.store.delete(ids)
+        self.kept_message.refresh()         # their copies went with them
+        if self.keeper is not None:
+            for tid in failed:
+                self.keeper.keep(tid)
+        for tid in set(ids) - set(failed):
             self._exports.pop(tid, None)
-        return True
+        if failed:
+            for tid in failed:
+                self.set_checked(tid)
+            error_log.report(self.store.delete_error, stage=error_log.TRANSCRIPT_DELETE)
+        return not failed
 
     # -- the review --------------------------------------------------------------------------
 
     def open_transcript(self, tid):
         """Show a transcript (finished, interrupted or still running) in the review area."""
         try:
-            self.store.load(tid)
-        except (KeyError, OSError, ValueError):
+            transcript = self.store.load(tid)       # held here: the page must not read it twice
+        except KeyError:
+            if tid in self._past_ids:       # deleted, not by us: its row is still there, and marked
+                self._show_review(None, unreadable=tid, gone=True)
             return False
-        self._show_review(tid)
+        except (OSError, ValueError) as e:
+            print(f'transcripts: cannot open {tid!r}: {type(e).__name__}')
+            transcript = None
+        self._show_review(tid if transcript is not None else None,
+                          unreadable=tid if transcript is None else None)
         if not self.two_columns():
             QTimer.singleShot(0, self._reveal_detail)
-        return True
+        return transcript is not None
+
+    def _open_unreadable_folder(self):
+        """The folder of the transcript that cannot be read, as the export's folder button does it."""
+        if self._unreadable is not None:
+            self._open_folder(self._unreadable_path())
+
+    def _unreadable_path(self):
+        return os.path.join(self.store.folder(self._unreadable), transcript_store.FILE_NAME)
 
     def _reveal_detail(self):
         """In one column the detail sits under the queue and the list, below what the page
@@ -890,8 +1081,11 @@ class TranscriptsView(QWidget):
         self.panel = self.source = None
         self._scroll = None
 
-    def _show_review(self, tid):
+    def _show_review(self, tid, unreadable=None, gone=False):
+        """The transcript `tid`, or none; `unreadable`: the one that was asked for and is damaged, or
+        `gone`."""
         self._close_review()
+        self._unreadable, self._gone = unreadable, gone
         if tid is not None:
             self.source = TranscriptSource(self.store, tid, ffmpeg=self.ffmpeg, parent=self)
             player = self._player_factory() if self._player_factory is not None else None
@@ -966,7 +1160,19 @@ class TranscriptsView(QWidget):
         """The title, the notices and the export button for the transcript shown."""
         has = self.source is not None
         self.toolbox.setVisible(has)
-        self.review_hint.setVisible(not has)
+        damaged = self._unreadable is not None
+        if damaged:
+            path = self._unreadable_path()
+            # Qt breaks a line after `/`, not after `\`: a zero-width space, or the end is cut off
+            self.unreadable_message.set_header(
+                translate(CONTEXT, GONE_HEADER if self._gone else UNREADABLE_HEADER))
+            self.unreadable_message.setText(
+                translate(CONTEXT, GONE_TEXT if self._gone else UNREADABLE_TEXT) + '\n'
+                + path.replace('\\', '\\\u200b'))
+            self.unreadable_message.setToolTip(path)
+            self.unreadable_button.setVisible(os.path.isdir(os.path.dirname(path)))
+        self.unreadable_message.setVisible(damaged)
+        self.review_hint.setVisible(not has and not damaged)
         # the sentences take the height of the column; with none open the hint is all there is
         self._detail_layout.setStretchFactor(self.review_box, 1 if has else 0)
         self._detail_layout.setStretch(self._detail_spacer, 0 if has else 1)
@@ -1007,7 +1213,15 @@ class TranscriptsView(QWidget):
         self.review_status.set_header(header)
         self.review_status.setText(text)
         self.review_status.setVisible(bool(header or text))
-        self.missing_message.setVisible(self.store.source_state(transcript) == 'missing')
+        missing = self.store.source_state(transcript) == 'missing'
+        if missing:
+            self.missing_message.set_header(source_problem(transcript))
+            recorded = transcript.kind == transcript_store.KIND_RECORDING   # (no file to choose again)
+            self.missing_message.setText(translate(CONTEXT, (
+                SOUND_GONE_TEXT if recorded
+                else CHANGED_TEXT if is_another_file(transcript) else MISSING_TEXT)))
+            self.missing_message.actions_widget.setVisible(not recorded)
+        self.missing_message.setVisible(missing)
 
     def relocate(self):
         """「重新指定位置」: point the transcript at the file again when it is the same one."""
@@ -1094,11 +1308,16 @@ class TranscriptsView(QWidget):
         if not clips:
             return None
         transcript = self.source.transcript()
-        if self.store.source_state(transcript) == 'missing':
+        gone = self.store.source_state(transcript) == 'missing'
+        if gone and transcript.kind == transcript_store.KIND_RECORDING:
+            Modal.message(self, source_problem(transcript), translate(CONTEXT, SOUND_GONE_TEXT))
+            return None
+        if gone:
             # the same as the playback of a row: no audio without the file, and the way to point
             # at it again (the message above the sentences has the same button)
-            if Modal.confirm(self, translate(CONTEXT, MISSING_HEADER),
-                             translate(CONTEXT, EXPORT_AUDIO_MISSING),
+            if Modal.confirm(self, source_problem(transcript),
+                             translate(CONTEXT, CHANGED_TEXT if is_another_file(transcript)
+                                       else EXPORT_AUDIO_MISSING),
                              yes=translate(CONTEXT, RELOCATE), no=translate(CONTEXT, CANCEL)):
                 self.relocate()
             return None
@@ -1155,7 +1374,7 @@ class TranscriptsView(QWidget):
             print(f'transcripts: export: wrote {count} audio file(s) ({fmt}) to '
                   f'{os.path.dirname(outcome.files[-1]) if outcome.files else ""}')
             try:
-                self.store.load(tid)
+                self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 return          # the transcript was deleted meanwhile: nothing to attach them to
             self._remember_exports(tid, outcome.files)

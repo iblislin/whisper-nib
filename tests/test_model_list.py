@@ -344,7 +344,8 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0',
+                          'r4 f16', 'r3.2 q8_0',
                           'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
@@ -389,10 +390,11 @@ class Placement(ListCase):
         self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
                          [s.key for s in models.MODEL_ASSETS])
         # #235: the live preview's file is a row right after the models of its round
-        self.assertEqual(self.list.keys()[:6], ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview',
-                                                'r6-q8_0', 'r6-f16', 'r6-preview'])
+        self.assertEqual(self.list.keys()[:7], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16',
+                                                'r7.1-preview', 'r6-q8_0', 'r6-f16',
+                                                'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
-        self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
+        self.assertEqual(self.list.cell_tooltip('q8_0', 0).split('\n\n')[0], Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
 
     def test_the_list_is_its_own_block_right_under_the_field(self):
@@ -405,12 +407,12 @@ class Placement(ListCase):
 
     def test_the_list_follows_the_fields_visibility(self):
         self.assertFalse(self.list.isHidden())
-        backend = self.window.settings['model_options.local.backend']
-        backend.set_value('ctranslate2')
+        use_api = self.window.settings['model_options.use_api']
+        use_api.set_value(True)
         self.window.refresh_conditions()
         self.assertTrue(self.setting.field.isHidden())
         self.assertTrue(self.list.isHidden())
-        backend.set_value('whispercpp')
+        use_api.set_value(False)
         self.window.refresh_conditions()
         self.assertFalse(self.list.isHidden())
 
@@ -440,7 +442,6 @@ class Placement(ListCase):
         found = {k: config_models.field_meta(k)['panel'] for k in config_models.setting_paths()
                  if config_models.field_meta(k).get('panel')}
         self.assertEqual(found, {MODEL_PATH: 'model_list',
-                                 ('model_options', 'local', 'model_path'): 'ct2_model_list',
                                  ('model_options', 'api', 'api_key'): 'api_account',
                                  # #235: what the live preview still needs, no list
                                  ('misc', 'whisper_stream_preview'): 'preview_needs',
@@ -523,11 +524,12 @@ class States(ListCase):
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
         self.assertEqual(self.list.group_members[self.list.group_rows[0]],
-                         ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview'])
+                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r7.1-preview'])
         self.assertEqual(self.list.fold_keys,
                          ['r6-q8_0', 'r6-f16', 'r6-preview', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r7.1 on top, then r6, r4 and r3.2: the older rounds under 「舊版」 in order, newest first
-        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16', 'r7.1-preview')]
+        newest = [self.list.row_of[k]
+                  for k in ('r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r7.1-preview')]
         older = [self.list.row_of[k] for k in self.list.fold_keys]
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
@@ -566,11 +568,75 @@ class States(ListCase):
         self.assertEqual(table.width(), width)
         self.assertGreater(len(lay.lines[self.list.group_rows[0]][0]), 1, 'the title wrapped')
 
+    def test_a_file_its_release_does_not_carry_has_no_row_unless_it_is_here(self):
+        # #272: r7.1 before q6_k is uploaded. A round that could not be read keeps its rows.
+        self.show_list()
+        self.assertIsNone(self.ctl.remote('r7.1-q6_k'))
+        self.assertNotIn('r7.1-q6_k', self.list.hidden_keys, 'control: no r7.1 release at all')
+        listing = self.ctl.listing
+        spec = models.asset_by_key('r7.1-q8_0')
+        self.ctl.listing = listing._replace(
+            models=[*listing.models, models.RemoteModel(spec, {'name': spec.file}, 5)])
+        self.list.refresh()
+        self.assertIn('r7.1-q6_k', self.list.hidden_keys)
+        self.assertNotIn('r7.1-q8_0', self.list.hidden_keys)
+        self.put(models.asset_by_key('r7.1-q6_k').file, b'q')
+        self.list.refresh()
+        self.assertNotIn('r7.1-q6_k', self.list.hidden_keys)
+
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
                    if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r7.1-q8_0'})
+
+    def test_without_a_discrete_card_q6_k_gets_the_primary_button(self):
+        # #272
+        from whisperwriter.ui import theme
+        self.addCleanup(models.note_server_device, False)
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertEqual({k for k in self.list.keys()
+                          if self.list.button(k).kind == theme.PRIMARY_VARIANT}, {'r7.1-q6_k'})
+
+    def test_a_rows_tooltip_says_whom_the_file_is_for_and_follows_the_recommendation(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        q6 = models.asset_by_key('r7.1-q6_k').file
+        name, text = self.list.cell_tooltip('r7.1-q6_k', 0).split('\n\n')
+        self.assertEqual(name, q6)
+        self.assertIn('沒有獨立顯示卡', text)
+        self.assertNotIn('建議', text)
+        self.assertIn('建議', self.list.cell_tooltip('r7.1-q8_0', 0))
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertIn('建議', self.list.cell_tooltip('r7.1-q6_k', 0))
+        self.assertNotIn('建議', self.list.cell_tooltip('r7.1-q8_0', 0))
+        with mock.patch.object(self.list.table, 'set_tooltip') as set_tooltip:
+            self.list.refresh()                 # nothing changed: nothing is set again
+        set_tooltip.assert_not_called()
+
+    def test_the_line_about_q6_k_shows_only_without_a_card_and_until_it_is_in_use(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        hint = self.list.hint
+        self.assertTrue(hint.isHidden())        # a computer with a card, or nothing known
+        models.note_server_device(True)
+        self.list.refresh()
+        self.assertFalse(hint.isHidden())
+        said = self.list.hint_text(self.list.in_use_key())
+        self.assertIn('r7.1 q6_k', said)
+        self.assertIn('處理器或內建顯示晶片轉寫', said)
+        self.assertNotIn('獨立顯示卡', said)       # a computer with a card set to CPU has one
+        with mock.patch.object(hint, 'setText') as set_text:
+            self.list.refresh()
+        set_text.assert_not_called()
+        layout = self.list.layout()
+        self.assertGreater(layout.indexOf(hint), layout.indexOf(self.list.table))
+        self.put(models.asset_by_key('r7.1-q6_k').file, b'q')
+        self.list.refresh()
+        self.assertEqual(self.list.in_use_key(), 'r7.1-q6_k')       # control
+        self.assertTrue(hint.isHidden())
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)
@@ -683,6 +749,40 @@ class ProgressReports(ListCase):
             act()
         return {name: spy.call_count for name, spy in spies.items()}
 
+    def looks_of(self, act):
+        """{path: how often `act()` asked the disk about it}."""
+        asked, real = {}, os.stat
+
+        def stat(path, *args, **kwargs):
+            asked[str(path)] = asked.get(str(path), 0) + 1
+            return real(path, *args, **kwargs)
+        with mock.patch.object(os, 'stat', stat):
+            act()
+        return asked
+
+    def test_a_refresh_looks_once_for_each_file(self):
+        """Each row looked twice, for its state and for its size, and each time for the bundled model too, which
+        has nothing to do with the row."""
+        self.put(Q8, self.gh.model)
+        self.show_list()
+        asked = self.looks_of(self.list.refresh)
+        self.assertGreaterEqual(asked.pop(os.path.join(self.dir, Q8)), 1)       # the size is one more look
+        self.assertGreater(len([path for path in asked if path.endswith(('.bin', '.gguf'))]), 10, 'the control')
+        # (the field's path and the row's own file are found on two ways)
+        self.assertEqual({path: n for path, n in asked.items() if n > 1}, {})
+
+    def test_the_next_refresh_looks_again(self):
+        self.show_list()
+        self.assertEqual(self.state('q8_0'), 'absent')
+        path = self.put(Q8, self.gh.model)
+        self.list.refresh()
+        self.assertIn(self.state('q8_0'), ('in_use', 'downloaded'))
+        self.assertTrue(self.list.local_files(models.asset_by_key('q8_0')))
+        os.remove(path or os.path.join(self.dir, Q8))
+        self.assertFalse(self.list.local_files(models.asset_by_key('q8_0')), 'nothing is kept after a refresh')
+        self.list.refresh()
+        self.assertEqual(self.state('q8_0'), 'absent')
+
     def test_a_download_report_touches_its_own_cell_only(self):
         self.slow_model()
         self.show_list()
@@ -785,8 +885,8 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its two models and their preview file, 「舊版」, its six models and one
-        self.assertEqual(table.row_count(), 1 + 3 + 1 + 7)
+        # one table: 「最新」, its three models and their preview file, 「舊版」, its six models and one
+        self.assertEqual(table.row_count(), 1 + 4 + 1 + 7)
         self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
@@ -796,9 +896,10 @@ class FoldedOlder(ControllerCase):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16', 'r6 即時預覽',
+                         ['r7.1 q8_0', 'r7.1 q6_k', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16',
+                          'r6 即時預覽',
                           'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 10)
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 11)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
@@ -823,14 +924,6 @@ class FoldedOlder(ControllerCase):
         for column in range(4):
             self.assertEqual(panel.table.cell_rect(panel.row_of['r7.1-f16'], column).left(),
                              panel.table.cell_rect(panel.row_of['q8_0'], column).left())
-
-    def test_the_ct2_list_folds_its_openai_sizes_only(self):
-        # #205: the CT2 list folds its 「OpenAI 原版」 group the same way (tests/test_ct2_model_list)
-        from whisperwriter.ui.model_list import Ct2ModelList
-        panel = Ct2ModelList()
-        self.addCleanup(panel.deleteLater)
-        self.assertEqual(panel.table.groups(), [panel.fold_row])
-        self.assertEqual(panel.fold_title, 'OpenAI 原版')
 
     # -- opening by itself ---------------------------------------------------------------
     def test_the_model_in_use_opens_it_at_once_with_no_slide(self):
@@ -975,6 +1068,10 @@ class FoldRowInTheTable(ListCase):
     def setUp(self):
         super().setUp()
         self.show_list()
+        # the counts of the tokens come from a thread and make the page higher, which ends a slide
+        budget = self.window.token_budget
+        assert_within(self, lambda: 0 < budget.sequence == budget.applied and not budget.timer.isActive(),
+                      'the counts of the tokens')
         table, row = self.list.table, self.list.fold_row
         if table.group_phase(row) != 'closed':          # the fold starts closed in these tests
             table.close_group(row, animate=False)
@@ -1007,23 +1104,52 @@ class FoldRowInTheTable(ListCase):
                     self.list.title.geometry(), table.y())
         before = where()
         start_height = self.list.height()
-        table.open_group(row)                               # the user's click: a slide
-        slide = table.group_animation(row)
-        slide.pause()                                       # stepped by hand, frame by frame
-        heights = []
-        for t in range(0, slide.duration() + 1, 25):
-            slide.setCurrentTime(t)
+        table.open_group(row)                               # the user's click: a slide (#328)
+        slide = table.slide()
+        slide.animation.pause()                             # stepped by hand, frame by frame
+        bar, heights, ends = slide.area.verticalScrollBar(), [], []
+        for t in range(0, slide.animation.duration(), 25):
+            slide.animation.setCurrentTime(t)
             APP.processEvents()                             # one pass of the event loop
             heights.append((self.list.height(), table.height()))
+            ends.append(bar.maximum())
             self.assertEqual(where(), before, f'at {t} ms')
             # the page took the table's new height in the same pass: the list holds it whole
             self.assertGreaterEqual(self.list.height(),
                                     table.y() + table.height(), f'at {t} ms')
-        slide.setCurrentTime(slide.duration())
-        slide.stop()
-        # control: the slide ran and the list grew with it, step by step
-        self.assertGreater(heights[-1][0], start_height)
-        self.assertGreater(len(set(heights)), 5, heights)
+        self.assertEqual(self.list.fold_phase(), 'opening')
+        slide.animation.setCurrentTime(slide.animation.duration())
+        self.assertEqual(self.list.fold_phase(), 'open')
+        # one layout for the whole way, and what is shown grows step by step
+        self.assertGreater(heights[0][0], start_height)
+        self.assertEqual(len(set(heights)), 1, heights)
+        self.assertEqual(ends, sorted(ends))
+        self.assertGreater(len(set(ends)), 5, ends)
+
+    def test_a_line_that_comes_late_on_the_page_ends_the_slide_with_the_group_open(self):
+        """The counts of the tokens arrive while it slides: the pictures show a page that is gone."""
+        table, row, budget = self.list.table, self.list.fold_row, self.window.token_budget
+        table.open_group(row)
+        slide = table.slide()
+        slide.animation.pause()
+        slide.animation.setCurrentTime(75)
+        page, high = slide.area.widget(), slide.area.widget().height()
+        for note in budget.notes.values():
+            note.setText('one\ntwo\nthree\nfour\nfive')
+            note.show()
+        assert_within(self, lambda: page.height() > high, 'a higher page')
+        self.assertIsNone(table.slide())
+        self.assertEqual(self.list.fold_phase(), 'open')
+
+    def test_a_refresh_ends_the_slide_and_a_report_of_progress_does_not(self):
+        table, row, key = self.list.table, self.list.fold_row, 'q8_0'
+        for only_progress, phase in ((True, 'opening'), (False, 'open')):
+            table.close_group(row, animate=False)
+            table.open_group(row)
+            self.assertEqual(self.list.fold_phase(), 'opening')
+            with mock.patch.object(self.list, '_only_progress', lambda key: only_progress):
+                self.list._row_changed(key)
+            self.assertEqual(self.list.fold_phase(), phase)
 
 
 class Use(ListCase):

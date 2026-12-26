@@ -342,9 +342,11 @@ class Field(QWidget):
     def set_error(self, message):
         """Show `message` under the control in the error state (the label turns red and the
         prompt scales in); None / '' clears it."""
-        self._error = message or ''
+        shown, self._error = self._error, message or ''
         for widget in self.error_targets:
             set_error_state(widget, bool(self._error))
+        if self._error == shown:        # the form would style and place itself again (#337)
+            return
         if self._error:
             self.form.show_prompt(self._error)
         else:

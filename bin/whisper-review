@@ -44,7 +44,7 @@ WAVS_DIR = os.environ.get('WHISPER_REVIEW_WAVS') or os.path.join(REPO, 'recordin
 # #186: a recording the user excluded from training in the correction window is never offered.
 # training_exclusion is this checkout's own module (src/ next to bin/).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
-from whisperwriter import training_exclusion  # noqa: E402
+from whisperwriter import line_files, training_exclusion  # noqa: E402
 
 
 def excluded_wavs():
@@ -56,15 +56,18 @@ def load_jsonl(path):
     rows = []
     if not os.path.exists(path):
         return rows
-    with open(path, encoding='utf-8') as f:
+    # a line that was cut off, also inside a character, is skipped (#354)
+    with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             try:
-                rows.append(json.loads(line))
+                row = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if isinstance(row, dict):
+                rows.append(row)
     return rows
 
 
@@ -116,6 +119,11 @@ def protect_labeled_wav(wav):
 
 
 def append_correction(wav, draft, corrected, action):
+    """Whether the row was written. Not for a recording that was deleted, or excluded, in the program
+    while it stood here: every action writes its text (#358). Its text is in this window only."""
+    if wav in excluded_wavs():
+        print("  not saved: the recording was deleted or excluded in the program meanwhile")
+        return False
     if action in ('accept', 'edit'):
         protect_labeled_wav(wav)
     os.makedirs(os.path.dirname(CORRECTIONS), exist_ok=True)
@@ -126,8 +134,8 @@ def append_correction(wav, draft, corrected, action):
         'action': action,
         'ts': datetime.now(timezone.utc).isoformat(timespec='seconds'),
     }
-    with open(CORRECTIONS, 'a', encoding='utf-8') as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+    line_files.append(CORRECTIONS, json.dumps(rec, ensure_ascii=False) + '\n')
+    return True
 
 
 def print_stats():
@@ -204,14 +212,12 @@ def run_review():
             continue
         elif choice == 'e':
             corrected = edit_text(draft)
-            append_correction(wav, draft, corrected, 'edit')
-            corrected_count += 1
+            corrected_count += append_correction(wav, draft, corrected, 'edit')
             i += 1
             continue
         else:
             # Enter (or anything else unrecognised) accepts the draft as-is.
-            append_correction(wav, draft, draft, 'accept')
-            accepted_count += 1
+            accepted_count += append_correction(wav, draft, draft, 'accept')
             i += 1
             continue
 

@@ -38,13 +38,17 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.contrib.centered_progress import CenteredProgress  # noqa: E402
 from updater_support import end_controller, end_worker  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
+from whisperwriter import app_info  # noqa: E402
+from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
+from whisperwriter import msi_ready  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import update_toast  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -53,6 +57,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
 
 NOTES = 'https://example.invalid/releases/v0.3.4'
 SIZE = 109_800_000
@@ -250,6 +255,14 @@ class TheCheck(Case):
         self.assertIn('檢查更新失敗', self.said()[1])
         self.assertIn('&lt;img src=x&gt;', self.said()[1])
 
+    def test_why_nothing_was_checked_is_said_as_it_is(self):
+        """#401: the AppImage's old file under its second name; no word of a check that failed."""
+        self.ctl.last_check = ('told', 'rename <X.previous>')
+        self.ctl.stateChanged.emit()
+        self.assertEqual(self.said()[0], 'warning')
+        self.assertIn('rename &lt;X.previous&gt;', self.said()[1])
+        self.assertNotIn('檢查更新失敗', self.said()[1])
+
     def test_a_new_version_with_a_link_to_its_notes(self):
         self.available()
         self.assertEqual(self.ctl.state, 'available')
@@ -428,6 +441,16 @@ class TheDownload(Case):
         self.gate.set()
         assert_within(self, lambda: self.installed, 'the installation')
 
+    def test_retry_asks_again_when_another_version_was_found_meanwhile(self):
+        # #355: the answer was for 0.3.4; a check after the failure offers 0.3.5
+        self.download(updater.UpdateError('x'))
+        self.reach('failed')
+        self.ctl.on_check_finished(offer('0.3.5'), None, False)
+        self.assertEqual(self.ctl.state, 'failed')
+        self.block.row.retry_button.click()
+        self.assertEqual((self.ctl.state, self.upd.downloads), ('asking', 1))
+        self.assertEqual(self.block.message.header_text(), '要更新到 0.3.5 嗎？')
+
     def test_a_restart_that_breaks_the_program_keeps_its_window(self):
         self.ctl.warn_restart = mock.Mock()
         self.download(updater.RestartBreaks(['a.dll'], True))
@@ -589,6 +612,59 @@ class TheInstallation(Case):
     def pending_file(self):
         return os.path.exists(updater.pending_path(self.upd.folder))
 
+    def pressing_host(self):
+        """main's own press of the activation key, with everything around it quiet."""
+        class Host:
+            on_activation = main.WhisperWriterApp.on_activation
+            hold_dictations = main.WhisperWriterApp.hold_dictations
+
+            def __init__(self):
+                self.started = []
+                self.local_model, self.result_thread, self.input_simulator = object(), None, None
+                self._last_activation = float('-inf')
+
+            def start_result_thread(self):
+                self.started.append(1)
+                self.result_thread = SimpleNamespace(isRunning=lambda: True)
+
+        host = Host()
+        self.ctl.hold_dictations = host.hold_dictations
+        self.ctl.find_blockers = lambda: update_blockers.find(host)
+        return host
+
+    def test_a_press_after_the_last_look_starts_no_recording(self):
+        # #355: the key listener runs until begin_cleanup stops it
+        host = self.pressing_host()
+        release = self.ctl.prepare_exit
+
+        def pressed_then_released():
+            host.on_activation()
+            return release()
+        self.ctl.prepare_exit = pressed_then_released
+        self.rest.set()
+        self.download()
+        assert_within(self, lambda: 'exit' in self.order, 'the end of the program')
+        self.assertEqual(host.started, [])
+
+    def test_a_press_before_the_last_look_is_waited_for_and_the_key_works_again(self):
+        host = self.pressing_host()
+        self.ctl.prepare_exit = self.release
+        host.on_activation()                        # control: the key works before the update
+        self.assertEqual(host.started, [1])
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((self.ctl.blockers, self.order), (['dictation'], []))
+
+    def test_the_keys_are_given_back_when_the_release_is_called_off(self):
+        held = []
+        self.ctl.hold_dictations = held.append
+        # something that begins between the look before the installation and the last one
+        self.ctl.find_blockers = lambda: ['dictation'] if held else []
+        self.download()
+        self.reach('waiting')
+        self.assertEqual((held[:2], self.order), ([True, False], []))
+        self.ctl.cancel()
+
     def test_the_page_goes_on_while_the_engine_is_closed(self):
         self.download()
         assert_within(self, lambda: self.block.steps.isVisible() and self.order == ['release'],
@@ -728,6 +804,47 @@ class WaitingForTheUser(Case):
         assert_within(self, lambda: self.installed, 'the installation')
         self.assertFalse(self.ctl._look_timer.isActive())
 
+    def test_another_installation_is_named_and_waited_for(self):
+        running = [True]                            # #211
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: running[0])
+        self.download()
+        self.reach('waiting')
+        self.assertIn('另一個安裝', self.block.message.text())
+        self.assertIn('另一個安裝', [n for n in self.notes if '準備好' in n][0])
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['stop_button'])
+        self.assertEqual(self.installed, [])
+        running[0] = False
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_the_wait_for_another_installation_can_be_cancelled(self):
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: True)
+        self.download()
+        self.reach('waiting')
+        QTest.mouseClick(self.block.stop_button, Qt.LeftButton)
+        self.assertEqual(self.ctl.state, 'cancelled')
+        self.assertFalse(self.ctl._look_timer.isActive())
+        self.assertEqual(self.installed, [])
+        self.assertFalse(os.path.exists(self.upd.path))
+
+    def test_after_ten_minutes_of_another_installation_it_goes_on(self):
+        now = [0.0]
+        self.ctl._other_installation = msi_ready.BusyWait(lambda: True, lambda: now[0])
+        self.download()
+        self.reach('waiting')
+        now[0] = msi_ready.WAIT_S - 1
+        self.ctl._install_when_free()
+        self.assertEqual((self.ctl.state, self.installed), ('waiting', []))
+        now[0] = msi_ready.WAIT_S
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_a_file_that_is_no_package_is_a_failure_that_says_what_to_do(self):
+        with mock.patch.object(msi_ready, 'package_error', lambda path: 1620):
+            self.download()
+            self.reach('failed')
+        self.assertIn('1620', self.block.message.text())
+        self.assertIn('防毒', self.block.message.text())
+        self.assertEqual(self.installed, [])
+
     def test_something_that_begins_in_the_last_moment_stops_it(self):
         self.download()
         self.reach('installing')
@@ -769,6 +886,22 @@ class WhatCountsAsBusy(Case):
     def test_nothing(self):
         self.assertEqual(self.found(), [])
         self.assertEqual(update_blockers.find(SimpleNamespace()), [])
+
+    def test_a_transcript_that_could_not_be_saved(self):          # #351
+        unsaved = ['1']
+        self.app.transcripts_store = SimpleNamespace(unsaved=lambda: unsaved)
+        self.assertEqual(self.found(), ['unsaved'])
+        unsaved.clear()
+        self.assertEqual(self.found(), [])
+        self.assertIn('逐字稿', update_ui.blocker_text('unsaved'))
+
+    def test_the_sound_of_a_window_that_is_recorded(self):          # #376
+        running = [True]
+        self.app.program_recording = SimpleNamespace(recording=lambda: running[0])
+        self.assertEqual(self.found(), ['recording'])
+        running[0] = False
+        self.assertEqual(self.found(), [])
+        self.assertIn('錄製', update_ui.blocker_text('recording'))
 
     def test_a_recording_and_its_text_until_it_is_typed(self):
         running = [True]
@@ -870,6 +1003,21 @@ class WhatCountsAsBusy(Case):
         panel.state.drafts.clear()
         self.assertEqual(self.found(), [])
 
+    def test_a_draft_of_another_row_than_the_shown_one(self):
+        # #355: typed, then another row chosen; the draft lives in memory only
+        self.window.show()
+        self.window.tabs.setCurrentIndex(self.window.correction_index)
+        panel = self.window.correction_page.panel
+        panel.state.entries = [('a.wav', 'one'), ('b.wav', 'two')]
+        panel._shown_wav = 'a.wav'
+        panel.state.drafts['b.wav'] = 'two, corrected'
+        self.assertEqual(self.found(), ['correction'])
+        panel.state.committed['b.wav'] = 'two, corrected'       # sent since: no draft any more
+        self.assertEqual(self.found(), [])
+        panel.state.committed.clear()
+        panel.state.drafts = {'gone.wav': 'x'}                  # a row no list can show
+        self.assertEqual(self.found(), [])
+
     def test_an_open_dialog(self):
         dialog = QDialog()
         dialog.setModal(True)
@@ -879,23 +1027,84 @@ class WhatCountsAsBusy(Case):
         dialog.close()
         self.assertEqual(self.found(), [])
 
+    def test_a_question_of_our_own_holds_the_update_back_until_it_is_answered(self):
+        # #375: a Modal of ours is no modal window of Qt, and the update went over the open question
+        self.REAL_MODALS = True         # tests/modal_guard.py
+        self.window.show()
+        for where, parent in (('over the window', self.window), ('in a window of its own', None)):
+            with self.subTest(where):
+                self.installed.clear()
+                self.ctl.find_blockers = lambda: update_blockers.find(self.app)
+                seen = []
+
+                def while_it_is_open():
+                    try:
+                        self.ctl._ready = 'x.msi'
+                        self.ctl.pending = offer()
+                        self.ctl._install_when_free()
+                        seen.append((self.ctl.state, self.ctl.blockers, list(self.installed)))
+                    finally:
+                        Modal.running().reject()
+                QTimer.singleShot(0, while_it_is_open)
+                question = Modal('Delete?', 'This transcript', parent)
+                self.addCleanup(question.dispose)
+                question.add_action('Cancel')
+                question.exec()
+                self.assertEqual(seen, [('waiting', ['dialog'], [])])
+                assert_within(self, lambda: self.installed, 'the installation, after the answer')
+
+    def test_a_notice_that_nobody_waits_for_does_not_hold_it_back(self):
+        self.window.show()
+        notice = Modal('A notice', 'It stays while the program goes on', self.window, blocking=False)
+        self.addCleanup(notice.dispose)
+        notice.show_modal()
+        self.assertEqual(self.found(), [])
+
     def test_work_in_the_background(self):
         for name, part in (
                 ('transcripts', {'transcripts_queue': SimpleNamespace(active=lambda: True)}),
                 ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
-                ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),
-                ('engine', {'_engine_loading': True})):
+                ('engine', {'_engine_loading': True}),
+                ('dictation', {'_activating': True})):      # #355: the key is down, no recorder yet
             with self.subTest(part=part):
                 self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
 
     def test_every_name_has_a_text(self):
-        names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
-                 'engine'}
+        names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'unsaved', 'export',
+                 'model', 'engine', 'installer', 'recording'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
+
+
+class TheChannelShown(Case):
+    """#314: the tables of 「更新」 and 「關於」 show the channel in force, not the one at start."""
+
+    def rows(self, window):
+        return [table.cell(app_info.CHANNEL_ROW, 1)
+                for table in (window.updates_block.table, window.about_page.table)]
+
+    def test_after_an_apply_both_tables_and_the_copied_text_name_the_new_channel(self):
+        def facts(config, frozen=None):
+            return app_info.version_facts(config, True, {'version': '0.4.0'}, 'appimage', '6', '6')
+
+        with mock.patch.object(app_info, 'current_facts', facts):
+            window = self.build()
+        self.assertEqual(self.rows(window), ['stable', 'stable'])
+        ConfigManager.set_config_value('beta', 'updates', 'channel')
+        with mock.patch.object(app_paths, 'is_frozen', return_value=True):
+            window.show_update_channel()
+        self.assertEqual(self.rows(window), ['beta', 'beta'])
+        self.assertIn('beta', window.about_page.text())
+
+    def test_run_from_source_the_row_stays(self):
+        window = self.build()
+        before = self.rows(window)
+        ConfigManager.set_config_value('beta', 'updates', 'channel')
+        window.show_update_channel()
+        self.assertEqual(self.rows(window), before)
 
 
 class AppliedLive(Case):
@@ -1072,7 +1281,9 @@ class InTheApplication(unittest.TestCase):
         host = self.host()
         host.error_toaster = mock.Mock()
         host.show_error({'code': 'screen-locked', 'category': 'paste', 'stage': 'paste'})
-        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True):
+        # (a recording of an earlier module may count as being written)
+        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True), \
+                mock.patch.object(update_blockers.transcription, 'writing_recordings', return_value=False):
             self.assertEqual(update_blockers.find(host), ['clipboard'])
 
     def test_a_click_on_a_notification(self):

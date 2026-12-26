@@ -4,8 +4,8 @@
 A simulated speech waveform for the settings window's preview of the status label (0.2.1 #45).
 
 The preview feeds the floating label made-up levels instead of microphone peaks, so the wave
-moves while the preview is on. Only the preview imports this module: the real recording path
-(main.py, result_thread.py) never does.
+moves while the preview is on. Only the previews import this module (the 3 s one, the pictures of
+the styles, and the samples of #254): the real recording path (main.py, result_thread.py) never does.
 
 The shape follows speech rhythm rather than a sine (too regular) or noise (reads as hiss):
     syllables  about 4.5 Hz humps: |sin|, one burst per syllable
@@ -20,7 +20,10 @@ import math
 import random
 from itertools import islice
 
-from whisperwriter.ui.label_style import USUAL_BANDS      # (no Qt there)
+from PySide6.QtCore import QTimer
+
+from whisperwriter.ui.label_style import SPECTRUM_BANDS, USUAL_BANDS
+from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS
 
 SYLLABLE_HZ = 4.5
 PHRASE_HZ = 0.5
@@ -110,3 +113,42 @@ class InventedBands:
 def speech_like_levels(n, seed=0, block_s=DEFAULT_BLOCK_S):
     """The first n levels of speech_like_stream(seed, block_s)."""
     return list(islice(speech_like_stream(seed, block_s), n))
+
+
+class SpeechFeed:
+    """Lets a shown status label (a RecIndicator) hear invented speech: one level per recorder block,
+    through the same push_level and push_bands as the real voice. A fixed seed, so every label shows
+    the same wave. The timer is a child of the label and goes with it."""
+
+    def __init__(self, label, seed=0):
+        self._label, self._seed = label, seed
+        self._bands = InventedBands(SPECTRUM_BANDS, seed)
+        self._levels = None                 # the invented levels; None when stopped
+        self.timer = QTimer(label)
+        self.timer.setInterval(WAVE_PEAK_MS)
+        self.timer.timeout.connect(self.push_next)
+
+    def start(self, moving=True):
+        """From the first level again: the label's whole buffer at once, then one level per block, or
+        with `moving` False none (a still picture)."""
+        # a round style's ripples follow the stresses of a voice, which the bar's even wave has not
+        self._levels = (stressed_speech_stream(self._seed) if self._label.style().round
+                        else speech_like_stream(self._seed, WAVE_PEAK_MS / 1000))
+        for _ in range(WAVE_PEAKS):
+            self.push_next()
+        if moving:
+            self.timer.start()
+        else:
+            self.timer.stop()
+
+    def push_next(self):
+        if self._levels is None:
+            return
+        level = next(self._levels)
+        self._label.push_level(level)
+        if self._label.style().spectrum:
+            self._label.push_bands(self._bands.next(level))
+
+    def stop(self):
+        self.timer.stop()
+        self._levels = None

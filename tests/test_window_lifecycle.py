@@ -44,6 +44,7 @@ def dispose(widget):
     widget.deleteLater()
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+from app_timer_support import running_timers, stop_timers  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter.ui.widgets.inputs import TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -170,7 +171,22 @@ def build_app(testcase, window=None):
         time.sleep(0.005)
     testcase.addCleanup(setattr, host, '_shutting_down', True)
     testcase.addCleanup(drop_error_toaster, host)
+    testcase.addCleanup(stop_timers, host)
     return host
+
+
+class TheTestsLeaveNoTimer(unittest.TestCase):
+    def test_none_runs_after_the_clean_up(self):
+        test = unittest.TestCase()
+        patched_config(test)
+        host = build_app(test)
+        try:
+            self.assertIn(host.key_timer, running_timers(host))       # control: there is one to stop
+            host.pause_watch._wake()                                  # as when a window has the focus
+            self.assertTrue(host.pause_watch.running())
+        finally:
+            test.doCleanups()
+        self.assertEqual(running_timers(host), [])
 
 
 def drop_error_toaster(host):
@@ -315,7 +331,7 @@ class SettingsClose(unittest.TestCase):
         self.w.settings_closed.connect(lambda: self.closed.append(1))
 
     def checkbox(self):
-        # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
+        # a toggle the default (local) mode shows; use_api is a mode switch's
         # buttons since 0.2.1 #59
         return self.w.findChild(Toggle, 'model_options_local_vad_filter_input')
 

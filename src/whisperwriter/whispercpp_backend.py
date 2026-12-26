@@ -3,9 +3,8 @@
 """
 whisper.cpp backend: a resident whisper-server child process on 127.0.0.1.
 
-Selected by `model_options.local.backend: whispercpp`. The point is GPU portability:
-faster-whisper (CTranslate2) only accelerates on NVIDIA CUDA, while whisper.cpp builds
-for Vulkan (AMD, Intel), Metal and CUDA from one source tree.
+The program's local engine. The point is GPU portability: whisper.cpp builds for Vulkan (AMD,
+Intel, NVIDIA), Metal and CUDA from one source tree.
 
 Decoding follows the settings measured on 249 labelled clips
 (whisper-dictate-ios docs/STEP1-EVAL.md, "建議的 iOS 解碼設定") and mirrors the iOS app's
@@ -19,8 +18,11 @@ All of these are per-request multipart fields of whisper-server v1.9.6
 exists as the server's -vm start flag; that is why the server is started per model and
 not shared.
 
-The prompt is the hotwords string only, exactly as the iOS app sends it; initial_prompt is
-not used by this backend. N is the number of tokens whisper.cpp itself makes of that string.
+The prompt is the hotwords string only, exactly as the iOS app sends it. The setting initial_prompt
+is a field of its own, `start_prompt`, that only our fork of the server has (patch 0017, #315; a stock
+server ignores it): the FIRST window reads it behind the hotwords, in the tokens they leave of the
+223, whatever max_context says, and no later window does. The live preview does not read it.
+N is the number of tokens whisper.cpp itself makes of that string.
 The server has no tokenize endpoint, so N is computed here with whisper.cpp's own tokenizer
 and the vocabulary read from the model file (whispercpp_tokens; no request, #49). Only when
 that file cannot be read is N read from the server's own log line
@@ -54,7 +56,7 @@ has no CPU fallback of its own after device init.
 The live preview (#208, whispercpp_preview): with opts['stream_adapter'] our fork's server is started
 with --stream-adapter and makes the preview's stream before it opens its port. It may report a
 failure (and serve dictation all the same) or die. Each configuration is started once, in the order
-f16 with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
+f16 or q6_k with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
 there is no crash loop, and `preview` has the reason. The old process has always ended before the next
 one starts: two loaded models at once do not fit on a small card. A server that dies later, in use, is
 restarted on the GPU without the adapter first and on the CPU only when it dies again.
@@ -93,6 +95,8 @@ from whisperwriter import config_models
 from whisperwriter import cpu_threads
 from whisperwriter import load_progress
 from whisperwriter import local_http
+from whisperwriter import model_details
+from whisperwriter import models
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
 from whisperwriter import shipped_files
@@ -137,10 +141,12 @@ FLASH_ATTN_SETTINGS = ('auto', 'on', 'off')
 VENDORS = ('intel', 'amd', 'nvidia', 'other', 'cpu')
 GGML_FTYPE_Q8_0 = 7            # ggml.h GGML_FTYPE_MOSTLY_Q8_0 (whisper_model_load: ftype = 7)
 
-# whisper-server.log: about 2 MB per file, the current one plus two rotated ones.
+# whisper-server.log: about 2 MB per file, the current one plus five rotated ones (#310). A
+# computer in daily use adds about 1 MB a day, so two old files reached back only 4 to 7 days;
+# five reach about 10 to 14.
 SERVER_LOG_FILE = 'whisper-server.log'
 LOG_MAX_BYTES = 2 * 1024 * 1024
-LOG_BACKUPS = 2
+LOG_BACKUPS = 5
 
 # Start-up log lines of whisper.cpp v1.9.6 (~/src/whisper.cpp at 96ec4d9):
 #   ggml-vulkan.cpp ggml_vk_print_gpu_info:
@@ -160,6 +166,7 @@ _USING_GPU = re.compile(r'whisper_backend_init_gpu: using (\D+?)(\d+) backend')
 _NO_GPU = re.compile(r'whisper_backend_init_gpu: no GPU found')
 _FLASH_LINE = re.compile(r'whisper_init_with_params_no_state: flash attn\s*=\s*(\d+)')
 _FTYPE_LINE = re.compile(r'whisper_model_load: ftype\s*=\s*(\d+)')
+_BPE_LINE = re.compile(r'whisper_model_load: prompt tokenizer = bpe')      # patch 0016 (#294)
 # The --print-realtime segment format (server.cpp whisper_print_segment_callback): the only
 # shape in which v1.9.6 would put transcribed text on its stdout. Never written anywhere.
 _SEGMENT_LINE = re.compile(r'^\s*\[\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}\]')
@@ -228,23 +235,31 @@ class DeviceLog:
     Attributes:
         vulkan (dict[int, tuple[str, str]]): Vulkan device number -> (name, driver).
         cuda (dict[int, str]): CUDA/ROCm device number -> name.
+        uma (dict[int, int]): Vulkan device number -> 1 for a GPU that shares the main memory.
         used (tuple[str, int] | str | None): ('Vulkan', 0) from "using Vulkan0 backend",
             'none' from "no GPU found", None before either line.
         flash_attn (int | None): the server's own "flash attn = N".
         ftype (int | None): the model's ggml ftype (7 = q8_0, 1 = f16).
+        prompt_bpe (bool): the server cuts a prompt by byte pair encoding (patch 0016).
     """
 
     def __init__(self):
         self.vulkan = {}
         self.cuda = {}
+        self.uma = {}
         self.used = None
         self.flash_attn = None
         self.ftype = None
+        self.prompt_bpe = False
 
     def feed(self, line):
+        if _BPE_LINE.search(line):
+            self.prompt_bpe = True
+            return
         m = _VK_DEVICE.match(line)
         if m:
             self.vulkan[int(m.group(1))] = (m.group(2).strip(), m.group(3).strip())
+            self.uma[int(m.group(1))] = int(m.group(4))
             return
         m = _CUDA_DEVICE.match(line)
         if m:
@@ -264,6 +279,14 @@ class DeviceLog:
         m = _FTYPE_LINE.search(line)
         if m:
             self.ftype = int(m.group(1))
+
+    def without_discrete_card(self):
+        """Whether the server computes without a discrete graphics card (#272): on the processor,
+        or on an integrated GPU (Vulkan `uma: 1`). A CUDA, Metal or unknown log counts as a card."""
+        if self.used == 'none':
+            return True
+        return (isinstance(self.used, tuple) and self.used[0].lower() == 'vulkan'
+                and self.uma.get(self.used[1]) == 1)
 
     def predicted_vendor(self, gpu_device):
         """
@@ -471,6 +494,7 @@ def parse_options(model_options):
               ('auto' | 'on' | 'off'), threads,
               suppress_nst, extra_args (list of str), vad (bool), language, temperature,
               hotwords (the hotword items joined with ', ', '' when unset),
+              initial_prompt (str, '' when unset),
               condition_on_previous_text (local's, on unless set to false). The three paths have ~ and
               environment variables expanded, and a relative path is resolved against the
               install dir (app_paths.install_dir: the repo root, or the directory of the
@@ -484,7 +508,8 @@ def parse_options(model_options):
     local = model_options.get('local') or {}
     common = model_options.get('common') or {}
 
-    server_path = section.get('server_path')
+    # #252, #272: a path that points nowhere, or none, gives way to the shipped or the built server
+    server_path = shipped_files.used('server_path', section.get('server_path') or None)
     model_path = section.get('model_path')
     if not server_path:
         raise WhisperCppError('model_options.whispercpp.server_path is not set '
@@ -530,7 +555,7 @@ def parse_options(model_options):
         vad_model_path = None
     temperature = common.get('temperature')
     return {
-        'server_path': shipped_files.used('server_path', server_path),
+        'server_path': server_path,
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
         # what the settings say for the two paths above, which may name shipped stand-ins
@@ -548,6 +573,7 @@ def parse_options(model_options):
         'language': common.get('language') or 'auto',
         'temperature': 0.0 if temperature is None else float(temperature),
         'hotwords': config_models.items_text(common.get('hotwords')),
+        'initial_prompt': (common.get('initial_prompt') or '').strip(),
         # the schema default is on; off keeps the -mc N + 1 of the iOS app (max_context_for)
         'condition_on_previous_text': local.get('condition_on_previous_text', True) is not False,
     }
@@ -716,7 +742,8 @@ def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
     last min(N, budget - 1) tokens are fixed once per request and put into EVERY window first;
     previous-window text only fills what is left after them (the most recent tokens of the
     window before). Previous-window text therefore never pushes the hotwords out, whatever -mc
-    is. This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
+    is. Two windows get no prompt at all: the last one when 5 s or less are left, and a retry at
+    temperature 0.5 or more (#326). This says nothing about text the app joins to `prompt` itself: only the last 223 tokens
     of `prompt` are kept (transcription.context_to_send keeps it within them, #283).
 
     Args:
@@ -778,6 +805,9 @@ def build_request_fields(opts, prompt_tokens, response_format=RESPONSE_TEXT):
         fields += [('prompt', prompt), ('carry_initial_prompt', 'true')]
     else:
         fields += [('carry_initial_prompt', 'false')]
+    start = opts.get('initial_prompt')
+    if start:       # with the space that every other engine puts there too (prompt_budget.count_tokens)
+        fields.append(('start_prompt', ' ' + start))
     fields.append(('vad', 'true' if opts['vad'] else 'false'))
     if opts['vad']:
         fields += list(VAD_FIELDS)
@@ -917,6 +947,18 @@ class _LogRing:
             return [line for _, line in list(self._lines)[-n:]]
 
 
+def _features_of(reply):
+    """The names under `features` in the answer of GET /health: form fields of /inference that this build
+    knows and whisper.cpp v1.9.6 does not. A server ignores such a field without a word, so nothing else
+    tells. Empty for a stock server and for an answer that cannot be read; the server is ready anyway."""
+    try:
+        body = json.loads(reply.read(65536))
+    except (OSError, http.client.HTTPException, ValueError):
+        return frozenset()
+    names = body.get('features') if isinstance(body, dict) else None
+    return frozenset(name for name in names if isinstance(name, str)) if isinstance(names, list) else frozenset()
+
+
 class WhisperCppServer:
     """
     One whisper-server child process: start, health-wait, POST, stop.
@@ -946,6 +988,7 @@ class WhisperCppServer:
         self.stream_log = whispercpp_preview.StartupLog()
         self._reader = None         # the thread that reads the running server's output
         self.load_s = None
+        self.features = frozenset()     # what GET /health says this build adds (patch 0030)
         # Called with every log line (on the log reader thread): the first load's progress (#51).
         self.line_hook = None
         # Called with the server's decoding progress (0..1) while a request runs, on the log
@@ -1081,6 +1124,7 @@ class WhisperCppServer:
             try:
                 with self._urlopen(url, timeout=2.0) as resp:
                     if resp.status == 200:
+                        self.features = _features_of(resp)
                         return
             except (urllib.error.URLError, ConnectionError, OSError):
                 pass   # not listening yet, or 503 "loading model"
@@ -1198,6 +1242,10 @@ class WhisperCppBackend:
             ('on' | 'off' | 'auto' = server default).
         running_model (str): the model file the running server was started with: the q8_0 one after
             an f16 preview did not fit, where opts['model_path'] is what was asked for.
+        details (model_details.ModelDetails | None): what that model can do, in the form in which a
+            server says it (#383).
+        features (frozenset[str]): what the running server adds to whisper.cpp v1.9.6, such as
+            'start_prompt'; empty for a stock one.
         failed_model (tuple[str, WhisperCppError] | None): the preview's model file that did not load
             even without the preview, and the error, while the server runs the selected file.
         preview (whispercpp_preview.State | None): whether the live preview is possible on the
@@ -1245,6 +1293,8 @@ class WhisperCppBackend:
         self.vendor = None
         self.flash_attn = None
         self.running_model = None
+        self.details = None
+        self.features = frozenset()
         self.failed_model = None
         self.preview = None
         self.serves_preview = None
@@ -1386,8 +1436,16 @@ class WhisperCppBackend:
             self.restarts += 1
             self._event(f'restarting whisper-server with {os.path.basename(model)}'
                         f'{"" if adapter else ", without the live preview"}')
+        if state is not None and state.ready and state.earlier is None:
+            earlier = self.opts.get('stream_earlier')   # q8_0 stands in, as planned (#308)
+            if earlier is not None:
+                state = state._replace(earlier=earlier)
         self._settled = (self._stream_key(), model, adapter, state)
         self.running_model, self.preview = model, state
+        self.details = model_details.of_whisper_file(model)
+        self.features = server.features
+        from whisperwriter import model_use
+        model_use.note_start((model, adapter))      # the day, for the files nobody uses (#309)
         if state is None and self.vendor != 'cpu':
             self.serves_preview = whispercpp_preview.serves_preview(server.stream_info())
         self._count_prompt_for(server)
@@ -1451,12 +1509,18 @@ class WhisperCppBackend:
             name, vendor = server.device_log.resolve(use_gpu)
         if vendor != 'cpu':
             self.gpu_vendor = vendor
+        models.note_server_device(server.device_log.without_discrete_card())
         self.device_name, self.vendor, self.flash_attn = name, vendor, flash
         self._event(f'device {name or "unknown"} (vendor {vendor}), flash attn '
                     f'{server.device_log.flash_attn if server.device_log.flash_attn is not None else "?"}, '
                     f'model ftype {server.device_log.ftype if server.device_log.ftype is not None else "?"}, '
                     f'loaded in {server.load_s:.2f} s')
         return server
+
+    @property
+    def prompt_bpe(self):
+        """How the running server cuts a prompt: True with patch 0016 (whispercpp_tokens)."""
+        return self.server.device_log.prompt_bpe
 
     def _count_prompt_for(self, server):
         """The prompt's token count, for the server that was just started."""
@@ -1487,7 +1551,7 @@ class WhisperCppBackend:
             return 0, 'none'
         vocabulary = whispercpp_tokens.vocabulary_for(self.running_model or opts['model_path'])
         if vocabulary is not None:
-            return whispercpp_tokens.count_tokens(vocabulary, prompt), 'local'
+            return whispercpp_tokens.count_tokens(vocabulary, prompt, self.prompt_bpe), 'local'
         if not self.probe.cached(prompt):
             self._event('the model file vocabulary is unreadable; asking the server for the prompt '
                         'token count (one slow request)')
@@ -1677,4 +1741,5 @@ class WhisperCppBackend:
     def close(self):
         if self.server is not None:
             self.server.stop()
+            models.note_server_device(False)
         self.server_log.close()

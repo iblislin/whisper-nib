@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.clipboard_calls import copy_text
+from whisperwriter.ui.widgets.left_click_menu import left_click_only
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import error_list, theme
@@ -71,6 +72,14 @@ _KIND_TITLES = {
         'recent_errors', 'clipboard-not-kept: the old clipboard cannot be restored'),
     'another-window': QT_TRANSLATE_NOOP(
         'recent_errors', 'another-window: another window comes to the front (Windows)'),
+    'transcript-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'transcript-delete: a transcript cannot be deleted'),
+    'record-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'record-delete: a dictation cannot be deleted'),
+    'transcript-save': QT_TRANSLATE_NOOP(
+        'recent_errors', 'transcript-save: a transcript cannot be saved'),
+    'copy-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'copy-delete: a kept copy of a transcript cannot be deleted'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -114,6 +123,18 @@ _KIND_NOTES = {
     'another-window': QT_TRANSLATE_NOOP(
         'recent_errors',
         'On Windows the next paste finds another window in front and leaves the text on the clipboard.'),
+    'transcript-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion of a transcript fails as a folder that is in use does, and removes nothing.'),
+    'record-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion on the corrections page fails as a file that is in use does, and removes nothing.'),
+    'transcript-save': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.'),
+    'copy-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion of the kept copies fails as a file that is in use does, and removes nothing.'),
 }
 
 
@@ -322,7 +343,7 @@ class RecentErrorsBlock(QWidget):
         self.title_label = _label(tr(TITLE), 'field-label')
         layout.addWidget(self.title_label)
         buttons = QHBoxLayout()
-        self.clear_button = Button(tr(CLEAR))
+        self.clear_button = Button(tr(CLEAR), 'red')
         self.clear_button.setObjectName('recent_errors_clear_button')
         self.clear_button.clicked.connect(self.clear)
         buttons.addWidget(self.clear_button)
@@ -351,7 +372,7 @@ class RecentErrorsBlock(QWidget):
     def _make_trigger(self, buttons):
         self.trigger_button = Button(tr(TRIGGER))
         self.trigger_button.setObjectName('recent_errors_trigger_button')
-        self._trigger_menu = QMenu(self.trigger_button)
+        self._trigger_menu = left_click_only(QMenu(self.trigger_button))
         for kind in simulate.KINDS:
             action = QAction(kind_title(kind), self._trigger_menu)
             action.setData(kind)

@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+import fake_x11_keys  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation as sim_mod, win_clipboard  # noqa: E402
 from whisperwriter.input_simulation import (  # noqa: E402
@@ -105,6 +106,8 @@ class FakeQtClipboard:
 class RecordingLastPaste:
     """Records arm / disarm / synthetic brackets into a shared event list."""
 
+    moves = 0                   # nobody clicks here (#353: tests/test_paste_where_meant.py)
+
     def __init__(self, events):
         self.events = events
 
@@ -118,7 +121,7 @@ class RecordingLastPaste:
         self.events.append(('unsupported', reason))
 
     @contextlib.contextmanager
-    def synthetic(self, guard=None):
+    def synthetic(self, guard=None, only=None):
         reason = guard() if guard else None
         self.events.append(('synthetic-enter', guard is not None, reason))
         try:
@@ -143,6 +146,17 @@ class Desktop:
         self.events.append(('wm-class', str(window)))
         name = self.classes.get(str(window))
         return None if name is None else (name.lower(), name)
+
+    backspace_fails = False
+
+    def backspace(self, number):
+        """x11_keys.py presses one (#353); one event for all of a deletion."""
+        if self.backspace_fails:
+            return False
+        if number > 1:
+            self.events.pop()
+        self.events.append(('run', fake_x11_keys.deleted(number)))
+        return True
 
     def run(self, argv, **kwargs):
         argv = list(argv)
@@ -187,6 +201,8 @@ class Base(unittest.TestCase):
             mock.patch.object(ConfigManager, 'console_print', lambda m: self.console.append(m)),
             mock.patch.object(sim_mod.time, 'sleep', lambda s: self.events.append(('sleep', s))),
             mock.patch.object(sim_mod.subprocess, 'run', self.desktop.run),
+            mock.patch.object(sim_mod.x11_keys, 'backspaces', fake_x11_keys.keyboard(
+                self.desktop.backspace, lambda: self.desktop.active)),
             mock.patch.object(sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
             # (#263: the way without a clipboard of our own; the other one is tests/test_x11_loan.py)
             mock.patch.object(sim_mod, '_x11_clipboard', NoX11Clipboard()),
@@ -224,16 +240,18 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.WINDOWS_SETTLE_DELAY, 0.05)
         self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
         self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
-        self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
+        self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.4)
         self.assertEqual(sim_mod.WINDOWS_LEAVE_S, 4.0)
-        self.assertEqual(sim_mod.WINDOWS_LOOK_AGAIN_S, 0.3)
+        self.assertEqual(sim_mod.X11_GUI_WAITS_S, 0.5)
+        self.assertEqual(sim_mod.X11_LOOK_S, 0.5)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
 
     def test_record_types_are_named_tuples_with_these_fields(self):
         r = PasteResult(True, 3, None)
-        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact'))        # exact, old: #85
-        self.assertEqual(tuple(r), (True, 3, None, None))
+        # exact, old: #85; ending: #352
+        self.assertEqual(r._fields, ('pasted', 'replaced', 'note', 'exact', 'ending'))
+        self.assertEqual(tuple(r), (True, 3, None, None, None))
         q = ReplaceRequest(4, None)
         self.assertEqual(q._fields, ('chars', 'guard', 'old'))
         self.assertEqual((q.chars, q.guard, q.old), (4, None, None))
@@ -482,6 +500,12 @@ class FakeUser32:
         self._pending = hwnd
         return 1
 
+    def IsWindow(self, hwnd):
+        return 1
+
+    def GetAsyncKeyState(self, key):
+        return 0
+
 
 class WindowHelpersWindowsSpec(unittest.TestCase):
     """Platform-specific: the Windows branches, with sys.platform patched to win32."""
@@ -536,30 +560,29 @@ class WindowHelpersWindowsSpec(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------------------------
-# run_command_or_exit_on_failure
+# run_command
 # --------------------------------------------------------------------------------------------
 
 class RunCommandSpec(unittest.TestCase):
     def test_success_runs_with_check(self):
         run = mock.Mock(return_value=SimpleNamespace(returncode=0))
         with mock.patch.object(sim_mod.subprocess, 'run', run):
-            self.assertIsNone(sim_mod.run_command_or_exit_on_failure(['true']))
+            self.assertIs(sim_mod.run_command(['true']), True)
         run.assert_called_once_with(['true'], check=True)
 
-    def test_failure_prints_and_exits_with_status_1(self):
+    def test_failure_prints_and_is_false(self):
         err = subprocess.CalledProcessError(2, ['ydotool'])
         with mock.patch.object(sim_mod.subprocess, 'run', mock.Mock(side_effect=err)), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            with self.assertRaises(SystemExit) as cm:
-                sim_mod.run_command_or_exit_on_failure(['ydotool'])
-        self.assertEqual(cm.exception.code, 1)
+            self.assertIs(sim_mod.run_command(['ydotool']), False)
         self.assertTrue(out.getvalue().startswith('Error running command: '))
 
-    def test_quirk_missing_program_is_not_handled(self):
+    def test_a_missing_program_is_a_failure_too(self):
         with mock.patch.object(sim_mod.subprocess, 'run',
-                               mock.Mock(side_effect=FileNotFoundError('ydotool'))):
-            with self.assertRaises(FileNotFoundError):
-                sim_mod.run_command_or_exit_on_failure(['ydotool'])
+                               mock.Mock(side_effect=FileNotFoundError('ydotool'))), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIs(sim_mod.run_command(['ydotool']), False)
+        self.assertTrue(out.getvalue().startswith('Error running command: '))
 
 
 # --------------------------------------------------------------------------------------------
@@ -678,6 +701,54 @@ class TypedMethodsSpec(Base):
             self.assertEqual(self.dotool.stdin.mock_calls, [], method)
             self.assertEqual(self.console, ['Nothing to insert; skipping.'] * 6)
 
+    def test_a_take_begun_in_a_window_of_own_targets_types_nothing(self):
+        # #254: the text stays on the clipboard, as when one of our windows has the focus
+        sim = self.make('pynput')
+        sim.route.target = mock.Mock(return_value='42')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.remember_target_window()
+        sim.own_targets = frozenset()               # the window is gone by the time of the paste
+        with self.assertRaises(sim_mod.PasteNotSent) as refused:
+            sim.typewrite('hello')
+        self.assertEqual(refused.exception.paste_blocked, sim_mod.OWN_WINDOW)
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.paste_into(sim.target_window_id, 'a session')       # not TargetWindowGone
+        self.assertEqual(sim.route.set_selections.call_args_list,
+                         [mock.call('hello'), mock.call('a session')])
+        self.assertEqual(self.controller.mock_calls, [])
+
+    def test_target_for_marks_the_windows_of_own_targets_only(self):
+        sim = sim_mod.InputSimulator.__new__(sim_mod.InputSimulator)
+        self.assertEqual([sim.target_for(w) for w in ('42', None)], ['42', None])
+        sim.own_targets = frozenset({'42'})
+        self.assertEqual([sim.target_for(w) for w in ('42', '43', None)], [sim_mod.OWN_TARGET, '43', None])
+
+    def test_a_target_that_is_in_own_targets_now_types_nothing(self):
+        sim = self.make('pynput')
+        sim.route.set_selections = mock.Mock()
+        sim.own_targets = frozenset({'42'})
+        sim.target_window_id = '42'
+        with self.assertRaises(sim_mod.PasteNotSent):
+            sim.typewrite('hello')
+        sim.route.set_selections.assert_called_once_with('hello')
+        self.assertEqual(self.controller.mock_calls, [])
+
+    def test_the_window_of_the_text_counts_not_that_of_a_newer_recording(self):
+        # #254 with #296: each text brings its own window, and target_window_id may be newer
+        sim = self.make('pynput')
+        sim.route.set_selections = mock.Mock()
+        sim.target_window_id = '43'
+        for call in (lambda: sim.typewrite('hello', target=sim_mod.OWN_TARGET),
+                     lambda: sim.paste_into(sim_mod.OWN_TARGET, 'hello')):
+            with self.assertRaises(sim_mod.PasteNotSent) as refused:
+                call()
+            self.assertEqual(refused.exception.paste_blocked, sim_mod.OWN_WINDOW)
+        self.assertEqual(self.controller.mock_calls, [])
+        sim.target_window_id = sim_mod.OWN_TARGET
+        sim.typewrite('hi', target=None)
+        self.assertEqual([c.args[0] for c in self.controller.press.call_args_list], ['h', 'i'])
+
     def test_pynput_types_each_character_with_the_delay_after_each(self):
         sim = self.make('pynput')
         self.cfg['writing_key_press_delay'] = 0.25
@@ -691,20 +762,19 @@ class TypedMethodsSpec(Base):
 
     def test_ydotool_command(self):
         sim = self.make('ydotool')
-        with mock.patch.object(sim_mod, 'run_command_or_exit_on_failure') as run:
+        with mock.patch.object(sim_mod, 'run_command') as run:
             result = sim.typewrite('hi there')
         run.assert_called_once_with(['ydotool', 'type', '--key-delay', '5.0', '--', 'hi there'])
         self.assertEqual(result, PasteResult(True, 0, None))
         self.assertEqual(self.effects(), [('unsupported', 'input_method ydotool cannot be replaced')])
 
-    def test_ydotool_failure_exits(self):
+    def test_ydotool_failure_leaves_the_text_and_says_so(self):
         sim = self.make('ydotool')
-        self.desktop.key_rc = {}
-        with mock.patch.object(sim_mod.subprocess, 'run',
-                               mock.Mock(side_effect=subprocess.CalledProcessError(1, 'ydotool'))), \
-                contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                sim.typewrite('x')
+        with mock.patch.object(sim_mod, 'run_command', return_value=False), \
+                self.assertRaises(sim_mod.PasteNotSent) as caught:
+            sim.typewrite('x')
+        self.assertEqual(caught.exception.paste_blocked, 'not-typed')
+        self.assertIn(('copy', 'x'), self.events)
 
     def test_dotool_writes_two_lines_and_flushes(self):
         sim = self.make('dotool')
@@ -724,7 +794,7 @@ class TypedMethodsSpec(Base):
         for method in ('pynput', 'ydotool', 'dotool'):
             sim = self.make(method)
             guard = mock.Mock(return_value=None)
-            with mock.patch.object(sim_mod, 'run_command_or_exit_on_failure'):
+            with mock.patch.object(sim_mod, 'run_command'):
                 result = sim.typewrite('x', replace=ReplaceRequest(5, guard))
             self.assertEqual(result, PasteResult(True, 0, f'input_method is {method}, not clipboard'))
             guard.assert_not_called()
@@ -779,6 +849,7 @@ class ClipboardX11Spec(Base):
             ('wm-class', '111'),   # the log line
             ('copy', '你好 '),
             ('sleep', 0.15),
+            ('run', ['xdotool', 'getactivewindow']),     # #353: is it in front?
             ('synthetic-enter', False, None),
             ('run', PASTE),
             ('arm', '你好 ', '111'),
@@ -833,14 +904,15 @@ class ClipboardX11Spec(Base):
         sim.typewrite('x')
         self.assertEqual([e for e in self.events if e[0] == 'copy'], [('copy', 'x'), ('copy', '')])
 
-    def test_failed_paste_keystroke_disarms_and_reports_not_pasted(self):
+    def test_failed_paste_keystroke_disarms_and_leaves_the_text(self):
         sim = self.make()
         self.desktop.key_rc[tuple(PASTE)] = 1
-        result = sim.typewrite('x')
-        self.assertEqual(result, PasteResult(False, 0, None))
+        with self.assertRaises(sim_mod.PasteNotSent) as caught:
+            sim.typewrite('x')
+        self.assertEqual(caught.exception.paste_blocked, 'no-paste-key')
         self.assertIn(('disarm', 'the paste did not go out cleanly'), self.events)
         self.assertFalse(any(e[0] == 'arm' for e in self.events))
-        self.assertEqual(self.events[-1], ('copy', 'OLD'))   # restored anyway
+        self.assertNotIn(('copy', 'OLD'), self.events)
 
     def test_held_modifier_timeout_is_reported_and_the_paste_goes_on(self):
         sim = self.make()
@@ -880,16 +952,18 @@ class ClipboardX11Spec(Base):
         sim = self.make(target='111')
         guard = mock.Mock(return_value=None)
         result = sim.typewrite('new', replace=ReplaceRequest(4, guard))
-        self.assertEqual(result, PasteResult(True, 4, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 4, None))
         guard.assert_called_once_with()
         self.assertEqual(self.effects(), [
             ('run', ['xclip', '-selection', 'clipboard', '-o']),
             ('run', ['xdotool', 'windowactivate', '--sync', '111']),
             ('run', ['xdotool', 'getactivewindow']),     # focus read back after activation
             ('copy', 'new'),
+            ('run', ['xdotool', 'getactivewindow']),     # #343: still in front (part of the guard)
             ('synthetic-enter', True, None),
-            ('run', backspaces(4)),
+            ('run', backspaces(4)),                      # (x11_keys.py, which looks before each: #353)
             ('synthetic-exit',),
+            ('run', ['xdotool', 'getactivewindow']),     # and before the paste key
             ('synthetic-enter', False, None),
             ('run', PASTE),
             ('arm', 'new', '111'),
@@ -920,17 +994,20 @@ class ClipboardX11Spec(Base):
         self.desktop.active = '222'
         self.desktop.activate_moves_focus = False
         guard = mock.Mock(return_value=None)
-        result = sim.typewrite('new', replace=ReplaceRequest(4, guard))
-        self.assertEqual(result, PasteResult(True, 0, 'the target window did not take focus'))
+        # #353: nor the paste, which would go to the other window (before: a plain paste into it)
+        with self.assertRaises(sim_mod.PasteNotSent) as raised:
+            sim.typewrite('new', replace=ReplaceRequest(4, guard))
+        self.assertEqual(raised.exception.paste_blocked, sim_mod.ANOTHER_WINDOW)
         guard.assert_not_called()
         self.assertNotIn(backspaces(4), self.runs())
-        self.assertIn(PASTE, self.runs())
+        self.assertNotIn(PASTE, self.runs())
+        self.assertEqual([e for e in self.events if e[0] == 'copy'][-1], ('copy', 'new'))
 
     def test_failed_backspace_burst_pastes_but_does_not_arm(self):
         sim = self.make()
-        self.desktop.key_rc[tuple(backspaces(4))] = 1
+        self.desktop.backspace_fails = True
         result = sim.typewrite('new', replace=ReplaceRequest(4, lambda: None))
-        self.assertEqual(result, PasteResult(True, 0, 'the BackSpace burst failed part-way'))
+        self.assertEqual(result, PasteResult(True, 0, 'the BackSpaces could not be sent'))
         self.assertIn(PASTE, self.runs())
         self.assertIn(('disarm', 'the paste did not go out cleanly'), self.events)
         self.assertFalse(any(e[0] == 'arm' for e in self.events))
@@ -997,7 +1074,7 @@ class ClipboardWindowsSpec(Base):
             ('sleep', 0.05), ('synthetic-enter', False, None),
             ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
             ('arm', '中文', '42'), ('synthetic-exit',),
-            ('sleep', 0.4), ('copy', 'OLD')])
+            ('copy', 'OLD')])                # (win_clipboard.py waits for the reader, #387)
         self.assertEqual(self.controller.pressed.call_args, mock.call(sim_mod.Key.ctrl))
         self.assertIn(('SetForegroundWindow', 42), self.user32.calls)
 
@@ -1011,7 +1088,7 @@ class ClipboardWindowsSpec(Base):
         self.sim.target_window_id = '42'
         guard = mock.Mock(return_value=None)
         result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(True, 2, None))
+        self.assertEqual(result._replace(ending=None), PasteResult(True, 2, None))
         guard.assert_called_once_with()
         backspace = sim_mod.Key.backspace
         self.assertEqual(self.paste_effects(), [
@@ -1041,12 +1118,12 @@ class ClipboardWindowsSpec(Base):
             return None
 
         guard = mock.Mock(side_effect=other_window_took_the_focus)
-        result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
-        self.assertEqual(result, PasteResult(
-            True, 0, 'the guard changed before the first BackSpace: '
-                     'the target window lost the focus'))
+        # #343: nor the paste, which would go to the other window (before: a plain paste into it)
+        with self.assertRaises(sim_mod.PasteNotSent) as raised:
+            self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
+        self.assertEqual(raised.exception.paste_blocked, sim_mod.ANOTHER_WINDOW)
         self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
-        self.assertIn(('press', 'v'), self.events)
+        self.assertNotIn(('press', 'v'), self.events)
 
     def test_windows_replace_refused_by_the_guard_degrades_to_a_plain_paste(self):
         self.sim.target_window_id = '42'
@@ -1087,7 +1164,7 @@ class ClipboardWindowsSpec(Base):
         self.user32.class_name = 'URxvt'
         self.sim.target_window_id = '42'
         self.sim.typewrite('x')
-        self.assertEqual(self.console, ['Pasting into window 42 (class urxvt) with ctrl+Meta_L+v.'])
+        self.assertEqual(self.console[0], 'Pasting into window 42 (class urxvt) with ctrl+Meta_L+v.')
         self.assertIn(('press', 'v'), self.events)
 
 

@@ -11,9 +11,9 @@ the clipboard.
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
 `fire()`):
 
-- `cuda-oom`, `cuda-device`: the faster-whisper decode of a take (transcription.transcribe_local),
-  raised as the CUDA runtime raises it, so the CPU retry takes over;
-- `model-load`: the next build of the local engine (transcription._load_faster_whisper_model);
+- `cuda-oom`, `cuda-device`: a take of the local engine (transcription.transcribe_local), with the
+  words of a CUDA runtime, so that the way a graphics card's failure is told can be seen;
+- `model-load`: the next build of the local engine (transcription._start_whispercpp_server);
 - `paste`: the next typing / pasting of a non-empty text (input_simulation);
 - `network`: the next take, where the engine is chosen (transcription.transcribe), in either mode:
   a local engine has no connection to lose, but the path can then be shown without a server;
@@ -45,6 +45,13 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `another-window`: Windows only, the next paste through the clipboard behaves as if it had waited for the
   clipboard and another window were in front since (`WindowsRoute._back_to_the_target`): no key is sent, the
   text stays on the clipboard and the failure is reported. A `take()` site; elsewhere nothing takes it.
+- `transcript-delete` (#354): the next deletion of a transcript (TranscriptStore.delete) fails as a
+  folder that a program holds open does, and the transcript stays as it was.
+- `transcript-save` (#351): the next write of a transcript (TranscriptStore._write) fails as a full disk
+  does. The user is told when the second write in a row fails, so this kind is spent twice: armed once, it
+  fires at two writes.
+- `record-delete` (#354): the same for a dictation (record_delete.delete_record).
+- `copy-delete` (#369): the same for the kept copies of transcripts (TranscriptStore.delete_copies).
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -69,7 +76,8 @@ import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
          'font', 'export', 'skill', 'skill-remove', 'screen-locked', 'own-window', 'model-delete',
-         'clipboard-not-kept', 'another-window')
+         'clipboard-not-kept', 'another-window', 'transcript-delete', 'record-delete',
+         'transcript-save', 'copy-delete')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -90,6 +98,11 @@ _SHAPES = {
     'skill': (ValueError, 'SKILL.md has no front matter (simulated)'),
     'skill-remove': (PermissionError, 'Access is denied: the skill folder is in use (simulated)'),
     'model-delete': (PermissionError, 'Access is denied: the model file is in use (simulated)'),
+    'transcript-delete': (PermissionError,
+                          'Access is denied: the transcript folder is in use (simulated)'),
+    'record-delete': (PermissionError, 'Access is denied: the recording is in use (simulated)'),
+    'transcript-save': (OSError, 'No space left on device (simulated)'),
+    'copy-delete': (PermissionError, 'Access is denied: the copy is in use (simulated)'),
 }
 
 _armed = []

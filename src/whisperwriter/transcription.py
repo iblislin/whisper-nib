@@ -3,9 +3,8 @@
 """
 From one recording (16 kHz mono int16 samples) to the text that gets typed.
 
-The module saves the recording when asked to, hands the audio to one of three engines
-(faster-whisper in process, a resident whisper.cpp server, or an OpenAI-compatible HTTP API)
-and runs the post-processing pipeline over the raw text. The individual passes are public
+The module saves the recording when asked to, hands the audio to one of two engines
+(a resident whisper.cpp server, or an OpenAI-compatible HTTP API) and runs the post-processing pipeline over the raw text. The individual passes are public
 because other modules (selftest, evalset, the settings window, config validation) call them
 directly.
 
@@ -13,10 +12,10 @@ Specification: docs/rewrite-specs/transcription.md; the replacements DSL is spec
 docs/replacements-dsl.md and tests/replacements_dsl_cases.json. Behaviour marked
 "(spec quirk, kept)" is reproduced on purpose and pinned by a test.
 
-Heavy or optional dependencies (faster_whisper, whispercpp_backend, the opencc package,
-app_paths) are imported inside the functions that need them, so that importing this module
-never requires faster-whisper (the Windows MSI does not ship it).
+Heavy or optional dependencies (whispercpp_backend, the opencc package, app_paths) are imported
+inside the functions that need them.
 """
+import functools
 import io
 import json
 import os
@@ -35,6 +34,7 @@ import numpy as np
 import soundfile as sf
 
 from whisperwriter import api_timing
+from whisperwriter import api_watch
 from whisperwriter import audio_clip
 from whisperwriter import audio_gain
 from whisperwriter import config_models
@@ -43,12 +43,16 @@ from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import error_log
 from whisperwriter import key_health
+from whisperwriter import line_files
 from whisperwriter import local_http
+from whisperwriter import model_details
 from whisperwriter import postprocess
 from whisperwriter import record_delete
+from whisperwriter import server_details
 from whisperwriter import server_version
 from whisperwriter import simulate
 from whisperwriter import transcribe_progress
+from whisperwriter import unfinished
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.postprocess import (  # noqa: F401
     OPENCC_CLI_TIMEOUT_SECONDS, REPLACEMENT_LOOSE_NON_ASCII, REPLACEMENT_MALFORMED,
@@ -76,7 +80,50 @@ def OpenAI(*args, **kwargs):
     from openai import OpenAI as client_class
     if 'http_client' not in kwargs:
         kwargs.update(_proxy_options(kwargs.get('base_url')))
-    return client_class(*args, **kwargs)
+    return _patient_client_class(client_class)(*args, **kwargs)
+
+
+@functools.lru_cache(maxsize=1)
+def _patient_client_class(client_class):
+    """`client_class` that waits longer before it sends a request again after a TIMEOUT (#357).
+
+    The library sends it again after 0.5, 1 and 2 seconds. A server that is only slow still works on
+    the one before, so that makes a busy server busier. Here the waits after a timeout are
+    `timeout_waits`, one for each further try, and then the timeout is raised. Everything else (a 503
+    with its Retry-After, a refused connection) stays with the library. A connection that is not
+    made in time is not tried again: the server is not there (api_watch). The hooks are private
+    methods of the library, because it has no public ones: tests/test_api_timeout_waits.py and
+    tests/test_api_watch.py run the real library and fail when an update moves them."""
+    class PatientClient(client_class):
+        timeout_waits = API_TIMEOUT_WAITS_S
+        timeouts = 0
+        watch = None            # the api_watch.Watch over this client's one request
+
+        def _prepare_request(self, request):
+            super()._prepare_request(request)
+            if self.watch is not None:
+                self.watch.prepare(request)
+
+        def _sleep_for_retry(self, **kwargs):
+            import httpx
+            error = sys.exc_info()[1]       # called from the library's `except`
+            if self.watch is not None:
+                self.watch.check()          # no further try after the wait was ended
+                final = self.watch.no_connection(error)
+                if final is None and not isinstance(error, httpx.TimeoutException):
+                    final = self.watch.too_late(kwargs.get('response'))
+                if final is not None:
+                    raise final from error
+            if not isinstance(error, httpx.TimeoutException):
+                return super()._sleep_for_retry(**kwargs)
+            if self.timeouts >= len(self.timeout_waits):
+                from openai import APITimeoutError
+                raise APITimeoutError(request=error.request) from error
+            wait = self.timeout_waits[self.timeouts]
+            self.timeouts += 1
+            _say(f'The transcription server did not answer in time; trying again in {wait:g} s.')
+            time.sleep(wait)
+    return PatientClient
 
 
 def _direct_http_client():
@@ -134,14 +181,78 @@ def _environment_headers_withheld(api_key):
     return headers
 
 
+HIDDEN_KEY = '[API key]'
+
+
+def _hide_key(error, key):
+    """Take `key` out of what the exception and its causes say (#389): a server may repeat in its answer
+    the key it was sent, and the library puts the answer into the text of the exception, which goes to
+    the errors of the Diagnostics page, to the log file and to the row of a transcript that failed. Done
+    here, where the key is known, and not in each of those places."""
+    def clean(value):
+        if isinstance(value, str):
+            return value.replace(key, HIDDEN_KEY)
+        if isinstance(value, dict):
+            return {clean(name): clean(item) for name, item in value.items()}
+        if type(value) in (list, tuple):
+            return type(value)(clean(item) for item in value)
+        return value
+    seen = []
+    while error is not None and error not in seen:
+        seen.append(error)
+        error.args = clean(error.args)
+        for name in ('message', 'body'):
+            if isinstance(getattr(error, name, None), (str, dict, list)):
+                setattr(error, name, clean(getattr(error, name)))
+        error = error.__cause__ or error.__context__
+
+
 def _authentication_error():
     """`openai.AuthenticationError`, for the `except` of the API request (#36). Only evaluated
     once an exception is already propagating, by which time openai is imported."""
     from openai import AuthenticationError
     return AuthenticationError
 
+# How long the app waits for an answer (#357). The limit is short because a request can hang in a dead
+# tunnel; sent again, it goes over a new connection. But a server that is only slow must not get the
+# same recording again and again, so:
+# - whether the server is THERE is asked beside the request and decided in seconds (api_watch):
+#   connecting takes at most 2 s for each address of its name, 4 s in all, and two health checks in
+#   a row without a reply end the wait. A server that promises a quick /health (our gateway from
+#   0.4.1) and answers these checks is waited for: the recording is sent once, and the limit below
+#   does not count. That ends after 5 minutes (api_watch.FAR_S), or after the recording's own length
+#   when that is longer; the user can end it before;
+# - for every other server the limit is 15 s, or the length of the recording when that is longer: a
+#   server that decodes in real time still answers in time. At most 120 s;
+# - after a timeout the app waits 5 s, then 10 s. A recording above 30 s is sent again only once.
+# The longest wait before an error, sending not counted (at most 15 s without progress):
+#     the server answers its checks, no text  300 s, or the recording's length when that is longer
+#     a proxy cuts the request off (504)      the proxy's limit, once (nginx: 60 s)
+#     the server is gone: no connection       2 s with one address, 4 s with two or more, 4 s when
+#                                             the name is not resolved (refused at once: tried 4
+#                                             times within 3.5 s)
+#     it connects and then says nothing       8 s (checks at 3 s and 6 s, 2 s each); 13 s when its
+#                                             first address is dead (2 s more for each connection)
+#     it promises nothing: slow or silent     to 15 s of recording   15+5+15+10+15 = 60 s
+#                                             30 s                   30+5+30+10+30 = 105 s
+#                                             60 s                   60+5+60       = 125 s
+#                                             from 120 s             120+5+120     = 245 s
 API_TIMEOUT_SECONDS = 15.0
-API_MAX_RETRIES = 3
+API_TIMEOUT_MAX_SECONDS = 120.0
+API_TIMEOUT_WAITS_S = (5.0, 10.0)
+API_ONE_RESEND_ABOVE_S = 30.0
+API_MAX_RETRIES = 3         # the library's own, for a 503, a refused connection and the like
+
+
+def _answer_limits(audio_seconds):
+    """(the client's `timeout`, the waits after a timeout) for a recording of that length."""
+    import httpx
+    answer = max(API_TIMEOUT_SECONDS, min(audio_seconds, API_TIMEOUT_MAX_SECONDS))
+    limit = httpx.Timeout(API_TIMEOUT_SECONDS, connect=api_watch.CONNECT_S, read=answer)
+    waits = API_TIMEOUT_WAITS_S
+    return limit, waits[:1] if audio_seconds > API_ONE_RESEND_ABOVE_S else waits
+
+
 # The most characters of the previous segment's text that go into the next prompt. It is an upper
 # limit only: Whisper keeps the END of a prompt longer than 223 tokens (PROMPT_TOKEN_CAP), and the
 # configured prompt stands in front of this text, so context_to_send() gives the text no more
@@ -159,9 +270,10 @@ def _say(message):
 # ---------------------------------------------------------------------------------------------
 
 def temperature_ladder(base_temperature):
-    """Temperatures to decode a segment at, from base_temperature up to 1.0 in 0.2 steps.
+    """Temperatures to decode a segment at, from base_temperature up to 1.0 in 0.2 steps, for a server
+    that takes them.
 
-    faster-whisper's repetition and silence guards only act by retrying at a higher
+    Whisper's repetition and silence guards (faster-whisper has them) only act by retrying at a higher
     temperature, so they need a sequence; a single value silently turns them off.
     A base above the maximum yields just (base_temperature,).
     """
@@ -275,31 +387,26 @@ def typing_steps(text, options):
 
 
 # ---------------------------------------------------------------------------------------------
-# Local engines: faster-whisper (ctranslate2) and whisper.cpp
+# The local engine: whisper.cpp
 # ---------------------------------------------------------------------------------------------
 
-BACKEND_CTRANSLATE2 = 'ctranslate2'
 BACKEND_WHISPERCPP = 'whispercpp'
 
 
-def local_backend():
-    """The configured local engine: 'whispercpp' or 'ctranslate2' (the default)."""
-    return ConfigManager.get_config_value('model_options', 'local', 'backend') or \
-        BACKEND_CTRANSLATE2
-
-
 def engine_key():
-    """Which engine transcribes now: 'api', or the local backend's name. What the progress bar's
+    """Which engine transcribes now: 'api', or the local engine's name. What the progress bar's
     estimate remembers a window's cost by."""
     if ConfigManager.get_config_value('model_options', 'use_api'):
         return 'api'
-    return local_backend()
+    return BACKEND_WHISPERCPP
 
 
 # What the live preview (#208) adds to the options: the model file the user selected, where
 # model_path is that model in the preview's precision, the files the server is started with, and the
 # language of the stream when the user set one (None: the server's own default, zh).
-STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream_language')
+# stream_earlier, only when q8_0 stands in for what was asked (#308): the State that says why.
+STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream_language',
+                  'stream_earlier')
 
 
 def whispercpp_options(model_options=None, running_path=None, running=None):
@@ -346,6 +453,8 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
             opts.update(model_path=plan.model, selected_model=path, stream_adapter=plan.adapter,
                         stream_fallback=plan.fallback,
                         stream_language=whispercpp_preview.fixed_language(opts['language']))
+            if plan.earlier:
+                opts['stream_earlier'] = plan.earlier
     return opts
 
 
@@ -357,268 +466,25 @@ def _start_whispercpp_server():
     # server opens it, showing the percentage (#51). It never stops the engine being built.
     from whisperwriter import load_progress
     load_progress.preread(opts.get('model_path'))
+    simulate.fire('model-load')         # #69: the dev switch
     return whispercpp_backend.WhisperCppBackend(opts, log=ConfigManager.console_print)
 
 
-def _cuda_device_count():
-    """How many CUDA devices CTranslate2 sees (0 when it cannot be asked)."""
-    try:
-        import ctranslate2
-        return int(ctranslate2.get_cuda_device_count())
-    except Exception:
-        return 0
-
-
-def faster_whisper_device(device):
-    """Where CTranslate2 runs a configured device: 'cuda' or 'cpu' ('auto' takes the card when
-    one is visible, as CTranslate2 itself does)."""
-    if device in ('cuda', 'cpu'):
-        return device
-    return 'cuda' if _cuda_device_count() > 0 else 'cpu'
-
-
-def effective_compute_type(compute_type, device):
-    """The compute type passed to CTranslate2 for `device` ('cuda' or 'cpu'): on CUDA an old
-    configuration's plain int8 is int8_float16 (#51, config_models.CUDA_COMPUTE_TYPES); every
-    other value, and every value on the CPU, is passed through unchanged."""
-    if device == 'cuda':
-        return config_models.CUDA_COMPUTE_TYPES.get(compute_type, compute_type)
-    return compute_type
-
-
-def _engine_line(model, configured_device, configured_type, device, compute_type):
-    """One startup line naming the device and compute type the engine really runs with (as the
-    server's backend logs, #30), and what was configured when that differs."""
-    engine = getattr(model, 'model', None)
-    device = getattr(engine, 'device', None) or device
-    compute_type = getattr(engine, 'compute_type', None) or compute_type
-    configured = []
-    if configured_device not in (None, device):
-        configured.append(f'device={configured_device}')
-    if configured_type not in (None, compute_type):
-        configured.append(f'compute_type={configured_type}')
-    line = f'Local model: device={device} compute_type={compute_type}'
-    return f"{line} (configured: {' '.join(configured)})" if configured else line
-
-
-# A window's prompt budget, the same in both engines: Whisper's 448-token context over two,
-# less one (faster-whisper's max_length // 2 - 1; whisper.cpp's n_text_ctx / 2 - 1).
+# A window's prompt budget: Whisper's 448-token context over two, less one (whisper.cpp's
+# n_text_ctx / 2 - 1; faster-whisper on a server has the same).
 PROMPT_TOKEN_CAP = 223
 
 
-def previous_text_budget(hotword_tokens):
-    """How many tokens of previous text a faster-whisper window may carry next to hotwords of
-    `hotword_tokens` tokens (#51): what the hotwords leave of the 223, none once they fill it."""
-    return max(0, PROMPT_TOKEN_CAP - min(hotword_tokens, PROMPT_TOKEN_CAP))
-
-
-_CAPPED_MODELS = {}
-
-
-def capped_prompt_model(base):
-    """`base` (faster_whisper.WhisperModel) with hotwords + previous text capped at 223 tokens
-    together, as whisper.cpp does (#51, maintainer 2026-12-10).
-
-    faster-whisper 1.2.1 prepends the hotwords (at most 223 tokens) and then up to 223 tokens of
-    previous text, so a long hotword list plus a dense previous window can take most of the
-    448-token context and truncate the output (temperature fallback, up to 2x slower). The
-    override keeps the hotwords whole and gives the previous text what is left. Everything
-    else is faster-whisper's own get_prompt; tests/test_ct2_prompt_cap.py pins its shape.
-    """
-    if not isinstance(base, type):
-        return base         # a stand-in that is no class (a test double) is used as it is
-    if base not in _CAPPED_MODELS:
-        class CappedPromptWhisperModel(base):
-            def get_prompt(self, tokenizer, previous_tokens, without_timestamps=False,
-                           prefix=None, hotwords=None):
-                if previous_tokens and hotwords and not prefix:
-                    used = len(tokenizer.encode(' ' + hotwords.strip()))
-                    budget = previous_text_budget(used)
-                    previous_tokens = previous_tokens[-budget:] if budget else []
-                return super().get_prompt(tokenizer, previous_tokens,
-                                          without_timestamps=without_timestamps, prefix=prefix,
-                                          hotwords=hotwords)
-
-        _CAPPED_MODELS[base] = CappedPromptWhisperModel
-    return _CAPPED_MODELS[base]
-
-
-def _previous_text_budget_of(local_model, hotwords, condition_on_previous_text):
-    """The decode note's previous-text budget (tokens): 0 while previous text is off; with the
-    model's own tokenizer when it has one, else None (unknown)."""
-    if not condition_on_previous_text:
-        return 0
-    if not hotwords:
-        return PROMPT_TOKEN_CAP
-    tokenizer = getattr(local_model, 'hf_tokenizer', None)
-    if tokenizer is None:
-        return None
-    try:
-        ids = tokenizer.encode(' ' + hotwords.strip(), add_special_tokens=False).ids
-        return previous_text_budget(len(ids))
-    except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: unknown
-        return None
-
-
-def _load_faster_whisper_model():
-    from faster_whisper import WhisperModel
-    WhisperModel = capped_prompt_model(WhisperModel)     # #51: hotwords + previous text <= 223
-    local = ConfigManager.get_config_section('model_options', 'local')
-    _say('Creating local model...')
-    configured_type = local.get('compute_type')
-    device = local.get('device')
-    # #51: int8 no longer forces the CPU (legacy upstream logic); on CUDA it is int8_float16
-    runs_on = faster_whisper_device(device)
-    compute_type = effective_compute_type(configured_type, runs_on)
-    model_path = local.get('model_path')
-    # The first load only (a reporter is set): read the model into the OS cache first (#51).
-    from whisperwriter import load_progress
-    load_progress.preread(model_path)
-    load_progress.report(load_progress.STAGE_START)
-    # #69: the dev switch's `model-load` failure: before the try, so it is not swallowed by the
-    # CPU fallback below (that one is for a card that cannot hold the model, this one is the
-    # model not loading at all)
-    simulate.fire('model-load')
-    try:
-        if model_path:
-            _say(f'Loading model from: {model_path}')
-            model = WhisperModel(model_path, device=device, compute_type=compute_type,
-                                 download_root=None)
-        else:
-            model = WhisperModel(local.get('model'), device=device, compute_type=compute_type)
-    except Exception as error:
-        _say(f'Error initializing WhisperModel: {error}')
-        _say('Falling back to CPU.')
-        runs_on = 'cpu'
-        compute_type = effective_compute_type(configured_type, runs_on)
-        model = _build_cpu_whisper_model()
-    _say(_engine_line(model, device, configured_type, runs_on, compute_type))
-    _say('Local model created.')
-    return model
-
-
-def _build_cpu_whisper_model():
-    """The configured faster-whisper model, built on the CPU: the engine a failed load falls back
-    to, and the one a take is retried on when the card fails while decoding (#69)."""
-    from faster_whisper import WhisperModel
-    WhisperModel = capped_prompt_model(WhisperModel)
-    local = ConfigManager.get_config_section('model_options', 'local')
-    compute_type = effective_compute_type(local.get('compute_type'), 'cpu')
-    return WhisperModel(local.get('model_path') or local.get('model'), device='cpu',
-                        compute_type=compute_type, download_root=None)
-
-
-# ---------------------------------------------------------------------------------------------
-# The CPU retry (#69)
-# ---------------------------------------------------------------------------------------------
-
-GPU_RETRY_S = 300       # while on the CPU, the card is tried again by a take this often
-_fallback_clock = time.monotonic        # looked up at call time: the tests' seam
-
-
-class CpuRetryFailed(RuntimeError):
-    """The take failed on the card and again on the CPU: the one case a CUDA failure is given up
-    on. error_log.classify reads `cpu_retry_failed` and calls it a transcription failure, not a
-    GPU one (the CPU failed too, so the card is not the whole story)."""
-    cpu_retry_failed = True
-
-
-class _CpuFallback:
-    """The CPU engine the dictation uses after the card failed, and when to try the card again.
-
-    Bound to the engine that failed (`primary`): a different engine object (the model was
-    reloaded) is a fresh start, so the fallback never outlives the engine it stands in for."""
-
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.build_lock = threading.Lock()      # one CPU engine is built, however many workers
-        self.engine = None
-        self.primary = None
-        self.next_try = 0.0
-
-    def active(self):
-        with self.lock:
-            return self.engine is not None
-
-    def clear(self):
-        with self.lock:
-            self.engine = self.primary = None
-
-    def engine_for(self, primary):
-        """(engine to decode on, whether this take is the card's retry). The card (`primary`)
-        unless the fallback is on for it and the retry interval has not run out."""
-        with self.lock:
-            if self.engine is None or self.primary is not primary:
-                self.engine = self.primary = None
-                return primary, False
-            if _fallback_clock() >= self.next_try:
-                return primary, True
-            return self.engine, False
-
-    def probe_failed(self):
-        with self.lock:
-            self.next_try = _fallback_clock() + GPU_RETRY_S
-
-    def set(self, primary, engine):
-        with self.lock:
-            self.primary, self.engine = primary, engine
-            self.next_try = _fallback_clock() + GPU_RETRY_S
-
-
-_CPU = _CpuFallback()
-
-
-def reset_cpu_fallback():
-    """The model was reloaded (or a test starts over): decode on the configured device again."""
-    _CPU.clear()
-
-
-def cpu_fallback_active():
-    """Whether takes are being decoded on the CPU because the card failed (#69)."""
-    return _CPU.active()
-
-
-def _engine_device(engine):
-    """'cuda' / 'cpu' as the engine says it (CTranslate2's `model.device`); None when unknown."""
-    return getattr(getattr(engine, 'model', None), 'device', None)
-
-
-def _cpu_engine_for(primary):
-    """The engine a take that failed on `primary` is retried on: `primary` itself when it already
-    runs on the CPU (the dev switch on a machine with no card), else the one CPU engine built for
-    it (and kept: the next takes use it, see _CpuFallback)."""
-    if _engine_device(primary) == 'cpu':
-        return primary
-    with _CPU.build_lock:
-        with _CPU.lock:
-            if _CPU.engine is not None and _CPU.primary is primary:
-                return _CPU.engine
-        _say('Building the CPU engine for the retry...')
-        engine = _build_cpu_whisper_model()
-        _CPU.set(primary, engine)
-        return engine
-
-
 def create_local_model():
-    """Create the resident local engine for the configured backend.
-
-    whisper.cpp: a WhisperCppBackend (it starts and supervises the server itself), or None when
-    there is no model to load (an app-only install before the first download, rc.5 item 22):
-    no server is started and nothing is raised.
-    faster-whisper: a WhisperModel; if building it fails it is retried once on the CPU and
-    an error from that second attempt propagates.
-
-    A new engine ends the CPU retry mode (#69): takes are decoded on the configured device again.
-    """
-    reset_cpu_fallback()
-    if local_backend() == BACKEND_WHISPERCPP:
-        from whisperwriter import models
-        try:
-            return _start_whispercpp_server()
-        except models.NoModel:
-            _say('No whisper.cpp model yet: the local engine is not started.')
-            return None
-    return _load_faster_whisper_model()
+    """Create the resident local engine: a WhisperCppBackend (it starts and supervises the server
+    itself), or None when there is no model to load (an app-only install before the first download,
+    rc.5 item 22): no server is started and nothing is raised."""
+    from whisperwriter import models
+    try:
+        return _start_whispercpp_server()
+    except models.NoModel:
+        _say('No whisper.cpp model yet: the local engine is not started.')
+        return None
 
 
 def prompt_with_context(prompt, context):
@@ -667,7 +533,7 @@ def _byte_bound(text):
     return len(text.encode('utf-8', 'replace'))
 
 
-def _whispercpp_token_counter(model):
+def _whispercpp_token_counter(model, bpe=True):
     """text -> whisper.cpp's tokens of it, counted as the backend counts for max_context (the
     string as sent, whispercpp_tokens); _byte_bound when the model file has no readable
     vocabulary. No request to the server either way."""
@@ -675,40 +541,46 @@ def _whispercpp_token_counter(model):
     vocabulary = whispercpp_tokens.vocabulary_for(model)
     if vocabulary is None:
         return _byte_bound
-    return lambda text: whispercpp_tokens.count_tokens(vocabulary, text.encode('utf-8', 'replace'))
+    return lambda text: whispercpp_tokens.count_tokens(
+        vocabulary, text.encode('utf-8', 'replace'), bpe)
 
 
-def _faster_whisper_context(engine, prompt, hotwords, context):
-    """context_to_send() for faster-whisper: the initial prompt and the text before are one run of
-    previous tokens, which gets what the hotwords (a field of their own) leave of the 223 (#51).
-    Without an initial prompt the model's own cap already drops the old end of the text."""
-    if prompt and context:
-        from whisperwriter import prompt_budget
-        tokenizer = getattr(engine, 'hf_tokenizer', None)
-        try:
-            limit = previous_text_budget(prompt_budget.count_tokens(hotwords, tokenizer))
-            return context_to_send(
-                prompt, context,
-                lambda text: prompt_budget.count_tokens(text, tokenizer), limit)
-        except (AttributeError, TypeError):     # not a `tokenizers` tokenizer: nobody can count
-            pass
-    return context_to_send(prompt, context)
-
-
-def _server_context(prompt, context):
+def _server_context(prompt, context, details=None, hotwords=None):
     """context_to_send() for a server (or OpenAI): `prompt` is the initial prompt and the text
     before; the hotwords go in a field of their own. Counted with the tokeniser shipped with the
     program, since the server's model is not here. Without an initial prompt nothing can be
-    pushed out but the old end of the text itself, so the request stays as it was."""
+    pushed out but the old end of the text itself, so the request stays as it was.
+
+    `details`: what the model says about itself (#383): how much its prompt holds, in which unit, and
+    whether the `hotwords` that are sent take their part of it first. Not said: 223 tokens, without
+    them."""
+    said = details.prompt if details is not None else None
+    if said is False:
+        return ''
     if not (prompt and context):
         return context_to_send(prompt, context)
     from whisperwriter import prompt_budget
-    try:
-        tokenizer = prompt_budget.load_tokenizer(prompt_budget.bundled_tokenizer_file())
-    except prompt_budget.TokenizerUnavailable:
-        return context_to_send(prompt, context, _byte_bound)
-    return context_to_send(prompt, context,
-                           lambda text: prompt_budget.count_tokens(text, tokenizer))
+    room = prompt_budget.room_for('prompt', details, True) if said else None
+    if room is not None and room.characters:
+        length = len
+    else:
+        try:
+            tokenizer = prompt_budget.load_tokenizer(prompt_budget.bundled_tokenizer_file())
+        except prompt_budget.TokenizerUnavailable:
+            length = _byte_bound
+        else:
+            if room is None:
+                return context_to_send(prompt, context,
+                                       lambda text: prompt_budget.count_tokens(text, tokenizer))
+
+            def length(text):
+                return prompt_budget.token_length(text, tokenizer)
+    if room is None:
+        return context_to_send(prompt, context, length)
+    if not hotwords or not prompt_budget.in_one_prompt(details, True):
+        return context_to_send(prompt, context, length, room.cap)
+    return context_to_send(prompt, context, lambda text: length(' ' + text),    # behind the hotwords
+                           max(room.cap - length(hotwords), 0))
 
 
 def _context_note(sent):
@@ -731,89 +603,22 @@ def transcribe_local(audio_data, local_model=None, context=None):
 
     `context` is the text of the segment before (continuous mode, opt-in): its end, as far as the
     configured prompt leaves room for it (context_to_send), is appended to
-    the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
-    backend adopts the changed hotwords (its token count is recomputed locally) and the next call without a context
-    adopts the configured ones again.
+    the prompt of this one request, which is the hotwords string: the backend adopts the changed
+    hotwords (its token count is recomputed locally) and the next call without a context adopts the
+    configured ones again.
 
     The engine hears the audio after `levelled` (#83).
     """
     if local_model is None:
         local_model = create_local_model()
-        if local_model is None:      # whisper.cpp with no model on disk
+        if local_model is None:      # no model on disk
             from whisperwriter import models
             raise models.NoModel(models.no_model_notice())
     model_options = ConfigManager.get_config_section('model_options')
     audio_data = levelled(audio_data)
-
-    if local_backend() == BACKEND_WHISPERCPP:
-        _adopt_whispercpp_options(local_model, model_options, context)
-        return local_model.transcribe(audio_data, SAMPLE_RATE)
-
-    return _faster_whisper_text(audio_data, local_model, model_options, context)
-
-
-def _decode_faster_whisper(engine, local_model, audio_data, model_options, context):
-    """One take decoded on `engine`, as text. `local_model` is the engine the configuration
-    built (the card, normally): only a decode on that one is where the dev switch's CUDA errors
-    are raised, as the runtime raises them from the encoder."""
-    if engine is local_model:
-        simulate.fire('cuda-oom', 'cuda-device')
-    segments = _faster_whisper_segments(
-        audio_data, engine, model_options, context,
-        without_timestamps=bool(model_options['local'].get('without_timestamps')))
-    # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
-    # arrive one by one as the decoder gets through the recording: each one's end is the progress
-    # a long take's bar shows (0.3.0).
-    progress = transcribe_progress.current()
-    reporting = progress is not None and progress.active     # only a take longer than one window
-    texts = []
-    for segment in segments:
-        texts.append(segment.text)
-        if reporting:
-            progress.report_position(segment.end)
-    return ''.join(texts)
-
-
-def _faster_whisper_text(audio_data, local_model, model_options, context):
-    """A take's text from the faster-whisper engine, retried on the CPU when the card fails.
-
-    A CUDA runtime failure (out of memory, invalid device ordinal, a driver that does not match:
-    error_log.is_cuda_error) while decoding is not the end of the take: it is decoded again on a
-    CPU engine, which the next takes keep using until the model is reloaded
-    (`reset_cpu_fallback`, called by create_local_model) or the card answers again (one take
-    every GPU_RETRY_S is tried on it, quietly). The retry is reported (error_log, so the user's
-    toast says 「已改用 CPU」); a failure on the CPU too is CpuRetryFailed. Any other error goes
-    up untouched."""
-    engine, probing = _CPU.engine_for(local_model)
-    try:
-        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
-    except Exception as error:
-        if engine is not local_model or not error_log.is_cuda_error(error):
-            raise
-        return _retry_on_cpu(error, probing, local_model, audio_data, model_options, context)
-    if probing:
-        _say('The GPU answers again; back on it.')
-        _CPU.clear()
-    return text
-
-
-def _retry_on_cpu(gpu_error, probing, local_model, audio_data, model_options, context):
-    if probing:     # the periodic try on the card failed again: stay on the CPU, say nothing new
-        _CPU.probe_failed()
-        _say(f'The GPU still fails ({gpu_error}); staying on the CPU.')
-        return _decode_faster_whisper(_CPU.engine_for(local_model)[0], local_model, audio_data,
-                                      model_options, context)
-    _say(f'The GPU failed ({gpu_error}); retrying this take on the CPU.')
-    try:
-        engine = _cpu_engine_for(local_model)
-        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
-    except Exception as cpu_error:
-        _CPU.clear()        # a CPU engine that cannot decode is not kept
-        raise CpuRetryFailed(
-            f'The take failed on the GPU ({gpu_error}) and again on the CPU ({cpu_error})'
-        ) from cpu_error
-    error_log.report(gpu_error, stage='transcribe', fallback=error_log.FALLBACK_CPU)
-    return text
+    _adopt_whispercpp_options(local_model, model_options, context)
+    simulate.fire('cuda-oom', 'cuda-device')        # #69: the dev switch
+    return local_model.transcribe(audio_data, SAMPLE_RATE)
 
 
 def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=False):
@@ -821,8 +626,8 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     transcripts).
 
     The decode note is set from the configured options, then the end of `context` is appended to
-    the hotwords string, the engine's only prompt, in the tokens the hotwords leave of the 223
-    (#283, context_to_send). `drop_costly_context` (transcripts): leave the
+    the hotwords string, in the tokens the hotwords leave of the 223 (#283, context_to_send). The
+    initial prompt goes in a field of its own, and not at all beside such a context (#315). `drop_costly_context` (transcripts): leave the
     context out when the backend cannot count the prompt tokens itself, because every distinct
     prompt would then cost one extra full-window server request per sentence.
     """
@@ -840,15 +645,19 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
         context = None
     sent = ''
     if context:
-        sent = context_to_send(opts['hotwords'], context, _whispercpp_token_counter(model))
-    # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
-    # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
+        counter = _whispercpp_token_counter(model, getattr(local_model, 'prompt_bpe', True))
+        sent = context_to_send(opts['hotwords'], context, counter)
+        if sent:
+            # #315: the initial prompt stands for the text before; here is the real one. The engine
+            # would put it between that text and the sound
+            opts['initial_prompt'] = ''
+    # condition_on_previous_text chooses max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
         backend=BACKEND_WHISPERCPP, model=model,
         language=opts.get('language'), temperature=opts.get('temperature'),
         condition_on_previous_text=opts.get('condition_on_previous_text'),
         vad=opts.get('vad'), **_context_note(sent),
-        _initial_prompt=None, _hotwords=opts.get('hotwords') or None)
+        _initial_prompt=opts.get('initial_prompt') or None, _hotwords=opts.get('hotwords') or None)
     if sent:
         opts['hotwords'] = prompt_with_context(opts['hotwords'], sent)
     if opts != local_model.opts:
@@ -864,37 +673,6 @@ def _prompt_needs_the_server(local_model, opts):
             or whispercpp_tokens.vocabulary_for(opts.get('model_path')) is None)
 
 
-def _faster_whisper_segments(audio_data, local_model, model_options, context, without_timestamps):
-    """Start one faster-whisper decode of int16 audio; the (lazy) segment iterator."""
-    common = model_options['common']
-    local = model_options['local']
-    samples = audio_data.astype(np.float32) / 32768.0
-    hotwords = config_models.items_text(common.get('hotwords')) or None
-    prompt = common.get('initial_prompt')
-    sent = _faster_whisper_context(local_model, prompt, hotwords, context)
-    decode_log.note_decode(
-        backend=BACKEND_CTRANSLATE2, model=local.get('model_path') or local.get('model'),
-        language=common.get('language'),
-        temperature=list(temperature_ladder(common.get('temperature'))),
-        condition_on_previous_text=local.get('condition_on_previous_text'),
-        # #51: tokens of previous text a window may carry next to the hotwords (capped model)
-        previous_text_budget_tokens=_previous_text_budget_of(
-            local_model, hotwords, local.get('condition_on_previous_text')),
-        vad=bool(local.get('vad_filter')), **_context_note(sent),
-        _initial_prompt=common.get('initial_prompt'), _hotwords=hotwords)
-    segments, _info = local_model.transcribe(
-        audio=samples,
-        language=common.get('language'),
-        initial_prompt=prompt_with_context(prompt, sent),
-        hotwords=hotwords,
-        condition_on_previous_text=local.get('condition_on_previous_text'),
-        temperature=temperature_ladder(common.get('temperature')),
-        vad_filter=local.get('vad_filter'),
-        without_timestamps=without_timestamps,
-    )
-    return segments
-
-
 TimedText = namedtuple('TimedText', 'start end text')
 
 
@@ -907,11 +685,11 @@ def transcribe_timed(audio_data, local_model, context=None):
 
     Args:
         audio_data (np.ndarray): int16 mono audio at SAMPLE_RATE.
-        local_model: the running engine (WhisperCppBackend or a faster-whisper model); never
-            created here, so a transcript cannot start a second engine beside the dictation one.
+        local_model: the running engine (WhisperCppBackend); never created here, so a transcript
+            cannot start a second engine beside the dictation one.
         context (str | None): the text before, as a prompt; only its end that the configured
-            prompt leaves room for is sent (context_to_send). whisper.cpp drops it when the
-            backend cannot count prompt tokens itself (see _adopt_whispercpp_options).
+            prompt leaves room for is sent (context_to_send), and none when the backend cannot
+            count prompt tokens itself (see _adopt_whispercpp_options).
 
     Returns:
         list[TimedText]: start / end in seconds from the start of `audio_data`; the text through
@@ -931,15 +709,9 @@ def transcribe_timed(audio_data, local_model, context=None):
     model_options = ConfigManager.get_config_section('model_options')
     decode_log.take_note()            # a note a failed earlier call on this thread left
     try:
-        if local_backend() == BACKEND_WHISPERCPP:
-            _adopt_whispercpp_options(local_model, model_options, context,
-                                      drop_costly_context=True)
-            raw = [(start, end, text) for start, end, text in
-                   local_model.transcribe_segments(audio_data, SAMPLE_RATE)]
-        else:
-            segments = _faster_whisper_segments(audio_data, local_model, model_options, context,
-                                                without_timestamps=False)
-            raw = [(segment.start, segment.end, segment.text) for segment in segments]
+        _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=True)
+        raw = [(start, end, text) for start, end, text in
+               local_model.transcribe_segments(audio_data, SAMPLE_RATE)]
     finally:
         decode_log.take_note()        # this decode is not a dictation: nothing may log it
     sentences = []
@@ -988,6 +760,58 @@ def _extension_fields(base_url, model_options):
     return fields
 
 
+def _not_taken(details):
+    """The request fields that the model says it has no use for (#383). None that it says nothing about."""
+    names = set()
+    if details.word_list is False:
+        names.add('hotwords')
+    if details.prompt is False:
+        names.add('prompt')
+    if details.request_fields is not None:
+        names.update(set(model_details.REQUEST_FIELDS) - details.request_fields)
+    return names
+
+
+_told_left_out = set()      # (address, model, names) of what `_tell_left_out` has said in this run
+
+
+def _tell_left_out(base_url, model, names):
+    """One line in the log, once for each server, model and set of fields."""
+    if names and (base_url, model, names) not in _told_left_out:
+        _told_left_out.add((base_url, model, names))
+        _say(f'The server says that its model {model} does not use these, so they are not sent: '
+             f'{", ".join(sorted(names))}.')
+
+
+KEPT_WAIT_S = 30.0      # for the writer to have a long recording on the disk
+
+
+class RecordingTooLong(Exception):
+    """The server says that it takes no recording of this length, so it was not sent (#383). It is kept, and
+    the list on the correction page can send it all the same: what a server says may be wrong."""
+    recording_too_long = True
+
+
+def _refuse_too_long(seconds, saved):
+    """Raise RecordingTooLong before the upload of a recording that the server would refuse after it. Only
+    for one that is on the disk with its sign (#296): any other is sent, for it would be lost here."""
+    if saved is None or not ConfigManager.get_config_value('model_options', 'use_api'):
+        return
+    api = ConfigManager.get_config_section('model_options')['api']
+    if server_version.is_openai(api.get('base_url')):
+        return
+    longest = server_details.details(api.get('base_url'), api.get('model')).max_audio_s
+    if longest is None or seconds <= longest:
+        return
+    try:
+        stays = unfinished.has(saved.folder, saved.result(KEPT_WAIT_S))
+    except Exception:       # noqa: BLE001 -- not written, or not in time
+        stays = False
+    if stays:
+        raise RecordingTooLong(f'the recording is {seconds:.0f} s long, and the server says that it takes '
+                               f'{longest:.0f} s at most; it was not sent')
+
+
 def _post_processing_part(section):
     """The `post_processing` request field (docs/api/openapi.yaml, schema PostProcessing): the
     content steps' settings as a JSON object. The typing steps are not part of it: they stay in
@@ -1004,7 +828,7 @@ def _post_processing_part(section):
     }, ensure_ascii=False)
 
 
-def _timed_api_request(client, request, base_url=None):
+def _timed_api_request(client, request, base_url=None, watch=None):
     """The transcription request to a self-hosted server, with a W3C `traceparent` (one trace
     id for this dictation, noted for decode.jsonl) and its time split into network / queue /
     decode from the reply's `Server-Timing` (api_timing, #47). Returns the parsed response; the
@@ -1016,8 +840,8 @@ def _timed_api_request(client, request, base_url=None):
     header, trace_id = api_timing.make_traceparent()
     decode_log.add_note(trace_id=trace_id)
     started = time.monotonic()
-    raw = client.audio.transcriptions.with_raw_response.create(
-        **request, extra_headers={'traceparent': header})
+    raw = (watch or api_watch.Watch(base_url)).run(lambda: client.audio.transcriptions.with_raw_response.create(
+        **request, extra_headers={'traceparent': header}))
     total = time.monotonic() - started
     timing = api_timing.split(
         total, api_timing.parse_server_timing(raw.headers.get('server-timing')), trace_id)
@@ -1055,14 +879,18 @@ def transcribe_api(audio_data, context=None):
     back, exactly as before. A reply without `raw_text` is raw whatever was asked.
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
-    stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
-    propagate.
+    stalled tunnel is resent rather than waiting out the SDK's long default. The numbers are at
+    API_TIMEOUT_SECONDS (#357). SDK errors propagate.
     Without a key (environment or credential store) (#129): the OpenAI API raises ApiKeyMissing
     before any request; any other server is sent the placeholder NO_KEY_PLACEHOLDER (a server of
     one's own may need no key), and a 401 from it is marked `server_needs_key` for error_log.
     An OPENAI_API_KEY of the environment is the key of the OpenAI API only (#132): another server
     gets its own stored key or none, and when the variable is set a 401 is also marked
     `env_key_withheld`, so the words can say why it was not sent.
+
+    What the server says about its model (server_details, #383) is read once, here: a field that the
+    model has no use for is left out, and said in the log. An answer that comes later is for the next
+    request. OpenAI, and a server that says nothing, get every field as before.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -1071,16 +899,29 @@ def transcribe_api(audio_data, context=None):
     extension = _extension_fields(base_url, model_options)
     ask_server = (extension is not None
                   and 'post_processing' in server_version.capabilities(base_url))
-    sent = _server_context(common.get('initial_prompt'), context)
+    details, not_taken = None, frozenset()
+    if extension is not None:
+        details = server_details.details(base_url, api.get('model'))
+        # those that this request would have
+        not_taken = frozenset(_not_taken(details) & {
+            *extension, *(['prompt'] if common.get('initial_prompt') or context else []),
+            *(['temperature'] if common.get('temperature') is not None else [])})
+        extension = {name: value for name, value in extension.items() if name not in not_taken}
+        _tell_left_out(base_url, api.get('model'), not_taken)
+    taken = {name: None if name in not_taken else common.get(setting)
+             for name, setting in (('prompt', 'initial_prompt'), ('temperature', 'temperature'))}
+    sent = _server_context(taken['prompt'], context, details, (extension or {}).get('hotwords'))
+
+    def switched_on(field):
+        """As sent; None where it is not sent (OpenAI ignores the extension fields)."""
+        return extension[field] == 'true' if extension and field in extension else None
     decode_log.note_decode(
         backend='api', model=api.get('model'), language=common.get('language'),
-        temperature=common.get('temperature'),
-        # only a self-hosted whisper-server gets the extension fields (OpenAI ignores them)
-        condition_on_previous_text=(extension['condition_on_previous_text'] == 'true'
-                                    if extension else None),
-        vad=(extension['vad_filter'] == 'true' if extension else None),
+        temperature=taken['temperature'],
+        condition_on_previous_text=switched_on('condition_on_previous_text'),
+        vad=switched_on('vad_filter'),
         **_context_note(sent),
-        _initial_prompt=common.get('initial_prompt'),
+        _initial_prompt=taken['prompt'],
         _hotwords=(extension or {}).get('hotwords'))
     if ask_server:
         extension['post_processing'] = _post_processing_part(
@@ -1096,12 +937,15 @@ def transcribe_api(audio_data, context=None):
         if server_version.is_openai(base_url):
             raise ApiKeyMissing(API_KEY_MISSING)
         api_key = NO_KEY_PLACEHOLDER
+    timeout, timeout_waits = _answer_limits(len(audio_data) / SAMPLE_RATE)
     client_options = dict(api_key=api_key, base_url=base_url or OPENAI_DEFAULT_BASE_URL,
-                          timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
+                          timeout=timeout, max_retries=API_MAX_RETRIES)
     if not server_version.is_openai(base_url):
         # #132: what the library would read from the environment is for OpenAI alone
         client_options['default_headers'] = _environment_headers_withheld(api_key)
     client = OpenAI(**client_options)
+    client.timeout_waits = timeout_waits
+    client.watch = watch = api_watch.Watch(base_url, len(audio_data) / SAMPLE_RATE)
     request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
@@ -1110,12 +954,15 @@ def transcribe_api(audio_data, context=None):
         temperature=common.get('temperature'),
         extra_body=extension,
     )
+    for name in not_taken & {'prompt', 'temperature'}:      # the others are in extra_body
+        del request[name]
     try:
         if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
-            response = client.audio.transcriptions.create(**request)
+            response = watch.run(lambda: client.audio.transcriptions.create(**request))
         else:
-            response = _timed_api_request(client, request, base_url)
+            response = _timed_api_request(client, request, base_url, watch)
     except _authentication_error() as error:
+        _hide_key(error, api_key)
         if key_source is None:
             # #129: no key was sent (the placeholder is not one), so the server did not refuse a
             # key: it wants one and none is set. Nothing to judge for key_health, and the words
@@ -1130,6 +977,14 @@ def transcribe_api(audio_data, context=None):
             # key is really refused (a fresh /health, then one authenticated call); the error
             # goes on
             key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
+        raise
+    except Exception as error:
+        _hide_key(error, api_key)
+        # #357: "busy, come back later" (the gateway's queue has a limit of 60 s) at the last try too
+        if getattr(error, 'status_code', None) == 503 and watch.was_long():
+            error.server_too_slow = True
+        if getattr(error, 'status_code', None) == 413:
+            error.recording_too_long = True
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
@@ -1214,8 +1069,18 @@ class _RecordingWriter:
         with self._lock:
             if self._executor is None:
                 return True
-            after = self._after = self._executor.submit(int)    # one thread: it runs after the others
+            try:
+                after = self._after = self._executor.submit(int)    # one thread: it runs after the others
+            except RuntimeError:        # it takes nothing more (main._finish_pools, #318), and ends when it
+                after = None            # has written what it has
             self._new = False
+        if after is None:
+            # Its own thread only: that of another writer may have nothing to do, and never end. Python has
+            # no public name for it.
+            threads = list(self._executor._threads)
+            for thread in threads:
+                thread.join(timeout)
+            return not any(thread.is_alive() for thread in threads)
         try:
             after.result(timeout)
         except TimeoutError:
@@ -1237,6 +1102,8 @@ class _RecordingWriter:
 
 _writer = _RecordingWriter()
 _swept = set()                  # folders whose left-over .part files were looked for
+_not_removed = set()            # old recordings that cannot be removed: the log says each once
+_rows_left = {}                 # folder -> old recordings that are gone, but not their decode rows (#358)
 
 
 def finish_recordings(timeout=None):
@@ -1278,8 +1145,9 @@ def _write_whole(path, samples, rate):
         raise
 
 
-def save_recording(audio_data, keep, original=None, folder=None, name=None):
-    """Write a recording, prune to the last `keep`, return the name.
+def save_recording(audio_data, keep, original=None, folder=None, name=None, waits=False, session=None):
+    """Write a recording, prune to the last `keep`, return the name. `waits`: it has no text yet, so it gets
+    the sign of unfinished.py, with its place in the `session` (#296).
 
     The samples as a timestamped 16 kHz WAV, or `original` (capture.Original, #247) as a FLAC at
     the microphone's own rate. transcribe() runs this on the writer's thread, with the folder and
@@ -1295,36 +1163,83 @@ def save_recording(audio_data, keep, original=None, folder=None, name=None):
     try:
         _sweep_parts(folder)
         samples, rate = (audio_data, SAMPLE_RATE) if original is None else original
-        _write_whole(os.path.join(folder, name), samples, rate)
+        if waits:
+            unfinished.write(folder, name, session)     # before the sound: no moment has one without it
+        try:
+            _write_whole(os.path.join(folder, name), samples, rate)
+        except BaseException:
+            unfinished.remove(folder, name)
+            raise
     finally:
         _writer.release(folder, name)
-    if keep < 0:       # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
-        return name
-    wavs = sorted(entry for entry in os.listdir(folder)
-                  if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
-                  and os.path.isfile(os.path.join(folder, entry)))
-    stale_wavs = wavs[:max(len(wavs) - keep, 0)]
-    for stale in stale_wavs:
-        os.remove(os.path.join(folder, stale))
-    try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
-        decode_log.prune(folder, stale_wavs)
-    except OSError as error:
-        _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
+    if keep >= 0:      # misc.save_recordings -1 (rc.6 item 9): keep all, nothing is pruned
+        _prune(folder, keep)
     return name
 
 
-def hand_in_recording(audio_data, keep, original=None):
-    """Give a recording to the writer's thread; the Future of `save_recording`'s name. A failure is
-    logged there: the dictation goes on without a kept recording. Never raises OSError."""
+def _prune(folder, keep):
+    """Keep the latest `keep` recordings, and beside them the latest unfinished.PROTECTED of those that have
+    no text yet (#296): the next dictation must not take away what the user has not even seen. That is a
+    protection, not a limit: older ones without a text count for `keep` like all others."""
+    names = os.listdir(folder)
+    wavs = sorted(entry for entry in names if (entry.endswith('.wav') or _OWN_FLAC.fullmatch(entry))
+                  and os.path.isfile(os.path.join(folder, entry)))
+    signs = {name for name in names if name.startswith(unfinished.PREFIX)}
+    waiting = [wav for wav in wavs if signs and unfinished.PREFIX + wav + unfinished.SUFFIX in signs]
+    protected = set(waiting[-unfinished.PROTECTED:])
+    counted = [wav for wav in wavs if wav not in protected]
+    removed = []
+    for stale in counted[:max(len(counted) - keep, 0)]:
+        path = os.path.join(folder, stale)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as error:    # #354: it is the first one again next time; the others go
+            if path not in _not_removed:
+                _not_removed.add(path)
+                _say(f'could not remove the old recording {stale} ({error.strerror}); '
+                     'trying again after each recording.')
+            continue
+        _not_removed.discard(path)
+        if stale in waiting:
+            unfinished.remove(folder, stale)
+            unfinished.tell(folder, stale, None)
+        removed.append(stale)
+    removed += _rows_left.pop(folder, [])
+    try:        # issue #46: a deleted WAV takes its decode.jsonl row with it
+        decode_log.prune(folder, removed)
+    except OSError as error:
+        _rows_left[folder] = removed        # tried again after the next recording
+        _say(f'could not update recordings/{decode_log.DECODE_FILE} ({error}).')
+
+
+def keep_recording(audio_data, original=None, session=None):
+    """hand_in_recording as the setting says at this moment, or None with misc.save_recordings 0: the one
+    place that decides whether anything of a dictation gets to the disk."""
+    keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
+    if keep == 0:       # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
+        return None
+    return hand_in_recording(audio_data, keep, original, session)
+
+
+def hand_in_recording(audio_data, keep, original=None, session=None):
+    """Give a recording that has no text yet to the writer's thread; the Future of `save_recording`'s name.
+    A failure is logged there: the dictation goes on without a kept recording. Never raises OSError."""
     folder = recordings_dir()
     name = _writer.reserve(folder, '.wav' if original is None else '.flac')
 
     def report(done):
         if done.exception() is not None:
             _say(f'could not save the recording ({done.exception()}); transcribing anyway.')
-    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name))
+    saved = _writer.submit(lambda: save_recording(audio_data, keep, original, folder, name, True, session))
+    saved.folder, saved.keep = folder, keep     # as they are now, for what is written when the text is there
     saved.add_done_callback(report)
     return saved
+
+
+def _flat(text):
+    return text.replace('\t', ' ').replace('\n', ' ')
 
 
 def log_recording(name, seconds, text):
@@ -1332,23 +1247,26 @@ def log_recording(name, seconds, text):
 
     Tabs and newlines in the text become spaces; a carriage return is left as it is.
     """
-    flat = text.replace('\t', ' ').replace('\n', ' ')
+    flat = _flat(text)
     # #186: a record being deleted rewrites index.tsv under this lock; an append waits for it
-    with record_delete.WRITE_LOCK, open(os.path.join(recordings_dir(), INDEX_FILE), 'a',
-                                        encoding='utf-8', newline='\n') as index:
-        index.write(f'{name}\t{seconds:.2f}\t{flat}\n')
+    with record_delete.WRITE_LOCK:
+        line_files.append(os.path.join(recordings_dir(), INDEX_FILE),
+                          f'{name}\t{seconds:.2f}\t{flat}\n')
 
 
 def log_session_segment(name, session_id, number, context):
     """Append '<name>\\t<session id>\\t<number>\\t<context>' to sessions.tsv, '\\n' ending.
 
     `context` is what the model was given before this segment ('' when none). Tabs and newlines
-    become spaces, as in index.tsv, so a line is always one row.
+    become spaces, as in index.tsv, so a line is always one row. The text of a segment that was
+    deleted meanwhile is not written (#354).
     """
     flat = (context or '').replace('\t', ' ').replace('\n', ' ')
-    with record_delete.WRITE_LOCK, open(os.path.join(recordings_dir(), SESSIONS_FILE), 'a',
-                                        encoding='utf-8', newline='\n') as sidecar:
-        sidecar.write(f'{name}\t{session_id}\t{number}\t{flat}\n')
+    folder = recordings_dir()
+    with record_delete.WRITE_LOCK:
+        flat = record_delete.context_to_log(folder, session_id, number, flat)
+        line_files.append(os.path.join(folder, SESSIONS_FILE),
+                          f'{name}\t{session_id}\t{number}\t{flat}\n')
 
 
 _APP_VERSION = []       # [version or None], looked up once: it may run git
@@ -1406,7 +1324,8 @@ def is_only_punctuation(text):
     return seen
 
 
-def transcribe(audio_data, local_model=None, context=None, session=None, original=None):
+def transcribe(audio_data, local_model=None, context=None, session=None, original=None, saved=None,
+               window=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
     `context`: the previous segment's text, given only by the continuous recorder when the
@@ -1415,6 +1334,8 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     also named in sessions.tsv with the session id, the segment number and the context sent.
     `original`: the same sound as the microphone gave it (capture.Original), the one to keep
     (#247); None when it is the 16 kHz sound itself.
+    `saved`: what `keep_recording` gave for it, when the caller has kept it already (#296).
+    `window`: the one that was in front when the recording began, for a text that comes later (#296).
 
     Hands the recording to the writer's thread when misc.save_recordings is not 0 (a failure there
     is logged and the dictation goes on), times engine plus post-processing, and logs the final
@@ -1426,50 +1347,166 @@ def transcribe(audio_data, local_model=None, context=None, session=None, origina
     if audio_data is None:
         return ''
 
-    keep = ConfigManager.get_config_value('misc', 'save_recordings') or 0
-    saved = None
-    if keep != 0:      # N > 0 keeps the latest N, -1 keeps all (save_recording prunes only N)
-        saved = hand_in_recording(audio_data, keep, original)
+    if saved is None:
+        saved = keep_recording(audio_data, original, session)
 
     started = time.monotonic()
     extra = {'context': context} if context else {}
     decode_log.take_note()          # drop a note a failed earlier call on this thread left
     api_timing.take()               # likewise the API timing of a dictation nobody reported
     progress = transcribe_progress.current()
-    # The whole engine call sits inside the gate: transcribe_local rewrites the shared
-    # backend's options (hotwords, context) per call, so a transcript sentence must never
-    # interleave with any part of it. An idle gate is entered without waiting.
-    with engine_gate.GATE.dictation():
-        if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
-            progress.start(engine_key())
-        # #69: the dev switch's lost connection, in either mode, so the path can be shown
-        # without an API server (a local engine has no connection to lose)
-        simulate.fire('network')
-        if ConfigManager.get_config_value('model_options', 'use_api'):
-            raw = transcribe_api(audio_data, **extra)
-        else:
-            raw = transcribe_local(audio_data, local_model, **extra)
+    try:
+        _refuse_too_long(len(audio_data) / SAMPLE_RATE, saved)
+        # The whole engine call sits inside the gate: transcribe_local rewrites the shared
+        # backend's options (hotwords, context) per call, so a transcript sentence must never
+        # interleave with any part of it. An idle gate is entered without waiting.
+        with engine_gate.GATE.dictation():
+            if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
+                progress.start(engine_key())
+            raw = _engine_text(audio_data, local_model, **extra)
+        result = _finished_text(raw)
+    except Exception as error:
+        if saved is not None:           # #296: it stands in the list, with a button
+            reason = unfinished.reason_of(error)
+            saved.add_done_callback(lambda done: done.exception() is None and unfinished.mark_failed(
+                saved.folder, done.result(), window, reason))
+        raise
+    decoded_with = decode_log.take_note()
+
+    if saved is not None:
+        elapsed = time.monotonic() - started
+        here = threading.get_ident()
+
+        def write_rows(done):
+            if done.exception() is not None:    # hand_in_recording has said so
+                return
+            if not _write_rows(done.result(), elapsed, result, context, session, decoded_with):
+                return
+            unfinished.remove(saved.folder, done.result())      # last: it has its text now (#296)
+            if saved.keep > 0:                  # and counts for the limit from now on
+                run = _writer.submit if threading.get_ident() == here else lambda work, *args: work(*args)
+                run(_prune, saved.folder, saved.keep)
+        # Here and now when the file is complete, else on the writer's thread once it is
+        saved.add_done_callback(write_rows)
+    return result
+
+
+def _engine_text(audio_data, local_model, **extra):
+    """What the engine or the server says, raw. Called with the gate held."""
+    # #69: the dev switch's lost connection, in either mode, so the path can be shown
+    # without an API server (a local engine has no connection to lose)
+    simulate.fire('network')
+    if ConfigManager.get_config_value('model_options', 'use_api'):
+        return transcribe_api(audio_data, **extra)
+    return transcribe_local(audio_data, local_model, **extra)
+
+
+def _finished_text(raw):
     result = post_process_transcription(raw)
     if is_only_punctuation(result):
         # #231: an empty result from here on, whatever the engine: nothing is typed, counted or
         # offered in the correction history. The recording is still saved, as for any empty one.
         _say(f'Dropped a result that is only punctuation ({result.strip()}).')
         result = ''
-    decoded_with = decode_log.take_note()
-
-    if saved is not None:
-        elapsed = time.monotonic() - started
-
-        def write_rows(done):
-            if done.exception() is None:        # else hand_in_recording has said so
-                _write_rows(done.result(), elapsed, result, context, session, decoded_with)
-        # Here and now when the file is complete, else on the writer's thread once it is
-        saved.add_done_callback(write_rows)
     return result
 
 
+# ---------------------------------------------------------------------------------------------
+# A kept recording that has no text yet (#296, unfinished.py)
+# ---------------------------------------------------------------------------------------------
+
+ENGINE_POLL_S = 0.2
+
+
+def _waits(folder, wav):
+    """Whether the recording still waits for a text: not when it was deleted, not when a deletion of it is
+    open, and not when it has its line."""
+    return (unfinished.has(folder, wav) and os.path.exists(os.path.join(folder, wav))
+            and not os.path.exists(os.path.join(folder, record_delete._note_name(wav))))
+
+
+def transcribe_waiting(wav, engine, unavailable, cancelled):
+    """The text of the kept recording `wav`, which is then written at the place of its time. None when it does
+    not wait for one any more: a deletion wins, also one that came while the engine worked. On a worker
+    thread; nothing is pasted, shown or counted. What the engine raises goes to the caller.
+
+    `engine()` and `unavailable()` are asked with the gate held, so that the engine is not taken down under
+    this (main._build_engine closes the old one behind the same gate). `unavailable()` is true while there is
+    something to wait for; it raises what is not worth waiting for. It has the place of a transcript at the
+    gate: every dictation goes first, but not into the middle of it. `cancelled()`: the program ends.
+
+    Its length is not held against what the server says it takes (`_refuse_too_long`): somebody has pressed
+    the button, and the server may be wrong about itself."""
+    folder = recordings_dir()
+    if not _waits(folder, wav):
+        return None
+    audio = audio_clip.read_model(os.path.join(folder, wav))
+    raw = decoded_with = None
+    while True:
+        with engine_gate.GATE.transcript(cancelled) as entered:
+            if not entered:
+                return None
+            if not unavailable():
+                if not _waits(folder, wav):
+                    return None
+                decode_log.take_note()
+                started = time.monotonic()
+                try:
+                    raw = _engine_text(audio, engine())
+                finally:
+                    decoded_with = decode_log.take_note()
+                    api_timing.take()       # not a dictation's: nothing may show it as one
+                break
+        time.sleep(ENGINE_POLL_S)
+    text = _finished_text(raw)
+    elapsed = time.monotonic() - started
+    with record_delete.WRITE_LOCK:
+        if not _waits(folder, wav):
+            return None
+        place = unfinished.read(folder, wav)
+        if 'session' in place:
+            _insert_line(os.path.join(folder, SESSIONS_FILE),
+                         f'{wav}\t{place["session"]}\t{place["number"]}\t', place['session'])
+        _insert_line(os.path.join(folder, INDEX_FILE), f'{wav}\t{elapsed:.2f}\t{_flat(text)}')
+        unfinished.remove(folder, wav)
+    if decoded_with is not None:
+        log_decode(wav, decoded_with)
+    return text
+
+
+_OWN_NAME = re.compile(rb'\d{8}-\d{6}-\d{3}\.(wav|flac)')
+
+
+def _insert_line(path, line, session=None):
+    """Put the line of an old recording into `path` before the first one of a later recording: the last line
+    of index.tsv is the newest dictation for every reader. Nothing when it is there already.
+
+    A segment's line in sessions.tsv goes behind all lines of its `session` that are there. So one that got
+    its text late stands behind the segments that were spoken after it, and record_delete can see that its
+    text was no context of theirs (_CarriedText)."""
+    new = line.encode('utf-8')
+    name = new.split(b'\t', 1)[0]
+
+    def transform(lines):
+        columns = [raw.split(b'\t', 2) for raw in lines]
+        if any(row[0] == name for row in columns):
+            return lines, 0
+        at = next((i for i, row in enumerate(columns)
+                   if _OWN_NAME.fullmatch(row[0]) and row[0] > name), len(lines))
+        if session is not None:
+            mine = [i for i, row in enumerate(columns) if row[1:2] == [session.encode('utf-8')]]
+            at = mine[-1] + 1 if mine else at
+        return lines[:at] + [new] + lines[at:], 1
+    if os.path.exists(path):
+        record_delete._rewrite(path, transform)
+    else:
+        line_files.append(path, line + '\n')
+
+
 def _write_rows(name, seconds, text, context, session, decoded_with):
-    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl."""
+    """The rows of a kept recording: sessions.tsv, index.tsv, decode.jsonl. Whether index.tsv, the one that
+    holds the text, has its row."""
+    listed = True
     if session is not None:
         # Before the index row, so a reader that sees the row always finds the session too.
         try:
@@ -1483,6 +1520,8 @@ def _write_rows(name, seconds, text, context, session, decoded_with):
     try:
         log_recording(name, seconds, text)
     except OSError as error:
+        listed = False
         _say(f'could not update recordings/index.tsv ({error}).')
     if decoded_with is not None:
         log_decode(name, decoded_with)
+    return listed

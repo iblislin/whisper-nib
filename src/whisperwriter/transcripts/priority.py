@@ -16,8 +16,7 @@ together by `misc.transcripts_low_priority`:
 
 This is CPU only. Neither call reaches the GPU: that is what the engine gate's "dictation
 first" rule (engine_gate.py) is for. A whisper.cpp server is its own process and keeps its
-priority; the worker thread's nice covers the Python-side work (decoding, cutting, the
-faster-whisper CPU inference run on that thread).
+priority; the worker thread's nice covers the Python-side work (decoding, cutting).
 
 The start-up guard that lifts the whole program to normal priority (#100) is in
 whisperwriter.process_priority, which holds the constants and the Windows helper shared here.

@@ -118,15 +118,6 @@ class Setting(unittest.TestCase):
             True)
 
 
-class FakeFasterWhisper:
-    def __init__(self):
-        self.audio = []
-
-    def transcribe(self, **kwargs):
-        self.audio.append(kwargs['audio'])
-        return iter([SimpleNamespace(text=' ok', end=1.0)]), SimpleNamespace(language='zh')
-
-
 class FakeCpp:
     def __init__(self):
         self.audio = []
@@ -144,21 +135,15 @@ class Backends(unittest.TestCase):
         cm.config = cm.load_default_config()
         self.cm = cm
         for patch in (mock.patch.object(ConfigManager, '_instance', cm),
-                      mock.patch.object(ConfigManager, 'console_print', lambda message: None)):
+                      mock.patch.object(ConfigManager, 'console_print', lambda message: None),
+                      mock.patch.object(tr, '_adopt_whispercpp_options')):
             patch.start()
             self.addCleanup(patch.stop)
         self.quiet = tone(3277)
 
-    def test_faster_whisper_gets_the_normalised_take(self):
-        model = FakeFasterWhisper()
-        tr.transcribe_local(self.quiet, model)
-        self.assertAlmostEqual(float(np.abs(model.audio[0]).max()) * 32768, TARGET_PEAK, delta=2)
-
     def test_whispercpp_gets_the_normalised_take(self):
-        self.cm.config['model_options']['local']['backend'] = 'whispercpp'
         model = FakeCpp()
-        with mock.patch.object(tr, '_adopt_whispercpp_options'):
-            tr.transcribe_local(self.quiet, model)
+        tr.transcribe_local(self.quiet, model)
         self.assertEqual(model.audio[0].dtype, np.int16)
         self.assertAlmostEqual(peak_of(model.audio[0]), TARGET_PEAK, delta=1)
 
@@ -178,34 +163,29 @@ class Backends(unittest.TestCase):
 
     def test_with_the_switch_off_the_audio_is_unchanged(self):
         self.cm.config['recording_options']['normalise_audio'] = False
-        model = FakeFasterWhisper()
-        tr.transcribe_local(self.quiet, model)
-        np.testing.assert_array_equal(model.audio[0], self.quiet.astype(np.float32) / 32768.0)
-        self.cm.config['model_options']['local']['backend'] = 'whispercpp'
         cpp = FakeCpp()
-        with mock.patch.object(tr, '_adopt_whispercpp_options'):
-            tr.transcribe_local(self.quiet, cpp)
+        tr.transcribe_local(self.quiet, cpp)
         self.assertIs(cpp.audio[0], self.quiet)
 
     def test_the_setting_is_read_again_for_every_take(self):
-        model = FakeFasterWhisper()
+        model = FakeCpp()
         tr.transcribe_local(self.quiet, model)
         self.cm.config['recording_options']['normalise_audio'] = False
         tr.transcribe_local(self.quiet, model)
         self.cm.config['recording_options']['normalise_audio'] = True
         tr.transcribe_local(self.quiet, model)
-        peaks = [float(np.abs(a).max()) * 32768 for a in model.audio]
+        peaks = [peak_of(a) for a in model.audio]
         self.assertAlmostEqual(peaks[0], TARGET_PEAK, delta=2)
         self.assertAlmostEqual(peaks[1], peak_of(self.quiet), delta=1)
         self.assertAlmostEqual(peaks[2], TARGET_PEAK, delta=2)
 
     def test_each_take_is_normalised_on_its_own(self):
-        model = FakeFasterWhisper()
+        model = FakeCpp()
         for peak in (1000, 6000, 20000):
             tr.transcribe_local(tone(peak), model)
-        peaks = [float(np.abs(a).max()) * 32768 for a in model.audio]
-        for value in peaks:
-            self.assertAlmostEqual(value, TARGET_PEAK, delta=2)
+        self.assertEqual(len(model.audio), 3)
+        for audio in model.audio:
+            self.assertAlmostEqual(peak_of(audio), TARGET_PEAK, delta=2)
 
 
 class SavedRecording(unittest.TestCase):
@@ -215,11 +195,12 @@ class SavedRecording(unittest.TestCase):
         cm.config = cm.load_default_config()
         cm.config['misc']['save_recordings'] = 1
         quiet = tone(3277)
-        model = FakeFasterWhisper()
+        model = FakeCpp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         with mock.patch.object(ConfigManager, '_instance', cm), \
                 mock.patch.object(ConfigManager, 'console_print', lambda message: None), \
+                mock.patch.object(tr, '_adopt_whispercpp_options'), \
                 mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': folder.name}):
             tr.transcribe(quiet, model)
             self.assertTrue(tr.finish_recordings(20))       # written by its own thread (#247)
@@ -227,7 +208,7 @@ class SavedRecording(unittest.TestCase):
         self.assertEqual(len(wavs), 1)
         saved, _rate = sf.read(os.path.join(folder.name, wavs[0]), dtype='int16')
         np.testing.assert_array_equal(saved, quiet)
-        self.assertAlmostEqual(float(np.abs(model.audio[0]).max()) * 32768, TARGET_PEAK, delta=2)
+        self.assertAlmostEqual(peak_of(model.audio[0]), TARGET_PEAK, delta=2)
 
 
 if __name__ == '__main__':

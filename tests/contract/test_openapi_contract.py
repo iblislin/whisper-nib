@@ -166,6 +166,75 @@ class Responses(Spec):
         self.assertEqual(self.check('/v1/models', 200, 'application/json', body), [])
         self.mentions(self.check('/v1/models', 200, 'application/json', b'{"object": "list"}'), 'data')
 
+    def capabilities(self, entry=None, **members):
+        body = {'version': '0.5.0', 'transcription_models': ['m'], **members}
+        if entry is not None:
+            body['model_details'] = [entry]
+        return self.check('/v1/capabilities', 200, 'application/json', json.dumps(body).encode())
+
+    # one value that is right for each member of an entry, and values that are not (#383)
+    LIMITED = ({'limit': 223, 'unit': 'whisper_tokens'}, (True, 223, {}, {'limit': 223}, {'unit': 'x'},
+                                                          {'limit': 0, 'unit': 'x'}))
+    DETAILS = {
+        'aliases': (['old'], ('old', [1])),
+        'languages': (['zh', 'en'], ('zh', [], [1])),
+        'punctuation': (True, ('yes', 1)),
+        'word_list': LIMITED,
+        'prompt': LIMITED,
+        'request_fields': (['vad_filter'], ('vad_filter', [1], False)),
+        'window_s': (30, (True, 0, '30')),
+        'max_audio_s': (819, (False, 0, '819')),
+        'timestamps': ('segment', (True, 1)),
+        'corrections': ({'format': 'whispernib-corrections.v1', 'limit': 500},
+                        (True, {'format': 'x'}, {'limit': 1})),
+    }
+    CAN_BE_FALSE = ('punctuation', 'word_list', 'prompt', 'window_s', 'timestamps', 'corrections')
+
+    def test_a_model_may_say_nothing_about_itself(self):
+        self.assertEqual(self.capabilities(), [])
+        self.assertEqual(self.capabilities({'id': 'm'}), [])
+        self.mentions(self.capabilities({'punctuation': True}), 'id')
+
+    def test_every_member_of_an_entry_takes_its_value_and_no_other(self):
+        schema = self.spec['components']['schemas']['ModelDetails']['properties']
+        self.assertEqual(set(schema), {'id', *self.DETAILS}, 'a member without a row here')
+        for name, (right, wrong) in self.DETAILS.items():
+            self.assertEqual(self.capabilities({'id': 'm', name: right}), [], name)
+            for value in wrong:
+                with self.subTest(name=name, value=value):
+                    self.mentions(self.capabilities({'id': 'm', name: value}), name)
+
+    def test_false_says_that_the_model_cannot(self):
+        for name in self.DETAILS:
+            errors = self.capabilities({'id': 'm', name: False})
+            self.assertEqual(errors == [], name in self.CAN_BE_FALSE, (name, errors))
+
+    def test_an_unknown_word_or_member_is_no_error(self):
+        # a later server may say it: words are open, as in the capabilities of /health
+        self.assertEqual(self.capabilities({'id': 'm', 'timestamps': 'word', 'request_fields': ['new'],
+                                            'word_list': {'limit': 9, 'unit': 'new', 'keeps': 'new',
+                                                          'more': 1}, 'more': 1}), [])
+
+    def test_parallel_transcriptions_is_a_count(self):
+        self.assertEqual(self.capabilities(parallel_transcriptions=1), [])
+        for value in (0, '2', 1.5):
+            self.mentions(self.capabilities(parallel_transcriptions=value), 'parallel_transcriptions')
+
+    def test_every_example_of_the_capabilities_fits_its_schema(self):
+        media = self.spec['paths']['/v1/capabilities']['get']['responses']['200']['content']
+        examples = media['application/json']['examples']
+        self.assertTrue(any('model_details' in e['value'] for e in examples.values()))
+        for name, example in examples.items():
+            body = json.dumps(example['value']).encode()
+            self.assertEqual(self.check('/v1/capabilities', 200, 'application/json', body), [], name)
+
+    def test_segments_of_a_transcription(self):
+        def answer(segments):
+            return self.check(PATH, 200, 'application/json',
+                              json.dumps({'text': 'x', 'segments': segments}).encode(), 'POST')
+        self.assertEqual(answer([{'start': 0, 'end': 1.5, 'text': 'x', 'more': 1}]), [])
+        self.mentions(answer([{'start': 0, 'text': 'x'}]), 'end')
+
     def test_transcription_with_an_extra_member_is_valid(self):
         body = b'{"text": "x", "extra": 1}'
         self.assertEqual(self.check(PATH, 200, 'application/json', body, 'POST'), [])

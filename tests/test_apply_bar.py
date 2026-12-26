@@ -52,8 +52,16 @@ RESTART_KEY = 'misc.ui_language'               # apply: restart
 
 class Base(unittest.TestCase):
     def setUp(self):
-        patched_config(self)
+        cm = patched_config(self)
+
+        def saved_file():
+            # the tests start with the LIVE toggle on (#310: the default is off), and a reload
+            # gives the same
+            cm.config = cm.load_default_config()
+            cm.config['misc']['print_to_terminal'] = True
+        saved_file()
         for patch in (mock.patch.object(sw, 'credentials'),
+                      mock.patch.object(ConfigManager, 'reload_config', saved_file),
                       mock.patch.object(ConfigManager, 'save_config'),
                       mock.patch.dict(os.environ)):
             patch.start()

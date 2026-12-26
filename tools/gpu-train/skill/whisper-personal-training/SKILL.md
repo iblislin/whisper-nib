@@ -166,10 +166,10 @@ let the user choose or stop.
 ## 4. The newest model round, and the release's training scripts
 
 There is no round to choose: the skill always builds on the **newest recommended round** and never
-names one itself, so it does not go stale when the project publishes a new one. The app's model list
-(`own` of `src/whisperwriter/ct2_catalogue.json`, newest first) is the one place that says which
-round that is; `scripts/newest_round.py` reads it from the release's source (fetched below), so the
-skill and the app agree.
+names one itself, so it does not go stale when the project publishes a new one. The release's list
+of rounds (`tools/gpu-train/rounds.json`, newest first) says which round that is, and its first one
+is the round the app recommends; `scripts/newest_round.py` reads it from the release's source
+(fetched below).
 
 **What the training does.** A LoRA fine-tune **on top of the newest round's published Hugging Face
 weights** (the merged fp16 model, a release asset next to the CTranslate2 and ggml files), on the
@@ -209,7 +209,7 @@ python3 scripts/newest_round.py show --source "$SRC"
 
 It prints the round (for example `r7.1`), its release tag and the prefixes of its CTranslate2 and
 Hugging Face assets. If you must choose between several candidates for any reason, take the newest
-recommended one (the first `own` entry) and say so. Before training, open that round's
+recommended one (the first entry of the list) and say so. Before training, open that round's
 `pipeline_r<N>.sh` and check that the `train_lora_r32.py` flags of its no-noise arm are the ones of
 `references/training-run.md` step 6; if they differ, stop and tell the user what differs, do not
 guess a recipe.
@@ -266,7 +266,8 @@ Follow `references/training-run.md`. In short:
    fetched folder, with no noise options. A run can be stopped and continued: the same command
    again resumes it (`--resume auto`).
 5. Merge and convert: `tools/gpu-train/merge_and_convert.sh` (CTranslate2) and, for the Windows
-   app and the AppImage, ggml (`q8_0`) with whisper.cpp v1.9.6's converter.
+   app and the AppImage, ggml with whisper.cpp v1.9.6's converter: `q8_0` for a computer with a
+   graphics card, `q6_k` for one without.
 
 Report progress as step counts and losses only.
 
@@ -300,9 +301,9 @@ of no loss.
 ## 7. Install it as a choice, not switched on
 
 `references/install.md`. The new model goes into a folder of its own, **outside** the app's
-`models` folder (on Windows the app automatically uses the newest `ggml-*.bin` in
+`models` folder (the app automatically uses the newest `ggml-*.bin` in it, on Windows
 `%LOCALAPPDATA%\WhisperNib\models\`, which would switch it on). The user switches to it in
-**Settings > Model > Model path** (browse to the file or folder); write down the current model path
+**Settings > Model > Model path** (browse to the file); write down the current model path
 first, so switching back is choosing that path again (or 「清除」 for the default). A Linux source
 install can use a profile instead (`whisper-profile <name>`, back with `whisper-profile none`).
 

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from test_model_overrides import CT2_R32, HOTWORDS, R32, Case as ConfigCase, at, deep  # noqa: E402
+from test_model_overrides import HOTWORDS, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -43,7 +43,7 @@ def override(*words):
 
 class Case(ConfigCase):
     def start(self, *data, profile=''):
-        self.data = deep(CT2_R32, lists(['Kafka']), *data)
+        self.data = deep(WITH_R32,lists(['Kafka']), *data)
         return self.load(self.data, profile)
 
     def outside(self, *data):

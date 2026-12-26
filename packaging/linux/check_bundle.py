@@ -30,7 +30,7 @@ REQUIRED = (
     'ffmpeg/ffmpeg', 'ffmpeg/COPYING.LGPLv2.1', 'ffmpeg/CONFIGURE.txt', 'ffmpeg/SOURCE.txt',
     'tools/xdotool', 'tools/xsel', 'libexec/fake-ibus/ibus-daemon',
     'libexec/send-line',
-    'models/ggml-silero-v6.2.0.bin', 'models/variant.txt',
+    'models/ggml-silero-v6.0.0.bin', 'models/variant.txt',
     'licenses/WhisperNib-LICENSE.txt', 'licenses/WhisperNib-NOTICE.txt', 'licenses/GPL-3.0.txt',
     'licenses/THIRD_PARTY_NOTICES.txt',
     '_internal/libportaudio.so.2', '_internal/default-config.yaml', '_internal/build-info.json',

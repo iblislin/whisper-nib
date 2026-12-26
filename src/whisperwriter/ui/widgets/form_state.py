@@ -57,7 +57,8 @@ def has_error_state(widget):
 # -- focus fade --------------------------------------------------------------------------------
 
 class FocusFade(QObject):
-    """Semantic's `transition: border-color .1s ease` on focus, which QSS cannot express.
+    """Semantic's `transition: border-color .1s` on focus, which QSS cannot express, with the
+    program's own curve `EASE_IN_OUT`, as the inputs of fomantic-qt beside it have.
 
     One helper for every input type: install it with `FocusFade.install(widget)`. On focus in
     and out it animates the widget's border colour between the resting colour (BORDER, or
@@ -85,7 +86,7 @@ class FocusFade(QObject):
         self.widget = widget
         self.animation = live_animation(self)
         self.animation.setDuration(duration_ms)
-        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE))   # CSS `ease`
+        self.animation.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE_IN_OUT))
         self.animation.valueChanged.connect(while_alive(self, self._apply))
         self.animation.finished.connect(while_alive(self, self._finished))
         self._current = self._target()

@@ -243,10 +243,12 @@ class Probe(Isolated):
     def test_a_reply_that_is_not_a_json_object_is_none(self):
         for body, status in ((b'<html>nope</html>', 200), (b'[1, 2]', 200),
                              (b'{"status": "ok"}', 503)):
-            response = httpx.Response(status, content=body)
-            self.assertIsNone(sv.health_from_response(response), body)
-        self.assertEqual(sv.health_from_response(httpx.Response(200, json={'status': 'ok'})),
-                         {'status': 'ok'})
+            with httpx.Client(transport=httpx.MockTransport(
+                    lambda request, s=status, b=body: httpx.Response(s, content=b))) as http:
+                self.assertIsNone(sv._fetch('http://x/health', 1, http), body)
+        with httpx.Client(transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json={'status': 'ok'}))) as http:
+            self.assertEqual(sv._fetch('http://x/health', 1, http), {'status': 'ok'})
 
 
 class NeverBlocking(Isolated):

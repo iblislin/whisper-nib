@@ -1,17 +1,17 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#71 stage 1: the live Whisper preview while recording (whisper_stream.py).
+#71 stage 1: the live Whisper preview while recording: the PyTorch reference (tools/whisper_stream.py,
+for research since #272), and what the program does with any preview.
 
 Pinned here, all with a fake engine (torch is never imported):
+  - the schedule of the program (whisper_stream_wcpp) is the reference's;
   - a step reads exactly the sound it may read: step k gets need(k) s and runs only once that much
     has arrived; the closing step of a long piece gets the sound up to the cut, which is the
     quietest 100 ms between CUT_AFTER and need(k) and never looks at later sound;
   - the preview is (final, provisional), emitted when it changes; a reset starts over;
   - a failing load, a failing step and SLOW_STEPS slow steps in a row end the preview for the take;
     close() never waits and stops a running step at its next token;
-  - start_for_take() starts nothing (no take id, no thread, no import) while the setting is off or
-    the capability is missing;
   - the recorder: with a preview whose step hangs or whose load fails, the take's audio, its text
     and the moment transcribe() starts are what they are without a preview.
 
@@ -21,7 +21,6 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
-import gc  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -32,6 +31,7 @@ import numpy as np  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(1, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QRect  # noqa: E402
@@ -40,10 +40,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+import whisper_stream as ws  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
 from whisperwriter import streaming_partials as sp  # noqa: E402
-from whisperwriter import whisper_stream as ws  # noqa: E402
+from whisperwriter import whisper_stream_wcpp  # noqa: E402
 from whisperwriter.result_thread import ResultThread  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from rewrite_specs.test_result_thread_spec import AudioScript  # noqa: E402
@@ -115,6 +116,12 @@ class Base(unittest.TestCase):
 
 
 class Schedule(unittest.TestCase):
+    def test_the_program_has_the_same_schedule(self):
+        for name in ('SAMPLE_RATE', 'CUT_AFTER', 'STEP_BUDGET_S', 'SLOW_STEPS'):
+            self.assertEqual(getattr(whisper_stream_wcpp, name), getattr(ws, name), name)
+        for k in range(1, 20):
+            self.assertAlmostEqual(whisper_stream_wcpp.need(k), ws.need(k), 9)
+
     def test_need_and_closes_follow_the_prototype(self):
         self.assertAlmostEqual(ws.need(1), 4.03)
         self.assertAlmostEqual(ws.need(11), 24.03)
@@ -307,126 +314,6 @@ class ModelFolder(unittest.TestCase):
         self.assertIsNone(ws.find_model(None))
 
 
-class StartForTake(ConfigBase):
-    def test_off_starts_nothing_not_even_a_take(self):
-        self.cm.config['misc']['whisper_stream_preview'] = False
-        before = sp.current_take()
-        with mock.patch.object(ws, 'PreviewWorker') as worker:
-            self.assertIsNone(ws.start_for_take(lambda *a: None))
-        worker.assert_not_called()
-        self.assertEqual(sp.current_take(), before)
-
-    def test_on_without_the_capability_starts_nothing(self):
-        self.cm.config['misc']['whisper_stream_preview'] = True
-        for model, capable in ((None, True), ({'rule': ws.RULE_DEFAULTS}, False)):
-            with mock.patch.object(ws, 'PreviewWorker') as worker, \
-                    mock.patch.object(ws, 'find_model', return_value=model), \
-                    mock.patch.object(ws, 'available', return_value=capable):
-                self.assertIsNone(ws.start_for_take(lambda *a: None))
-            worker.assert_not_called()
-
-    def test_each_take_reads_the_setting_again(self):
-        # misc.whisper_stream_preview is `live`: the next take sees a change
-        paths = {'encoder': 'e', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        self.cm.config['misc']['whisper_stream_preview'] = False
-        with mock.patch.object(ws, 'PreviewWorker') as worker, \
-                mock.patch.object(ws, 'find_model', return_value=paths), \
-                mock.patch.object(ws, 'available', return_value=True):
-            self.assertIsNone(ws.start_for_take(lambda *a: None))
-            self.cm.config['misc']['whisper_stream_preview'] = True
-            self.assertIs(ws.start_for_take(lambda *a: None), worker.return_value)
-            self.cm.config['misc']['whisper_stream_preview'] = False
-            self.assertIsNone(ws.start_for_take(lambda *a: None))
-        worker.assert_called_once()
-
-    def test_on_with_everything_starts_a_worker_with_a_new_take_and_no_torch(self):
-        self.cm.config['misc']['whisper_stream_preview'] = True
-        paths = {'encoder': 'e', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        seen = []
-        before = set(sys.modules)
-        with mock.patch.object(ws, 'PreviewWorker') as worker, \
-                mock.patch.object(ws, 'find_model', return_value=paths), \
-                mock.patch.object(ws, 'available', return_value=True):
-            ws.start_for_take(lambda *a: seen.append(a))
-            take = sp.current_take()
-            worker.call_args.args[1]('x', 'y')
-        self.assertEqual(seen, [(take, 'x', 'y')])
-        # what the call imported, not what the process holds: another module of the same shard
-        # may have imported torch already (faster_whisper does where torch is installed, #166)
-        imported = [name for name in set(sys.modules) - before
-                    if name.split('.')[0] == 'torch' or name.endswith('whisper_stream_engine')]
-        self.assertEqual(imported, [])
-
-    def test_the_recorder_prefers_the_whisper_preview_and_falls_back_to_the_partials(self):
-        recorder = mock.Mock()
-        with mock.patch.object(rt_mod.whisper_stream, 'start_for_take', return_value='W'), \
-                mock.patch.object(rt_mod.streaming_partials, 'start_for_take') as partials:
-            self.assertEqual(rt_mod.start_preview(recorder), 'W')
-        partials.assert_not_called()
-        with mock.patch.object(rt_mod.whisper_stream, 'start_for_take', return_value=None), \
-                mock.patch.object(rt_mod.streaming_partials, 'start_for_take', return_value='P'):
-            self.assertEqual(rt_mod.start_preview(recorder), 'P')
-
-
-class SharedEngine(unittest.TestCase):
-    def test_a_failed_load_is_not_tried_again(self):
-        paths = {'encoder': 'e-fail', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        self.addCleanup(ws._engine.clear)
-        fake = mock.Mock()
-        fake.load.side_effect = RuntimeError('GPU full')
-        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
-            for _ in range(2):
-                with self.assertRaises(RuntimeError):
-                    ws.shared_engine(paths)
-        self.assertEqual(fake.load.call_count, 1)
-
-    def test_the_loaded_model_is_left_out_of_later_collections(self):
-        """A full collection walks every tracked object while holding the GIL: with the model in
-        memory (about 370 000 objects) one took 0.13 s, the recorder's thread waited for it and
-        three blocks of the take were lost. The load runs with the collector off and ends by
-        moving what exists to the permanent generation, which no collection walks."""
-        paths = {'encoder': 'e-freeze', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        self.addCleanup(ws._engine.clear)
-        self.addCleanup(gc.unfreeze)
-        self.assertTrue(gc.isenabled())
-        during = []
-
-        def load(paths, gpu_gb):
-            during.append(gc.isenabled())
-            return [{'layer': i} for i in range(20000)]
-        fake = mock.Mock()
-        fake.load.side_effect = load
-        before = gc.get_freeze_count()
-        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
-            engine = ws.shared_engine(paths)
-        self.assertEqual(during, [False])
-        self.assertTrue(gc.isenabled())
-        self.assertGreaterEqual(gc.get_freeze_count() - before, len(engine))
-
-    def test_a_failed_load_turns_the_collector_back_on_and_freezes_nothing(self):
-        paths = {'encoder': 'e-fail-gc', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        self.addCleanup(ws._engine.clear)
-        self.addCleanup(gc.unfreeze)
-        self.assertTrue(gc.isenabled())
-        fake = mock.Mock()
-        fake.load.side_effect = RuntimeError('GPU full')
-        before = gc.get_freeze_count()
-        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
-            with self.assertRaises(RuntimeError):
-                ws.shared_engine(paths)
-        self.assertTrue(gc.isenabled())
-        self.assertEqual(gc.get_freeze_count(), before)
-
-    def test_a_loaded_engine_is_shared(self):
-        paths = {'encoder': 'e-ok', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
-        self.addCleanup(ws._engine.clear)
-        fake = mock.Mock()
-        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
-            first, second = ws.shared_engine(paths), ws.shared_engine(paths)
-        self.assertIs(first, second)
-        self.assertEqual(fake.load.call_count, 1)
-
-
 class TheTakeIsUnchanged(ConfigBase):
     """A preview that hangs or fails leaves the take as it is without one: the same audio goes to
     transcribe(), the same text comes out, and transcribe() does not wait for the preview."""
@@ -493,13 +380,16 @@ class TheTakeIsUnchanged(ConfigBase):
 
         def source():
             raise RuntimeError('out of GPU memory')
+        workers = []
 
         def start(recorder):
             w = ws.PreviewWorker(source, lambda f, p: None)
             self.addCleanup(w.close, 5.0)
+            workers.append(w)
             return w
         with self.assertLogs('whisper_stream', 'ERROR'):
             audio, text = self.record(start)
+            workers[0].close(5.0)       # the take does not wait for it, and may end before it has failed
         np.testing.assert_array_equal(audio[0], base_audio[0])
         self.assertEqual(text, base_text)
 
@@ -632,24 +522,6 @@ class SettingVisibility(unittest.TestCase):
         field = config_models.Misc.model_fields['whisper_stream_preview']
         self.assertIs(field.default, True)
         self.assertEqual(field.json_schema_extra['apply'], 'live')
-
-
-class Capability(unittest.TestCase):
-    def test_every_part_is_needed(self):
-        parts = {'torch_importable': True, 'nvidia_gpu_present': True}
-        with tempfile.TemporaryDirectory() as d:
-            os.makedirs(os.path.join(d, ws.MODEL_FOLDER, ws.BASE_FOLDER))
-            open(os.path.join(d, ws.MODEL_FOLDER, ws.ENCODER_FILE), 'wb').close()
-            open(os.path.join(d, ws.MODEL_FOLDER, ws.BASE_FOLDER, 'config.json'), 'w').close()
-            with mock.patch.object(ws, 'model_dir', return_value=os.path.join(d, ws.MODEL_FOLDER)), \
-                    mock.patch.object(ws.sys, 'platform', 'linux'):
-                for missing in (None, *parts):
-                    with mock.patch.multiple(ws, **{k: mock.Mock(return_value=k != missing)
-                                                    for k in parts}):
-                        self.assertEqual(ws.available(), missing is None, missing)
-                with mock.patch.multiple(ws, **{k: mock.Mock(return_value=True) for k in parts}), \
-                        mock.patch.object(ws.sys, 'platform', 'win32'):
-                    self.assertFalse(ws.available())
 
 
 if __name__ == '__main__':

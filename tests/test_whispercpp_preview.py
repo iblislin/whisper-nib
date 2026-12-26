@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import datetime
 import socket
 import threading
 import unittest
@@ -25,16 +26,20 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import main, models, shipped_files, transcription, whisper_stream  # noqa: E402
+from whisperwriter import app_paths, main, model_delete, model_use, models  # noqa: E402
+from whisperwriter import shipped_files  # noqa: E402
+from whisperwriter import transcription  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
+Q6 = 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin'
 R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
 R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
-ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'       # as published
+ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf'    # as published (#308: q6_k too)
+OLD_ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'   # the first one: f16 and q8_0
 R6_ADAPTER = 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf'
 VULKAN = ['ggml_vulkan: 0 = Some Card (driver) | uma: 0 | fp16: 1']
 
@@ -130,6 +135,160 @@ class ShippedPrecision(Files):
 
 
 class Plan(Files):
+    def test_every_selected_file_precision_and_adapter(self):
+        # #308. With every model file here: (the model started, the adapter used or None, the
+        # fallback, the reason, the stood-in reason), for each selected file, setting and adapter(s).
+        self.put(Q8, F16, Q6)
+        new, old = ADAPTER, OLD_ADAPTER
+        table = {
+            # (selected, setting): {adapters on disk: expected}
+            **{(selected, 'q8_0'): {
+                'none': (selected, None, None, wp.ADAPTER_MISSING, None),
+                'old': (Q8, old, None, None, None),
+                'new': (Q8, new, None, None, None),
+                'both': (Q8, new, None, None, None),
+            } for selected in (Q8, F16)},
+            (Q6, 'q8_0'): {
+                'none': (Q6, None, None, wp.ADAPTER_MISSING, None),
+                'old': (Q8, old, None, None, wp.ADAPTER_OLD),
+                'new': (Q6, new, Q8, None, None),
+                'both': (Q6, new, Q8, None, None),
+            },
+            **{(selected, 'f16'): {
+                'none': (selected, None, None, wp.ADAPTER_MISSING, None),
+                'old': (F16, old, Q8, None, None),
+                'new': (F16, new, Q8, None, None),
+                'both': (F16, new, Q8, None, None),
+            } for selected in (Q8, F16, Q6)},
+        }
+        self.assertEqual(len(table), 6)
+        for adapters in ('none', 'old', 'new', 'both'):
+            for name in (old, new):
+                if os.path.exists(self.path(name)):
+                    os.remove(self.path(name))
+            self.put(*{'none': (), 'old': (old,), 'new': (new,), 'both': (old, new)}[adapters])
+            for (selected, setting), expected in table.items():
+                model, adapter, fallback, reason, stood_in = expected[adapters]
+                with self.subTest(selected=selected, setting=setting, adapters=adapters):
+                    got = wp.plan(self.path(selected), setting)
+                    self.assertEqual(
+                        (got.model, got.adapter, got.fallback, got.reason,
+                         got.earlier and got.earlier.reason),
+                        (self.path(model), adapter and self.path(adapter),
+                         fallback and self.path(fallback), reason, stood_in))
+                    self.assertEqual(got.file, ADAPTER if reason else None)
+
+    def test_a_q6_k_without_q8_0(self):
+        self.put(Q6, ADAPTER)
+        self.assertEqual(wp.plan(self.path(Q6)), wp.Plan(self.path(Q6), self.path(ADAPTER)))
+        os.remove(self.path(ADAPTER))
+        self.put(OLD_ADAPTER)
+        self.assertEqual(wp.plan(self.path(Q6)),
+                         wp.Plan(self.path(Q6), reason=wp.ADAPTER_OLD, file=ADAPTER))
+        self.assertEqual(wp.plan(self.path(Q6), use_gpu=False),
+                         wp.Plan(self.path(Q6), reason=wp.NO_GPU))
+
+    def test_the_small_file_is_q6_k_where_only_that_one_is_on_the_disk(self):
+        self.put(F16, Q6, ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)), wp.Plan(self.path(Q6), self.path(ADAPTER)))
+        # f16 is followed by it then, and by nothing where the adapter cannot run it
+        self.assertEqual(wp.plan(self.path(F16), 'f16'),
+                         wp.Plan(self.path(F16), self.path(ADAPTER), self.path(Q6)))
+        os.remove(self.path(ADAPTER))
+        self.put(OLD_ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)),
+                         wp.Plan(self.path(F16), reason=wp.ADAPTER_OLD, file=ADAPTER))
+        self.assertEqual(wp.plan(self.path(F16), 'f16'),
+                         wp.Plan(self.path(F16), self.path(OLD_ADAPTER)))
+        adapter = models.adapter_asset('r7.1')
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(F16), 'q8_0', True), True)
+
+    def test_without_any_small_file_the_missing_one_is_q8_0(self):
+        self.put(F16, ADAPTER)
+        self.assertEqual(wp.plan(self.path(F16)),
+                         wp.Plan(self.path(F16), reason=wp.MODEL_FILE_MISSING, file=Q8))
+
+    def test_q6_k_with_the_new_adapter_alone_runs_the_preview(self):
+        self.put(Q6, ADAPTER)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(self.started(), [(Q6, ADAPTER)])
+        self.assertEqual(backend.preview, wp.State(True, precision='q6_k'))
+        self.assertDictates(backend)
+
+    def test_q6_k_with_the_old_adapter_alone_dictates_and_says_what_is_missing(self):
+        self.put(Q6, OLD_ADAPTER)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(self.started(), [(Q6, None)])
+        self.assertDictates(backend)
+        options = self.cm.config['model_options']
+        needed = wp.need(options, True, True, backend, {})
+        self.assertEqual((needed.state.reason, needed.fix),
+                         (wp.ADAPTER_OLD, wp.Fix(wp.FIX_DOWNLOAD, 'r7.1-preview')))
+        self.assertIn('q6_k', wp.need_text(needed))
+        self.assertIn(wp.WORKS_ANYWAY, wp.need_text(needed))
+
+    def test_the_old_adapter_and_both_files_run_on_q8_0_and_offer_the_new_one(self):
+        self.put(Q6, Q8, OLD_ADAPTER)
+        backend = self.start(Q6, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(self.started(), [(Q8, OLD_ADAPTER)])
+        self.assertEqual((backend.preview.ready, backend.preview.precision,
+                          backend.preview.earlier.reason, backend.preview.earlier.precision),
+                         (True, 'q8_0', wp.ADAPTER_OLD, 'q6_k'))
+        self.assertIn('instead of q6_k', wp.text(backend.preview))
+        needed = wp.need(self.cm.config['model_options'], True, True, backend, {})
+        self.assertEqual(needed.fix, wp.Fix(wp.FIX_DOWNLOAD, 'r7.1-preview'))
+        self.assertEqual(wp.need_text(needed), wp.ON_Q8)
+        self.assertDictates(backend)
+
+    def test_a_q8_0_that_runs_with_the_old_adapter_asks_for_nothing(self):
+        self.put(Q8, OLD_ADAPTER)
+        backend = self.start(Q8, precision='q8_0', stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(backend.preview, wp.State(True, precision='q8_0'))
+        needed = wp.need(self.cm.config['model_options'], True, True, backend, {})
+        self.assertEqual((needed.fix, wp.need_text(needed)), (None, ''))
+
+    def test_the_list_offers_the_new_file_only_to_who_runs_q6_k(self):
+        adapter = models.adapter_asset('r7.1')
+        self.put(Q6, Q8, OLD_ADAPTER)
+        for selected, setting, on, wanted in ((Q6, 'q8_0', True, True), (Q6, None, True, True),
+                                              (Q6, 'q8_0', False, False), (Q6, 'f16', True, False),
+                                              (Q8, 'q8_0', True, False), (F16, 'q8_0', True, False)):
+            with self.subTest(selected=selected, setting=setting, preview=on):
+                self.assertIs(wp.wants_newer_adapter(adapter, self.path(selected), setting, on),
+                              wanted)
+        self.put(ADAPTER)
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'q8_0', True), False)
+        os.remove(self.path(ADAPTER))
+        os.remove(self.path(OLD_ADAPTER))     # nothing at all: the row says 「未下載」 as ever
+        self.assertIs(wp.wants_newer_adapter(adapter, self.path(Q6), 'q8_0', True), False)
+
+    def test_an_older_adapter_is_verified_by_its_own_digest_and_never_written_over(self):
+        adapter = models.adapter_asset('r7.1')
+        remote = models.RemoteModel(adapter, None, 0)
+        old, new = self.path(OLD_ADAPTER), self.path(ADAPTER)
+        good = adapter.older[0].sha256
+        release = {ADAPTER: 'b' * 64}
+        for expected in (release, None, {}):        # pinned: no release has to be asked
+            self.assertEqual(models.verdict(remote, expected, [(old, good)]).state, 'verified')
+        self.assertEqual(models.verdict(remote, release, [(old, 'c' * 64)]).state, 'mismatch')
+        self.assertEqual(models.verdict(remote, release, [(new, good)]).state, 'mismatch')
+        self.assertEqual(models.verdict(remote, release, [(new, 'b' * 64)]).state, 'verified')
+        self.assertEqual(models.verdict(remote, None, [(new, 'b' * 64)]).state, 'unverified')
+        self.put(OLD_ADAPTER)
+        cache = mock.Mock(digest=mock.Mock(return_value=good))
+        self.assertEqual(models.check_local(remote, None, cache).state, 'verified')
+        self.assertTrue(models.is_older_adapter(old))
+        self.assertFalse(models.is_older_adapter(new))
+        self.assertFalse(models.is_older_adapter(self.path(Q8)))
+
+    def test_deleting_the_preview_row_takes_both_files(self):
+        self.put(OLD_ADAPTER, ADAPTER)
+        adapter = models.adapter_asset('r7.1')
+        self.assertEqual(sorted(model_delete.files_of(adapter)),
+                         sorted([self.path(OLD_ADAPTER), self.path(ADAPTER)]))
+        model_delete.delete(adapter)
+        self.assertEqual(os.listdir(self.models), [])
+
     def test_the_adapter_belongs_to_the_round_of_the_model(self):
         self.put(Q8, R6_Q8, ADAPTER, R6_ADAPTER)
         for model, adapter in ((Q8, ADAPTER), (R6_Q8, R6_ADAPTER)):
@@ -198,6 +357,23 @@ class Start(Files):
         self.assertIsNone(b.preview)
         self.assertNotIn('stream_adapter', b.opts)
 
+    def test_q6_k_that_cannot_be_allocated_goes_on_as_q8_0(self):
+        self.put(Q6)
+        b = self.start(Q6, precision='q8_0', stream={Q6: {'fail': [-4, 'buffers']}})
+        self.assertEqual(self.started(), [(Q6, ADAPTER), (Q8, ADAPTER)])
+        self.assertEqual((b.preview.ready, b.preview.precision, b.preview.earlier.precision),
+                         (True, 'q8_0', 'q6_k'))
+        self.assertIn('instead of q6_k', wp.text(b.preview))
+        self.assertDictates(b)
+
+    def test_q6_k_that_fails_without_q8_0_dictates_without_a_preview(self):
+        os.remove(self.path(Q8))
+        self.put(Q6)
+        b = self.start(Q6, precision='q8_0', stream={'*': {'fail': [-4, 'stream']}})
+        self.assertEqual(self.started(), [(Q6, ADAPTER)])
+        self.assertEqual((b.preview.ready, b.preview.reason), (False, wp.OUT_OF_MEMORY))
+        self.assertDictates(b)
+
     def test_f16_that_cannot_be_allocated_goes_on_as_q8_0(self):
         b = self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
         self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
@@ -210,6 +386,19 @@ class Start(Files):
                          'the choice stays stored')
         self.assertOneAtATime()
         self.assertDictates(b)
+
+    def test_the_day_is_noted_for_the_files_that_run(self):
+        """#309: the q8_0 file that took the place of the f16 one, and the adapter; not the f16."""
+        record = app_paths.model_use_path()
+        if os.path.exists(record):
+            os.remove(record)
+        with mock.patch.object(model_use, 'FIRST_DAY', datetime.date(2000, 1, 1)):
+            self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
+        found = models.read_json_dict(record)
+        self.assertEqual([name for name, _day in found['turns']], [Q8])
+        started = {name for name, entry in found['files'].items() if 'started' in entry}
+        self.assertEqual(started, {Q8, ADAPTER})
+        self.assertIn(F16, found['files'])
 
     def test_both_precisions_fail_and_the_running_server_is_kept(self):
         b = self.start(precision='f16', stream={'*': {'fail': [-4, 'stream']}})
@@ -258,7 +447,7 @@ class Start(Files):
         b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertTrue(b.preview.ready)
         b.cpu_fallback = True
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
         self.assertEqual(b.preview.reason, wp.NO_GPU)
 
@@ -306,8 +495,13 @@ class Start(Files):
                     stream_adapter=self.path(ADAPTER))
         server = wcpp.WhisperCppServer(opts, start_timeout=600, stream_start_timeout=0.2)
         self.addCleanup(server.stop)
-        with self.assertRaises(wcpp.ServerDied) as caught:
-            server.start()
+        # A server that hangs never opens its port, and a server of another test shard that got the same
+        # one answered "ready" for it. So the port stays bound here: nobody else can have it.
+        with socket.socket() as held:
+            held.bind(('127.0.0.1', 0))
+            with mock.patch.object(wcpp, 'free_port', lambda: held.getsockname()[1]), \
+                    self.assertRaises(wcpp.ServerDied) as caught:
+                server.start()
         self.assertTrue(caught.exception.timed_out)
         state = wp.state_of_death(server.stream_log, timed_out=True)
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
@@ -339,7 +533,7 @@ class DamagedModelFile(Files):
         b = self.take()
         transcription.transcribe_local(twb.SILENCE, b)
         self.assertEqual(len(self.started()), 3, 'a take starts nothing')
-        b.update_options(dict(b.opts, threads=2))
+        b.update_options(dict(b.opts, threads=b.opts['threads'] + 1))
         self.assertEqual(self.started()[3:], [(F16, None)])
         self.assertEqual((b.failed_model[0], b.preview.reason), (self.path(Q8), wp.FAILED))
         b.server.proc.kill()
@@ -638,8 +832,6 @@ class Settings(Files):
         host = Host(self, self.start(R4_Q8, preview=False, stream={}))
         self.cm.config['misc']['whisper_stream_preview'] = True
         host.on_settings_applied('live', ['misc.whisper_stream_preview'])
-        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
-        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
         self.assertEqual(len(self.started()), 1)
 
     def test_a_take_never_restarts_the_server_for_the_preview(self):
@@ -677,8 +869,6 @@ class TheState(Files):
         self.assertEqual(self.state().reason, wp.NOT_LOADED)
         options['whispercpp']['device'] = 'cpu'
         self.assertEqual(self.state().reason, wp.NO_GPU)
-        options['local']['backend'] = 'ctranslate2'
-        self.assertEqual(self.state().reason, wp.OTHER_BACKEND)
         options['use_api'] = True
         self.assertEqual(self.state().reason, wp.API_MODE)
         self.assertEqual(self.state(on=False).reason, wp.OFF)
@@ -688,14 +878,11 @@ class TheState(Files):
         engine = self.start(stream={'*': {'fail': [-4, 'stream']}})
         self.assertIs(self.state(engine), engine.preview)
 
-    def test_the_status_page_says_it_unless_pytorch_does_the_preview(self):
+    def test_the_status_page_says_it(self):
         self.put(Q8)
         self.cm = self.configure(Q8)
-        options = self.cm.config['model_options']
-        with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
-        with mock.patch.object(whisper_stream, 'available', return_value=True):
-            self.assertEqual(main._preview_problem(options, None), '')
+        self.assertIn('one more file for the model r7.1',
+                      main._preview_problem(self.cm.config['model_options'], None))
 
     def test_every_reason_the_page_shows_has_whole_words(self):
         for reason in wp.REASONS:

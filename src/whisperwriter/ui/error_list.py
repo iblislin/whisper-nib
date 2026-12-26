@@ -60,6 +60,8 @@ LIST_ROLE = 'error-list'            # the list's `semanticRole`, what the styles
 STRETCH = (3, 2, 6)                 # time, category, what happened: they share what the buttons leave
 DETAILS, COLLAPSE, COPY = 'details', 'collapse', 'copy'     # the buttons' names (and the labels')
 TRACEBACK = 3                       # the index of the traceback in DETAIL_ROLE's tuple
+# The heights kept: the log's rows at a few widths. A window that is dragged asks at every width.
+HEIGHT_CACHE_SIZE = 1024
 
 Lengths = namedtuple('Lengths', 'pad_v pad_h gap button_h part_gap')
 
@@ -217,6 +219,8 @@ class ErrorDelegate(QStyledItemDelegate):
         key = (index.data(SIGNATURE_ROLE), width, self._base())
         found = self._heights.get(key)
         if found is None:
+            if len(self._heights) >= HEIGHT_CACHE_SIZE:
+                self._heights.clear()
             found = self._heights[key] = self._measure(index, width)
         return found
 
@@ -277,7 +281,7 @@ class ErrorDelegate(QStyledItemDelegate):
         painter.setFont(self._button_font())
         for name, box in self.button_rects(rect, main).items():
             state = (row, name)
-            if view.pressed == state:
+            if view.pressed_button == state:
                 background, text = theme.BUTTON_ACTIVE, theme.BUTTON_TEXT_ACTIVE
             elif view.hover_button == state:
                 background, text = theme.BUTTON_HOVER, theme.BUTTON_TEXT_HOVER
@@ -307,7 +311,7 @@ class ErrorListView(QListView):
         self.setProperty(ROLE, LIST_ROLE)
         self.hover_row = -1
         self.hover_button = None        # (row, name) of the button under the pointer
-        self.pressed = None             # (row, name) of the button the mouse is down on
+        self.pressed_button = None      # the same of the one the mouse is down on (`pressed` is Qt's signal)
         self._delegate = ErrorDelegate(self)
         self.setItemDelegate(self._delegate)
         self.setSelectionMode(QListView.NoSelection)
@@ -359,7 +363,7 @@ class ErrorListView(QListView):
 
     def _reset(self):
         self._delegate.forget()
-        self.hover_row, self.hover_button, self.pressed = -1, None, None
+        self.hover_row, self.hover_button, self.pressed_button = -1, None, None
         self._relayout()
 
     def _relayout(self, *_args):
@@ -425,12 +429,12 @@ class ErrorListView(QListView):
         if button is None:
             super().mousePressEvent(event)
             return
-        self.pressed = button
+        self.pressed_button = button
         self._repaint_row(button[0])
         event.accept()
 
     def mouseReleaseEvent(self, event):
-        pressed, self.pressed = self.pressed, None
+        pressed, self.pressed_button = self.pressed_button, None
         if pressed is None:
             super().mouseReleaseEvent(event)
             return
@@ -447,11 +451,13 @@ class ErrorListView(QListView):
         row = self.currentIndex().row()
         if row >= 0 and not event.modifiers() & ~Qt.KeypadModifier:
             if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
-                self.detailsRequested.emit(row)
+                if not event.isAutoRepeat():    # held down, it opened and closed them (#400)
+                    self.detailsRequested.emit(row)
                 event.accept()
                 return
         if row >= 0 and event.matches(QKeySequence.Copy):
-            self.copyRequested.emit(row)
+            if not event.isAutoRepeat():
+                self.copyRequested.emit(row)
             event.accept()
             return
         super().keyPressEvent(event)

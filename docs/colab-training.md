@@ -34,7 +34,7 @@ the same scripts, on Google's or Kaggle's GPU. Every notebook cell carries the s
 
 1. 一個 **Google 帳號**，免費版就夠，不需要另外申請或付費。
 2. **你自己標註過的錄音與一份評估集**（見「準備你的錄音」）。10 分鐘以下太少，約 40 分鐘以上比較有意義。
-3. 雲端硬碟約 **6 GB** 的空間（由檔案大小估計；免費帳號有 15 GB；先到 <https://drive.google.com> 看用量），另加你的錄音。**不想讓 Colab 讀寫你的整個雲端硬碟**的話，改用
+3. 雲端硬碟約 **7 GB** 的空間（由檔案大小估計；免費帳號有 15 GB；先到 <https://drive.google.com> 看用量），另加你的錄音。**不想讓 Colab 讀寫你的整個雲端硬碟**的話，改用
    Hugging Face 私人 repo，就不需要雲端硬碟的空間（見後面「進度存在哪裡」一節）。
 4. 一台能開瀏覽器的電腦（建議 Chrome），訓練期間分頁不要關、電腦不要睡眠。
 
@@ -52,7 +52,7 @@ the same scripts, on Google's or Kaggle's GPU. Every notebook cell carries the s
 | 7 | 詞彙檔與訓練資料 | 幾秒 | （選用）先改雲端硬碟上的 `vocab/*.txt` |
 | 8 | **訓練** | **約 14 到 69 分鐘（估計，看錄音量，可分次）** | 等；斷線就照下面的「斷線之後」 |
 | 9 | 合併、轉成 CTranslate2 | 約 5 到 15 分鐘（估計） | 等 |
-| 10 | 轉成 ggml | 約 5 到 15 分鐘（估計） | 等（只用 Linux 可跳過） |
+| 10 | 轉成 ggml | 約 5 到 15 分鐘（估計） | 等 |
 | 11 | **和起點那一輪比較** | 沒有估計 | 看建議：保留原本的，還是換新的 |
 | 12 | 取得成果、在 WhisperNib 裡安裝 | 幾分鐘 | 從雲端硬碟下載，照印出的步驟安裝 |
 
@@ -86,7 +86,7 @@ Colab 的電腦斷線後就清空，所以訓練進度（checkpoint）一定要�
 | 成果（CTranslate2、ggml） | 在雲端硬碟的 `outputs/` | 在這台 Colab 電腦（斷線就消失），同時上傳到 repo 的 `<RUN_NAME>/outputs/`，從 huggingface.co 的 repo「Files」頁下載 |
 | 不會備份的 | | `logs/`；你自己的錄音資料夾不在雲端硬碟上，要自己每次重新上傳（見下） |
 | 標註文字 | 訓練資料清單 `mix/` 含有你的標註文字，在你的雲端硬碟上 | 同一份清單會上傳到你的私人 repo（只有文字，沒有聲音） |
-| 儲存空間 | 約 6 GB 的雲端硬碟（估計） | 約 6 GB 的 Hugging Face 私人儲存空間（估計；請確認你的帳號夠用） |
+| 儲存空間 | 約 7 GB 的雲端硬碟（估計） | 約 7 GB 的 Hugging Face 私人儲存空間（估計；請確認你的帳號夠用） |
 
 ### 選 Hugging Face：四個步驟
 
@@ -168,14 +168,35 @@ Found progress from last time: the checkpoint at step 36. Training will continue
 
 **先看第 11 步的建議**：你的評估集沒有證實變好，或在噪音裡退步得比進步還多，就保留原本的模型、不要安裝。要裝的話，第 12 步會印出完整步驟。摘要：
 
-* **Windows**（whisper.cpp 後端）：把 `outputs/` 裡的 `ggml-<名字>-q8_0.bin` 下載後複製到 `%LOCALAPPDATA%\WhisperNib\models\`，重新啟動 WhisperNib。
-  資料夾裡**最新的** `ggml-*.bin` 會被使用（見 [`models.md`](models.md)「Resolution order」）。
-* **Linux**（CTranslate2）：把 `outputs/<名字>-ct2/` 整個資料夾複製到 WhisperNib 資料夾底下的 `models/<名字>-ct2/`，建立
-  `~/.config/whisperwriter/profiles/<名字>.yaml`（第 12 步會印出內容，形狀與 [`profiles/whisper-turbo-zhtw-r3.2.yaml`](../profiles/whisper-turbo-zhtw-r3.2.yaml) 相同），再執行 `whisper-profile <名字>`。
-* 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。要換回來：Windows 把新檔案移出那個資料夾再重新啟動，Linux 執行 `whisper-profile none`。
+**Windows 版與 Linux AppImage**（ggml 檔）：
 
-**下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」
-（q8_0 約 0.9 GB、CTranslate2 資料夾約 1.6 GB 會被壓成 zip）。選了 Hugging Face 的話：登入 huggingface.co，打開你的私人 repo 的 `<RUN_NAME>/outputs/`，從「Files」頁下載。
+1. 從 `outputs/` 下載一個 `.bin`：
+
+   | 檔案 | 給誰 |
+   |---|---|
+   | `ggml-<名字>-q8_0.bin`（約 0.9 GB） | 有獨立顯示卡的電腦 |
+   | `ggml-<名字>-q6_k.bin`（約 0.7 GB） | 沒有獨立顯示卡的電腦。用處理器比較快，準確度目前量不出差別 |
+   | `ggml-<名字>-f16.bin`（約 1.6 GB） | 想要比較精確的人 |
+
+   第 3 步預設只做 `q8_0`。要別的檔案，勾 `MAKE_GGML_Q6K` 或 `MAKE_GGML_F16`。
+2. 複製到模型資料夾。
+   * Windows：`%LOCALAPPDATA%\WhisperNib\models\`
+   * AppImage：`~/.config/WhisperNib-AppImage/models/`
+3. 重新啟動 WhisperNib。
+
+資料夾裡**最新的** `ggml-*.bin` 會被使用（見 [`models.md`](models.md)「Resolution order」）。
+放了兩個檔案時，自己選：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，再按「套用」。
+
+其他：
+
+* **Linux 原始碼安裝**：打開「設定 › 模型」，按「開啟資料夾」，就是模型資料夾。
+* `outputs/<名字>-ct2/` 是 CTranslate2 格式，只有第 11 步的比較會用到。
+* 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。
+* 要換回來：把 ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。
+
+**下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」。
+一般只要下載一個 ggml 檔。
+選了 Hugging Face 的話：登入 huggingface.co，打開你的私人 repo 的 `<RUN_NAME>/outputs/`，從「Files」頁下載。
 
 ## 在 Kaggle 上做 · On Kaggle
 

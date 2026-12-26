@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The transcription progress bar's source side (0.3.0): src/whisperwriter/transcribe_progress.py,
-its use in transcription.transcribe_local, the whisper.cpp server's `-pp` lines, and the
-ResultThread signal. The label that draws the value is tests/test_rec_indicator_progress.py.
+the whisper.cpp server's `-pp` lines, and the ResultThread signal. The label that draws the value is tests/test_rec_indicator_progress.py.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcribe_progress
 
@@ -19,7 +18,6 @@ import threading
 import time
 import types
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -70,9 +68,8 @@ class WhenABarShows(unittest.TestCase):
     def test_a_short_take_emits_nothing_and_starts_no_thread(self):
         emitted, before = [], threading.active_count()
         with tp.Progress(30.0, emitted.append) as progress:
-            progress.start('ctranslate2')
+            progress.start('whispercpp')
             progress.report(0.5)
-            progress.report_position(10)
             self.assertEqual(threading.active_count(), before)
         self.assertEqual(emitted, [])
         self.assertFalse(progress.active)
@@ -109,10 +106,10 @@ class RememberedSpeed(unittest.TestCase):
     def test_a_finished_transcription_is_remembered_per_window_per_engine(self):
         store = tp.SpeedStore()
         store.record('whispercpp', 12.0, 60.0)             # two windows: 6 s each
-        store.record('ctranslate2', 2.0, 5.0)              # a 5 s clip still costs one window
-        self.assertEqual(store.window_seconds('whispercpp'), 6.0)
-        self.assertEqual(store.window_seconds('ctranslate2'), 2.0)
         self.assertEqual(store.window_seconds('api'), tp.DEFAULT_WINDOW_S)
+        store.record('api', 2.0, 5.0)                      # a 5 s clip still costs one window
+        self.assertEqual(store.window_seconds('whispercpp'), 6.0)
+        self.assertEqual(store.window_seconds('api'), 2.0)
 
     def test_a_new_measurement_is_blended_into_the_old_one(self):
         store = tp.SpeedStore()
@@ -183,13 +180,6 @@ class OneLongTranscription(unittest.TestCase):
             progress.report(0.45)                          # a lower one never moves the bar back
         self.assertEqual(self.numbers()[-1], 0.60)
 
-    def test_a_position_is_a_share_of_the_recording(self):
-        with self.progress(80.0) as progress:
-            progress.start('api')
-            progress.report_position(20.0)
-            progress.report_position(40.0)
-        self.assertEqual([v for v in self.numbers() if v][-2:], [0.25, 0.5])
-
     def test_a_real_value_over_1_or_below_0_is_clamped(self):
         with self.progress() as progress:
             progress.start('api')
@@ -229,80 +219,8 @@ class OneLongTranscription(unittest.TestCase):
         self.assertIsNone(tp.current())
 
 
-class FakeSegment:
-    def __init__(self, text, end):
-        self.text, self.end = text, end
-
-
-def fake_model(segments):
-    class Model:
-        def transcribe(self, **kwargs):
-            return iter(segments), SimpleNamespace(language='zh')
-    return Model()
-
-
-class LocalFasterWhisper(unittest.TestCase):
-    """transcribe_local reports each segment as it arrives instead of joining them at the end."""
-
-    def setUp(self):
-        cm = ConfigManager()
-        cm.schema = cm.load_config_schema()
-        cm.config = cm.load_default_config()
-        for patch in (mock.patch.object(ConfigManager, '_instance', cm),
-                      mock.patch.object(ConfigManager, 'console_print', lambda m: None)):
-            patch.start()
-            self.addCleanup(patch.stop)
-        self.audio = np.zeros(60 * SAMPLE_RATE, dtype=np.int16)      # a 60 s take
-        self.emitted = []
-
-    def test_every_segment_reports_its_end_as_a_share_of_the_take(self):
-        segments = [FakeSegment(' 一', 12.0), FakeSegment('二', 30.0), FakeSegment('三', 45.0),
-                    FakeSegment('四', 59.4)]
-        with tp.Progress(60.0, self.emitted.append, speeds=tp.SpeedStore()) as progress:
-            progress.start('ctranslate2')
-            text = tr.transcribe_local(self.audio, fake_model(segments))
-        self.assertEqual(text, ' 一二三四')                 # the text is what it always was
-        shares = [v for v in self.emitted if v]
-        self.assertEqual(shares[-4:], [0.2, 0.5, 0.75, 0.99])
-        self.assertEqual(shares, sorted(shares), 'monotonic')
-
-    def test_progress_arrives_while_the_decoder_is_still_running(self):
-        """Each report happens when its segment is yielded, not after all of them."""
-        timeline = []
-
-        def decoder():
-            for end in (10.0, 20.0, 40.0):
-                timeline.append(('decoded', end))
-                yield FakeSegment('x', end)
-            timeline.append(('decoded', 'last'))
-
-        class Model:
-            def transcribe(self, **kwargs):
-                return decoder(), None
-
-        with tp.Progress(60.0, lambda v: timeline.append(('shown', v)),
-                         speeds=tp.SpeedStore()) as progress:
-            progress.start('ctranslate2')
-            tr.transcribe_local(self.audio, Model())
-        marks = [m for m in timeline if m[0] == 'decoded' or (m[0] == 'shown' and m[1])]
-        first_shown = next(i for i, m in enumerate(marks) if m[0] == 'shown')
-        self.assertEqual(marks[first_shown - 1], ('decoded', 10.0))
-        self.assertLess(first_shown, marks.index(('decoded', 'last')))
-
-    def test_a_short_take_does_not_touch_the_segments_ends(self):
-        segments = [SimpleNamespace(text=' 你好')]               # no .end at all: never read
-        audio = np.zeros(5 * SAMPLE_RATE, dtype=np.int16)
-        with tp.Progress(5.0, self.emitted.append):
-            self.assertEqual(tr.transcribe_local(audio, fake_model(segments)), ' 你好')
-        self.assertEqual(self.emitted, [])
-
-    def test_without_a_bound_progress_the_segments_are_just_joined(self):
-        segments = [SimpleNamespace(text=' 你好'), SimpleNamespace(text='，世界')]
-        self.assertEqual(tr.transcribe_local(self.audio, fake_model(segments)), ' 你好，世界')
-
-
 class EngineKey(unittest.TestCase):
-    def test_api_and_the_two_local_engines_are_told_apart(self):
+    def test_the_api_and_the_local_engine_are_told_apart(self):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
@@ -311,10 +229,7 @@ class EngineKey(unittest.TestCase):
             mo['use_api'] = True
             self.assertEqual(tr.engine_key(), 'api')
             mo['use_api'] = False
-            mo['local']['backend'] = 'whispercpp'
             self.assertEqual(tr.engine_key(), 'whispercpp')
-            mo['local']['backend'] = 'ctranslate2'
-            self.assertEqual(tr.engine_key(), 'ctranslate2')
 
 
 class WhisperServerLines(unittest.TestCase):
@@ -399,7 +314,7 @@ class ResultThreadSignal(unittest.TestCase):
         def fake_transcribe(audio, model):
             progress = tp.current()
             if progress is not None:
-                progress.start('ctranslate2')
+                progress.start('whispercpp')
                 progress.report(0.5)
             if fail:
                 raise RuntimeError('engine failed')

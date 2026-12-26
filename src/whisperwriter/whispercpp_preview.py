@@ -9,7 +9,8 @@ for that and nothing that runs: whispercpp_backend starts the server, whisper_st
 
 - `plan()`: from the model in use to the files the server is started with. The adapter belongs to the
   model's round (models.ADAPTER_ASSETS), and with the preview on the precision is a setting of its own
-  (model_options.whispercpp.stream_precision, q8_0 unless the user chose f16).
+  (model_options.whispercpp.stream_precision; the small file, q8_0 or q6_k, unless the user chose
+  f16, `wanted_precision`).
 - `StartupLog`: the `whispernib-stream:` lines of the server's start-up. They name the step a server
   that died was in, so that running out of GPU memory, which may crash it, has a reason.
 - `State`: whether the preview is possible, with a reason code; `state()` answers for the whole
@@ -26,7 +27,8 @@ from typing import NamedTuple, Optional
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
-DEFAULT_PRECISION = 'q8_0'
+DEFAULT_PRECISION = 'q8_0'      # of the setting model_options.whispercpp.stream_precision
+SMALL = ('q8_0', 'q6_k')        # the files that value stands for, q8_0 first
 LANGUAGE = 'zh'                 # what the adapters were trained on (zh-TW speech)
 MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived with 3
 
@@ -34,12 +36,12 @@ MIN_API = 3                     # WHISPER_STREAM_API_VERSION: adapters arrived w
 OFF = 'off'                                 # the setting is off
 LABEL_OFF = 'label_off'                     # the status window, beside which it is drawn, is off
 API_MODE = 'api_mode'                       # an API transcribes
-OTHER_BACKEND = 'other_backend'             # the local engine is not whisper.cpp
 OTHER_LANGUAGE = 'other_language'           # the dictation language is set to one that is not LANGUAGE
 NO_MODEL = 'no_model'
 NO_ADAPTER_FOR_MODEL = 'no_adapter_for_model'   # no adapter was made for this model
 MODEL_FILE_MISSING = 'model_file_missing'   # the round's file in the chosen precision (State.file)
 ADAPTER_MISSING = 'adapter_missing'         # the adapter's file (State.file)
+ADAPTER_OLD = 'adapter_old'                 # only an adapter from before this precision (State.file)
 NO_GPU = 'no_gpu'
 NOT_LOADED = 'not_loaded'                   # every file is there; the engine was started without
 # Of a server that was started with the adapter:
@@ -50,15 +52,12 @@ CRASHED = 'crashed'                         # the process died in State.step
 TIMED_OUT = 'timed_out'
 FAILED = 'failed'
 DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
-# A smaller model may help against these, so f16 is followed by q8_0.
+# Another model file may help against these, so f16 and q6_k are followed by q8_0.
 MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
 # Everything was there and the server failed: an error, not something that is missing (#235).
 TRIED_AND_FAILED = MEMORY_REASONS | {ADAPTER_REFUSED, DIED_IN_USE}
 # No file can change these: the model the user selected is used, as without a preview.
 NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
-# No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it
-# would take GPU memory again.
-NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE, DIED_IN_USE})
 
 ERR_MEMORY, ERR_ADAPTER = -4, -7            # enum whisper_stream_status
 NO_ANSWER = 'no_answer'                     # 'status' of WhisperCppServer.stream_info: none in time
@@ -66,19 +65,14 @@ NO_ANSWER = 'no_answer'                     # 'status' of WhisperCppServer.strea
 
 class State(NamedTuple):
     """Whether the preview is possible. `ready` with `earlier` set: it runs, but as q8_0, because
-    the f16 one failed for the reason in `earlier`."""
+    what was asked for (`earlier.precision`) failed or lacks its file, for `earlier.reason`."""
     ready: bool
     reason: Optional[str] = None
     precision: Optional[str] = None     # of the model the stream runs on, or was tried with
     step: Optional[str] = None          # the server's start-up step that failed
     code: Optional[int] = None          # enum whisper_stream_status, when the server gave one
     file: Optional[str] = None          # the name of the file that is missing
-    earlier: Optional[tuple] = None     # the State of the f16 attempt before this one
-
-
-def leaves_it_to_pytorch(state):
-    """Whether the PyTorch preview (whisper_stream.py) may do the work, for a State of state()."""
-    return not state.ready and state.reason not in NO_PREVIEW_AT_ALL
+    earlier: Optional[tuple] = None     # the State of the attempt before this one
 
 
 def fixed_language(language):
@@ -91,15 +85,35 @@ def fixed_language(language):
 class Plan(NamedTuple):
     model: str                          # the model file to start the server with
     adapter: Optional[str] = None       # None: no preview, for `reason`
-    fallback: Optional[str] = None      # the q8_0 file to go on with when an f16 stream fails
+    fallback: Optional[str] = None      # the small file to go on with when the stream fails
     reason: Optional[str] = None
     file: Optional[str] = None          # the name of the file that is missing
+    earlier: Optional[tuple] = None     # the State of what was asked for, when q8_0 stands in
+
+
+def wanted_precision(selected, setting=DEFAULT_PRECISION, environ=None):
+    """The precision the preview runs in for the model file `selected` with the setting `setting`.
+    'f16' is f16. 'q8_0' (the default) means "the small file" (#308): the selected one when it is
+    q8_0 or q6_k; else q8_0, or q6_k when only that file of the round is on the disk."""
+    if setting == 'f16':
+        return 'f16'
+    asset = models.asset_of(selected)
+    if asset is None or asset.variant in SMALL:
+        return asset.variant if asset is not None else 'q8_0'
+    specs = {a.variant: a for a in models.assets_of(asset.round)}
+    there = [v for v in SMALL
+             if v in specs and models.find_model(specs[v], near=selected, environ=environ)]
+    return there[0] if there else 'q8_0'
 
 
 def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, language=None):
     """The Plan for the model file `selected` (what models.resolve_model gave) with the preview on.
     Without a preview the plan is `selected` itself, untouched. `language` is the dictation
-    language; with automatic detection the preview assumes LANGUAGE."""
+    language; with automatic detection the preview assumes LANGUAGE.
+
+    With the setting at its default the small file runs: a selected q6_k as itself
+    (`wanted_precision`). When only the preview file that predates q6_k is here, q8_0 stands in if
+    its file is here too; else there is no preview, and the selected file runs."""
     if fixed_language(language) not in (None, LANGUAGE):
         return Plan(selected, reason=OTHER_LANGUAGE)
     if not use_gpu:
@@ -115,17 +129,40 @@ def plan(selected, precision=DEFAULT_PRECISION, use_gpu=True, environ=None, lang
             return selected
         return models.find_model(specs[variant], near=selected, environ=environ)
 
+    precision = wanted_precision(selected, precision, environ)
     model = file_of(precision)
     if model is None:
         return Plan(selected, reason=MODEL_FILE_MISSING, file=specs[precision].file)
-    path = models.find_adapter(adapter, environ)
-    if path is None:
-        return Plan(selected, reason=ADAPTER_MISSING, file=adapter.file)
-    return Plan(model, path, file_of('q8_0') if precision != 'q8_0' else None)
+    path = models.find_adapter(adapter, environ, variant=precision)
+    if path is not None:
+        fallback = file_of('q8_0') if precision != 'q8_0' else None
+        # f16 is followed by q6_k where there is no q8_0 and this adapter lists q6_k
+        if (fallback is None and precision == 'f16' and 'q6_k' in specs
+                and path == models.find_adapter(adapter, environ, variant='q6_k')):
+            fallback = file_of('q6_k')
+        return Plan(model, path, fallback)
+    reason = ADAPTER_OLD if models.find_adapter(adapter, environ) else ADAPTER_MISSING
+    if precision == 'q6_k':
+        q8, older = file_of('q8_0'), models.find_adapter(adapter, environ, variant='q8_0')
+        if q8 is not None and older is not None:
+            return Plan(q8, older, earlier=State(False, reason, precision, file=adapter.file))
+    return Plan(selected, reason=reason, file=adapter.file)
+
+
+def wants_newer_adapter(adapter, selected, setting, preview_on, environ=None):
+    """Whether what the user runs needs the current file of `adapter` while only an older one is
+    here (#308): the preview on and q6_k the file it would run in (`wanted_precision`). The model
+    list then offers the download; for everybody else the older file is good."""
+    asset = models.asset_of(selected) if preview_on else None
+    if (asset is None or asset.round != adapter.round
+            or wanted_precision(selected, setting, environ) != 'q6_k'):
+        return False
+    return (models.find_adapter(adapter, environ, variant='q6_k') is None
+            and models.find_adapter(adapter, environ) is not None)
 
 
 def precision_of(path):
-    """'q8_0' / 'f16' of a catalogue model file, else None."""
+    """'q8_0' / 'f16' / 'q6_k' of a catalogue model file, else None."""
     asset = models.asset_of(path)
     return asset.variant if asset is not None else None
 
@@ -267,8 +304,6 @@ def state(model_options, preview_on, engine=None, environ=None, edited=False):
         return State(False, OFF)
     if options.get('use_api'):
         return State(False, API_MODE)
-    if (options.get('local') or {}).get('backend') != 'whispercpp':
-        return State(False, OTHER_BACKEND)
     language = (options.get('common') or {}).get('language')
     if fixed_language(language) not in (None, LANGUAGE):
         return State(False, OTHER_LANGUAGE)     # also while an engine with the adapter still runs
@@ -277,10 +312,14 @@ def state(model_options, preview_on, engine=None, environ=None, edited=False):
     if asked and not edited:
         return facts.preview or State(False, NOT_LOADED)
     selected, precision, use_gpu = _choice(options, environ)
-    if asked and (selected, precision, use_gpu) == (
-            facts.opts.get('selected_model'), precision_of(facts.opts.get('model_path')),
-            bool(facts.opts.get('use_gpu'))):
-        return facts.preview or State(False, NOT_LOADED)
+    if asked and (selected, use_gpu) == (facts.opts.get('selected_model'),
+                                         bool(facts.opts.get('use_gpu'))):
+        runs = wanted_precision(selected, precision, environ)
+        started = precision_of(facts.opts.get('model_path'))
+        # q8_0 standing in for a q6_k that lacks its preview file is that engine's choice too
+        if started == runs or (runs == 'q6_k' and started == 'q8_0'
+                               and facts.opts.get('stream_earlier')):
+            return facts.preview or State(False, NOT_LOADED)
     if facts is not None and use_gpu:
         never = _never_with(facts)
         if never is not None:
@@ -289,6 +328,9 @@ def state(model_options, preview_on, engine=None, environ=None, edited=False):
         return State(False, NO_MODEL)
     got = plan(selected, precision, use_gpu, environ)
     return State(False, got.reason or NOT_LOADED, file=got.file)
+
+
+_NEEDS_FILE = (ADAPTER_MISSING, ADAPTER_OLD)    # reasons that downloading the adapter ends
 
 
 # What the settings window offers to click (Fix.kind).
@@ -314,21 +356,19 @@ class Need(NamedTuple):
 def need(model_options, preview_on, label_on=True, engine=None, environ=None):
     """THE answer to "the preview is on: can it run, why not, and what would help" for the settings
     window: the Need for the values the window shows. `label_on`: the status window, beside which
-    the preview is drawn. Both previews count: where the PyTorch one (whisper_stream.py) does the
-    work nothing is missing. Reads the disk: for a worker thread."""
-    from whisperwriter import whisper_stream
+    the preview is drawn. Reads the disk: for a worker thread."""
     options = model_options or {}
     if not preview_on:
         return Need(State(False, OFF))
     if not label_on:
         return Need(State(False, LABEL_OFF), Fix(FIX_LABEL))
     got = state(options, True, engine, environ, edited=True)
-    if leaves_it_to_pytorch(got) and whisper_stream.available(environ):
-        return Need(State(True))
     selected, precision, _gpu = _choice(options, environ)
     asset = models.asset_of(selected)
     fix = None
-    if got.reason in (ADAPTER_MISSING, ADAPTER_REFUSED) and asset is not None:
+    stood_in = got.ready and got.earlier is not None and got.earlier.reason in _NEEDS_FILE
+    precision = wanted_precision(selected, precision, environ)
+    if (got.reason in _NEEDS_FILE or got.reason == ADAPTER_REFUSED or stood_in) and asset is not None:
         fix = Fix(FIX_DOWNLOAD, models.adapter_asset(asset.round).key)
     elif got.reason == MODEL_FILE_MISSING:
         fix = Fix(FIX_DOWNLOAD, next(a.key for a in models.assets_of(asset.round)
@@ -358,6 +398,9 @@ REASONS = {
         'whispercpp_preview', 'it needs the model file {file}, which is not on this computer'),
     ADAPTER_MISSING: QT_TRANSLATE_NOOP(
         'whispercpp_preview', 'it needs the preview file {file}, which is not on this computer'),
+    ADAPTER_OLD: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'the preview file on this computer was made before the q6_k model; q6_k needs {file}'),
     OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
         'whispercpp_preview', 'it only works for Chinese, and the language is set to another one'),
     NO_GPU: QT_TRANSLATE_NOOP('whispercpp_preview', 'whisper-server is not using a GPU'),
@@ -398,7 +441,8 @@ def text(state):
             return ''
         return translate(
             'whispercpp_preview',
-            'The live preview uses the q8_0 model instead of f16: {reason}.').format(
+            'The live preview uses the {used} model instead of {precision}: {reason}.').format(
+                used=state.precision, precision=state.earlier.precision,
                 reason=reason_text(state.earlier))
     reason = reason_text(state)
     if not reason:
@@ -420,9 +464,6 @@ NEEDS = {
         'With an API there is no live preview: the server would have to send text back while you '
         'are still speaking, and the servers this program works with cannot do that yet. A local '
         'model can.'),
-    OTHER_BACKEND: QT_TRANSLATE_NOOP(
-        'whispercpp_preview',
-        'The live preview needs the engine whispercpp: choose it on the Model page, under Backend.'),
     OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
         'The live preview only works for Chinese, and Language on the Model page is set to '
@@ -440,6 +481,10 @@ NEEDS = {
         'whispercpp_preview',
         'The live preview needs one more file for the model {round}. It is not on this computer '
         'yet.'),
+    ADAPTER_OLD: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'The preview file on this computer was made before the q6_k model. For the live preview '
+        'with q6_k, download the new one.'),
     NO_GPU: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
         'The live preview needs a graphics card. whisper-server is computing on the processor, '
@@ -455,12 +500,19 @@ NEEDS = {
         'it again.'),
 }
 WORKS_ANYWAY = QT_TRANSLATE_NOOP('whispercpp_preview', 'Dictation works as usual.')
+# The preview runs, on q8_0 in place of a selected q6_k: the one case with a message while it runs.
+ON_Q8 = QT_TRANSLATE_NOOP(
+    'whispercpp_preview',
+    'The live preview runs on the q8_0 model: the preview file on this computer was made before '
+    'the q6_k model. To run q6_k, download the new one.')
 
 
 def need_text(needed):
     """The text of the settings window's message for a Need; '' when it has nothing to say: the
     preview is off, it runs, or it will once the engine is loaded."""
     got = needed.state
+    if got.ready and needed.fix is not None:
+        return translate('whispercpp_preview', ON_Q8)
     source = NEEDS.get(got.reason) if not got.ready else None
     if source is None:
         return '' if got.ready else text(got)

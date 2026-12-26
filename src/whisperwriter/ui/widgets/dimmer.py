@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 `.ui.inverted.dimmer`: the dimmer of the engine-reload overlay (#16 F5, #202). It is
-fomantic-qt's `Dimmer` (0.9.0, public API only: the fade is the dimmer module's 500 ms `fadeIn`
-with `ease`, the colour is rgba(255,255,255,.85) inverted) behind the call shape the program
+fomantic-qt's `Dimmer` (0.9.0, public API only: the fade is the dimmer module's 500 ms `fadeIn`,
+the colour is rgba(255,255,255,.85) inverted) behind the call shape the program
 has always used.
 
     dimmer = Dimmer(window, inverted=True, region=content_area)
@@ -24,14 +24,19 @@ What fomantic-qt's dimmer leaves to the owner, and this class does
 """
 from fomantic_qt import dimmer as fomantic_dimmer
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtGui import QPainter
+from shiboken6 import isValid
 
 from whisperwriter.ui.widgets.detach import detach
+from whisperwriter.ui.widgets.page_picture import fade_over_picture
 
 
 class Dimmer(fomantic_dimmer.Dimmer):
     def __init__(self, window, inverted=False, region=None):
         super().__init__(window, '', inverted)
         self.region = region
+        self._backdrop = None
+        self.phaseChanged.connect(self._drop_backdrop)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self._follow = _Follow(self)
         window.installEventFilter(self._follow)
@@ -46,7 +51,28 @@ class Dimmer(fomantic_dimmer.Dimmer):
         self.raise_()
 
     def fade_in(self):
+        """The page under it is a picture for these 500 ms, not painted again for each frame (#345)."""
+        starts = self.phase() in ('hidden', 'out')
         self.show_dimmer()
+        if starts and self.phase() == 'in' and self.isVisible():
+            self._drop_backdrop()
+            self._backdrop = fade_over_picture(self)
+
+    def _drop_backdrop(self, phase=None):
+        if phase == 'in':
+            return
+        backdrop, self._backdrop = self._backdrop, None
+        if backdrop is not None and isValid(backdrop):
+            backdrop.remove()
+
+    def paintEvent(self, event):  # noqa: N802
+        """fomantic-qt makes a layer as large as the dimmer for each paint, also for the few pixels of
+        a loader that turns on it. This one has no text and no corners: it is one colour."""
+        painter = QPainter(self)
+        painter.setOpacity(self.opacity())
+        for rect in event.region():
+            painter.fillRect(rect, self.background())
+        painter.end()
 
     def finish(self):
         """Jump to the end of the fade (tests, and a modal opened while animations are off)."""
@@ -56,6 +82,7 @@ class Dimmer(fomantic_dimmer.Dimmer):
     def remove(self):
         for animation in self.animations():
             animation.stop()
+        self._drop_backdrop()
         window = self.parentWidget()
         if window is not None:
             window.removeEventFilter(self._follow)

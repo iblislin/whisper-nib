@@ -76,9 +76,10 @@ def dismiss(round_key, environ=None, state_key=STATE_KEY):
         print(f'model notice: could not remember that it was shown: {e}')
 
 
-def recommended_asset():
-    """The catalogue entry the notice offers: the recommended file of the newest round."""
-    return next(a for a in models.assets_of(models.NEWEST.key) if a.recommended)
+def recommended_asset(model_options=None, listing=None):
+    """The catalogue entry the notice offers: the recommended file of the newest round for this
+    computer (`models.recommended_asset`)."""
+    return models.recommended_asset(model_options, listing)
 
 
 def pending(model_options, state=None, environ=None, frozen=None, executable=None):
@@ -108,6 +109,9 @@ def newer_round(model_options, environ=None, frozen=None, executable=None):
     in_use = next((a for a in models.MODEL_ASSETS if a.key == key), None)
     if in_use is None or models.is_newest(in_use):
         return None
-    if models.is_installed(models.RemoteModel(recommended_asset(), None, 0), environ):
+    # the usual file or the one for this computer: somebody who has either knows of the round
+    usual = next(a for a in models.assets_of(newest.key) if a.recommended)
+    offered = {usual, recommended_asset(options)}
+    if any(models.is_installed(models.RemoteModel(a, None, 0), environ) for a in offered):
         return None
     return newest

@@ -10,9 +10,15 @@ here again. Both speak through `Selection`.
 
 The rules are ICCCM's (section 2). A large content comes in pieces (INCR): the receiver deletes each one to
 ask for the next. Nothing of a content ever gets into a message or a log.
+
+A reading that gives up leaves a question behind, and the owner answers it as soon as it can. When the window
+that asked is gone by then, the owner gets an X error, and xclip and other simple programs end by that: what the
+user had copied was lost (#386). So that window stays until the answer has come (_Reader.close()).
 """
 import array
+import random
 import select
+import threading
 import time
 
 from whisperwriter.clipboard_types import LOST, MAX_BYTES, TEXT, worth_keeping
@@ -33,6 +39,22 @@ class Late(Exception):
     """The owner did not answer in time."""
 
 
+class OwnerChanged(Exception):
+    """While read_text() waited for the owner's answer, the clipboard got another one, or none."""
+
+
+# So long the window of a reading that gave up waits for the late answer, and so many may wait at once. With that
+# many, nobody is asked any more: the content counts as one that cannot be read.
+LATE_S = 10.0
+MOST_LATE = 16
+_late = set()       # the _Readers that wait so
+# How lost_because begins when the owner was silent.
+NO_ANSWER = 'its owner gave no answer'
+
+# So often read_text() looks whether the program that it waits for still has the clipboard.
+LOOK_AT_OWNER_S = 0.03
+
+
 class Selection:
     """A connection with an invisible window, for one selection."""
 
@@ -41,6 +63,9 @@ class Selection:
         self.X, self.Xatom = X, Xatom
         self.display = display.Display()
         self.display.set_error_handler(lambda *_: None)     # a program that closed its window meanwhile
+        # The server gives the numbers of a closed connection to the next one. An answer that comes even after LATE_S
+        # must not find a new window of ours under the old number, so each gets one by chance out of two million.
+        self.display.display.last_resource_id = random.randrange(1, self.display.display.info.resource_id_mask)
         self.window = self.display.screen().root.create_window(
             -10, -10, 1, 1, 0, X.CopyFromParent, event_mask=X.PropertyChangeMask)
         self.clipboard, self.incr = self.atom(selection), self.atom('INCR')
@@ -63,16 +88,27 @@ class Selection:
 
 
 class _Reader(Selection):
-    def __init__(self, seconds, selection):
+    def __init__(self, seconds, selection, changes=None):
         super().__init__(selection)
         self.end = time.monotonic() + seconds
         self.property = self.atom('WHISPERNIB_CLIPBOARD')
+        # `changes` (read_text): wait only while the owner of now has the clipboard
+        self.changes = changes
+        self.first_owner = self.owner_now() if changes else None
+        self.owed = None        # the method that takes what the owner has yet to write into our window
+
+    def owner_now(self):
+        """(its window, how often the clipboard got an owner): one that takes it anew has the same window."""
+        return getattr(self.display.get_selection_owner(self.clipboard), 'id', None), self.changes()
 
     def wait(self, wanted):
         while True:
-            event = self.event(self.end - time.monotonic())
+            left = self.end - time.monotonic()
+            event = self.event(min(left, LOOK_AT_OWNER_S) if self.changes else left)
             if event is not None and wanted(event):
                 return event
+            if event is None and self.changes and self.owner_now() != self.first_owner:
+                raise OwnerChanged
             if time.monotonic() >= self.end:
                 raise Late
 
@@ -86,20 +122,59 @@ class _Reader(Selection):
             value.value.encode('latin-1') if isinstance(value.value, str) else value.value.tobytes())
         return value.property_type, value.format, data
 
+    def answer(self):
+        """What take() says of the answer to the last question; None: refused."""
+        event = self.wait(lambda event: event.type == self.X.SelectionNotify)
+        found = self.take() if event.property else None
+        self.owed = self.piece if found and found[0] == self.incr else None     # (deleted: go on)
+        return found
+
+    def piece(self):
+        """The next piece of a large content; None after the last."""
+        self.wait(lambda event: event.type == self.X.PropertyNotify and event.atom == self.property
+                  and event.state == self.X.PropertyNewValue)
+        piece = self.take()
+        if piece is None or not piece[2]:
+            self.owed = piece = None
+        return piece
+
+    def close(self):
+        """At once, unless the owner still has to write into our window: then on a thread of its own when it has."""
+        if self.owed is None:
+            super().close()
+            return
+        # when our program ends first, the window stays in the X server
+        self.display.set_close_down_mode(self.X.RetainTemporary)
+        self.display.flush()
+        _late.add(self)
+        threading.Thread(target=self._close_later, name='clipboard-late', daemon=True).start()
+
+    def _close_later(self):
+        self.end, self.changes = time.monotonic() + LATE_S, None
+        try:
+            while self.owed is not None:    # (all pieces: xclip serves nobody else before the last one)
+                self.owed()
+        except Exception:                   # Late, or the X server went away
+            pass
+        finally:
+            _late.discard(self)
+            try:
+                self.display.set_close_down_mode(self.X.DestroyAll)
+                super().close()
+            except Exception:
+                pass
+
     def ask(self, target, most=MAX_BYTES):
         """(type, format, bytes) of one target; None when the owner refuses it, LOST above `most`."""
-        X = self.X
-        self.window.convert_selection(self.clipboard, self.atom(target), self.property, X.CurrentTime)
-        answer = self.wait(lambda event: event.type == X.SelectionNotify)
-        found = self.take() if answer.property else None
-        if found is None or found[0] != self.incr:
+        self.window.convert_selection(self.clipboard, self.atom(target), self.property, self.X.CurrentTime)
+        self.owed = self.answer
+        found = self.answer()
+        if self.owed is None:
             return LOST if found and len(found[2]) > most else found
         pieces, size = [], 0
         while True:
-            self.wait(lambda event: event.type == X.PropertyNotify and event.atom == self.property
-                      and event.state == X.PropertyNewValue)
-            piece = self.take()
-            if piece is None or not piece[2]:
+            piece = self.piece()
+            if piece is None:
                 return (*kind, b''.join(pieces)) if pieces else None
             kind, size = piece[:2], size + len(piece[2])
             if size > most:
@@ -118,28 +193,34 @@ def read(seconds, selection='CLIPBOARD'):
     return _with_reader(seconds, _everything, selection)
 
 
-def read_text(seconds, selection='CLIPBOARD'):
+def read_text(seconds, selection='CLIPBOARD', changes=lambda: 0):
     """The text alone, whatever other types its owner gives it; None when the clipboard is empty, or holds
     a picture, files or formatted text: those are not read, they may be large. None too when its owner
-    refuses every text type."""
+    refuses every text type. Raises OwnerChanged as soon as the program that is asked has the clipboard no
+    more, or has taken it anew: it may never answer. `changes`: a number that is another one after each time
+    that the clipboard gets an owner; without it one that takes it anew is not noticed."""
     def text(reader):
         names = _names(reader)
         if names is None or any(name.startswith(('image/', 'text/html', 'text/uri-list')) for name in names):
             return None
         found = _text(reader, [name for name in names if name in TEXT])
         return None if found == {} else found
-    return _with_reader(seconds, text, selection)
+    return _with_reader(seconds, text, selection, changes)
 
 
-def _with_reader(seconds, work, selection):
+def _with_reader(seconds, work, selection, changes=None):
+    if len(_late) >= MOST_LATE:
+        return _lost(f'{NO_ANSWER} to the last {MOST_LATE} questions')
     try:
-        reader = _Reader(seconds, selection)
+        reader = _Reader(seconds, selection, changes)
     except Exception:           # no display, or none that lets us in
         return None
     try:
         return work(reader)
     except Late:
-        return _lost(f'its owner gave no answer within {seconds:g} s')
+        return _lost(f'{NO_ANSWER} within {seconds:g} s')
+    except OwnerChanged:
+        raise
     except Exception as error:      # the X server went away
         return _lost(f'the reading failed ({type(error).__name__})')
     finally:

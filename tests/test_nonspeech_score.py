@@ -118,7 +118,7 @@ class AppArm(unittest.TestCase):
         opts = FakeBackend.made[-1].opts
         self.assertEqual((opts['language'], opts['temperature'], opts['hotwords'], opts['suppress_nst']),
                          ('zh', 0.0, '', True))
-        self.assertFalse(opts['condition_on_previous_text'])
+        self.assertFalse(opts['condition_on_previous_text'])    # #325
 
     def test_a_missing_vad_model_stops_the_app_arm_instead_of_running_without_vad(self):
         from whisperwriter import whispercpp_backend

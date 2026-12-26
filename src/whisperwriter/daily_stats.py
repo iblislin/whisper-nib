@@ -63,13 +63,14 @@ def legacy_tsv_path(environ=None, platform=None):
 
 
 def count_text(text, tokenizer=None):
-    """The counters of ONE dictation (utterances is 1). `tokenizer` is a `tokenizers.Tokenizer`
-    or None / failing, which counts 0 tokens."""
+    """The counters of ONE dictation (utterances is 1). `tokenizer` is what prompt_budget.load_tokenizer
+    gives, or None / failing, which counts 0 tokens."""
     text = (text or '').strip()
     tokens = 0
     if tokenizer is not None:
         try:
-            tokens = len(tokenizer.encode(text, add_special_tokens=False).ids)
+            from whisperwriter import prompt_budget
+            tokens = prompt_budget.token_length(text, tokenizer)
         except Exception:
             tokens = 0
     return {

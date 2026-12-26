@@ -18,6 +18,7 @@ import sandboxed  # noqa: E402,F401
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +33,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import model_details  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
+from whisperwriter import server_details  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui.token_budget import token_note  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
@@ -88,10 +91,9 @@ class CounterCase(unittest.TestCase):
 class WhichFieldsGetACounter(CounterCase):
     def test_the_fields_declare_it_in_metadata(self):
         schema = config_models.ui_schema()
-        self.assertEqual(schema['model_options']['common']['initial_prompt']['token_budget'], 'end')
-        # the hotwords' end depends on the backend (#73), so it is data: a mapping
-        self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'],
-                         {'ctranslate2': 'start', 'whispercpp': 'end'})
+        self.assertEqual(schema['model_options']['common']['initial_prompt']['token_budget'], 'prompt')
+        self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'], 'word_list')
+        self.assertLessEqual({'prompt', 'word_list'}, set(model_details.ModelDetails._fields))
 
     def test_the_prompt_has_a_note_and_the_hotwords_count_on_their_own_page(self):     # #224
         w = self.counters()
@@ -213,7 +215,30 @@ class Combined(CounterCase):
     def test_a_text_over_the_cap_counts_only_what_the_model_keeps(self):
         self.counters(**{HOTWORDS: 'a, b, c'})
         self.type_prompt(words(300))
-        self.assertIn('兩者合計 226 token', self.total().text())      # 223 + 3, not 303
+        self.assertIn('兩者合計 223 token', self.total().text())      # 3 + the 220 they leave, not 303
+
+    def test_the_initial_prompt_gets_what_the_words_leave(self):         # #315
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '已用 10 / 220 token，剩 210')
+        self.type_prompt(words(221))
+        self.assertIn('最後 220', self.note(PROMPT).text())
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
+
+    def test_words_that_fill_the_prompt_leave_it_nothing(self):
+        self.counters(**{HOTWORDS: ', '.join(['a'] * 230)})
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '詞庫的詞已經用滿提示的空間，這段文字不會送給模型。')
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'error')
+        self.assertIn('兩者合計 223 token', self.total().text())
+        self.type_prompt('')
+        self.assertEqual(self.note(PROMPT).property('semanticLevel'), 'normal')
+
+    def test_a_server_holds_each_text_against_the_whole_cap(self):
+        self.counters(**{'model_options.use_api': True, HOTWORDS: 'a, b, c',
+                         'model_options.api.base_url': 'http://10.0.0.5:9000/v1'})
+        self.type_prompt(words(10))
+        self.assertIn('/ 223', self.note(PROMPT).text())
 
     def test_it_sits_under_the_last_counter(self):
         w = self.counters()
@@ -239,6 +264,96 @@ class OpenAiDoesNotGetHotwords(CounterCase):
         self.w.settings['model_options.use_api'].widget.set_value(True)    # 0.2.1 #59: buttons
         self.settle()
         self.assertIn('合計 0 token', self.total().text())
+
+
+class AServerThatSaysWhatItTakes(CounterCase):
+    """#383: `model_details` of GET /v1/capabilities, as the program kept it."""
+
+    SERVER = {'model_options.use_api': True, HOTWORDS: 'a, b, c',
+              'model_options.api.base_url': 'http://10.0.0.5:9000/v1'}
+
+    def said(self, **members):
+        patcher = mock.patch.object(server_details, 'details', lambda base_url, model:
+                                    model_details.unknown(model)._replace(**members))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_limit_for_both(self):
+        self.said(prompt=model_details.Prompt(223, 'whisper_tokens', True),
+                  word_list=model_details.WordList(223, 'whisper_tokens', 'end'))
+        self.counters(**self.SERVER)
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '已用 10 / 220 token，剩 210')
+        self.assertIn('合計 13 token', self.total().text())
+
+    def test_another_limit(self):
+        self.said(prompt=model_details.Prompt(99, 'whisper_tokens'),
+                  word_list=model_details.WordList(99, 'whisper_tokens'))
+        self.counters(**self.SERVER)
+        self.type_prompt(words(100))
+        self.assertIn('最後 99', self.note(PROMPT).text())
+        self.assertIn('建議的 74：同一個 200 token', self.total().text())
+
+    def test_characters(self):
+        self.said(prompt=model_details.Prompt(10, 'characters'))
+        self.counters(**self.SERVER)
+        for text, said in (('四個字。', '已用 4 / 10 字，剩 6'), ('一二三四五六七八九', '快滿了'),
+                           ('一二三四五六七八九十一', '最後 10 個字')):
+            self.type_prompt(text)
+            self.assertIn(said, self.note(PROMPT).text())
+        self.assertTrue(self.total().isHidden(), 'tokens and characters cannot be added')
+
+    def test_characters_need_no_tokenizer(self):
+        self.said(prompt=model_details.Prompt(10, 'characters'), word_list=False)
+        self.counters(provider(reason=prompt_budget.REASON_NO_FILE), **self.SERVER)
+        self.type_prompt('四個字。')
+        self.assertEqual(self.note(PROMPT).text(), '已用 4 / 10 字，剩 6')
+
+    def test_a_model_that_takes_no_prompt(self):
+        self.said(prompt=False)
+        self.counters(**self.SERVER)
+        self.type_prompt(words(10))
+        self.assertEqual(self.note(PROMPT).text(), '目前的模型不讀這段文字，所以它沒有作用。')
+        self.assertIn('合計 3 token', self.total().text())
+
+    def test_one_that_takes_no_words_leaves_the_prompt_its_room(self):
+        self.said(prompt=model_details.Prompt(223, 'whisper_tokens', True), word_list=False)
+        self.counters(**self.SERVER)
+        self.type_prompt(words(10))
+        self.assertIn('10 / 223', self.note(PROMPT).text())
+        self.assertIn('合計 10 token', self.total().text())
+
+    def test_an_answer_that_comes_later_is_shown(self):
+        self.counters(**self.SERVER)
+        self.settle()
+        budget = self.w.token_budget
+        budget.timer.stop()
+        self.assertIn(budget._relay, set(server_details._told))
+        budget._relay.send('serverAnswered')
+        APP.processEvents()
+        self.assertTrue(budget.timer.isActive())
+
+
+class AWhisperServerThatIsNotOurs(CounterCase):
+    def with_features(self, features):
+        self.w.set_engine_provider(lambda: SimpleNamespace(features=features))
+        self.type_prompt(words(10))
+        return self.note(PROMPT).text()
+
+    def test_it_does_not_read_the_initial_prompt(self):        # #315
+        self.counters(**{HOTWORDS: 'a, b, c'})
+        self.assertEqual(self.with_features(frozenset()),
+                         '這個 whisper-server 不讀這段文字。WhisperNib 附的那一個才會讀。')
+        self.assertIn('合計 3 token', self.total().text())
+        self.assertIn('10 / 220', self.with_features(frozenset({'start_prompt'})))
+
+    def test_nothing_is_claimed_without_an_engine_or_for_an_api(self):
+        self.counters()
+        self.w.set_engine_provider(lambda: None)
+        self.type_prompt(words(10))
+        self.assertIn('10 / 223', self.note(PROMPT).text())
+        self.w.settings['model_options.use_api'].widget.set_value(True)
+        self.assertIn('10 / 223', self.with_features(frozenset()))
 
 
 class NoTokenizer(CounterCase):
@@ -295,7 +410,7 @@ class NeverBlocksTyping(CounterCase):
         budget = self.w.token_budget
         self.assertFalse(self.w.isVisible())
         budget.timer.timeout.emit()
-        self.assertIsNone(budget.thread, 'a hidden window must not start a count')
+        self.assertIsNone(budget.worker, 'a hidden window must not start a count')
         self.assertEqual(calls, [])
 
     def test_showing_the_window_counts_what_waited(self):
@@ -309,8 +424,8 @@ class NeverBlocksTyping(CounterCase):
         budget.timer.timeout.emit()
         self.w.show()
         self.addCleanup(self.w.hide)
-        self.assertIsNotNone(budget.thread, 'showing the window must start the count')
-        budget.thread.join()
+        self.assertIsNotNone(budget.worker, 'showing the window must start the count')
+        budget.worker.join()
         APP.processEvents()
         self.assertEqual(calls, [1])
         self.assertIn('已用', self.note(PROMPT).text())
@@ -321,7 +436,7 @@ class NeverBlocksTyping(CounterCase):
         budget.timer.timeout.emit()
         self.w.show()
         self.addCleanup(self.w.hide)
-        budget.thread.join()
+        budget.worker.join()
         first = budget.sequence
         self.w.hide()
         self.w.show()
@@ -332,12 +447,12 @@ class NeverBlocksTyping(CounterCase):
         self.w.show()
         self.addCleanup(self.w.hide)
         budget = self.w.token_budget
-        if budget.thread is not None:
-            budget.thread.join()
+        if budget.worker is not None:
+            budget.worker.join()
         before = budget.sequence
         budget.timer.timeout.emit()
         self.assertEqual(budget.sequence, before + 1)
-        budget.thread.join()
+        budget.worker.join()
 
     def test_a_late_result_of_an_older_edit_does_not_win(self):
         self.counters()

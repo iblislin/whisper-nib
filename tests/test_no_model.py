@@ -59,7 +59,7 @@ class Env:
         self.models_dir = os.path.join(self.root, 'models')
         self.bundled = os.path.join(self.root, 'install', 'models', models.BUNDLED_FILE)
         for p in (mock.patch.object(models, 'model_dirs', lambda environ=None: [self.models_dir]),
-                  mock.patch.object(models, 'bundled_model_path', lambda frozen=None, executable=None: self.bundled)):
+                  mock.patch.object(models, 'bundled_model_paths', lambda frozen=None, executable=None: [self.bundled])):
             p.start()
             testcase.addCleanup(p.stop)
 
@@ -127,14 +127,6 @@ class EngineIsNotStarted(unittest.TestCase):
         running.transcribe.return_value = ' x'
         self.assertEqual(transcription.transcribe_local(None, running), ' x')
         running.update_options.assert_not_called()
-
-    def test_the_other_local_backend_never_asks_for_a_whispercpp_model(self):
-        whispercpp_config(self, backend='ctranslate2')
-        with mock.patch('faster_whisper.WhisperModel') as faster, \
-                mock.patch.object(wcpp, 'WhisperCppBackend') as backend:
-            transcription.create_local_model()
-        faster.assert_called_once()
-        backend.assert_not_called()
 
 
 class ApiModeNeedsNoModel(unittest.TestCase):

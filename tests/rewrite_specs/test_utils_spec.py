@@ -344,7 +344,7 @@ class ReaderSpec(Case):
         self.assertIsNone(ConfigManager.get_config_value('misc', 'save_recordings', 'x'))
 
     def test_a_section_call_may_return_a_scalar_and_a_stored_null_is_returned_as_null(self):
-        self.assertIs(ConfigManager.get_config_section('misc', 'print_to_terminal'), True)
+        self.assertIs(ConfigManager.get_config_section('misc', 'print_to_terminal'), False)
         self.assertIsNone(ConfigManager.get_config_section('misc', 'recordings_dir'))   # present, null
         self.assertEqual(ConfigManager.get_config_section('misc', 'nope'), {})          # absent
 
@@ -526,7 +526,7 @@ class LoadFileSpec(Case):
                            'future': {'a': {'b': [1, 2]}}})
         self.assertEqual(cm.config['misc']['save_recordings'], 4)
         self.assertEqual(cm.config['misc']['invented'], 'kept')
-        self.assertEqual(cm.config['misc']['print_to_terminal'], True)       # a sibling default stays
+        self.assertEqual(cm.config['misc']['print_to_terminal'], False)      # a sibling default stays
         self.assertEqual(cm.config['future'], {'a': {'b': [1, 2]}})
         self.assertEqual(cm.config['updates'], self.defaults()['updates'])   # an absent section too
 
@@ -637,10 +637,10 @@ class LoadFileSpec(Case):
 class ProfileSpec(Case):
     def test_the_named_profile_is_laid_over_the_file_and_wins(self):
         self.write_profile('fast', {'model_options': {'whispercpp': {'threads': 2},
-                                                      'local': {'model': 'small'}}})
+                                                      'local': {'vad_filter': True}}})
         cm, lines = self.load({'model_options': {'whispercpp': {'threads': 8}}}, profile='fast')
         self.assertEqual(cm.config['model_options']['whispercpp']['threads'], 2)
-        self.assertEqual(cm.config['model_options']['local']['model'], 'small')
+        self.assertIs(cm.config['model_options']['local']['vad_filter'], True)
         self.assertEqual(cm.config['model_options']['whispercpp']['server_path'], None)   # untouched
 
     def test_it_applies_with_no_user_file_at_all(self):
@@ -1296,13 +1296,17 @@ class AnswerUpgradeSpec(Case):
         with open(self.cfg, encoding='utf-8') as f:
             self.assertEqual(yaml.safe_load(f)['speed_mode'], 'slow')
 
-    def test_a_failing_save_propagates_and_the_answers_stay_remembered(self):
+    def test_a_failing_save_propagates_and_nothing_is_answered(self):
         cm = self.load({})[0]
+        asked = [question.id for question in cm.pending_questions]
         with mock.patch.object(ConfigManager, 'save_config', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
                 ConfigManager.answer_upgrade({'v4.speed': 'fast'})
-        self.assertEqual(cm.upgrade_answers, {'v4.speed': 'fast'})
-        self.assertEqual(cm.config['speed_mode'], 'fast')       # the reload already used them
+        # #400: the user is told that it was not saved, so it is not in force either
+        self.assertEqual(cm.upgrade_answers, {})
+        self.assertEqual(cm.config['speed_mode'], 'slow')
+        self.assertEqual([question.id for question in cm.pending_questions], asked)
+        self.assertTrue(asked, 'the control')
 
     def test_unsaved_edits_are_lost_to_the_reload(self):
         cm = self.load({'misc': {'save_recordings': 2}})[0]
@@ -1347,7 +1351,8 @@ class ConsolePrintSpec(Case):
         self.cm = self.fresh()
 
     def test_it_prints_the_message_as_one_line_while_the_setting_is_on(self):
-        self.assertIs(self.cm.config['misc']['print_to_terminal'], True)    # the default
+        self.assertIs(self.cm.config['misc']['print_to_terminal'], False)   # the default (#310)
+        self.cm.config['misc']['print_to_terminal'] = True
         _, lines = self.capture(ConfigManager.console_print, 'hello there')
         self.assertEqual(lines, ['hello there'])
 
@@ -1365,6 +1370,7 @@ class ConsolePrintSpec(Case):
         self.assertEqual(lines, ['x'])
 
     def test_the_message_is_printed_as_given_not_formatted(self):
+        self.cm.config['misc']['print_to_terminal'] = True
         _, lines = self.capture(ConfigManager.console_print, 'a {b} 100%')
         self.assertEqual(lines, ['a {b} 100%'])
 

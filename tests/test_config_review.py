@@ -29,7 +29,9 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 
+from test_model_overrides import R32_FILE, as_configured  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
@@ -165,18 +167,16 @@ class TheModelReview(unittest.TestCase):
 
 
 class TheFreshWindowsInstall(unittest.TestCase):
-    """Answer 7: the full MSI seeds its default config and carries r3.2: the first review is ONE
-    summary line and nothing laid out."""
+    """Answer 7: the full MSI seeds its default config. r3.2 recommends no initial prompt, and since #315
+    the seeded one is empty: there is nothing to review."""
 
-    def test_one_summary_line_and_nothing_laid_out(self):
+    def test_nothing_to_review(self):
         seeded = mk.build_config()
         current = copy.deepcopy(DEFAULTS)
         utils._merge_into(current, {k: v for k, v in seeded.items() if k != 'schema_version'})
-        self.assertTrue(current['model_options']['common']['initial_prompt'],
-                        'control: the seeded config has the base prompt')
         rows = model_rows(current, model_recommendations.for_model(R32_ID),
                           shipped=[seeded])
-        self.assertEqual(config_review.counts(rows), (1, 0))
+        self.assertEqual(config_review.counts(rows), (0, 0))
 
     def test_control_a_user_edited_prompt_is_laid_out(self):
         seeded = mk.build_config()
@@ -195,12 +195,16 @@ class ApplyingAModelReview(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         path = os.path.join(self.tmp, 'config.yaml')
         with open(path, 'w', encoding='utf-8') as f:
-            yaml.safe_dump({'model_options': {'local': {'model_path': '/m/breeze-turbo-r32'},
+            yaml.safe_dump({'model_options': {'local': {'backend': 'whispercpp'},
+                                              'whispercpp': {'model_path': R32_FILE},
                                               'common': {'initial_prompt': 'mine'}}}, f)
         cm = self.cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
         ConfigManager._instance = cm
+        resolver = mock.patch.object(ConfigManager, 'model_resolver', staticmethod(as_configured))
+        resolver.start()
+        self.addCleanup(resolver.stop)
         with mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}), mock.patch('sys.stdout'):
             cm.load_user_config(path)
 

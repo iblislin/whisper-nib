@@ -4,27 +4,31 @@
 The Whisper prompt budget (rc.6 item 5): how many tokens the initial prompt and the hotwords
 take, against the cap the model puts on each.
 
-Whisper decodes in a window of `MAX_LENGTH` (448) tokens. faster-whisper's `get_prompt()` keeps
-at most `MAX_LENGTH // 2 - 1` (223) tokens of each of the two prompt fields: the LAST 223 of the
-initial prompt (`previous_tokens[-223:]`) and the FIRST 223 of the hotwords
-(`hotwords_tokens[:223]`). The prompt shares the 448 with the text the model writes, so the cap
+Whisper decodes in a window of `MAX_LENGTH` (448) tokens. The local whisper.cpp engine keeps the LAST
+`MAX_LENGTH // 2 - 1` (223) tokens of its prompt. faster-whisper, which many servers run, keeps at
+most 223 of each of its two prompt fields: the last of the initial prompt, the first of the
+hotwords. The prompt shares the 448 with the text the model writes, so the cap
 is a ceiling, not a spending target: `RECOMMENDED_TOTAL` is the amount worth staying within.
 
 `count_tokens` is the one counting function: the settings window and the vocabulary tool
 (`whisper-vocab.py` of the reading-dictated-zh-input skill) both count with it, the way
-faster-whisper encodes a prompt: ' ' + text.strip(), without special tokens. All multilingual
+faster-whisper encodes a prompt: ' ' + text.strip(), without special tokens; the local
+whisper.cpp engine (patch 0016, #294) cuts the same way but adds no space. All multilingual
 Whisper models (and whisper.cpp's embedded vocabulary) share the one tokenizer, so any
 multilingual model's `tokenizer.json` gives the same count; an English-only (.en) model has its
 own.
 
-Importing this module costs nothing: the `tokenizers` package is imported only when a tokenizer
-file is loaded, and a machine without it gets `TokenizerUnavailable` with the reason in words,
-never a wrong number. The Windows MSI (rc.6) ships the package and assets/whisper-tokenizer.json,
-the last place `find_tokenizer_file` looks, so its counters work without a model cache.
+Importing this module costs nothing. A tokenizer file is read by our own code (FileTokenizer, #381); the
+`tokenizers` package is imported only for a file of another kind, and a machine without it gets
+`TokenizerUnavailable` with the reason in words, never a wrong number. The Windows MSI (rc.6) ships the
+package and assets/whisper-tokenizer.json, the last place `find_tokenizer_file` looks, so its counters
+work without a model cache.
 """
 import functools
 import glob
 import os
+import threading
+from typing import NamedTuple
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
 
@@ -40,31 +44,70 @@ RECOMMENDED_TOTAL = PROMPT_CAP * ORANGE_ABOVE // 100
 CONTEXT_SETTINGS = {
     'use_api': 'model_options.use_api',
     'base_url': 'model_options.api.base_url',
+    'api_model': 'model_options.api.model',
     'backend': 'model_options.local.backend',
-    'model': 'model_options.local.model',
-    'model_path': 'model_options.local.model_path',
     'whispercpp_model_path': 'model_options.whispercpp.model_path',
 }
 
 LEVELS = ('normal', 'warning', 'error')
-# `ui(token_budget=...)` says which end of an over-long text the model keeps: 'end' or 'start',
-# or a mapping {backend: 'end' | 'start'} where the backends differ (#73: the hotwords).
-KEPT_END = {'end': 'end', 'start': 'start'}
-# What a mapping resolves to in API mode: the server's engine decides, so no end is named.
+# Which end of a word list that is too long is kept, when a server does not say it: its engine
+# decides (speaches keeps the head, LocalAI ignores the list), so no end is named.
 KEPT_BY_SERVER = 'server'
 
 
-def kept_end(budget, backend, use_api):
-    """The end of an over-long text the model keeps, from a field's `token_budget` metadata.
+class Room(NamedTuple):
+    """How much of a text the model of the current settings takes."""
+    cap: int                    # tokens, or characters
+    kept: str                   # the end of a longer text that is kept: 'start', 'end' or KEPT_BY_SERVER
+    characters: bool = False    # the unit: a model whose tokenizer is not here is counted in characters
+    said: bool = False          # the model says it; else it is what the program always took for granted
 
-    A plain 'end' / 'start' holds for every backend. A mapping names the end per local backend;
-    in API mode the engine behind the address is not known (speaches keeps the head, LocalAI
-    ignores hotwords), so it resolves to `KEPT_BY_SERVER`."""
-    if not isinstance(budget, dict):
-        return KEPT_END[budget]
+
+def context(settings):
+    """What a worker thread needs to count, from the values of CONTEXT_SETTINGS: `model`, the arguments
+    of `details_for`; `model_dir` and `model_name`, those of `tokenizer_for`; `leading_space`."""
+    use_api, model_path = bool(settings['use_api']), settings['whispercpp_model_path']
+    return {'model': {'use_api': use_api, 'base_url': settings['base_url'],
+                      'api_model': settings['api_model'], 'model_path': model_path},
+            'model_dir': os.path.dirname(model_path) if model_path else None, 'model_name': None,
+            'leading_space': leading_space(use_api, settings['backend'])}
+
+
+def details_for(use_api, base_url, api_model, model_path):
+    """What the model of these settings says about itself (model_details, #383): the server's kept
+    answer, or the header of the local file. Reads a file, so not on the GUI thread; asks no server."""
+    from whisperwriter import model_details
     if use_api:
-        return KEPT_BY_SERVER
-    return KEPT_END[budget[backend]]
+        from whisperwriter import server_details
+        return server_details.details(base_url or '', api_model)
+    from whisperwriter import models
+    path = models.resolve_model(model_path).path
+    return model_details.of_whisper_file(path) if path else model_details.unknown('')
+
+
+def room_for(member, details, use_api):
+    """The Room of a text, `member` its place in ModelDetails ('prompt' or 'word_list'), or None when
+    the model does not take it. A model that says nothing has 223 tokens for each, as every Whisper
+    model; which end of a word list stays is known for the local engine only."""
+    value = getattr(details, member)
+    if value is False:
+        return None
+    kept = 'end' if member == 'prompt' or not use_api else KEPT_BY_SERVER
+    if value is None:
+        return Room(PROMPT_CAP, kept)
+    from whisperwriter import model_details
+    return Room(value.limit, getattr(value, 'keeps', None) or kept,
+                value.unit == model_details.CHARACTERS, said=True)
+
+
+def in_one_prompt(details, use_api):
+    """Whether the word list and the initial prompt share one limit, the list first: with the local
+    engine, and with a server that says so."""
+    prompt, words = details.prompt, details.word_list
+    if prompt is False or words is False or (prompt and words and prompt.unit != words.unit):
+        return False
+    shared = prompt.shared_with_word_list if prompt else None
+    return not use_api if shared is None else shared
 
 REASON_NO_PACKAGE = QT_TRANSLATE_NOOP(
     'prompt_budget', 'The tokenizers package is not installed in this program')
@@ -90,21 +133,38 @@ def level(tokens, cap=PROMPT_CAP):
     return 'warning' if 100 * tokens > ORANGE_ABOVE * cap else 'normal'
 
 
-def hotwords_sent(use_api, base_url):
-    """Whether the hotwords reach the model: always for the local one; in API mode for every
-    server except OpenAI's own (transcription._extension_fields: an empty address is OpenAI's
-    default), whose API has no such field."""
-    if not use_api:
-        return True
-    return bool(base_url) and 'api.openai.com' not in base_url
+def length_in(room, text, tokenizer, leading_space, follows=False):
+    """How much of `room` the text takes, in its unit. `tokenizer` is not used for characters. A limit
+    that the model says is one of the text as it is sent, so no space of the engine's counts there.
+    `follows`: the text comes behind another one, and every engine is sent a space between them."""
+    leading_space = follows or (leading_space and not room.said)
+    if room.characters:
+        text = (text or '').strip()
+        return len(text) + (1 if text and leading_space else 0)
+    return count_tokens(text, tokenizer, leading_space)
 
 
-def count_tokens(text, tokenizer):
-    """The number of tokens `text` takes as a prompt (0 for an empty one)."""
+def count_tokens(text, tokenizer, leading_space=True):
+    """The number of tokens `text` takes as a prompt (0 for an empty one). `leading_space`
+    is False for the local whisper.cpp engine, which is given the text as it is."""
     stripped = (text or '').strip()
     if not stripped:
         return 0
-    return len(tokenizer.encode(' ' + stripped, add_special_tokens=False).ids)
+    return token_length((' ' if leading_space else '') + stripped, tokenizer)
+
+
+def token_length(text, tokenizer):
+    """The tokens of `text` as it is: a FileTokenizer's count, or that of a `tokenizers.Tokenizer` (an engine's
+    own)."""
+    if isinstance(tokenizer, FileTokenizer):
+        return tokenizer.count(text)
+    return len(tokenizer.encode(text, add_special_tokens=False).ids)
+
+
+def leading_space(use_api, backend):
+    """Whether the engine of these settings puts a space in front of a prompt: the local whisper.cpp
+    does not (a server's engine is not known, and faster-whisper does: counted with one)."""
+    return bool(use_api) or backend != 'whispercpp'
 
 
 # -- finding a tokenizer ---------------------------------------------------------------------
@@ -145,26 +205,13 @@ def bundled_tokenizer_file():
     return path if os.path.isfile(path) else None
 
 
-def ctranslate2_model_dir(model_path):
-    """The folder a configured CTranslate2 `model_path` keeps its tokenizer in, or None.
-
-    `model_path` is the model's folder, so that is where `tokenizer.json` is. A stale value
-    that names a file inside it (an old config) still means that file's folder."""
-    if not model_path:
-        return None
-    if os.path.isdir(model_path):
-        return model_path
-    return os.path.dirname(model_path)
-
-
 _UNSET = object()
 
 
 def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundled=_UNSET):
     """The `tokenizer.json` to count with, or None.
 
-    In this order: the folder of the configured model (a CTranslate2 model keeps its tokenizer
-    beside its weights); a cached model of the configured size (`model_name`, e.g. 'small');
+    In this order: the folder of the configured model; a cached model of the configured size (`model_name`, e.g. 'small');
     any cached multilingual Whisper model (an English-only one only when `model_name` is one);
     last the multilingual file bundled with the app (never for an English-only choice, whose
     vocabulary differs). A caller that names `cache_dirs` gets only those folders unless it
@@ -189,9 +236,39 @@ def find_tokenizer_file(model_dir=None, model_name=None, cache_dirs=None, bundle
     return None if english_only else bundled
 
 
-@functools.lru_cache(maxsize=4)
+class FileTokenizer:
+    """Counts as the `tokenizer.json` it was made of. Read and counted in Python (#381): `tokenizers` holds
+    Python's lock while it reads such a file, and the window stood still for up to 0.16 s."""
+
+    def __init__(self, vocabulary):
+        self._vocabulary = vocabulary
+
+    def count(self, text):
+        """The tokens of `text` as it is; special ones that are written out (`<|zh|>`) are text."""
+        from whisperwriter import whispercpp_tokens
+        return whispercpp_tokens.count_tokens(self._vocabulary, text)
+
+
+_loading = threading.Lock()
+
+
 def load_tokenizer(path):
-    """The tokenizer of a `tokenizer.json` (cached); TokenizerUnavailable when it cannot be had."""
+    """What counts as the `tokenizer.json` does (cached); TokenizerUnavailable when it cannot be had."""
+    with _loading:          # two threads ask for it after the first dictation: the file is read once
+        return _load(path)
+
+
+@functools.lru_cache(maxsize=4)
+def _load(path):
+    from whisperwriter import whispercpp_tokens
+    try:
+        return FileTokenizer(whispercpp_tokens.read_merges(path))
+    except (OSError, TypeError, ValueError):        # none of Whisper's kind, or damaged: the package decides
+        return _from_package(path)
+
+
+def _from_package(path):
+    """Every other thread stands still meanwhile, the window's too (#381)."""
     try:
         from tokenizers import Tokenizer
     except ImportError:
@@ -200,6 +277,11 @@ def load_tokenizer(path):
         return Tokenizer.from_file(path)
     except Exception:    # the package raises plain Exception for an unreadable file
         raise TokenizerUnavailable(REASON_BAD_FILE) from None
+
+
+def forget_tokenizers():
+    """(tests)"""
+    _load.cache_clear()
 
 
 def tokenizer_for(model_dir=None, model_name=None, cache_dirs=None):

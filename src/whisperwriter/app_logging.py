@@ -25,6 +25,7 @@ APP_LOGGERS = (
     'result_thread',               # #208: how long a take's text took, never the text
     'capture',                     # #247: the microphone refused its own rate
     'label_stats',
+    'pause_watch',                 # #332: a page's name, a length and a time
     'dictionary_page',             # #224: the type of an error, never a word of the user
     'whisperwriter.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
@@ -32,6 +33,7 @@ APP_LOGGERS = (
     'whisperwriter.credentials',
     'whisperwriter.key_health',
     'whisperwriter.mic_noise',     # #150: one traceback, once
+    'whisperwriter.server_details',    # #383: only the type of an error
     'whisperwriter.elevated_window',   # #159: a file name or a window class, never a title
     'whisperwriter.run_as_admin',      # #159: the setting turned on or off, how a restart started
     'whisperwriter.tray',              # #191: each tray activation and its reason

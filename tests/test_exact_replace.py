@@ -28,6 +28,7 @@ from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, Key  # noqa: E402
 from whisperwriter.key_listener import KeyCode  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whisperwriter.ui.correction_panel import Submission  # noqa: E402
 
 SAID, FIXED = 'the dictated text ', 'the corrected text '
 
@@ -59,7 +60,8 @@ class StandIn:
         self.calls.append(('cancel',))
         self.case.selected = None
 
-    def arrived(self, new):
+    def arrived(self, new, untouched):
+        self.untouched = untouched
         return self.sees if new in self.case.field else False
 
     def close(self):
@@ -119,8 +121,8 @@ class Case(RouteCase):
         self.assertFalse(worker.is_alive())
         return box[0] if box else None
 
-    def correct(self, text=FIXED, original=SAID, row=0, target=str(WORD)):
-        submission = types.SimpleNamespace(verified=True, row=row, original=original)
+    def correct(self, text=FIXED, original=SAID, row=0, target=str(WORD), **session):
+        submission = Submission(True, row, original, **session)
         return self.on_worker(lambda: paste_correction(
             self.sim, text, target, submission, False,
             lambda kind, message: self.announced.append((kind, message)), self.reports.append))
@@ -157,12 +159,28 @@ class ItIsReplacedWhereItIs(Case):
                 self.assertEqual(self.windows.text(), 'OLD')
                 self.assertFalse(self.sim.last_paste.armed)
 
+    def test_a_key_of_the_user_after_the_paste_is_told_to_the_replacer(self):
+        # it may ask for the caret again only while nobody touched the field (#280)
+        self.user_types('and more')
+        self.correct()
+        self.assertTrue(self.exact.untouched(), 'our own Ctrl+V does not count')
+        self.user_types('!')
+        self.assertFalse(self.exact.untouched())
+
     def test_a_second_correction_finds_the_first(self):
         self.user_types('and more')
         self.correct()
         self.correct(text='the last text ')
         self.assertEqual(self.field, 'before the last text and more')
         self.assertEqual(self.exact.calls[-1][:2], ('select', FIXED))
+
+    def test_a_whole_continuous_recording_twice(self):      # #321
+        self.sim.last_paste.note_session_paste(3, 'SID')
+        self.user_types('and more')
+        self.correct(session_id='SID', segments=3)
+        self.assertEqual(self.field, 'before the corrected text and more')
+        self.correct(text='the last text ', session_id='SID', segments=3)
+        self.assertEqual((self.field, self.backspaces()), ('before the last text and more', 0))
 
     def test_no_backspace_can_follow_it(self):
         # the caret is where the user left it, not behind the correction
@@ -255,8 +273,13 @@ class BetweenTheSelectionAndV(Case):
         def front():
             seen.append(1)
             return str(WORD) if len(seen) < 2 else '999'
-        with mock.patch.object(input_simulation, 'active_window_id', front):
-            self.refused()
+        # #353: the ordinary paste that comes instead does not go into the other window either
+        with mock.patch.object(input_simulation, 'active_window_id', front), \
+                mock.patch.object(input_simulation, 'window_exists', lambda window: True):
+            self.assertIsInstance(self.correct(), input_simulation.PasteNotSent)
+        self.assertIn(('cancel',), self.exact.calls)
+        self.assertEqual((self.backspaces(), self.windows.text()), (0, FIXED))
+        self.assertIn(SAID.strip(), self.field, 'the old text is still there')
 
     def test_a_selection_that_is_gone(self):
         self.exact.on_select = lambda: setattr(self, 'selected', None)
@@ -295,7 +318,7 @@ class ADictationMeanwhile(Case):
         selected, go_on, order = self.meanwhile()
         typist = OrderedWorker('typing')
         self.addCleanup(typist.close)
-        submission = types.SimpleNamespace(verified=True, row=0, original=SAID)
+        submission = Submission(True, 0, SAID)
         typist.submit(paste_correction, self.sim, FIXED, str(WORD), submission, False, lambda *said: None)
         self.assertTrue(selected.wait(RETURNS_WITHIN_S))
         typist.submit(self.sim.typewrite, 'spoken meanwhile ')

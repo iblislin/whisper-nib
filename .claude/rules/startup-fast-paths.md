@@ -5,7 +5,7 @@ paths:
 ---
 # Startup fast paths (#57)
 
-- The single-instance claim, and the guest/headless check that skips it (`single_instance.guarded`), run at the TOP of `src/whisperwriter/main.py` (`_CLAIM = single_instance.claim_at_entry(...)`), before any heavy import: Qt widgets, transcription / CTranslate2 / faster-whisper, the UI, `ui/widgets`. A WOKE second launch exits right there, having loaded only the stdlib, `correction_ipc`, `single_instance`, QtCore and QtNetwork.
+- The single-instance claim, and the guest/headless check that skips it (`single_instance.guarded`), run at the TOP of `src/whisperwriter/main.py` (`_CLAIM = single_instance.claim_at_entry(...)`), before any heavy import: Qt widgets, transcription, the UI, `ui/widgets`. A WOKE second launch exits right there, having loaded only the stdlib, `correction_ipc`, `single_instance`, QtCore and QtNetwork.
 - Why: on Windows B a second launch took 3.9 s to wake the running app, and all of it was imports (#57). Linux, measured: 2.5-3.1 s before, 0.18-0.24 s after.
 - Never add a module-level import above the claim, and never let the wake path import QtWidgets (the waiting path makes a `QCoreApplication` and `claim()` shuts it down before returning).
 - NOT_RESPONDING / STILL_STARTING / CANNOT_WAKE still show their dialog after the full imports (NOT_RESPONDING after a 20 s wait; STILL_STARTING after 120 s, only when the holder says it is still starting, #137); WAITING (another second launch waits for the starting primary: an earlier one, on Windows the newest one) exits 0 right at the top like WOKE; a guest (`--replay`) is a full GUI run and loads everything.

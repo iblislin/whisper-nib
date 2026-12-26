@@ -12,6 +12,7 @@ tags:
 - lora
 - zh-TW
 - taiwan-mandarin
+- traditional-chinese
 - code-switching
 - dictation
 - noise-robust
@@ -66,6 +67,17 @@ r7.1 是 **台灣華語（zh-TW）的口述聽寫模型**，用途是 WhisperNib
 
 與之前每一輪一樣，r7.1 是從基底模型重新訓練的一個新 LoRA，不是接續 r6 的權重。
 
+## 直接輸出繁體中文
+
+不用轉換，模型自己寫的就是繁體字，幾乎沒有簡體。
+
+| | 每 1 萬個漢字裡的簡體字 | 出現過簡體字的輸出 |
+|---|---|---|
+| OpenAI large-v3-turbo | 2,436 | 75 % |
+| **whisper-turbo-zhtw r7.1** | **4.6** | **2.0 %** |
+
+FormosaSpeech 朗讀錄音，約 11 萬個漢字，沒有給提示，沒有用 OpenCC 轉換。不是完全沒有：要保證一個簡體字都沒有，請再接 OpenCC。
+
 ## 與 r6 相比改了什麼
 
 一句話：**語音資料與配方都是 r6 的，另外學會在背景雜訊裡聽、在沒有人說話時不寫字。**
@@ -108,6 +120,20 @@ MER %，r7.1 的括號是 95 % 信賴區間；差的括號是配對區間。
 
 十個區間全部含 0：**在乾淨語音上，r7.1 與 r6、與 r7 都沒有可分辨的差別。** 以這些集合的大小，只能排除大約 1 pp 以上的退步。
 維護者的兩組錄音（50 段聽寫、413 段 held-out）是私人資料，只記錄錯誤率。
+
+> **註（2026-12-24，MER）：** Common Voice 300 段裡有 5 段、NTUML2021 300 段裡有 8 段的句子出現在 r6 到 r8 的訓練文字裡。拿掉後 r7.1 是 5.15 與 7.34（原本 5.08 與 7.34），r6 是 5.40 與 7.23（原本 5.33 與 7.23）；兩者的比較都不變，包括 0 dB 與 5 dB 的雜訊。這裡的 NTUML2021 用的是修正空格問題之後的計分，所以原本的值不是上表的 7.62 與 7.52。
+>
+> **Note (2026-12-24, MER):** the sentences of 5 of the 300 Common Voice clips and 8 of the 300 NTUML2021 clips stand in the training texts of r6 to r8. Without them r7.1 has 5.15 and 7.34 (before: 5.08 and 7.34) and r6 has 5.40 and 7.23 (before: 5.33 and 7.23). No comparison between the two changes, the 0 dB and 5 dB noise sets included.
+
+### 與基底模型比：數字統一成同一種寫法
+
+朗讀的句子裡有數字時，基底模型 large-v3-turbo 多半寫成阿拉伯數字，r7.1 多半寫成中文數字，所以直接比錯誤率時，兩者的差會混入寫法不同的部分。把兩邊的數字都統一成同一種寫法之後，在 Common Voice 300 段上，r7.1 的 MER 是 5.08，基底是 8.37，
+r7.1 比基底低 3.3 個百分點（−3.29 [−4.69, −1.99]）；沒有統一時是 9.54 與 −4.46 [−6.04, −2.98]。
+r7.1 的訓練資料大部分也來自 Common Voice（不同的錄音），所以這一組對它有利；在其他來源的錄音上，差距會不同。
+
+In read sentences the base model large-v3-turbo mostly writes numbers in digits and r7.1 mostly in Chinese numerals, so a plain comparison of error rates also counts this difference in writing. With numbers in one form on both sides, r7.1 has an MER of 5.08 on the 300 Common Voice clips and the base model 8.37:
+3.3 points lower (−3.29 [−4.69, −1.99]); without that step it was 9.54 and −4.46 [−6.04, −2.98].
+Most of r7.1's training data also comes from Common Voice (other recordings), so this set favours it; on speech from other sources the difference will not be the same.
 
 ### 吵雜語音：0 dB 與 5 dB 比 r6 好
 
@@ -175,6 +201,7 @@ text = "".join(segment.text for segment in segments)
 | 檔案 | 大小（位元組） | sha256 |
 |---|---|---|
 | `ggml-whisper-turbo-zhtw-r7.1-q8_0.bin` | 874,188,075 | `c4bbc345b1ee1ddbcd8e6697e43ce4afed3f59dc7c87c77e0b4029b98e71a46f` |
+| `ggml-whisper-turbo-zhtw-r7.1-q6_k.bin`（2026-12-24 加入） | 680,343,215 | `927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc` |
 | `ggml-whisper-turbo-zhtw-r7.1-f16.bin` | 1,624,555,275 | `bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c` |
 | `ct2-whisper-turbo-zhtw-r7.1-model.bin`（CTranslate2 float16） | 1,617,884,929 | `5274afbc18fda4e712e16f96d898153785c4dba0f5e6e04d99e5d7b37afe434e` |
 | `ATTRIBUTION.txt`（噪音池每一段的來源、作者與授權） | 606,846 | `d1540e7d84b2078464d43ad8d98c01ef318203376ad34eb1b1ae7a54c1f987bd` |
@@ -182,6 +209,30 @@ text = "".join(segment.text for segment in segments)
 CT2 另有 `config.json`、`preprocessor_config.json`、`tokenizer.json`、`vocabulary.json`（與 r6 的逐位元相同），release 另附 VAD 模型
 `ggml-silero-v6.2.0.bin`（與 r6 的相同）。合併後的 Hugging Face 權重（fp16，可用來再微調）也在同一個 release，檔名以 `hf-whisper-turbo-zhtw-r7.1-` 開頭：
 `model.safetensors` 1,617,824,864 位元組，sha256 以 `5295bcdafbeeda45` 開頭，另有設定檔與 tokenizer 檔；完整的 sha256 在 release 的 `SHA256SUMS.txt`。
+
+### q6_k：給沒有獨立顯示卡的電腦
+
+有獨立顯示卡請用 q8_0。只有處理器、或只有內建顯示晶片時，可以改用 q6_k：檔案比較小，用處理器時比較快：
+
+| 每段錄音的時間 | q8_0 | q6_k |
+|---|---|---|
+| 處理器 i7-12700，24 段的平均 | 11.7 秒 | **7.3 秒** |
+| 處理器 Xeon E5-2660（2012 年，沒有 AVX2），4 段的平均 | 26.8 秒 | **22.0 秒** |
+| 顯示卡 RTX 5060 Ti，24 段的平均 | 0.37 秒 | 0.37 秒 |
+| 顯示卡 GTX 1650，12 段的平均 | **1.44 秒** | 1.51 秒 |
+
+準確度（MER，%；同一份 r7.1、whisper.cpp、完整的 30 秒視窗、不加 hotwords；差是 q6_k − q8_0，括號是配對的 95 % 信賴區間）：
+
+| 評估集 | q8_0 | q6_k | 差 |
+|---|---|---|---|
+| Common Voice zh-TW，300 段 | 5.12 | 5.00 | −0.12 [−0.42, +0.12] |
+| 同 300 段加雜訊，5 dB | 8.12 | 8.41 | +0.29 [0.00, +0.64] |
+| 同 300 段加雜訊，0 dB | 11.08 | 11.29 | +0.21 [−0.38, +0.78] |
+| NTUML2021，300 段 | 7.66 | 7.37 | −0.29 [−0.58, 0.00] |
+| 長輸入，43 段 | 7.61 | 7.65 | +0.04 [−0.31, +0.40] |
+| **四組短錄音合計** | **7.98** | **7.99** | **+0.01 [−0.18, +0.20]** |
+
+合計量不出損失，1,243 段裡有 1,169 段的文字完全相同。這些數字是用顯示卡算的，處理器的捨入略有不同，個別的字可能不一樣；維護者的聽寫沒有用 q6_k 量過。
 
 ## 訓練資料
 
@@ -279,6 +330,15 @@ Common Voice 25 與 NTUML2021 兩項有沒能確認的地方；維護者在 2026
 `openai/whisper-large-v3-turbo` fine-tuned with LoRA (rank 32, alpha 64), merged back, converted to CTranslate2 float16
 and to whisper.cpp ggml (f16, q8_0). It is not MediaTek's Breeze-ASR-25 and not derived from it.
 
+**It writes Traditional Chinese by itself.** No conversion needed: what the model writes is Traditional Chinese, with next to no Simplified characters.
+
+| | Simplified-only characters per 10,000 Han characters | outputs with at least one |
+|---|---|---|
+| OpenAI large-v3-turbo | 2,436 | 75 % |
+| **whisper-turbo-zhtw r7.1** | **4.6** | **2.0 %** |
+
+Read speech (FormosaSpeech), about 110,000 Han characters, no prompt, no OpenCC. It is not zero: if not a single Simplified character may appear, run OpenCC on the output.
+
 **What changed against r6.** The same real-speech data and recipe (76,047 rows: r6's minus 18 NTUML2021 rows whose text
 overlaps the NTUML evaluation set; no synthetic speech), plus **background-noise augmentation** (each speech row gets a
 noise recording mixed in with probability 0.5, SNR uniform 0 to 30 dB) and **2,300 empty-transcript non-speech rows**
@@ -303,6 +363,10 @@ them and is the round that is published. Removing them cost nothing that could b
   and 9 (CTranslate2) once punctuation-only output counts as empty. It prints a lone "。" on 94 of them: the model wants to
   stop at once and the decoding rule forbids it. WhisperNib from 0.3.6 drops punctuation-only results (#231); do the same
   if you use the files directly. With the app's settings (detection on) the change is small (9 to 7, 7 to 5).
+- **`q6_k`, for computers without a discrete graphics card** (680 MB against 874 MB): faster on the
+  processor (i7-12700 11.7 s down to 7.3 s a recording; a Xeon of 2012 without AVX2 26.8 s down to 22.0 s), not on a
+  graphics card (RTX 5060 Ti the same, GTX 1650 5 % slower). MER of q6_k less q8_0 over four short sets (1,200 clips) +0.01 [−0.18, +0.20], on 43 long inputs
+  +0.04 [−0.31, +0.40]; with noise at 5 dB +0.29 [0.00, +0.64]. With a discrete card use q8_0.
 - The ggml and CT2 files load and transcribe `samples/jfk.wav` correctly; speech accuracy was measured on the merged
   weights, non-speech with the CT2 files and a ggml q8_0 converted the same way.
 

@@ -7,20 +7,14 @@
 # %APPDATA%\WhisperWriter\profiles on Windows, or wherever WHISPERWRITER_PROFILES_DIR points. The
 # app and bin/whisper-profile look there first, then in this profiles/ folder.
 #
-# model_path below is a placeholder: a CTranslate2 conversion of the model, relative to the
-# working directory (the repository root when started through bin/whisperwriter). Put the
-# model there, or copy this file into your profiles folder and give the real path.
+# model_path below is a placeholder: a ggml file of the model, relative to the install folder (the
+# repository root of a source install). Put the file there, or copy this profile into your profiles
+# folder and give the real path. The model list of the settings window downloads the file.
 #
-# r3.1's label fixes (<|zh|><|transcribe|> prefix, ~50 % timestamp labels, no duplicated
-# SOT, normalised punctuation, multi-sentence clips) PLUS prompt conditioning: ~50 % of
-# samples carry a loss-masked <|startofprev|> prompt (term lists incl. the live hotwords
-# verbatim, or previous text), because faster-whisper puts hotwords in that region.
-#
-# Public sets, no hotwords, timestamps: formosaspeech CER 26.71 % (r3 25.84, r3.1 27.41),
-# U+FFFD lines 0 (r3 17), doubled punctuation 4 (r3 72), ！ 0; CV zh-TW test 6.75 %.
-# Full story: docs/PLAN-breeze-turbo-pilot.md, "Round 3.2". model.bin sha256 587fffee…
+# About the model: docs/models/whisper-turbo-zhtw-r3.2.md
+schema_version: 9
 model_options:
-  local:
-    model_path: models/whisper-turbo-zhtw-r3.2-ct2
+  whispercpp:
+    model_path: models/ggml-whisper-turbo-zhtw-r3.2-q8_0.bin
   common:
     initial_prompt: null

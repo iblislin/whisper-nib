@@ -134,6 +134,17 @@ class WhoGetsIt(Machine):
         self.put('ggml-whisper-turbo-zhtw-r4-f16.bin')
         self.assertIs(self.pending(), models.NEWEST)
 
+    def test_without_a_discrete_card_either_file_of_the_newest_round_is_enough(self):
+        # #272: nobody who has q8_0 or q6_k of the newest round is told to change
+        old = self.put(R6_Q8)
+        opts = options(path=old)
+        opts['whispercpp']['device'] = 'cpu'
+        self.assertIs(self.pending(opts), models.NEWEST)        # control: neither is here
+        for name in (R71_Q8, models.asset_by_key('r7.1-q6_k').file):
+            path = self.put(name)
+            self.assertIsNone(self.pending(opts), name)
+            os.remove(path)
+
     def test_having_been_told_about_an_older_round_does_not_hide_the_newest(self):
         # a later round is a new notice: the r6 notice a user dismissed earlier is no answer
         self.put(R4_Q8)
@@ -157,10 +168,9 @@ class WhoGetsIt(Machine):
         self.put('ggml-mine.bin')
         self.assertIsNone(self.pending())
 
-    def test_api_mode_and_the_ct2_backend_are_not(self):
+    def test_api_mode_is_not(self):
         self.put(R32_Q8)
         self.assertIsNone(self.pending(options(use_api=True)))
-        self.assertIsNone(self.pending(options(backend='ctranslate2')))
         self.assertIs(self.pending(options()), models.NEWEST, 'control: the same files do get it')
 
     def test_an_empty_or_missing_options_section_is_not(self):
@@ -346,6 +356,14 @@ class Offer(unittest.TestCase):
         self.window.show_model_settings.assert_called_once_with()
         self.controller.download.assert_called_once_with('r7.1-q8_0')
         self.assertEqual(self.notes, [])
+
+    def test_without_a_discrete_card_download_takes_q6_k(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        models.note_server_device(True)
+        self.controller.listing = None
+        self.offer()
+        self.controller.download.assert_called_once_with('r7.1-q6_k')
 
     def test_it_is_recorded_as_shown_before_the_question_so_any_answer_ends_it(self):
         self.answer = False

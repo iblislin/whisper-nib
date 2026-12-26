@@ -39,6 +39,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 import fake_keyring  # noqa: E402
+from app_timer_support import stop_timers  # noqa: E402
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import key_health  # noqa: E402
@@ -504,6 +505,7 @@ class MainWiringTest(Case):
         seen = []
         host._on_gui = lambda job: job()
         host.notify = lambda title, message: seen.append((title, message))
+        self.addCleanup(stop_timers, host)
         self.main.WhisperWriterApp._connect_key_health(host)
         key_health.notify('a title', 'a message')
         self.assertEqual(seen, [('a title', 'a message')])

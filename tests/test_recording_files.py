@@ -27,6 +27,7 @@ import numpy as np
 from test_transcript_store import REPO, StoreCase, TranscriptCue, store
 from wait_support import LIMIT_S, assert_within
 from whisperwriter import audio_clip, gui_thread
+from whisperwriter.transcripts import folders
 from whisperwriter.transcripts import recording_files as rf
 from whisperwriter.transcripts import session_audio as sa
 
@@ -349,7 +350,8 @@ class Recover(RecordingCase):
         for status in (store.DONE, store.INTERRUPTED):
             with self.subTest(status=status):
                 tid = self.finished(status)
-                self.store.load(tid).audio_removed = True
+                transcript = self.store.load(tid)       # held until it is saved
+                transcript.audio_removed = True
                 self.store.set_status(tid, status)
                 with mock.patch.object(os, 'remove', side_effect=PermissionError(13, 'no')):
                     self.assertEqual(self.restart(), [])
@@ -623,7 +625,7 @@ class Keeper(RecordingCase):
         self.assertFalse(self.keeper._current.cancel.is_set())
         self.store.set_draft(tid, 0, 'another change')
         self.assertFalse(self.keeper._current.cancel.is_set())
-        with mock.patch.object(shutil, 'rmtree', lambda *_a, **_k: None):
+        with mock.patch.object(folders, 'delete', return_value=PermissionError(13, 'in use')):
             self.store.delete([tid])
         self.assertFalse(self.keeper._current.cancel.is_set(), 'the deletion failed: it is still there')
         self.store.set_audio(tid, None, 1.0)
@@ -749,8 +751,8 @@ class ChildProcesses(unittest.TestCase):
                 self.assertEqual(t.duration_s, len(got.samples) / RATE)
                 if number == last:
                     self.assertGreaterEqual(len(got.samples), accepted)
-                self.assertEqual([c.recognized for c in t.cues],
-                                 [f'line {i}' for i in range(len(t.cues))])
+                self.assertEqual([c.recognized for c in transcripts.load(t.id).cues],
+                                 [f'line {i}' for i in range(t.line_count)])
                 self.assertLessEqual(t.processed_s, t.duration_s)
             self.assertFalse([n for n in os.listdir(transcripts.folder(t.id)) if n.endswith('.part')])
             seen[kind] += 1

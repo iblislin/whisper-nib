@@ -17,6 +17,7 @@ Facts this module rests on, all measured (docs/research/accessibility-replace.md
 `System` is all that touches Windows; the tests give `Backend` a fake one.
 """
 import functools
+import time
 from dataclasses import dataclass, field
 
 from whisperwriter.accessibility import programs
@@ -30,6 +31,9 @@ EDIT, DOCUMENT = 50004, 50030
 SEEN_S = 3.0            # until a paste shows in the program's answers
 FOCUS_S = 0.7           # until the focus is back in the field after its window came to the front
 SELECT_S = 0.7          # until a selection shows
+# When the caret has not moved, it is asked for again so long after the first time (#280): later than any
+# program was seen to need, so that only one that did nothing is asked twice.
+AGAIN_S = (0.2, 0.4)
 TIMEOUT_MS = 1000       # what Windows waits for a program that does not answer (its default is 20 s)
 
 # A refusal that may be over in a moment; any other one is final
@@ -102,9 +106,11 @@ class System:
 
 @dataclass(frozen=True)
 class Mark:
-    """The last paste: in which field, and what. The text is ours, and still not in repr()."""
+    """The last paste: in which field, and what. The text is ours, and still not in repr(). `alone`: the same
+    text did not stand there already. If it did, the one that is left after an undo is the user's (#353)."""
     element: object
     text: str = field(repr=False)
+    alone: bool = True
 
 
 def _sealed(method):
@@ -173,6 +179,17 @@ class Backend:
             raise Refused('another-field')
         return element
 
+    def _alone(self, element, text):
+        """Is `text`, just pasted, in the field only once? Yes, too, when the program does not say: then select()
+        looks as it always did."""
+        try:
+            _only(self._pattern(element), text)
+        except Refused as error:
+            return error.reason != 'more-than-one'
+        except Exception:
+            pass
+        return True
+
     # -- the interface ---------------------------------------------------------------------------
 
     def forget(self):
@@ -191,7 +208,8 @@ class Backend:
             return element
 
         try:
-            self._mark = Mark(_patiently(look, SEEN_S), part)
+            element = _patiently(look, SEEN_S)
+            self._mark = Mark(element, part, self._alone(element, part))
         except Refused as error:
             # select() gives this answer: a paste the program made something else of must not end in
             # BackSpaces, and one we could not look at may.
@@ -208,6 +226,8 @@ class Backend:
             raise Refused(self._unseen[1])
         if self._mark is None or self._mark.text != part:
             raise Refused('not-remembered')
+        if not self._mark.alone:
+            raise Refused('more-than-one')
         element = _patiently(lambda: self._marked_field(window), FOCUS_S)
         pattern = self._pattern(element)
         caret = _caret_beside(pattern, self._mark.text)
@@ -241,10 +261,12 @@ class Backend:
         return selected is not None and core(selected.GetText(-1)) == self._mark.text
 
     @_sealed
-    def arrived(self, new):
+    def arrived(self, new, untouched=lambda: True):
         """`new` was pasted over the selection: is it there? Then the caret goes back to where it
         was and `new` is the last paste. CARET_BEHIND: it is there, but the caret stayed behind it.
-        False: we do not know what the field holds now."""
+        False: we do not know what the field holds now.
+
+        untouched(): no key or click of the user came; asked before the caret is asked for again."""
         if self._mark is None or self._caret is None:
             return False
         part, caret = wanted(new), self._caret
@@ -265,12 +287,18 @@ class Backend:
         span = settled(patient, SEEN_S)
         if span is None:
             return False
-        self._mark = Mark(old.element, part)
-        return True if self._caret_back(span, caret) else CARET_BEHIND
+        self._mark = Mark(old.element, part, self._alone(old.element, part))
+        return True if self._caret_back(span, caret, untouched) else CARET_BEHIND
 
-    def _caret_back(self, span, caret):
-        """Put the caret where it was, seen from the new text `span`; False: it is still behind it."""
+    def _caret_back(self, span, caret, untouched=lambda: True):
+        """Put the caret where it was, seen from the new text `span`; False: it is still behind it.
+
+        In more than half of the cases Edge does nothing on Select() right after a paste, without an error, and
+        obeys the same call a little later (#280, docs/research/accessibility-replace.md, section 8; why is not
+        known). So it is asked again, within the same time, from a range that is looked for anew: while
+        untouched(), and only when the new text still stands in front of the caret."""
         side, away, known = caret
+        began, times = time.monotonic(), list(AGAIN_S)
         try:
             _put_caret(span, side, away)
         except Exception:
@@ -287,7 +315,28 @@ class Backend:
             except Exception:
                 return False
 
-        return settled(moved, SELECT_S)
+        def ask_again():
+            nonlocal span
+            try:
+                element = self._system.focused()
+                if not element or not self._system.same(element, self._mark.element):
+                    return
+                new = _span_before_caret(self._pattern(element), self._mark.text)
+                if new is not None and untouched():
+                    span = new              # what moved() compares with: the old one may be out of date
+                    _put_caret(new, side, away)
+            except Exception:
+                pass                        # as the first time
+
+        def back():
+            if moved():
+                return True
+            if times and time.monotonic() - began >= times[0]:
+                times.pop(0)
+                ask_again()
+            return False
+
+        return settled(back, SELECT_S)
 
     @_sealed
     def cancel(self):

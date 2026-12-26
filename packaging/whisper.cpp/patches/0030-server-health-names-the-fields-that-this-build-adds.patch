@@ -1,0 +1,36 @@
+From 8b960451163f98766ec724eb6b4d0fff110ddf64 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 04:23:31 +0800
+Subject: [PATCH] server : /health names the fields that this build adds
+
+A server ignores a form field that it does not know, without a word. So a
+client cannot tell from an answer whether `start_prompt` did anything. When
+the model is loaded, /health lists it under "features". A build without
+the member has none of them.
+
+There is no "version" in it: the program takes a version for that of its
+own remote server.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 55a1b80..d3aae9a 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -1273,7 +1273,9 @@ int main(int argc, char ** argv) {
+     svr->Get(sparams.request_path + "/health", [&](const Request &, Response &res){
+         server_state current_state = state.load();
+         if (current_state == SERVER_STATE_READY) {
+-            const std::string health_response = "{\"status\":\"ok\"}";
++            // the optional form fields of /inference that this build has and the original has not: a
++            // server ignores a field that it does not know, so the client has to be told
++            const std::string health_response = "{\"status\":\"ok\",\"features\":[\"start_prompt\"]}";
+             res.set_content(health_response, "application/json");
+         } else {
+             res.set_content("{\"status\":\"loading model\"}", "application/json");
+-- 
+2.56.1
+

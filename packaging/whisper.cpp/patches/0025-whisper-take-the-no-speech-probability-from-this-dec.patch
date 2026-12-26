@@ -1,0 +1,80 @@
+From e5c23f536296932ec4d9117db5cae742487f11f7 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 11:11:12 +0800
+Subject: [PATCH] whisper : take the no-speech probability from this decode's
+ own scores
+
+The no-speech probability was computed from the first row of state->logits.
+But whisper_decode_internal() copies back only the rows that the batch asks
+for, and for the prompt that is the last row alone. So the first row held
+what an earlier decode had left there, and the probability belonged to
+another window or another recording: the same clips in the opposite order
+gave other values.
+
+Now the row of the start-of-transcript token is asked for as well, and the
+probability is computed from it. This is where the model was trained to say
+that nothing is spoken. It is not the first row when there is an initial
+prompt, for the prompt stands before it.
+
+This changes results: a window with a mean log probability under
+logprob_thold is dropped, or not decoded again at a higher temperature, when
+the probability is over no_speech_thold (0.6).
+
+Measured on 102 clips without speech and 120 of quiet speech: large-v3-turbo
+gives about 1e-10 for every sound (faster-whisper reads the same), so nothing
+changes for it and for models trained from it. ggml-base gives 0.9 for noise:
+without voice detection 48 clips of noise print words, not 102, but 2 of the
+120 clips of speech in noise lose a text that was partly right.
+
+Upstream has the same repair in two open pull requests (whisper.cpp #3945 and
+#4068). When a release holds one of them, this patch can go.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 45acd44..04314c3 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8916,6 +8916,11 @@ int whisper_full_with_state(
+ 
+                 whisper_batch_prep_legacy(state->batch, prompt.data(), prompt.size(), 0, 0);
+ 
++                // the no-speech probability is read at the start-of-transcript token, which stands after the initial
++                // prompt: its scores are needed as well as those of the last token
++                const int i_sot = (int) prompt.size() - (int) prompt_init.size();
++                state->batch.logits[i_sot] = 1;
++
+                 if (!whisper_decode_internal(*ctx, *state, state->batch, params.n_threads, false, params.abort_callback, params.abort_callback_user_data)) {
+                     WHISPER_LOG_ERROR("%s: failed to decode\n", __func__);
+                     return -8;
+@@ -8925,11 +8930,13 @@ int whisper_full_with_state(
+                 // This has to be done before any logit filtering. Hence we cannot use the probs from the whisper_process_logits.
+                 {
+                     const int n_logits = ctx->vocab.id_to_token.size();
++                    const auto it_sot = state->logits.begin() + (size_t) i_sot*n_logits;
++                    const std::vector<float> logits(it_sot, it_sot + n_logits);
+                     std::vector<float> logprobs(n_logits);
+                     std::vector<float> probs(n_logits);
+ 
+-                    whisper_compute_logprobs(state->logits, n_logits, logprobs);
+-                    whisper_compute_probs(state->logits, n_logits, logprobs, probs);
++                    whisper_compute_logprobs(logits, n_logits, logprobs);
++                    whisper_compute_probs(logits, n_logits, logprobs, probs);
+                     state->no_speech_prob = probs[whisper_token_nosp(ctx)];
+                 }
+ 
+@@ -9355,6 +9362,8 @@ int whisper_full_with_state(
+             // [EXPERIMENTAL] Token-level timestamps with DTW
+             const auto n_segments_before = state->result_all.size();
+ 
++            // large-v3-turbo and the models trained from it give a no_speech_prob of about 1e-10 for every sound, speech or
++            // not: with them the threshold does nothing here or in the fallback above; only params.vad keeps silence out
+             const bool is_no_speech = (state->no_speech_prob > params.no_speech_thold &&
+                 best_decoder.sequence.avg_logprobs < params.logprob_thold);
+ 
+-- 
+2.56.1
+

@@ -20,6 +20,7 @@ import sandboxed  # noqa: E402,F401
 import base64
 import contextlib
 import io
+import re
 import sqlite3
 import types
 import unittest
@@ -165,6 +166,77 @@ class RecheckCase(base.AccountsCase):
         return [(target, detail['reason']) for _, _, target, detail in self.trail('key_revoked')]
 
 
+# ---- access that ends while a request runs (#355) ---------------------------------------------
+
+class EndedMeanwhileTest(RecheckCase):
+    """The ending is run at the exact point inside the request: no timing, no luck."""
+
+    def end_before(self, target, name, owner):
+        """Patch `target.name` so that the owner's access ends just before it runs."""
+        real = getattr(target, name)
+
+        def ended_first(*args, **kwargs):
+            self.rechecks._end(owner, 'gate_lost')
+            return real(*args, **kwargs)
+        return mock.patch.object(target, name, ended_first)
+
+    def assertNotSignedIn(self, response):
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/'))
+        self.assertFalse(self.signed_in())
+
+    def test_a_sign_in_that_finishes_after_the_end_gives_no_session(self):
+        for provider in ('corp', 'entra'):          # re-checked, and not
+            with self.subTest(provider=provider):
+                self.client.cookies.clear()
+                with self.end_before(oidc.OidcClient, 'exchange', (provider, 'alice')):
+                    self.assertNotSignedIn(self.callback(provider, 'alice'))
+
+    def test_the_next_sign_in_is_judged_on_its_own(self):
+        with self.end_before(oidc.OidcClient, 'exchange', ALICE):
+            self.callback('corp', 'alice')
+        self.sign_in('corp', 'alice')
+
+    def test_a_consent_that_finishes_after_the_end_gives_no_code(self):
+        self.sign_in('corp', 'alice')
+        verifier = 'v' * 64
+        self.client.get('/app/authorize', params={
+            'redirect_uri': 'http://127.0.0.1:49152/callback', 'state': 'S' * 32,
+            'code_challenge': oidc.pkce_challenge(verifier), 'code_challenge_method': 'S256'})
+        page = self.client.get('/app/consent').text
+        form = {'csrf': base.csrf_of(page), 'decision': 'allow',
+                'txn': re.search(r'name="txn" value="([^"]+)"', page).group(1)}
+        with self.end_before(app_codes.AppCodes, 'issue', ALICE):
+            response = self.client.post('/app/authorize/confirm', data=form)
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/'))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM app_codes').fetchone()[0], 0)
+
+    def test_keyctl_revoke_owner_stops_a_web_key_that_is_being_made(self):
+        self.sign_in('corp', 'alice')
+        form = {'csrf': self.csrf(self.client), 'name': 'laptop', 'end': '30', 'zone': 'UTC'}
+        real, ran = keys.KeyStore.issue, []
+
+        def revoked_first(store, *args, **kwargs):
+            ran.append(self.keyctl('revoke', '--owner', 'corp:alice'))
+            return real(store, *args, **kwargs)
+        with mock.patch.object(keys.KeyStore, 'issue', revoked_first):
+            response = self.client.post('/keys', data=form)
+        self.assertEqual(len(ran), 1)
+        self.assertEqual((response.status_code, response.headers['location']), (303, '/'))
+        self.assertEqual(self.store.list(), [])
+        self.assertFalse(self.signed_in())
+
+    def test_keyctl_revoke_owner_voids_a_code_that_has_no_key_yet(self):
+        self.sign_in('corp', 'alice')
+        codes = app_codes.AppCodes(self.db, clock=self.clock)
+        verifier, uri = 'v' * 64, 'http://127.0.0.1:49152/callback'
+        code = codes.issue(ALICE, oidc.pkce_challenge(verifier), uri, 'DESKTOP-01')
+        other = codes.issue(BOB, oidc.pkce_challenge(verifier), uri, 'DESKTOP-02')
+        self.keyctl('revoke', '--owner', 'corp:alice')
+        self.assertIsInstance(codes.redeem(code, verifier, uri), app_codes.Refusal)
+        self.assertIsInstance(codes.redeem(other, verifier, uri), app_codes.Grant)
+
+
 # ---- the ways access ends ---------------------------------------------------------------------
 
 class AccessEndsTest(RecheckCase):
@@ -206,6 +278,23 @@ class AccessEndsTest(RecheckCase):
              {'prefix': prefixes[1], 'reason': 'gate_lost'}),
             ('recheck', 'access_ended', 'corp:alice', {'reason': 'gate_lost'})])
         self.assertIsNone(self.row())                         # the refresh token went too
+
+    def test_a_key_without_an_end_is_suspended_and_revoked_like_any_other(self):
+        self.restart(max_key_days=0)                    # keys that never expire are allowed (#342)
+        self.sign_in('corp')
+        key = base.KEY_RE.search(self.issue(self.client, 'endless', end='never').text).group(0)
+        self.assertIsNone(self.store.lookup(key).expires)
+        self.tick_after(INTERVAL)
+        self.assertTrue(self.works_fresh(key))
+        self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT})   # no proof
+        self.assertEqual(self.status(), 'suspended')
+        self.assertFalse(self.works_fresh(key))
+        self.sign_in('corp', client=self.browser(max_key_days=0))
+        self.assertTrue(self.works_fresh(key))
+        self.leave_group()
+        self.tick_after(INTERVAL)
+        self.assertFalse(self.works_fresh(key))
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
 
     def test_an_empty_group_list_is_proof(self):
         # GitLab sends `groups_direct: []` for somebody who is in no group: the claim is there
@@ -280,7 +369,7 @@ class AccessEndsTest(RecheckCase):
         def cut_first(store, *args, **kwargs):
             self.tick_after(INTERVAL)                 # the access ends between check and insert
             return real(store, *args, **kwargs)
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', cut_first):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))
@@ -294,7 +383,7 @@ class AccessEndsTest(RecheckCase):
             self.refused_sign_in()
             return key
         self.sign_in('corp')
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', cut_after):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))
@@ -465,7 +554,7 @@ class SuspendedAtOnceTest(RecheckCase):
             key = real(store, *args, **kwargs)
             self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT})
             return key
-        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'end': '30', 'zone': 'UTC'}
         with mock.patch.object(keys.KeyStore, 'issue', suspend_after):
             answer = self.client.post('/keys', data=form)
         self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))

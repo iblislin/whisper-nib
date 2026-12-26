@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -18,9 +19,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from fake_loan import FakeLoan, no_threads  # noqa: E402
+from fake_loan import AtOnce, FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
+from whisperwriter import x11_loan  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
@@ -58,6 +60,8 @@ class RouteCase(unittest.TestCase):
 
 
 class FakeRoute:
+    ending, deleted = None, 0           # as X11Route: what a paste that is refused at once finds there
+
     def __init__(self, events, window='7', saved='OLD'):
         self.events, self.window, self.saved = events, window, saved
 
@@ -212,7 +216,9 @@ class FakeRemote:
     def __init__(self, events, state=None, pressed=True):
         self.events, self.state, self.pressed = events, state, pressed
 
-    def press(self, chord):
+    def press(self, chord, before=lambda: None):
+        self.events.append(('portal waits',))       # for its session, up to 3 s
+        before()
         self.events.append(('portal', chord))
         if isinstance(self.pressed, Exception):
             raise self.pressed
@@ -287,6 +293,26 @@ class AWaylandPaste(WaylandCase):
             ('sleep', 0.15), 'blocked?', XDOTOOL, ('sleep', 0.4),
             ('xsel', '--clipboard', '--input', 'OLD'), ('xsel', '--primary', '--input', 'OLD')])
 
+    def test_what_somebody_copied_right_before_the_key_is_neither_pasted_nor_lost(self):
+        # #353: the key went out all the same, and pasted what was copied
+        for way in ({}, {'keys': 'ready'}, {'portal': 'allowed'}):
+            with self.subTest(way):
+                self.events.clear()
+                typist = self.start(**way)
+                real, contents = self.desk.lend, ['OLD', 'newer']
+
+                def lend(text, kept):
+                    loan = real(text, kept)
+                    loan.is_ours = len([e for e in self.events if e[0] == 'set']) > 1      # the first is replaced
+                    return loan
+                self.desk.lend = lend
+                self.desk.read_selections = lambda which: dict.fromkeys(which, text_content(contents.pop(0)))
+                self.assertTrue(typist.typewrite('你好').pasted)
+                keys = [e for e in self.events if e[0] in ('set', 'virtual', 'portal', 'xdotool')]
+                self.assertEqual([e[0] for e in keys[:2]], ['set', 'set'], 'our text is there again')
+                self.assertEqual(len(keys), 3, 'and then one key')
+                self.assertEqual(self.events[-1], ('restore', {'clipboard': 'newer', 'primary': 'newer'}))
+
     def test_xclip_is_taken_before_xsel_and_pyperclip_when_there_is_neither(self):
         typist = self.start('clipboard', tools=('xsel', 'xclip'))
         typist.route.read_selections()
@@ -329,8 +355,9 @@ class AWaylandPaste(WaylandCase):
         # the next paste may begin while the wait for the last one goes on
         typist, waiting = self.start(), []
         self.patch(sim_mod, 'threading', SimpleNamespace(
-            Thread=lambda target, args, **_named: SimpleNamespace(start=lambda: waiting.append((target, args))),
-            current_thread=lambda: 1, main_thread=lambda: 1))
+            Thread=lambda target, args, name, **_named: AtOnce(target, args) if name == 'xdotool-key' else SimpleNamespace(
+                start=lambda: waiting.append((target, args))),
+            current_thread=lambda: 1, main_thread=lambda: 1, Lock=threading.Lock))
         typist.typewrite('one')
         first = self.desk.loan
         typist.typewrite('two')
@@ -485,6 +512,12 @@ class ThePortal(WaylandCase):
                 self.assertNotIn(('portal', 'shift+Insert'), self.events)
                 self.events.clear()
 
+    def test_the_screen_and_our_window_are_looked_at_after_the_wait_for_the_session(self):
+        # #353: the look came before a wait of up to 3 s
+        self.assertTrue(self.start(portal='allowed').typewrite('你好').pasted)
+        key = self.events.index(('portal', 'shift+Insert'))
+        self.assertEqual(self.events[key - 2:key], [('portal waits',), 'blocked?'])
+
     def test_the_portal_hears_when_a_paste_is_over_even_without_a_key(self):
         # GNOME 51 (tools/gnome-test): a dictation that sent no key left its session open
         self.reasons = [None, 'screen-locked']
@@ -520,6 +553,46 @@ class TheWordLostIsAText(unittest.TestCase):
             route.restore('lost')
         copy.assert_called_once_with('lost')
         route.report.assert_not_called()
+
+
+class WhenTheClipboardOfOurOwnIsGone(unittest.TestCase):
+    """#378: what the user had copied, when the program or its connection to the X server ends."""
+
+    def x11_route(self):
+        route = sim_mod.X11Route()
+        route.report = mock.Mock()
+        copy = mock.patch.object(sim_mod.pyperclip, 'copy')
+        self.addCleanup(copy.stop)
+        return route, copy.start()
+
+    def test_what_cannot_go_back_is_told(self):
+        """A picture: pyperclip puts back a text only."""
+        route, copy = self.x11_route()
+        route.restore(sim_mod.LOST)
+        self.assertIsInstance(route.report.call_args.args[0], sim_mod.ClipboardNotKept)
+        copy.assert_not_called()
+
+    def test_an_x_server_that_stops_answering_right_before_the_key(self):
+        """The text goes back the way that needs no clipboard of our own."""
+        route, copy = self.x11_route()
+        route._loan = mock.Mock(**{'ours.return_value': True, 'key_is_next.side_effect': x11_loan.Busy('gone')})
+        route._right_before_the_key('NEW', 7)
+        route.restore('OLD')
+        copy.assert_called_once_with('OLD')
+
+    def test_the_end_of_the_program_on_wayland(self):
+        """What is still lent through XWayland would end with the program: a tool takes it."""
+        loans = {which: mock.Mock(**{'was_read.return_value': read})
+                 for which, read in (('clipboard', False), ('primary', True))}
+        for lent, read in ((None, False), (loans, True)):       # (read from one of the two: it is over for both)
+            clipboards = {which: mock.Mock(**{'leave.return_value': text})
+                          for which, text in (('clipboard', 'copied'), ('primary', None))}
+            with self.subTest(read=read), mock.patch.object(sim_mod, '_xwayland_clipboards', clipboards), \
+                    mock.patch.object(sim_mod, '_start_a_tool') as start:
+                sim_mod.WaylandRoute.leave(mock.Mock(spec=sim_mod.WaylandRoute, _xwayland=lent))
+                start.assert_called_once_with('copied', 'clipboard')
+                for clipboard in clipboards.values():
+                    clipboard.leave.assert_called_once_with(read)
 
 
 if __name__ == '__main__':

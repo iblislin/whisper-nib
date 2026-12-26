@@ -98,8 +98,8 @@ class Preview(unittest.TestCase):
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('status_position', f.read())
 
-    def test_one_preview_button_follows_the_button_group(self):
-        self.assertEqual(self.setting.kind, 'button_group')
+    def test_one_preview_button_follows_the_dropdown(self):
+        self.assertEqual(self.setting.kind, 'dropdown')              # #254: five options
         self.assertEqual(len(self.setting.field.action_buttons), 1)
         self.assertEqual(self.button.text(), '預覽')                 # not 「試聽」
         self.assertIsNotNone(self.button.icon_rect())                # Phosphor `eye`
@@ -115,7 +115,7 @@ class Preview(unittest.TestCase):
         field = w.settings[PATH].field
         self.assertFalse(field.action_buttons[0].isEnabled())
 
-    def test_the_button_follows_the_group_in_a_wide_window(self):
+    def test_the_button_follows_the_dropdown_in_a_wide_window(self):
         from test_settings_conformance import themed
         themed(self)
         w = env_window(self, LINUX)
@@ -131,10 +131,9 @@ class Preview(unittest.TestCase):
         self.assertLess(button.top(), group.bottom())                  # ... in the same row
 
     def test_at_the_minimum_width_the_button_wraps_under_the_group_when_it_does_not_fit(self):
-        # #56: the group (never a dropdown for this: the 4-option rule measures the group
-        # alone) and the button share one row while both fit; otherwise the button goes on a
-        # line of its own under the group, left-aligned, and is never clipped. Measured at the
-        # minimum width: English (382 + 157 px) wraps, zh-TW (344 + 124 px) stays on one row.
+        # #56: the control and the buttons beside it share one row while they fit; otherwise the
+        # buttons go on a line of their own under it, left-aligned, and are never clipped. At the
+        # minimum width, with the dropdown and #254's 「調整位置」: English wraps, zh-TW does not.
         from i18n_support import use_language
         from test_settings_conformance import minimum_control_width, themed
         themed(self)
@@ -147,7 +146,7 @@ class Preview(unittest.TestCase):
             w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
             APP.processEvents()
             setting = w.settings[PATH]
-            self.assertEqual(setting.kind, 'button_group', language)
+            self.assertEqual(setting.kind, 'dropdown', language)
             field = setting.field
             group, button = within(field, setting.widget), within(field, field.action_buttons[0])
             self.assertGreaterEqual(group.width(), setting.widget.sizeHint().width(), language)
@@ -325,7 +324,8 @@ class RealPathIsUntouched(unittest.TestCase):
                     text = f.read()
                 if 'preview_wave' in text or 'speech_like' in text:
                     referring.append(os.path.relpath(full, src))
-        self.assertEqual(sorted(referring), [os.path.join('ui', 'preview_wave.py'),
+        self.assertEqual(sorted(referring), [os.path.join('ui', 'label_sample.py'),      # (#254)
+                                             os.path.join('ui', 'preview_wave.py'),
                                              os.path.join('ui', 'setting_actions.py'),
                                              os.path.join('ui', 'style_cards.py')])     # (#255)
 

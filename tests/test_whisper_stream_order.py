@@ -36,7 +36,7 @@ import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from rewrite_specs.test_result_thread_spec import AudioScript  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
-from whisperwriter import streaming_partials, transcription, whisper_stream  # noqa: E402
+from whisperwriter import streaming_partials, transcription  # noqa: E402
 from whisperwriter import whisper_stream_wcpp as wsw  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
@@ -257,10 +257,8 @@ class ServerDies(tws.Case):
         self.assertEqual([adapter for _model, adapter in self.started()], [twp.ADAPTER, None, None, None])
         self.assertEqual(b.preview.reason, wp.DIED_IN_USE)
         recorder = mock.Mock(local_model=b)
-        with mock.patch.object(whisper_stream, 'start_for_take') as torch, \
-                mock.patch.object(streaming_partials, 'start_for_take', return_value='PARTIALS'):
+        with mock.patch.object(streaming_partials, 'start_for_take', return_value='PARTIALS'):
             self.assertEqual(rt_mod.start_preview(recorder), 'PARTIALS')
-        torch.assert_not_called()       # it would load a model on the GPU that just ran out
 
     def test_without_the_preview_the_first_death_moves_to_the_cpu_as_before(self):
         for control in ({'preview': False}, {'stream': {'*': {'fail': [-4, 'stream']}}}):

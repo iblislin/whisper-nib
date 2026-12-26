@@ -17,7 +17,7 @@ Which step makes it wait, and for what:
 | step | committed | provisional | what waits, in grey |
 |---|---|---|---|
 | drop U+FFFD, strip | yes | yes | spaces at the end |
-| OpenCC with the keep list | yes | yes | the last SCRIPT_REACH Han characters since the last mark: a phrase may go on; an unfinished kept word |
+| OpenCC with the keep list | yes | yes | the last SCRIPT_REACH Han characters since the last mark: a phrase may go on; an unfinished kept word; 后, 里 and the like until a character says which script it is (#303) |
 | numerals to digits | yes | yes | a numeral until NUMERAL_REACH characters or a mark follow it: its measure word or its range may follow |
 | replacements | yes | yes | an end that is the beginning of a rule's left side |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end: the next mark, or a removed word, may change them |
@@ -45,6 +45,7 @@ import re
 
 from whisperwriter import numerals
 from whisperwriter import postprocess
+from whisperwriter import taiwan_script
 from whisperwriter import transcription
 
 SCRIPT_REACH = 4        # OpenCC: characters after a character that can still change it (measured, #238)
@@ -168,6 +169,8 @@ class PreviewText:
             tail = _HAN_TAIL.search(window)
             if tail:
                 ends.append(tail.start())
+            if self._options.get('opencc_config') in taiwan_script.CONFIGS:
+                ends.append(taiwan_script.undecided(window))
         if self._options.get('numerals_to_digits'):
             for run in _NUMERAL.finditer(window, max(0, end - 4 * NUMERAL_REACH)):
                 if end - run.end() < NUMERAL_REACH and not _CLAUSE_MARK.search(window, run.end()):

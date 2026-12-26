@@ -19,6 +19,13 @@ Behaviour is pinned by tests/test_session_paste.py and tests/test_paste_target.p
 from typing import NamedTuple
 
 
+def stitch(segments):
+    """The text of a whole session: its finished segments in the order they were spoken, blank ones
+    (an error's empty result) left out. The correction window joins the corrected segments with this
+    too (#321), so an unchanged session gives exactly the text that was pasted."""
+    return ''.join(text for text in segments if text and text.strip())
+
+
 class SessionBuffer:
     """The finished segments of one session, and the window the session pastes into."""
 
@@ -26,7 +33,12 @@ class SessionBuffer:
         # the window that had the focus when recording started (an id as input_simulation reads
         # it, or None when the platform would not say)
         self.target = target
+        # the id its recordings carry in sessions.tsv; the recorder says it when it starts (#321)
+        self.session_id = None
         self._segments = []
+
+    def set_session_id(self, session_id):
+        self.session_id = session_id
 
     def add(self, text):
         """Append one finished segment; a blank one (an error's empty result) adds nothing."""
@@ -35,7 +47,7 @@ class SessionBuffer:
 
     def text(self):
         """Every segment, stitched in the order it was added."""
-        return ''.join(self._segments)
+        return stitch(self._segments)
 
     @property
     def segment_count(self):

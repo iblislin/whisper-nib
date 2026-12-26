@@ -18,7 +18,7 @@
 
 # The shape of this file (docs/config-schema.md). The program upgrades an older or unversioned
 # file one step at a time; raise this only together with a new step in src/whisperwriter/config_upgrade.py.
-schema_version: 7
+schema_version: 9
 
 model_options:
   use_api: false
@@ -26,47 +26,18 @@ model_options:
   common:
     language: zh
     temperature: 0.0
-    # Whisper treats initial_prompt as preceding context, not as an instruction, so
-    # this demonstrates the target style rather than describing it: Traditional
-    # characters, Taiwanese vocabulary, full-width punctuation, and Chinese prose
-    # carrying English technical terms.
+    # Text that the model reads right before a recording, as if it had just been said: a
+    # sentence in the style you want (characters, punctuation), not an instruction. Empty by
+    # default. Names and terms belong in `hotwords` below, which every 30-second window gets;
+    # in a longer recording the text that was recognised takes the place of this one.
     #
-    # Keep this SHORT and keep it a style demo. Vocabulary belongs in `hotwords`
-    # below, which is delivered per-window and cannot be evicted; words parked here
-    # are the first thing dropped from a long dictation. A sentence like the one
-    # below costs about a third of the 223 tokens available.
-    #
-    # Budget: 223 tokens. faster-whisper caps the prompt at `max_length // 2 - 1`
-    # with max_length = 448 (transcribe.py, get_prompt), and it keeps the TAIL —
-    # `previous_tokens[-(223):]` — so anything over the cap is dropped from the
-    # FRONT. Count the real number with the model's own tokenizer, not by eye:
-    #
-    #   venv/bin/python -c 'from tokenizers import Tokenizer; import glob; \
-    #     t=Tokenizer.from_file(glob.glob("~/.cache/huggingface/hub/models--*turbo*/snapshots/*/tokenizer.json")[0]); \
-    #     print(len(t.encode(" "+PROMPT).ids))'
-    #
-    # Every mis-heard word is worth one grep before guessing at it: the app logs
-    # every transcription, so the wrong form it actually produces is on record —
-    #
-    #   journalctl --user -u whispernib.service -u whisperwriter.service --output=cat \
-    #     | rg -o 'Post-processed line: (.*)' -r '$1'
-    #
-    # Do not invent the wrong form. A replacement built from a guessed mis-hearing
-    # fires on text that was never wrong.
-    initial_prompt: "以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email 寄給大家，順便確認一下 Wi-Fi 密碼。"
+    # Budget: 223 tokens together with the hotwords; of a longer text the END is kept.
+    initial_prompt: null
 
-    # The vocabulary list, as opposed to the style demo above. Local model only —
-    # the OpenAI API has no equivalent parameter, so this is ignored under use_api.
+    # The vocabulary list, as opposed to the style text above. The OpenAI API has no
+    # equivalent parameter, so it is not sent there.
     #
-    # Why both: get_prompt() concatenates hotwords and initial_prompt into the same
-    # <|startofprev|> region, but they are delivered differently. initial_prompt is
-    # prepended to the accumulated tokens once, and each window keeps only the LAST
-    # 223 of those — so a long dictation evicts it, and a temperature-ladder prompt
-    # reset (prompt_reset_on_temperature, 0.5) clears it outright. hotwords is passed
-    # in fresh on every 30s window and survives both.
-    #
-    # Budget: 223 tokens, truncated from the END ([:223]) — the opposite of
-    # initial_prompt — so the most important terms go FIRST here.
+    # Of a list over 223 tokens the local model keeps the END.
     #
     # The settings window shows how many of the 223 tokens the list uses, counted
     # with the model's own tokenizer. Empty by default: put the names and terms YOU
@@ -78,27 +49,21 @@ model_options:
     base_url: null
     api_key: null
 
+  whispercpp:
+    # The local engine. No path is set here: the program finds the whisper-server that
+    # tools/build-whispercpp-fork.sh built, its VAD model, and the newest model that was
+    # downloaded in the settings window (docs/whispercpp-backend.md).
+    server_path: null
+    model_path: null
+    device: gpu
+
   local:
-    # large-v3-turbo is large-v3's encoder with a 4-layer decoder instead of 32:
-    # roughly 8x faster for a small accuracy cost, and it keeps the multilingual
-    # code-switching that Chinese-only fine-tunes give up.
-    model: large-v3-turbo
-    device: cuda
-    # float16 is the measured-safe choice, but int8 is no longer ruled out. This
-    # comment used to say int8 "fails at runtime" on Blackwell (sm_120); that was
-    # true when written on 2026-08-03 and is not with ctranslate2 4.8.1 — on
-    # 2026-09-29 float16, int8_float16 and int8 all loaded and decoded here.
-    # Measured on large-v3-turbo, beam 5, 25s of audio: float16 +2257 MiB peak,
-    # int8_float16 +1265 MiB. What has NOT been measured is whether int8 costs
-    # recognition accuracy on this user's speech: that probe fed noise, so it proves
-    # the path runs, nothing more. A/B it on recordings/ before switching.
-    compute_type: float16
-    # Each dictation is an independent utterance. Conditioning on previous text
-    # invites repetition loops without helping short recordings.
+    # Within one recording over 30 s, the next window sees the text before. Off (#325, 62 public
+    # recordings): r7.1 won nothing by it, and the stock turbo model fell into a repetition loop in a
+    # lecture (6 bad errors more). To be measured again with r8.1, which is trained to use it.
     condition_on_previous_text: false
     # The large-v3 family hallucinates text over silence, so filter it out first.
     vad_filter: true
-    model_path: null
 
 recording_options:
   # The HX foot pedal's middle key (413d:553a, programmed via iblislin/footpedal-hx).
@@ -147,8 +112,8 @@ post_processing:
   # Deterministic repair for a word the recogniser keeps getting wrong even with it in
   # `hotwords`: one 'wrong=>right' rule per item, applied after decoding, each
   # substitution logged so a false positive is visible rather than silent. Add only
-  # forms you have actually seen in your own log (see initial_prompt above for how to
-  # grep it): a rule built from a guessed mis-hearing fires on text that was never wrong.
+  # forms you have actually seen in your own log (the 修正
+  # page keeps the last recordings with their text): a rule built from a guessed mis-hearing fires on text that was never wrong.
   #
   # This field is for the RECOGNISER's mistakes only. Damage done by the OpenCC
   # conversion belongs in opencc_keep below, which shields a word before conversion
@@ -227,13 +192,20 @@ post_processing:
     - 類型
     - 設備
 misc:
-  print_to_terminal: true
+  # Dictated text goes to the terminal (Windows installation: whisperwriter.log); off by default (#310).
+  print_to_terminal: false
   # The small floating label (REC / Transcribing / Error) instead of the old status window:
   # it is input-transparent, so hovering it cannot take focus, and the mic LED tracks input
   # level, not recording (2026-10-08). The tray icon reports the state either way (see
   # WhisperWriterApp.update_tray_status). rc.5 merged hide_status_window and
   # recording_indicator into this one setting.
   status_indicator: true
+  # Where that label sits: top, bottom, left, right, or custom (at status_place).
+  status_position: top
+  # For custom: how far across and down the screen, each 0 to 1 of the room left free.
+  status_place: {x: 0.5, y: 0.0}
+  # How wide the box beside the label may get, 20 to 100 percent of the screen's width.
+  transcript_box_width: 100
   # A short chime once the text is typed (rc.6: played by src/whisperwriter/audio_player.py; the third-party
   # audioplayer, which needed GStreamer + PyGObject, is gone). Left off: the user's choice.
   noise_on_completion: false

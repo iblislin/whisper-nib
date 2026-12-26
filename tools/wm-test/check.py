@@ -4,7 +4,9 @@
 """The checks of tools/wm-test/run.sh, inside its container: the real correction window with
 synthetic sentences under one window manager, driven with xdotool as a user would.
 
-    python check.py awesome|awesome-free|i3|openbox [--shots DIR]
+    python check.py awesome|awesome-free|i3|openbox [--shots DIR] [--view]
+
+--view: the view that places the status label (check_view.py) in place of the correction window.
 """
 import argparse
 import os
@@ -57,6 +59,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('manager', choices=sorted(COMMANDS))
     parser.add_argument('--shots')
+    parser.add_argument('--view', action='store_true')
     a = parser.parse_args()
     checks = Checks(a.manager, a.shots)
     data = tempfile.mkdtemp()
@@ -123,6 +126,12 @@ def main():
         checks.check('the window manager runs', False)
         return 1
     QTest.qWait(1000)
+
+    if a.view:
+        import check_view
+        check_view.run(checks, app, QTest.qWait, x)
+        manager.terminate()
+        return 1 if checks.failed else 0
 
     other = QWidget()       # control: an ordinary window, which a tiling manager does tile
     other.setWindowTitle('another window')

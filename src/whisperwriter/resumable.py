@@ -4,7 +4,7 @@
 A model download that goes on where it stopped (#274, docs/models.md).
 
 `Download` fetches one release asset for `updater.Updater.fetch_resumable`. Only the whisper.cpp
-models and the preview files use it: the program's own update and the CT2 models keep
+models and the preview files use it: the program's own update keeps
 `fetch_verified`, which leaves no partial file after any failure.
 
 Beside `<file>.part` stands `<file>.part.json`, the note: which asset the bytes are of (id, name,

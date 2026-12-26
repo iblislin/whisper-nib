@@ -28,7 +28,7 @@ class Store(QObject):
     listChanged = Signal()
     transcriptChanged = Signal(str)
 
-    def load(self, _tid):
+    def head(self, _tid):
         return SimpleNamespace(audio='audio.wav', audio_removed=False, status='done', source_path='x',
                                duration_s=1.0)
 

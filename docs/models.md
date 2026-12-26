@@ -32,7 +32,7 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
   **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
   upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
   uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
-  hand like the settings and recordings (README says so). The staged package still carries the file
+  hand like the settings and recordings (`guide-install-windows.md` says so). The staged package still carries the file
   as `models\ggml-whisper-turbo-zhtw.bin` (so the CI smoke steps can run the staged folder); the MSI
   takes it from there and the harvest of the install folder excludes it. The app-only MSI is built
   without `-d ModelFile=` and has no such component. Where `LOCALAPPDATA` is unset (Linux) the
@@ -122,10 +122,10 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    only when the new file is now the model in use: no path set (the newest download wins), or the
    configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
    progress in the row). A model downloaded while another configured model is in use waits for
-   「使用」 and 「套用」. In API mode (or another backend) the file just waits.
+   「使用」 and 「套用」. In API mode the file just waits.
 
 **Going on after an interruption (#274, `resumable.py`).** For the whisper.cpp models and the preview
-files; the CT2 models and the program's own update start again from zero, as before.
+files; the program's own update starts again from zero, as before.
 
 - **The connection breaks** (an error while connecting or reading, a body that ends early, HTTP 5xx or
   429): it is tried again after 1, 2, 4, 8 and 15 s, and given up after five tries in a row without a new
@@ -149,7 +149,8 @@ files; the CT2 models and the program's own update start again from zero, as bef
   the end of its download or a 「取消」. `<name>.part.lock` keeps two downloads from writing one part.
 
 **Packed copies (#274, `packed_model.py`).** Where a model's release also has `<file>.packed`, that one
-travels and is unpacked into the same `.part`; no release has one yet. The bar counts the bytes that
+travels and is unpacked into the same `.part`; r7.1 has them for q8_0, q6_k and f16; the older rounds and the
+preview files do not. The bar counts the bytes that
 travel, the list shows the size on the disk. A fault of the packed file itself ends in the plain asset,
 once, and for 6 s the row says why it begins again (「壓縮檔無法使用，改為下載原檔…」). The format, and the
 rules for going on, are in [`packed-models.md`](packed-models.md).
@@ -157,13 +158,31 @@ rules for going on, are in [`packed-models.md`](packed-models.md).
 **Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
 in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
 directory, legacy names included, and says for a few seconds what was freed. One function does it,
-`model_delete.delete`, and only for names the catalogue knows (for a CT2 row, the files of
-`CT2_FILES` in `ct2/<key>`; the folder goes only when empty). Nothing in the install folder or at a
+`model_delete.delete`, and only for names the catalogue knows. Nothing in the install folder or at a
 path of the user's own is touched. The button is greyed, with the reason, for the model in use
 (the settings', the path field's, or the running engine's), the adapter the live preview uses, a
-model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
+model a profile selects and its preview adapter, what the settings below the active profile use (#397),
+and while the file is hashed. Deleting the last model of a round offers to
 delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
 folder, so they can be deleted; the next install of a full MSI brings them back.
+
+**Files that nobody uses (#309).** A quiet line on the 「狀態」 page and under the table names the model
+files of older rounds that no engine was started with for 30 days, with their sum, 「刪除」 and 「保留」.
+The program keeps the day itself, in `model-use.json` in the per-user data dir (`model_use.py`): the
+last start with each file, the day on which the file was first seen, each change of the model that
+runs, and the names the user keeps. It has names of our own files only, no paths. A file is named only
+while every start in those 30 days was with a newer round; another model or an API in between begins
+the time again. A missing or damaged record begins again too. What `model_delete.why_not` holds, a
+link, a file of the user's own and the original OpenAI models are never named. What an unfinished
+download left counts after 30 days without a new byte. A worker looks at the disk when one of the
+pages is shown, once, until something can have changed (`unused_models.py`).
+
+**What the former faster-whisper engine left (#272).** The same line asks about its models first, alone and
+without the 30 days: the program cannot use them any more, and cannot fetch them again.
+`model_delete.delete_old_engine` removes only what the program's own list downloaded: the files of
+`CT2_FILES` in `<models dir>/ct2/<key>`, for the keys of `CT2_KEYS`. A folder goes only when it is empty
+then. A folder with another name, another file, a link, a path of the user's own and the Hugging Face
+cache stay. Nothing goes without a click on 「刪除」, and 「保留」 is remembered.
 
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and
@@ -173,54 +192,6 @@ dated from rc.5, when the client needed the token a bundle carried; no build has
 "not a frozen build" on a source run, so a source install never updates itself. Where a client
 cannot be made at all, the text under the table names the folder to copy a `ggml-*.bin` into by
 hand and the 「下載」 buttons are disabled.
-
-## The CT2 (faster-whisper) list (#54)
-
-The ctranslate2 segment has the same list under its 「模型路徑」 (`Ct2ModelList` in
-`ui/model_list.py`, declared by `ui(panel='ct2_model_list')`, driven by
-`ct2_controller.Ct2ModelController`, data in `ct2_models.py`). It replaces the old 「模型」 dropdown
-of stock sizes. Same states, actions and screen logic as the whisper.cpp list; what differs:
-
-1. **A CT2 model is a folder** (`model.bin`, `config.json`, `tokenizer.json`, ...), so 「使用」
-   puts the downloaded FOLDER into 「模型路徑」, and the free path stays for a folder of your own.
-   Downloads go to `<models dir>/ct2/<key>/`, through `<key>.part` and one rename, so a failed or
-   cancelled download leaves nothing and a corrupt folder is replaced in place.
-2. **Three groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw, the newest round,
-   r7.1, recommended: its 「下載」 is the primary button), 「WhisperNib 舊版」 (the older rounds, r6 and r4; shown
-   only while one is listed) and 「OpenAI 原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
-   faster-whisper conversions faster-whisper itself downloads, pinned to one Hugging Face commit with
-   every file's size and SHA-256 in `src/whisperwriter/ct2_catalogue.json` (regenerate with
-   `tools/ct2_catalogue.py`; a large file's digest is Hugging Face's `lfs.oid`, a small file is
-   hashed after its git blob id was checked). No token and no GitHub are needed for them. A list
-   refuses a file whose size or digest differs, so a changed upstream file cannot slip in.
-3. **Our own rounds come from GitHub releases, named by DATA**: the `own` LIST of
-   `ct2_catalogue.json`, newest first (the first is the recommended one, the others are older),
-   gives each round's `key` (its folder `<models dir>/ct2/<key>/`), its `name` (what the row
-   reads), the release `tag` and the asset name `prefix`; a new round is one new entry at the front
-   of `OWN` in `tools/ct2_catalogue.py`, which writes the file. Its files are the assets `<prefix><file name>` (`model.bin`, `config.json`,
-   `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`, the output of
-   `tools/gpu-train/merge_and_convert.sh`) of that release, each listed with its SHA-256 in the
-   release's `SHA256SUMS.txt`, read through the same client as the whisper.cpp listing, one release
-   per round. **Until a round's assets are uploaded its row, and its group title, are not shown** (a
-   release that does not exist yet, HTTP 404, is not an error); a folder put under
-   `<models dir>/ct2/<key>/` by hand is found and its row shown. **When a release cannot be asked**
-   (offline, GitHub's rate limit) the rows stay, their 「下載」 is off, the reason is under the list
-   and in the button's tooltip, and a copy already on this computer stays usable; the read is
-   tried again the next time the list is shown. One round failing leaves the other usable. Today:
-   r7.1 (tag `models-whisper-turbo-zhtw-r7.1`, prefix `ct2-whisper-turbo-zhtw-r7.1-`), r6 (tag
-   `models-whisper-turbo-zhtw-r6`, prefix `ct2-whisper-turbo-zhtw-r6-`) and r4 (tag
-   `models-whisper-turbo-zhtw-r4`, prefix `ct2-whisper-turbo-zhtw-r4-`), the tags of the
-   whisper.cpp list's rounds.
-4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
-   `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
-   is the size it names (faster-whisper downloads it into its own cache when first used), and a
-   configured folder that is a row's folder marks that row instead.
-5. The page must fit the narrowest settings window in both languages, so the list is `compact`: a
-   state wraps at a space, a name at a space or a hyphen, and 「下載」 is the icon alone (its text is
-   the tooltip and the accessible name). **The whisper.cpp list is compact too** (#56 follow-up):
-   `tests/test_settings_layout.py` now measures every page with each of the three Model tab
-   segments (ctranslate2, whispercpp, API), and the whisper.cpp page asked 86 px too much in
-   English before.
 
 ## Upgrading from a full install
 
@@ -238,12 +209,16 @@ does not do this copy.
 ## One constant for CI and the app
 
 `models.ROUNDS` (one release, model card and `ModelRound` per round of the model, newest first),
-`models.MODEL_ASSETS` (every round's files; only the newest round's q8_0 is recommended),
+`models.MODEL_ASSETS` (every round's files; `models.recommended_asset` picks the recommended one),
 `models.MODELS_TAG` (the newest round's release, `models-whisper-turbo-zhtw-r7.1`),
 `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
 releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
 (which read them, so the MSI bundles the newest round) and never spells them out; to add a round
 change `src/whisperwriter/models.py`, and keep every older release untouched (below).
+
+The VAD file belongs to no round. Its release and SHA-256 are pinned in `packaging/linux/pins.env`, for the
+AppImage and the Windows packages alike, and no `SHA256SUMS.txt` has to list it. To change it: a new pin,
+`models.VAD_FILE`, the old name into `models.EARLIER_VAD_FILES`, and `tools/make_vad_model.py`.
 
 ## Rounds of the model (#78)
 
@@ -252,9 +227,16 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
 
 - `models.ROUNDS` is newest first; a round is "older" by position alone, and a new round is one new
   entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r7.1-q8_0`; r3.2
-  predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). The list puts the
-  newest round under 「最新」 and the others under 「舊版」; only the newest round's q8_0 is
-  recommended (the primary download button).
+  predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). A round has q8_0 and
+  f16; r7.1 also has q6_k (`r7.1-q6_k`, smaller, for computers without a graphics card, #272). A file
+  that a round's release does not carry has no row unless a copy is on this computer. The list puts the
+  newest round under 「最新」 and the others under 「舊版」; the newest round's q8_0 is
+  recommended (the primary download button), except where there is no discrete graphics card (the device
+  setting is `cpu`, or the running server's log shows no GPU or an integrated one, `uma: 1`): then its
+  q6_k (`models.recommended_asset`; nothing is probed, and nothing is switched by the program).
+- A new round also gets an entry at the front of `tools/gpu-train/rounds.json`: the training skill and
+  the Colab notebook build on its first one. `tests/test_training_newest_round.py` fails when it is
+  forgotten.
 - `models.fetch_listing` reads every round's release. A round whose release cannot be read is left
   out (printed), the list fails only when none can be; each `RemoteModel` carries the
   `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`
@@ -277,7 +259,7 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   (key `model_notice_dismissed`, a list of round keys), so 「稍後」, 「下載」, Esc and closing all end
   it for that round and the next round is a new notice. 「下載」 opens the list and starts the
   recommended download through `ModelController.download` (the verified path). Nothing is written to
-  the configuration. Not for API mode, the CT2 backend, a model of the user's own, a user on the
+  the configuration. Not for API mode, a model of the user's own, a user on the
   newest round or one who already has the recommended file. With 「模型路徑」 left at its default
   the model in use is the newest file of the models folder (the rule above), so such a user's new
   download becomes the model in use when it arrives; with a path set it waits for 「使用」.
@@ -285,13 +267,20 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
 ## The live preview adapters (#208)
 
 The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of that round (about
-47 MB), and by default that round's q8_0 file, whichever precision is selected in the list
-(`model_options.whispercpp.stream_precision`; `whispercpp_preview.plan`).
+47 MB) and a model file of the round. By default that is "the small file" (#308): q6_k when the
+q6_k one is selected, or is the only small one there, else q8_0
+(`model_options.whispercpp.stream_precision`, `whispercpp_preview.plan`).
 
 | Adapter file | Release | Fits |
 |---|---|---|
-| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1` | r7.1 q8_0 and f16 |
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1-v2` | r7.1 q6_k, q8_0 and f16 |
 | `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r6-blockcausal1` | r6 q8_0 and f16 |
+
+- **A release's file never changes** (#308). r7.1's first adapter,
+  `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf`, stays in its release as it was. It lists q8_0
+  and f16 only. The program keeps using it for those two: its SHA-256 is pinned in
+  `models.ADAPTER_ASSETS` (`older`), so it is not downloaded again. Only a user who runs q6_k is
+  offered the new file. Deleting the preview row removes both.
 
 - Each release has its own `SHA256SUMS.txt`; the model releases are not touched. Licence and
   evaluation: [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md).

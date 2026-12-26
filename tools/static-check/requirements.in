@@ -1,0 +1,6 @@
+# The tools of tools/static_check.py (#269), in a venv of their own: developers and CI only, nothing of
+# it is shipped. Not in poetry.lock: a new version there would rebuild the environment of every test job.
+# After a change: uv pip compile --generate-hashes --universal --python-version 3.14 --no-header \
+#   --no-annotate -o tools/static-check/requirements.txt tools/static-check/requirements.in
+ruff==0.17.8
+pyright==1.1.414

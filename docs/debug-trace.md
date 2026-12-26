@@ -20,19 +20,19 @@
 | 檔案（安裝版） | 內容 |
 |---|---|
 | `%APPDATA%\WhisperNib\whisperwriter.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
-| `%APPDATA%\WhisperNib\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊 |
+| `%APPDATA%\WhisperNib\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊。約 2 MB 換檔，留兩個舊檔 |
 | `%APPDATA%\WhisperNib\logs\audio-input.log` | 原本就有：每一次 input overflow（重播時也一樣會記） |
 
 （若在「設定」改過「記錄資料夾」，`logs\` 那兩個檔在你指定的資料夾。）
 
-`timing:` 行只有毫秒數，**不含任何轉寫文字**。但注意：`print_to_terminal` 開著時，`whisperwriter.log` 本來就會有轉寫文字（見 `docs/windows-msi.md`），要分享這個檔之前先確認。
+`timing:` 行只有毫秒數，**不含任何轉寫文字**。但 `whisperwriter.log` 可能有轉寫文字（見 `docs/windows-msi.md`）。原因是 `print_to_terminal` 開過；新安裝預設關閉。分享這個檔之前先確認。
 
 ### `timing:` 每個欄位
 
 `timing: segment=… audio_ms=… save_ms=… request_ms=… server_ms=… engine_ms=… opencc_ms=… opencc_convert_ms=… opencc_build_ms=… replacements_ms=… exclamation_ms=… collapse_ms=… spacing_ms=… postprocess_ms=… transcribe_ms=… paste_ms=… chime_ms=… typing=…`
 
 - `segment`：連續模式的第幾段，其他模式是 `-`。`audio_ms`：這段音訊的長度。
-- `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 與 faster-whisper 只有這一項）。
+- `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 只有這一項）。
 - `opencc_ms`：OpenCC 步驟（含保留詞處理）；`opencc_convert_ms`：其中實際做轉換的時間（含保留詞的簡體形式）；`opencc_build_ms`：取得轉換器的時間（第一次建立時才會大）。`replacements_ms`、`exclamation_ms`、`collapse_ms`、`spacing_ms`：其他文字步驟；`postprocess_ms`：整段後處理。
 - `transcribe_ms`：`transcribe()` 整體（工作執行緒）。`paste_ms`：打字／貼上（打字執行緒）；`chime_ms`：完成提示音的呼叫（GUI 執行緒）。
 - `typing`：`real`，重播時是 `suppressed`。連續模式說完才貼（#75），每一段只是併入整段文字、沒有各自的打字／貼上，這一行在併入時就印出，`paste_ms` 與 `chime_ms` 是 `-`、`typing` 是 `held`（重播時仍是 `suppressed`）；最後那一次整段貼上沒有計時。
@@ -106,7 +106,45 @@ PYTHONPATH=src ~/venv/whisper-nib-314/bin/python -m whisperwriter --replay path/
 
 預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。
 
+## 視窗停頓的記錄（一直開著）
+
+不開 `--debug-trace` 時，程式也會記下視窗的停頓（#332）。
+視窗停住超過 200 毫秒，`whisperwriter.log` 就多一行：
+
+```
+ui: the window stood still for at least 640 ms at 21:52:01 (page '模型', computing 610 ms)
+```
+
+- 只寫頁面、長度和時間，不寫文字。
+- 長度是確定的部分，實際最多再多 100 毫秒。所以 200 到 300 毫秒的停頓可能漏掉。
+- `computing` 是介面執行緒在那段時間用掉的處理器時間。接近停頓的長度：程式自己算太久。接近 0：在等檔案或鎖，或整台電腦都停住了。
+- 一分鐘最多三行，其餘合成一行總和。這一行也寫最長的停頓，和它的 `computing`。
+- 程式啟動和電腦休眠不算停頓。
+- 視窗在系統匣、在別的程式後面，或兩秒沒有動靜時，計時器會停下來。這時不耗用處理器。
+- 要知道停頓的原因，請用 `--debug-trace`。
+
+## 計算重繪次數
+
+「診斷」頁可以算出每個元件重繪、排版、改變大小、套用樣式和移動幾次（#331）。
+畫面卡的時候，用它找出是哪個元件一直在做事。
+
+1. 用 `--dev` 啟動程式，或設定環境變數 `WHISPERNIB_DEV=1`。
+2. 打開「診斷」頁，找到「計算重繪次數（開發用）」。
+3. 按「開始」。
+4. 做會卡的那個動作。
+5. 回到「診斷」頁，按「停止」。
+6. 按「複製」，把結果貼到回報裡。
+
+- 次數最多的元件排在最上面。頁面只列前 20 個，複製的文字有全部。
+- 關閉視窗也會停止計算，結果會留著。
+- 只記元件的類別和程式內部的名稱。不記文字、視窗標題或路徑。
+- 沒按「開始」時不做任何事。計算時程式最多約慢 10%。
+- 沒有內部名稱的元件，會寫它在哪個元件裡，例如 `QWidget in ModelList#model_list`。寫法相同的加在一起算。
+
 ## 實作位置
+
+- `src/whisperwriter/pause_watch.py`：一直開著的停頓記錄；測試在 `tests/test_pause_watch.py`。
+- `src/whisperwriter/event_counter.py`：重繪計數；頁面上的部分在 `src/whisperwriter/ui/event_counter_block.py`，測試在 `tests/test_event_counter.py`。
 
 - `src/whisperwriter/debug_trace.py`：旗標解析、時間戳、`timing:`、停頓偵測、重播控制。`main.py` 只呼叫 `install_log_stamps()` 與 `attach()` 兩個入口；沒有旗標時兩者都立即返回。
 - `src/whisperwriter/replay_input.py`：`sounddevice.InputStream` 的替身（真實時間、30 ms 區塊、裝置緩衝區模型）與 WAV 讀取。

@@ -74,6 +74,7 @@ class Host:
         self.on_transcription_complete = mock.Mock()
         self.on_session_ended = mock.Mock()         # #75
         self.on_take_recorded = mock.Mock()         # #150
+        self.tell_long_wait = mock.Mock()           # #357
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
         self.open_model_review = mock.Mock()
@@ -89,6 +90,9 @@ class Base(unittest.TestCase):
         patch = mock.patch.object(main, 'create_local_model')
         self.create = patch.start()
         self.addCleanup(patch.stop)
+        there = mock.patch.object(main.shipped_files, 'missing', return_value=[])
+        there.start()                   # whisper-server, wherever this runs
+        self.addCleanup(there.stop)
         self.new_model = self.create.return_value
 
     def set_use_api(self, value):
@@ -102,6 +106,7 @@ class Wiring(unittest.TestCase):
         host.on_window_closed = host.restart_app = host.open_correction_popup_from_tray = mock.Mock()
         host._ensure_transcripts_view = mock.Mock()
         host.on_simulate_error = mock.Mock()        # 0.3.0 #69: the dev menu's arming
+        host._dictation_under_way = host.watch_place_windows = mock.Mock()      # #254
         main.WhisperWriterApp.connect_window(host)
         connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]
         self.assertEqual(connected, [host.on_settings_applied])
@@ -141,6 +146,8 @@ class Dispatch(Base):
         self.cm.config['updates']['channel'] = 'beta'
         self.host.on_settings_applied('live', ['updates.channel'])
         self.host.update_controller.apply_settings.assert_called_once_with(False, 'beta')
+        # #314: and the page shows it
+        self.host.settings_window.show_update_channel.assert_called_once_with()
 
     def test_other_settings_leave_the_update_controller_alone(self):
         self.host.on_settings_applied('live', ['misc.print_to_terminal'])
@@ -151,7 +158,7 @@ class Dispatch(Base):
         self.host.on_settings_applied('live', ['updates.auto_check'])
 
     def test_reload_backend_rebuilds_once(self):
-        self.host.on_settings_applied('reload_backend', ['model_options.local.model',
+        self.host.on_settings_applied('reload_backend', ['model_options.whispercpp.device',
                                                          'model_options.whispercpp.threads'])
         self.create.assert_called_once_with()
         self.assertIs(self.host.local_model, self.new_model)
@@ -160,7 +167,7 @@ class Dispatch(Base):
         with mock.patch.object(Host, 'reload_backend') as reload_backend, \
                 mock.patch.object(main.WhisperWriterApp, 'restart_app', create=True) as restart:
             self.host.on_settings_applied('restart', ['misc.ui_language',
-                                                      'model_options.local.model'])
+                                                      'model_options.whispercpp.device'])
         reload_backend.assert_not_called()
         restart.assert_not_called()
 

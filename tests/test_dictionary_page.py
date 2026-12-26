@@ -36,11 +36,11 @@ from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from test_model_overrides import CT2_R32, HOTWORDS, R32, Case as ConfigCase, at, deep  # noqa: E402
+from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import config_models, i18n  # noqa: E402
 from whisperwriter import personal_dictionary as pd  # noqa: E402
-from whisperwriter import prompt_budget, utils, word_lists  # noqa: E402
+from whisperwriter import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
 from whisperwriter.ui import app_window, dictionary_page as dp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -55,6 +55,9 @@ class FakeTokenizer:
         return types.SimpleNamespace(ids=text[1:])
 
 
+SERVER = 'http://10.0.0.5:9000/v1'      # it says nothing, unless a test makes it
+
+
 def lists(hotwords, rules=()):
     return {'schema_version': config_models.SCHEMA_VERSION,
             'model_options': {'common': {'hotwords': list(hotwords)}},
@@ -67,7 +70,8 @@ class Case(ConfigCase):
 
     def setUp(self):
         super().setUp()
-        self.context = {'sent': True, 'model_dir': None, 'model_name': None}
+        self.context = {'model': {'use_api': True, 'base_url': SERVER, 'api_model': 'm', 'model_path': None},
+                        'model_dir': None, 'model_name': None, 'leading_space': True}
         self.dictionary = pd.PersonalDictionary(
             self.path('personal-dictionary.json'), lambda: self.tmp,
             vocabulary=lambda: ConfigManager.get_config_value(*HOTWORDS))
@@ -76,7 +80,7 @@ class Case(ConfigCase):
         self.addCleanup(patch.stop)
 
     def start(self, *data, profile=''):
-        self.data = deep(CT2_R32, lists(self.HOTWORDS, self.RULES), *data)
+        self.data = deep(WITH_R32,lists(self.HOTWORDS, self.RULES), *data)
         return self.load(self.data, profile)
 
     def corrections(self, *pairs, times=1):
@@ -569,9 +573,62 @@ class TheBar(Case):
                 (self.assertEqual if colour != 'red' else self.assertIn)(line, page.bar.line())
                 self.assertEqual(page.bar.accessibleName(), page.bar.line())
 
+    def said(self, **members):
+        """The server says this about its model (#383)."""
+        self.details = model_details.unknown('m')._replace(**members)
+        patch = mock.patch.object(server_details, 'details', lambda base_url, model: self.details)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_words_that_are_not_sent(self):
-        self.context['sent'] = False
-        self.assertIn('api.openai.com', self.page().bar.line())
+        self.context['model']['base_url'] = 'https://api.openai.com/v1'
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        page = self.page()
+        self.assertIn('不用這些詞', page.bar.line())
+        self.assertEqual(page._suggested, [], 'nothing is suggested to a model that takes no words')
+        self.HOTWORDS = ('x' * 215,)        # the list is there for the next model too
+        page = self.page()
+        self.dictionary.hands.change('y' * 9, 'added')
+        page.refresh()
+        self.answered(page)
+        self.switch(page, 'y' * 9).click()
+        self.assertEqual(self.told(), ['x' * 215])
+
+    def test_control_the_same_words_are_suggested_to_one_that_takes_them(self):
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        self.assertEqual(self.page()._suggested, ['Claude'])
+
+    def test_the_limit_that_the_server_says(self):
+        self.said(word_list=model_details.WordList(20, 'whisper_tokens', 'end'))
+        self.HOTWORDS = ('x' * 11,)
+        page = self.page()
+        self.assertEqual(page.bar.line(), '提示模型：10 / 20 個 token')     # as sent: no space counts
+        self.assertIn('最多能收 20 個 token', page.bar.toolTip())
+        self.dictionary.hands.change('y' * 9, 'added')
+        page.refresh()
+        self.answered(page)
+        self.switch(page, 'y' * 9).click()
+        self.assertEqual(self.told(), ['x' * 11], 'it does not fit')
+
+    def test_characters(self):
+        self.said(word_list=model_details.WordList(20, 'characters'))
+        for word, line in (('四個字啊', '提示模型：4 / 20 個字'), ('x' * 18, '快滿了，只剩 2 個'),
+                           ('x' * 20, '放不下了：先關掉幾個'), ('x' * 25, '超過 5 個')):
+            with self.subTest(word):
+                self.HOTWORDS = (word,)
+                page = self.page()
+                self.assertIn(line, page.bar.line())
+                self.assertIn('最多能收 20 個字', page.bar.toolTip())
+        self.tokenizer_for.assert_not_called()
+
+    def test_an_answer_that_comes_while_the_page_is_open(self):
+        self.said()
+        page = self.page()
+        self.assertIn('/ 223', page.bar.line())
+        self.details = self.details._replace(word_list=model_details.WordList(20, 'characters'))
+        page._server_relay.send('serverAnswered')
+        assert_within(self, lambda: '/ 20 個字' in page.bar.line(), 'the new limit')
+        self.assertIn(page._server_relay, set(server_details._told))
 
 
 class ChangesOfTheDictionary(Case):
@@ -1213,8 +1270,7 @@ class UndoAfterAnotherModel(Case):
         return self.switched_off(model_overrides={R32: lists(self.OWN)})
 
     def other_model(self):
-        ConfigManager.set_config_value('/models/some-other-model',
-                                       'model_options', 'local', 'model_path')
+        ConfigManager.set_config_value('/models/ggml-some-other-model.bin', *MODEL_PATH)
         ConfigManager.save_config()
 
     def test_it_is_gone_when_the_page_comes_back(self):

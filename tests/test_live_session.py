@@ -368,6 +368,39 @@ class Events(Case):
         self.assertEqual(self.capture.calls, ['start', 'stop', 'start', 'stop'])
         self.assertEqual(session.state().stop_reason, ls.STOP_CAPTURE)
 
+    def fail_after(self, session, seconds):
+        """The capture that runs now says an error `seconds` after its start."""
+        runs = len(self.capture.runs)
+        self.clock.now += seconds
+        self.capture.event(E.ERROR, 'device_gone')
+        self.until(lambda: len(self.capture.runs) > runs or not session.recording(), 'the answer to the error')
+
+    def restarted(self, session):
+        """... and the one started after it runs."""
+        self.assertTrue(session.recording())
+        self.capture.event(E.STARTED, FORMAT)
+        self.until(lambda: session._start_by is None, 'the start')
+
+    def test_after_a_minute_of_sound_it_may_be_started_again(self):
+        # a headset that is changed twice in a long meeting
+        session = self.session()
+        self.begin(session)
+        self.fail_after(session, 5)
+        self.restarted(session)
+        self.fail_after(session, ls.RESTART_AGAIN_S)
+        self.restarted(session)
+        self.assertEqual(len(self.capture.runs), 3)
+        self.fail_after(session, ls.RESTART_AGAIN_S - 1)
+        self.assertFalse(session.recording())
+        self.assertEqual(session.state().stop_reason, ls.STOP_CAPTURE)
+
+    def test_time_without_a_capture_earns_no_start(self):
+        session = self.session()
+        self.begin(session)
+        self.fail_after(session, 5)                 # the second one never says that it has started
+        self.fail_after(session, ls.RESTART_AGAIN_S + 1)
+        self.assertEqual(session.state().stop_reason, ls.STOP_CAPTURE)
+
     def test_two_errors_of_one_start_are_one(self):
         session = self.session()
         self.begin(session)
@@ -718,7 +751,7 @@ class LiveText(Case):
         fresh = store.TranscriptStore(self.store.root).load(tid)
         self.assertEqual([c.text for c in fresh.cues], ['mine', '句1', '句2'])
 
-    def test_the_second_pass_leaves_the_line_that_is_edited_or_busy(self):
+    def test_the_second_pass_leaves_the_line_that_is_edited_or_has_a_draft(self):
         first = iter(['一二三四', '五六七八', '九十百千'])
 
         def answer(_index, audio):
@@ -726,11 +759,12 @@ class LiveText(Case):
                 return [TimedText(0.0, 7.0, '一二三肆 五六七捌 九十百仟')]
             return [TimedText(0.2, 1.0, next(first))]
         session, tid = self.start_live(transcribe=support.FakeTranscribe(answer), second_pass=True,
-                                       context_window=lambda: 30.0, busy=lambda: [1])
+                                       context_window=lambda: 30.0)
         self.play(speech(BURSTS, 9.5), 16000)
         self.until(lambda: len(self.cues(tid)) == 3, 'three lines')
         self.assertEqual(len(self.store.load(tid).pending), 3)
         self.store.set_edit(tid, 0, 'mine')
+        self.store.set_draft(tid, 1, 'typing')
         session.stop()
         self.assertEqual(self.wait_end(session), 'done')
         self.assertEqual([c.text for c in self.cues(tid)], ['mine', '五六七八', '九十百仟'])
@@ -957,8 +991,8 @@ class ContinuedByTheQueue(Case):
     def test_the_line_that_the_user_edits_stays(self):
         tid = self.interrupted(2)
         self.store.set_edit(tid, 0, 'mine')
-        transcript, _runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0,
-                                       busy=lambda: [1])
+        self.store.set_draft(tid, 1, 'typing')
+        transcript, _runs = self.go_on(tid, second_pass=lambda: True, context_window=lambda: 30.0)
         self.assertEqual([c.text for c in transcript.cues], ['mine', '五六七八', '九十百仟'])
 
     def test_without_a_second_pass_nothing_stays_pending(self):

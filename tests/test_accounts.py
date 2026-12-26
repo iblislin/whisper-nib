@@ -70,6 +70,11 @@ COOKIE = '__Host-wn_session'
 KEY_RE = re.compile(r'wn_[A-Za-z0-9_-]{43}')
 
 
+def utc_day_end(days):
+    """The last second of the UTC day `days` after NOON's."""
+    return NOON + 12 * 3600 + days * 86400 - 1
+
+
 class Clock:
     def __init__(self, now=float(NOON)):
         self.now = now
@@ -200,9 +205,9 @@ class AccountsCase(unittest.TestCase):
     def csrf(self, client):
         return csrf_of(client.get('/keys').text)
 
-    def issue(self, client, name='laptop', expires_days='30', **form):
+    def issue(self, client, name='laptop', end='30', zone='UTC', **form):
         return client.post('/keys', data={'csrf': self.csrf(client), 'name': name,
-                                          'expires_days': expires_days, **form})
+                                          'end': end, 'zone': zone, **form})
 
     def audit(self, action):
         return self.accounting.audit_rows(action)
@@ -471,6 +476,21 @@ class SignInTest(AccountsCase):
         self.sign_in('entra', 'b')
         self.assertEqual(len(idp.jwks_requests()), 2)
 
+    def test_a_sign_in_that_begins_near_the_end_of_the_session_has_its_full_time(self):
+        def cookie_age(response):
+            return int(re.search(r'max-age=(\d+)', response.headers['set-cookie'], re.I)[1])
+        self.client.get('/login/entra')
+        self.clock.now += 599                   # the first try was left lying; its cookie has a second left
+        self.assertEqual(cookie_age(self.client.get('/login/entra')), 600)
+
+    def test_nobody_stays_signed_in_longer_by_beginning_a_sign_in(self):
+        self.sign_in()
+        self.assertEqual(self.client.get('/keys').status_code, 200)
+        self.clock.now += 8 * 3600 - 60          # session_hours, less a minute
+        self.client.get('/login/entra')
+        self.clock.now += 61
+        self.assertNotEqual(self.client.get('/keys', follow_redirects=False).status_code, 200)
+
     # ---- audit volume ----------------------------------------------------------------------
 
     def test_repeated_denied_sign_ins_are_audited_once_per_ten_minutes(self):
@@ -649,52 +669,27 @@ class KeysTest(AccountsCase):
         record = self.store.lookup(key)
         self.assertEqual((record.owner_provider, record.owner_subject, record.name, record.role),
                          ('entra', 'alice', 'laptop', 'user'))
-        self.assertEqual(record.expires, NOON + 30 * 86400)
+        self.assertEqual(record.expires, utc_day_end(30))
         with open(self.db, 'rb') as f:
             self.assertNotIn(key.encode(), f.read())
         row = sqlite3.connect(self.db).execute('SELECT prefix, hash FROM keys').fetchone()
         self.assertEqual(row[0], key[3:11])
 
     def test_expiry_is_applied(self):
-        key = KEY_RE.search(self.issue(self.alice, 'short', expires_days='30').text).group(0)
-        self.assertEqual(self.store.lookup(key).expires, NOON + 30 * 86400)
+        key = KEY_RE.search(self.issue(self.alice, 'short', end='90').text).group(0)
+        self.assertEqual(self.store.lookup(key).expires, utc_day_end(90))
 
     def test_bad_form_values_issue_nothing(self):
+        # what the end of a key may say is tests/test_accounts_key_ends.py
         for form in ({'name': ''}, {'name': '   '}, {'name': 'x' * 101},
-                     {'name': 'ok', 'expires_days': '0'}, {'name': 'ok', 'expires_days': '-3'},
-                     {'name': 'ok', 'expires_days': 'soon'}, {'name': 'ok', 'expires_days': 'nan'},
-                     {'name': 'ok', 'expires_days': '99999'}):
-            response = self.alice.post('/keys', data={'csrf': self.csrf(self.alice), **form})
+                     {'name': 'ok', 'end': '0'}, {'name': 'ok', 'end': '-3'},
+                     {'name': 'ok', 'end': 'soon'}, {'name': 'ok', 'end': 'nan'},
+                     {'name': 'ok', 'end': '99999'}):
+            response = self.alice.post('/keys', data={'csrf': self.csrf(self.alice), 'end': '30',
+                                                      'zone': 'UTC', **form})
             self.assertEqual(response.status_code, 400, form)
             self.assertEqual(KEY_RE.findall(response.text), [])
         self.assertEqual(self.store.list(), [])
-
-    def test_expiry_cap_from_settings(self):
-        client = self.sign_in(client=self.browser(max_key_days=90), sub='cap')
-        self.assertEqual(self.issue(client, 'a', expires_days='90').status_code, 200)
-        self.assertEqual(self.issue(client, 'b', expires_days='91').status_code, 400)
-        self.assertEqual(self.issue(client, 'c', expires_days='').status_code, 400)  # "never"
-        self.assertEqual(self.issue(client, 'd', expires_days='0').status_code, 400)
-        self.assertEqual(self.store.list(owner=('entra', 'cap'))[0].expires, NOON + 90 * 86400)
-
-    def test_default_settings_cap_key_lifetime_at_90_days(self):
-        # the gate is checked at sign-in only, so a key must not outlive it forever by default
-        # "not set" is None, not 90: only then can an app key tell an operator's explicit cap
-        # from the default (#48 decision 7); the web form still treats None as 90
-        self.assertIsNone(config.Settings(_env_file=None, public_url=PUBLIC,
-                                          key_db=self.db).max_key_days)
-        for days in ('', '   ', '0', '91', '365'):
-            response = self.issue(self.alice, 'x', expires_days=days)
-            self.assertEqual(response.status_code, 400, days)
-            self.assertEqual(KEY_RE.findall(response.text), [], days)
-        self.assertEqual(self.store.list(), [])
-        self.assertEqual(self.issue(self.alice, 'ok', expires_days='90').status_code, 200)
-        self.assertIn('at most 90 days', self.alice.get('/keys').text)   # the form says so
-
-    def test_cap_zero_allows_a_key_that_never_expires(self):
-        client = self.sign_in(client=self.browser(max_key_days=0), sub='free')
-        key = KEY_RE.search(self.issue(client, 'forever', expires_days='').text).group(0)
-        self.assertIsNone(self.store.lookup(key).expires)
 
     def test_key_count_cap(self):
         client = self.sign_in(client=self.browser(max_keys_per_user=2), sub='cap')
@@ -721,7 +716,8 @@ class KeysTest(AccountsCase):
         def post(client, token):
             barrier.wait()
             statuses.append(client.post('/keys', data={'csrf': token, 'name': 'r',
-                                                       'expires_days': '30'}).status_code)
+                                                       'end': '30',
+                                                       'zone': 'UTC'}).status_code)
 
         with mock.patch.object(keys, '_hash', slow_hash):
             threads = [threading.Thread(target=post, args=pair) for pair in zip(racers, tokens)]
@@ -811,7 +807,8 @@ class KeysTest(AccountsCase):
         self.assertEqual([r.name for r in self.store.list()], ['laptop'])
         self.assertIsNotNone(self.store.lookup(key))
         self.assertEqual(self.alice.get('/keys').status_code, 200)         # still signed in
-        control = self.alice.post('/keys', data={'name': 'x', 'csrf': good, 'expires_days': '30'})
+        control = self.alice.post('/keys', data={'name': 'x', 'csrf': good, 'end': '30',
+                                                 'zone': 'UTC'})
         self.assertEqual(control.status_code, 200)                         # it does work
 
     def test_csrf_token_is_per_session(self):
@@ -1135,6 +1132,40 @@ class ConfigTest(AccountsCase):
         self.assertEqual(len(providers['gitlab'].gates), 1)
         self.assertEqual(providers['entra'].client_secret, self.idps['entra'].client_secret)
 
+    def move_gitlab(self, **extra):
+        """The `gitlab` id now names another address."""
+        self.write_providers(
+            lambda e: e[2].update(issuer_url='https://elsewhere.idp.test', **extra))
+
+    def test_an_id_pointed_at_another_sign_in_service_is_refused_at_the_start(self):
+        # #355: its keys and rights would go to whoever has the same ids there
+        self.make_app()
+        self.move_gitlab()
+        for attempt in ('first', 'again: the refusal recorded nothing'):
+            with self.subTest(attempt), self.assertRaises(config.KeyConfigError) as ctx:
+                self.make_app()
+            self.assertIn('gitlab', str(ctx.exception))
+            self.assertIn('https://gitlab.idp.test', str(ctx.exception))
+            self.assertNotIn(SECRET, str(ctx.exception))
+
+    def test_an_id_that_left_the_list_is_still_remembered(self):
+        self.make_app()
+        self.write_providers(lambda e: e.pop(2))
+        self.make_app()
+        self.move_gitlab()
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app()
+
+    def test_the_same_service_at_a_new_address_is_confirmed_with_the_old_one(self):
+        self.make_app()
+        self.move_gitlab(previous_issuer_url='https://not-the-old-one.idp.test')
+        with self.assertRaises(config.KeyConfigError):
+            self.make_app()
+        self.move_gitlab(previous_issuer_url='https://gitlab.idp.test')
+        self.make_app()
+        self.move_gitlab()                      # recorded: the line is not needed any more
+        self.make_app()
+
     def test_provider_without_gate_refused(self):
         self.refused(lambda e: e[0].pop('gate'), 'gate')
         self.refused(lambda e: e[0].update(gate=[]), 'gate')
@@ -1410,7 +1441,7 @@ class FomanticPagesTest(AccountsCase):
         self.keys = self.alice.get('/keys')
         self.admin = self.alice.get('/admin')
         self.bad_name = self.alice.post('/keys', data={'csrf': self.csrf(self.alice), 'name': ' ',
-                                                       'expires_days': ''})
+                                                       'end': '30', 'zone': 'UTC'})
         self.not_found = self.alice.get('/nope')
         self.forbidden = self.bob.get('/admin')
 
@@ -1598,30 +1629,6 @@ class FomanticPagesTest(AccountsCase):
             self.assertIn(name, self.keys.text)
         # the create form, one revoke form per key and the sign-out form
         self.assertEqual(self.keys.text.count('name="csrf"'), 4)
-
-    def expiry_input(self, text):
-        """(the field's class set, its label, the input's attributes) on a keys page."""
-        field = re.search(r'<div class="([^"]*)">\s*<label>([^<]*)</label>\s*'
-                          r'<input name="expires_days"([^>]*)>', text)
-        self.assertIsNotNone(field, text)
-        return set(field.group(1).split()), field.group(2), field.group(3)
-
-    def test_expiry_field_follows_the_configured_limit(self):
-        classes, label, attrs = self.expiry_input(self.keys.text)       # the default limit, 90 days
-        self.assertEqual((classes, label), ({'required', 'field'}, 'Expires after (days, 1–90)'))
-        self.assertIn(' required', attrs)
-        self.assertNotIn('never', self.keys.text.split('Create a key')[1].split('<button')[0])
-        # a limit above the service's own 3650-day ceiling shows the ceiling
-        client = self.sign_in('entra', 'carol', client=self.browser(max_key_days=9999))
-        self.assertEqual(self.expiry_input(client.get('/keys').text)[1],
-                         'Expires after (days, 1–3650)')
-
-    def test_expiry_field_without_a_limit_may_be_empty(self):
-        client = self.sign_in('entra', 'dave', client=self.browser(max_key_days=0))
-        classes, label, attrs = self.expiry_input(client.get('/keys').text)
-        self.assertEqual((classes, label), ({'field'}, 'Expires after (days, empty for never)'))
-        self.assertNotIn('required', attrs)
-        self.assertEqual(self.issue(client, 'forever', expires_days='').status_code, 200)
 
     def test_new_key_is_one_positive_message_shown_once(self):
         page = Page(self.created.text)

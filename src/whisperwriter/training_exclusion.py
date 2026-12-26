@@ -28,9 +28,9 @@ un-excluding never rewrite anything, and un-excluding brings back every label th
 untouched. The file holds names only, never text. A missing file, an unreadable line or a line
 that is not an object with a bare wav name and a boolean `excluded` is ignored.
 
-Standard library only, and no import from the rest of the package, so a tool or a skill script
-can load this file by path (`importlib.util.spec_from_file_location`) when the package is not on
-its path.
+Standard library only, and no import from the rest of the package at the top, so a tool or a skill
+script can load this file by path (`importlib.util.spec_from_file_location`) and read the list when
+the package is not on its path. Only the writer, `set_excluded`, imports `line_files`.
 """
 import json
 import os
@@ -90,10 +90,10 @@ def set_excluded(rec_dir, wav, excluded=True):
         raise ValueError(f'not a record name: {wav!r}')
     row = {'wav': wav, 'excluded': bool(excluded),
            'ts': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+    from whisperwriter import line_files
     with _LOCK:
         os.makedirs(rec_dir, exist_ok=True)
-        with open(exclusions_path(rec_dir), 'a', encoding='utf-8', newline='\n') as f:
-            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+        line_files.append(exclusions_path(rec_dir), json.dumps(row, ensure_ascii=False) + '\n')
 
 
 def drop_excluded(items, rec_dir, key=lambda item: item):

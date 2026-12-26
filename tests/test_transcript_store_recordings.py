@@ -13,7 +13,6 @@ import sandboxed  # noqa: E402,F401
 import gc
 import json
 import os
-import shutil
 import unittest
 import uuid
 import weakref
@@ -188,14 +187,14 @@ class Review(RecordingCase):
 
     TEXTS = {0: 'ONE', 1: 'TWO', 2: 'THREE', 3: 'FOUR', 4: ' ', -1: 'neg', 6: 'past'}
 
-    def test_review_keeps_edits_drafts_and_the_busy_line(self):
+    def test_review_keeps_edits_and_drafts(self):
         t = self.reviewable()
         self.store.set_edit(t.id, 0, 'mine')
         self.store.set_draft(t.id, 1, 'typing')
-        changed = self.store.review(t.id, self.TEXTS, 4.0, busy={2})
-        self.assertEqual(changed, [3])
+        changed = self.store.review(t.id, self.TEXTS, 4.0)
+        self.assertEqual(changed, [2, 3])
         self.assertEqual([c.recognized for c in t.cues],
-                         ['one', 'two', 'three', 'FOUR', 'five', 'six'])
+                         ['one', 'two', 'THREE', 'FOUR', 'five', 'six'])
         self.assertEqual(t.cues[0].edited, 'mine')
         data = self.on_disk(t.id)
         self.assertEqual((data['reviewed_s'], data['pending']), (4.0, [[4.0, 6.0, 4, 6]]))
@@ -222,15 +221,16 @@ class Delete(RecordingCase):
     def test_a_folder_that_cannot_be_removed_is_reported_and_stays(self):
         stays, goes = self.record(), self.create()
         self.store.set_status(stays.id, store.DONE)
-        real = shutil.rmtree
+        folder, real = self.store.folder(stays.id), os.rmdir
 
-        def rmtree(path, ignore_errors=False):
-            if os.path.basename(path) != stays.id:
-                return real(path, ignore_errors=ignore_errors)
-            os.remove(os.path.join(path, 'transcript.json'))        # removed only in part
+        def rmdir(path, *args, **kwargs):               # all is removed but the folder itself
+            if path == folder:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
 
-        with mock.patch.object(store.shutil, 'rmtree', rmtree):
+        with mock.patch.object(os, 'rmdir', rmdir):
             self.assertEqual(self.store.delete([stays.id, goes.id]), [stays.id])
+        self.assertEqual(self.store.delete_error.filename, folder)
         self.assertEqual([t.id for t in self.store.list()], [stays.id])
         self.assertEqual([t.id for t in self.make_store().list()], [stays.id])      # next start
         self.assertEqual(self.store.delete([stays.id]), [])

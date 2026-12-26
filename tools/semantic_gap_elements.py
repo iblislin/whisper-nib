@@ -123,7 +123,8 @@ ELEMENTS = [
                   'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
-    element('Text input', ['fomantic_qt.input.Input'], 'elements/input: ui input', HARNESS,
+    element('Text input', ['fomantic_qt.input.Input', 'fomantic_qt._editor.LineEditor'],
+            'elements/input: ui input', HARNESS,
             'input', S(NA, NA, Y, Y, NA), 'painted',
             notes='#16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is '
                   '`Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` '
@@ -276,6 +277,20 @@ ELEMENTS = [
                   'walk does not see it (`dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
+    element('Page picture under a fading modal', ['widgets.PageBackdrop'],
+            'modules/dimmer: the page under ui page dimmer', STYLED, None, S(), 'none',
+            notes='ui/widgets/page_picture.py (#345): a picture of the page right under the dimmer of a '
+                  'modal while it fades, so that Qt does not paint the page again for each frame. It '
+                  'looks like the page itself, has no styling of its own, and is taken away when the '
+                  'fade ends'),
+    element('Leaving rows (correction list)', ['widgets.LeavingRows', 'widgets._PaintedRows'],
+            'modules/transition: fly out, for one row of a list', STYLED, None, S(), 'painted',
+            notes='ui/widgets/leaving_rows.py (#346): a cover over the list that paints pictures of the '
+                  'rows that were deleted, for 200 ms with ease-in-out; hidden otherwise. `_PaintedRows` is '
+                  'never shown: it only paints those pictures. fomantic-qt\'s '
+                  '`Transition` moves a widget, and a row of a list is none. The same kind of cover for a '
+                  'group of the model list, `FoldSlide` (#328), exists only while it slides, so the walk '
+                  'does not see it'),
     element('Text loader', ['fomantic_qt.loader.Loader'],
             'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
             S(), 'painted',
@@ -346,7 +361,7 @@ ELEMENTS = [
     element('Slider', ['fomantic_qt.slider.Slider'],
             'modules/slider: ui slider', HARNESS, 'slider', S(Y, NA, Y, Y, NA), 'painted',
             notes='#16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; '
-                  'the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the '
+                  'the thumb lights (#F2F2F2, 0.3 s) under the pointer and while the '
                   'slider has focus; disabled paints the whole slider at 0.5 opacity as one '
                   'group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain '
                   'label inside `ui/widgets/slider.py` `LabeledSlider`'),
@@ -373,9 +388,10 @@ ELEMENTS = [
             notes='ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y '
                   'from 0, X from dictation 1; the hovered point is ringed and named in a popup '
                   'tooltip; the length is chosen by a widgets.ButtonGroup above it'),
-    element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
-            S(Y, NA, NA, Y, NA), 'none',
-            notes='item hover is `QMenu::item:selected`'),
+    element('Tray menu', ['QMenu', 'widgets.DangerMenu'], 'modules/dropdown: ui dropdown .menu',
+            STYLED, None, S(Y, NA, NA, Y, NA), 'none',
+            notes='item hover is `QMenu::item:selected`; widgets.DangerMenu (#327, the menu of a '
+                  'record) draws the entry that deletes on the ground of a negative message'),
     element('Shortcut key table', ['_ShortcutTable'], 'collections/table: ui table', STYLED, None,
             S(), 'none',
             deferred='ui/correction_panel.py builds this table by hand; the app table '
@@ -386,7 +402,9 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'DictionaryPage','HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'PreviewNeeds', '_Shown',      # #235: the Message in it is an element of its own
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'Strip[strip]', 'StyleParts', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdateSteps', 'UpdatesBlock', 'WinHotkeyInput',
-             'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
+             'WinHotkeyPanel',
+             'WaitingNote',     # #296: the Message and the button in it are elements of their own
+             'widgets.AudioTimeline', 'widgets.ChipEditor',
              'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
              'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',

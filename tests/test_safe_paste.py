@@ -17,6 +17,7 @@ import sandboxed  # noqa: E402,F401
 import contextlib
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -46,6 +47,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from wait_support import assert_within, sleep_pump, wait_out_timers  # noqa: E402
 from fake_windows_clipboard import RecordingClipboard  # noqa: E402
+import fake_x11_keys  # noqa: E402
 from fake_loan import FakeLoan, no_threads  # noqa: E402
 from fake_x11_clipboard import NoX11Clipboard  # noqa: E402
 import test_correction_popup  # noqa: E402
@@ -382,6 +384,8 @@ class PasteCase(unittest.TestCase):
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),
                 (sim_mod.subprocess, 'run', run),
+                (sim_mod.x11_keys, 'backspaces', fake_x11_keys.keyboard(
+                    lambda number: number > 1 or self.events.append(fake_x11_keys.deleted(1)), lambda: '111')),
                 (sim_mod, '_xdotool', lambda *a: ''),
                 (sim_mod, 'window_class', lambda w: ''),
                 (sim_mod, 'active_window_id', lambda: '111'),
@@ -481,7 +485,8 @@ class TheLockedScreen(PasteCase):
         self.sim = self.make('pynput')
         self.locked = [False, False, True]
         clock = iter(range(1000))       # a second per look
-        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)):
+        with mock.patch.object(sim_mod.time, 'monotonic', lambda: next(clock)), \
+                mock.patch.object(sim_mod, 'X11_LOOK_S', 2):        # (one of them is not about typing)
             self.refused('screen-locked', 'abcdef')
         self.assertEqual([c.args[0] for c in self.sim.keyboard.press.call_args_list], ['a'])
 
@@ -680,6 +685,26 @@ class TheUserIsTold(PasteCase):
             self.assertTrue(typist.drain(20))
         self.assertEqual(self.entry(), ('paste', 'screen-locked', 'paste'))
 
+    def test_ydotool_that_fails_costs_neither_the_text_nor_the_next_dictation(self):
+        # #300: sys.exit() ended the worker's thread, and nothing was ever typed again
+        self.sim = self.make('ydotool')
+        typist = OrderedWorker('test', on_error=lambda e: error_log.report(e, stage='paste'))
+        self.addCleanup(typist.close)
+        run, answers = sim_mod.subprocess.run, [subprocess.CalledProcessError(1, ['ydotool'])]
+
+        def fails_once(command, **named):
+            if answers:
+                raise answers.pop()
+            return run(command, **named)
+        with mock.patch('whisperwriter.typing_worker.traceback.print_exc'), \
+                mock.patch.object(sim_mod.subprocess, 'run', fails_once):
+            typist.submit(self.sim.typewrite, '你好')
+            typist.submit(self.sim.typewrite, '再來')
+            self.assertTrue(typist.drain(20))
+        self.assertEqual(self.entry(), ('paste', 'not-typed', 'paste'))
+        self.assertEqual(self.copies(), ['你好'])
+        self.assertEqual([command[-1] for command in self.runs()], ['再來'])
+
     def test_a_correction_with_enter_and_with_shift_enter(self):
         for verified in (False, True):
             for name, code in (('locked', 'screen-locked'), ('own', 'own-window')):
@@ -705,13 +730,24 @@ class TheUserIsTold(PasteCase):
         self.assertEqual(self.entry(), ('paste', 'target-gone', 'paste'))
 
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up', 'another-window'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key', 'not-typed', 'paste-not-set-up', 'another-window',
+                     'interrupted', 'program-busy', 'window-unknown'):
             self.assertIn(code, error_log.CODES)
             self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
             self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
             self.assertNotIn(code, error_log.QUIET_CODES)
             self.assertIn('clipboard', error_log.code_hint(code))
-            self.assertIn('not pasted', error_log.code_summary(code))
+            self.assertIn('not be typed' if code == 'not-typed' else 'not pasted', error_log.code_summary(code))
+
+    def test_the_words_when_something_else_is_on_the_clipboard(self):
+        # #301: they do not send the user to a clipboard that has not got the text
+        code = 'paste-overtaken'
+        self.assertIn(code, error_log.CODES)
+        self.assertEqual(error_log.classify(sim_mod.PasteOvertaken()), ('paste', code))
+        self.assertNotIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
+        self.assertNotIn(code, error_log.QUIET_CODES)
+        self.assertEqual(error_log.code_hint(code), 'The text is in the correction window')
+        self.assertIn('not pasted', error_log.code_summary(code))
 
     def test_not_set_up_says_where_to_set_it_up(self):
         # #180: the toast's next step is the button that ends it

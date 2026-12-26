@@ -17,7 +17,7 @@ is a delimited string (`set_text` / `text`) or anything else the caller's parse 
 list of items (`set_value` / `value`). If the rows are unchanged, the original value is returned
 as it was, so merely opening and saving never rewrites the stored value.
 """
-from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QFontMetrics
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSizePolicy,
@@ -70,7 +70,8 @@ class _CellDelegate(QStyledItemDelegate):
             if style:
                 style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
             painter.save()
-            painter.setPen(qcolor(tokens.BUTTON_TEXT))
+            painter.setPen(qcolor(tokens.RED if self.editor.deletes(option.rect, index.row())
+                                  else tokens.BUTTON_TEXT))
             painter.drawText(option.rect, Qt.AlignCenter, '×')
             painter.restore()
             return
@@ -190,6 +191,8 @@ class ListEditor(QWidget):
             signal.connect(self._schedule)
         self.view.itemChanged.connect(self._on_item_changed)
         self.view.installEventFilter(self)
+        self._mouse = None                      # where it is over the list, in its viewport
+        self.view.viewport().installEventFilter(self)
 
         # Bottom bar: the adder inputs (or a caller's tools) in one row, the count right-aligned
         # in a row of its own below them. Beside them the count made the add row of the pair
@@ -353,6 +356,29 @@ class ListEditor(QWidget):
         if 0 <= index < self.view.topLevelItemCount():
             self.view.takeTopLevelItem(index)
 
+    def deletes(self, rect, row):
+        """Whether the x of `row`, drawn in `rect`, is red (#309: it deletes at once, and red at rest
+        would be the loudest thing of the list): the mouse is on it, or the keyboard is on the list
+        and Delete would remove the row. No key leads to the x itself."""
+        if self._mouse is not None and rect.contains(self._mouse):
+            return True
+        item = self.view.topLevelItem(row)
+        return self.view.hasFocus() and item is not None and item.isSelected()
+
+    def _x_at(self, point):
+        """The rectangle of the x at `point` of the viewport, or None."""
+        index = QModelIndex() if point is None else self.view.indexAt(point)
+        return self.view.visualRect(index) if index.column() == self.delete_column else None
+
+    def _mouse_moved(self, point):
+        """Repaint the x that the mouse left and the one that it came to, nothing else."""
+        before, now = self._x_at(self._mouse), self._x_at(point)
+        self._mouse = point
+        if before != now:
+            for rect in (before, now):
+                if rect is not None:
+                    self.view.viewport().update(rect)
+
     def set_cell(self, row, column, value):
         item = self.view.topLevelItem(row)
         if item is None:
@@ -462,10 +488,18 @@ class ListEditor(QWidget):
     # keyboard ------------------------------------------------------------------------------
     def eventFilter(self, obj, event):
         """On the list: Delete removes the selected rows, Alt+Up / Alt+Down move one."""
+        if obj is not self.view:                # its viewport: where the mouse is
+            if event.type() == event.Type.MouseMove:
+                self._mouse_moved(event.position().toPoint())
+            elif event.type() == event.Type.Leave:
+                self._mouse_moved(None)
+            return False
         if obj is self.view and event.type() == event.Type.KeyPress \
                 and self.view.state() != QAbstractItemView.EditingState:
             key, mods = event.key(), event.modifiers()
             if key in (Qt.Key_Delete, Qt.Key_Backspace) and not mods:
+                if event.isAutoRepeat():    # held down, it would remove row after row (#400)
+                    return True
                 rows = sorted({self.view.indexOfTopLevelItem(i) for i in self.view.selectedItems()},
                               reverse=True)
                 for r in rows:

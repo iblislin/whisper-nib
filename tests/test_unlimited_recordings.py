@@ -60,7 +60,8 @@ class Schema(unittest.TestCase):
 
     def test_the_settings_that_can_be_unlimited(self):
         found = {path: meta['unlimited'] for path, meta in schema_entries() if 'unlimited' in meta}
-        self.assertEqual(found, {PATH: -1, 'recording_options.max_duration': 0})
+        self.assertEqual(found, {PATH: -1, 'recording_options.max_duration': 0,
+                                 'misc.capture_max_hours': 0})      # #376
         for path, meta in schema_entries():     # every one has its words for the disabled number
             if 'unlimited' in meta:
                 self.assertTrue(meta.get('unlimited_text'), path)

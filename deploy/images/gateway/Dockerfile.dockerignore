@@ -9,6 +9,8 @@
 !src/whisperwriter/__init__.py
 !src/whisperwriter/postprocess.py
 !src/whisperwriter/numerals.py
+!src/whisperwriter/taiwan_script.py
+!src/whisperwriter/opencc_tables.json
 !src/whisperwriter/opencc_builtin_keep.json
 **/__pycache__
 **/*.pyc

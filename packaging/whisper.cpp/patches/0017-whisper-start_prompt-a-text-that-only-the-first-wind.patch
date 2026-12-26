@@ -1,0 +1,153 @@
+From 24690eccf3ccee64bec2e7acdf0bace54b4f5d30 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 25 Dec 2026 10:19:50 +0800
+Subject: [PATCH 17/17] whisper : start_prompt, a text that only the first window
+ reads
+
+There was one prompt for two different things: words to be carried into
+every window (carry_initial_prompt) and text that stands for what was said
+before. start_prompt is the second. The first window reads it behind the
+initial prompt, in the room that leaves of the n_text_ctx/2 tokens, its end
+if it is too long; in the later windows the recognized text takes its place.
+n_max_text_ctx does not limit it: that is about recognized text, and with
+the value that switches it off the first window still has to read the
+prompt. As every prompt it is left out of a try at temperature 0.5 or more.
+
+The server takes it as the form field start_prompt. Without it nothing
+changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp |  6 ++++++
+ include/whisper.h          |  5 +++++
+ src/whisper.cpp            | 25 ++++++++++++++++++++++++-
+ 3 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index a3ead4f..55a1b80 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -116,6 +116,7 @@ struct whisper_params {
+ 
+     std::string language               = "en";
+     std::string prompt                 = "";
++    std::string start_prompt           = "";
+     std::string font_path              = "/System/Library/Fonts/Supplemental/Courier New Bold.ttf";
+     std::string model                  = "models/ggml-base.en.bin";
+     std::string response_format        = json_format;
+@@ -580,6 +581,10 @@ void get_req_parameters(const Request & req, whisper_params & params)
+     {
+         params.prompt = req.get_file_value("prompt").content;
+     }
++    if (req.has_file("start_prompt"))
++    {
++        params.start_prompt = req.get_file_value("start_prompt").content;
++    }
+     if (req.has_file("carry_initial_prompt"))
+     {
+         params.carry_initial_prompt = parse_str_to_bool(req.get_file_value("carry_initial_prompt").content);
+@@ -984,6 +989,7 @@ int main(int argc, char ** argv) {
+ 
+             wparams.initial_prompt   = params.prompt.c_str();
+             wparams.carry_initial_prompt = params.carry_initial_prompt;
++            wparams.start_prompt     = params.start_prompt.c_str();
+ 
+             wparams.greedy.best_of        = params.best_of;
+             wparams.beam_search.beam_size = params.beam_size;
+diff --git a/include/whisper.h b/include/whisper.h
+index 545084e..3c3996a 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -529,6 +529,11 @@ extern "C" {
+         const whisper_token * prompt_tokens;
+         int prompt_n_tokens;
+ 
++        // text that the first decode window reads as if it had just been said, and no other window: there the text
++        // that was recognized takes its place. It goes behind initial_prompt and gets the room that leaves in
++        // whisper_n_text_ctx()/2 tokens, its end if it is too long. n_max_text_ctx does not limit it.
++        const char * start_prompt;
++
+         // for auto-detection, set to nullptr, "" or "auto"
+         const char * language;
+         bool detect_language;
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index d9a684d..0ff9e66 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -7494,6 +7494,7 @@ struct whisper_full_params whisper_full_default_params(enum whisper_sampling_str
+         /*.carry_initial_prompt =*/ false,
+         /*.prompt_tokens        =*/ nullptr,
+         /*.prompt_n_tokens      =*/ 0,
++        /*.start_prompt         =*/ nullptr,
+ 
+         /*.language          =*/ "en",
+         /*.detect_language   =*/ false,
+@@ -8517,6 +8518,12 @@ int whisper_full_with_state(
+         }
+     }
+ 
++    // the text before the first window
++    std::vector<whisper_token> start_tokens;
++    if (params.start_prompt && params.start_prompt[0] != '\0') {
++        start_tokens = tokenize(ctx->vocab, params.start_prompt);
++    }
++
+     // overwrite audio_ctx, max allowed is hparams.n_audio_ctx
+     if (params.audio_ctx > whisper_n_audio_ctx(ctx)) {
+         WHISPER_LOG_ERROR("%s: audio_ctx is larger than the maximum allowed (%d > %d)\n", __func__, params.audio_ctx, whisper_n_audio_ctx(ctx));
+@@ -8604,6 +8611,7 @@ int whisper_full_with_state(
+         }
+ 
+         int best_decoder_id = 0;
++        int n_start = 0; // tokens of start_prompt in the prompt
+ 
+         for (int it = 0; it < (int) temperatures.size(); ++it) {
+             const float t_cur = temperatures[it];
+@@ -8660,6 +8668,7 @@ int whisper_full_with_state(
+             // TODO: do not recompute the prompt if it is the same as previous time
+             {
+                 prompt.clear();
++                n_start = 0;
+ 
+                 if (params.n_max_text_ctx > 0 && t_cur < WHISPER_HISTORY_CONDITIONING_TEMP_CUTOFF) {
+                     const bool can_take0 = params.carry_initial_prompt && !prompt_past0.empty();
+@@ -8682,6 +8691,18 @@ int whisper_full_with_state(
+                     }
+                 }
+ 
++                // the first window: start_prompt, in the room that is left
++                if (seek == seek_start && !start_tokens.empty() && t_cur < WHISPER_HISTORY_CONDITIONING_TEMP_CUTOFF) {
++                    if (prompt.empty()) {
++                        prompt.push_back(whisper_token_prev(ctx));
++                    }
++                    n_start = std::min<int>(std::max<int>(0, whisper_n_text_ctx(ctx)/2 - (int) prompt.size()), start_tokens.size());
++                    prompt.insert(prompt.end(), start_tokens.end() - n_start, start_tokens.end());
++                    if (it == 0 && n_start < (int) start_tokens.size()) {
++                        WHISPER_LOG_WARN("%s: start prompt is cut to its last %d of %d tokens\n", __func__, n_start, (int) start_tokens.size());
++                    }
++                }
++
+                 // init new transcription with sot, language (opt) and task tokens
+                 prompt.insert(prompt.end(), prompt_init.begin(), prompt_init.end());
+ 
+@@ -9171,7 +9192,7 @@ int whisper_full_with_state(
+             // update prompt_past1
+             prompt_past1.clear();
+             if (!params.carry_initial_prompt && !prompt.empty() && prompt.front() == whisper_token_prev(ctx)) {
+-                prompt_past1.insert(prompt_past1.end(), prompt.begin() + 1, prompt.end() - prompt_init.size());
++                prompt_past1.insert(prompt_past1.end(), prompt.begin() + 1, prompt.end() - prompt_init.size() - n_start);
+             }
+ 
+             // Add newly decoded tokens to the rolling context
+@@ -9411,6 +9432,8 @@ int whisper_full_parallel(
+         params_cur.progress_callback = nullptr;
+         params_cur.progress_callback_user_data = nullptr;
+ 
++        params_cur.start_prompt = nullptr; // only the first chunk has the start of the audio
++
+         workers[i] = std::thread(whisper_full_with_state, ctx, states[i], std::move(params_cur), samples + start_samples, n_samples_cur);
+     }
+ 
+-- 
+2.56.1
+

@@ -77,6 +77,9 @@ class FakeScreen:
     def geometry(self):
         return self.rect
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 class FirstShown(QObject):
     """Records the family each watched window has at the moment it is first shown."""
@@ -468,7 +471,7 @@ class G_TheSetting(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_font']
         self.assertEqual(setting.kind, 'button_group')
-        self.assertEqual(setting.field.label_text(), '逐字稿框字型')
+        self.assertEqual(setting.field.label_text(), '預覽框字型')         # #254: one name
 
 
 class G_TypingSetting(unittest.TestCase):
@@ -516,7 +519,7 @@ class G_TypingSetting(unittest.TestCase):
         self.assertIsInstance(setting.widget, NumberInput)
         control = setting.widget
         self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
-        self.assertEqual(setting.field.label_text(), '逐字稿框打字速度')
+        self.assertEqual(setting.field.label_text(), '預覽框打字速度')
 
 
 class N_EnvOverrideRemoved(unittest.TestCase):

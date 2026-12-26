@@ -16,7 +16,7 @@
 #   --work DIR    the source, the build, the model and the logs. Default: a new temporary folder
 #   --source DIR  a whisper.cpp clone that has the pinned commit, instead of a download from GitHub. Not changed
 #   --jobs N      parallel compiler processes. Default: all cores
-#   --python P    a Python with numpy. Default: python3
+#   --python P    a Python with the program's packages (docs/dev-setup.md). Default: python3
 #
 # Needs git, cmake, ninja and gcc with its sanitizer libraries. CPU only, no GPU, no real model: tiny_model.py
 # makes one from the vocabulary in the checkout. Exit 0: no report and every check passed. A report is in the
@@ -121,8 +121,16 @@ rm -rf "$work/logs"; status=0; start=$SECONDS
 [ "$kind" != asan ] || server_test+=(--alloc-failures)      # (not with tsan: its runtime needs the allocations)
 "$python" "$REPO/tools/streaming-d/wcpp_server_test.py" --server "$work/build/bin/whisper-server" --model "$work/model/model.bin" \
     --adapter "$work/model/adapter.gguf" --wrong-adapter "$work/model/wrong.gguf" --clip "$work/model/clip.wav" \
+    --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" \
     --logs "$work/logs" --slow 10 --kv-min 3000000 --alloc-min 200000 "${server_test[@]}" || status=$?
 echo "server test: exit $status after $((SECONDS - start)) s"
+if [ -z "$control" ]; then      # #383: the program's engine on this server keeps the contract of docs/api
+    step 'the contract suite over the local engine'
+    "$python" "$REPO/tests/local_engine_bridge.py" --server "$work/build/bin/whisper-server" --model "$work/model/model.bin" \
+        --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --audio "$work/model/clip.wav" --device cpu \
+        --logs "$work/logs" | tee "$work/contract.log" || status=1
+    grep -q '^features: start_prompt$' "$work/contract.log" || { echo 'the server does not name start_prompt'; status=1; }
+fi
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"
 [ -z "$reports" ] || printf 'reports:\n%s\n' "$reports"
 

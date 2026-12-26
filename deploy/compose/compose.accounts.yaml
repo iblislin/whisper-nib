@@ -41,8 +41,9 @@ services:
       WHISPERNIB_ACCOUNTS_KEY_DB: /var/lib/whisper-nib/keys.db
       WHISPERNIB_ACCOUNTS_SESSION_HOURS: ${ACCOUNTS_SESSION_HOURS:-8}
       WHISPERNIB_ACCOUNTS_MAX_KEYS_PER_USER: ${ACCOUNTS_MAX_KEYS_PER_USER:-20}
-      # Empty (the default) is "not set": web keys last at most 90 days and the cap does not touch
-      # app keys. A value, even 90, is an explicit cap that app keys obey too.
+      # Empty (the default) is "not set": an administrator sets the limit on /admin (365 days until
+      # then), and it does not touch app keys. A value, even 365, is an explicit cap that app keys
+      # obey too.
       WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS: ${ACCOUNTS_MAX_KEY_DAYS:-}
       # Keys the app obtains through its browser sign-in.
       WHISPERNIB_ACCOUNTS_APP_KEY_DAYS: ${ACCOUNTS_APP_KEY_DAYS:-180}

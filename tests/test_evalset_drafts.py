@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -129,6 +130,9 @@ class DraftTest(unittest.TestCase):
         self.addCleanup(self._t.cleanup)
         self.rec = make_rec(self._t.name)
         self.out = os.path.join(self._t.name, 'drafts.jsonl')
+        self.model = os.path.join(self._t.name, 'ggml.bin')
+        with open(self.model, 'wb') as f:
+            f.write(b'stock')
 
     def patched(self, texts):
         fake = FakeTranscriber(texts)
@@ -188,8 +192,8 @@ class DraftTest(unittest.TestCase):
                 mock.patch.object(d, 'configure_stock', return_value=prov) as cfg, \
                 mock.patch.object(transcription, 'create_local_model',
                                   return_value='MODEL') as create, \
-                mock.patch.object(d, 'model_identity', return_value=('org/stock', 'rev123')):
-            code, out, err = run(argv)
+                mock.patch.object(d, 'STOCK_SHA256', hashlib.sha256(b'stock').hexdigest()):
+            code, out, err = run(argv + ['--model', self.model])
         return code, out, err, cfg, create
 
     def test_cmd_draft_from_a_recordings_dir_covers_the_plan(self):
@@ -200,7 +204,7 @@ class DraftTest(unittest.TestCase):
         self.assertEqual([r['wav'] for r in jsonl(self.out)],
                          [w for w, _ in store.draft_plan(self.rec)])
         self.assertIn('4 written', out)
-        self.assertIn('org/stock@rev123', out)
+        self.assertIn('ggerganov/whisper.cpp/ggml-large-v3-turbo.bin@', out)
         for text in ('甲', '乙', '丙', '丁', MARKER):      # counts only, never a transcript
             self.assertNotIn(text, out + err)
         self.assertEqual(jsonl(self.out)[0]['postproc'],
@@ -232,6 +236,22 @@ class DraftTest(unittest.TestCase):
         cfg.assert_not_called()
         create.assert_not_called()
         self.assertFalse(os.path.exists(self.out))
+
+    def test_another_model_than_the_stock_one_is_refused_before_it_loads(self):
+        for content in (b'a fine-tune', None):
+            with self.subTest(content=content):
+                if content is None:
+                    os.unlink(self.model)
+                else:
+                    with open(self.model, 'wb') as f:
+                        f.write(content)
+                code, _out, err, cfg, create = self.run_cmd(
+                    ['draft', '--recordings-dir', self.rec, '-o', self.out])
+                self.assertEqual(code, 2)
+                self.assertIn('huggingface.co' if content is None else 'SHA-256 differs', err)
+                cfg.assert_not_called()
+                create.assert_not_called()
+                self.assertFalse(os.path.exists(self.out))
 
     def test_an_existing_output_needs_force(self):
         with open(self.out, 'w') as f:
@@ -265,8 +285,8 @@ class StockConfigTest(unittest.TestCase):
                 f.write('model_options:\n'
                         '  common:\n    hotwords: [SECRETWORD, glab]\n'
                         '    initial_prompt: "SECRETPROMPT"\n    temperature: 0.2\n'
-                        '  local:\n    model_path: /nonexistent/finetune\n'
-                        '    vad_filter: false\n'
+                        '  whispercpp:\n    model_path: /nonexistent/finetune\n    device: cpu\n'
+                        '  local:\n    vad_filter: false\n'
                         'post_processing:\n  replacements: ["Darker=>Docker"]\n'
                         '  opencc_config: s2tw\n')
             old_cwd, old_env = os.getcwd(), os.environ.get('WHISPERWRITER_PROFILE')
@@ -289,20 +309,21 @@ class StockConfigTest(unittest.TestCase):
             ConfigManager._instance = None
 
             with contextlib.redirect_stdout(io.StringIO()):
-                prov = d.configure_stock(repo)
+                prov = d.configure_stock(repo, '/nonexistent/stock.bin')
             common = ConfigManager.get_config_section('model_options', 'common')
-            local = ConfigManager.get_config_section('model_options', 'local')
             post = ConfigManager.get_config_section('post_processing')
             self.assertFalse(common['hotwords'])
             self.assertFalse(common['initial_prompt'])
             self.assertEqual(common['language'], 'zh')
-            self.assertFalse(local['model_path'])
-            self.assertEqual(local['model'], 'large-v3-turbo')
+            self.assertFalse(ConfigManager.get_config_value('model_options', 'use_api'))
+            self.assertEqual(ConfigManager.get_config_section('model_options', 'whispercpp')['model_path'],
+                             '/nonexistent/stock.bin')
             self.assertEqual(post['replacements'], [])
             self.assertEqual(post['opencc_config'], 's2tw')       # the app's own pipeline stays
             # decoding options are the file's own, and recorded
             self.assertEqual(prov['decode']['temperature'], 0.2)
             self.assertIs(prov['decode']['vad_filter'], False)
+            self.assertEqual(prov['decode']['device'], 'cpu')
             self.assertNotIn('SECRET', json.dumps(prov, ensure_ascii=False))
 
 

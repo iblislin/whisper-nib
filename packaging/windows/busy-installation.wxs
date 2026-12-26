@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  Only for ci.py update-test (#211), never published: an installation that is under way for five
+  minutes, so that Windows Installer refuses a second one with 1618. waitfor.exe waits for a signal
+  that nobody sends, or until the test ends it. Both give the exit code 1, so the installation fails
+  (1603) and leaves nothing behind.
+
+    wix build packaging/windows/busy-installation.wxs -arch x64 -o busy-installation.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="WhisperNib CI busy installation" Manufacturer="WhisperNib" Version="1.0.0"
+           UpgradeCode="6E0C3A52-6A0B-4B0E-9C1D-5B7F2A9D4E11" Scope="perUser" Compressed="yes">
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Component Id="Marker" Guid="B1C7B0C5-3E7C-4B52-8E1B-7E9C0A4F6D23">
+        <RegistryValue Root="HKCU" Key="Software\WhisperNib-CI" Name="busy" Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="System64Folder" />
+    <Feature Id="Main">
+      <ComponentRef Id="Marker" />
+    </Feature>
+    <CustomAction Id="Busy" Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]waitfor.exe&quot; /T 300 WhisperNibCiNever"
+                  Execute="immediate" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="Busy" After="CostFinalize" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

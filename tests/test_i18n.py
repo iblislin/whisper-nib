@@ -208,13 +208,13 @@ class D_RenderedLanguage(unittest.TestCase):
     def test_zh_tw(self):
         tabs, buttons, state = self.texts(self.build('zh_TW'))
         self.assertEqual(tabs[:7],      # rc.8 item 9, #14, #224
-                         ['狀態', '修正', '逐字稿', '詞庫', '診斷', '關於', '模型'])
+                         ['狀態', '修正', '詞庫', '逐字稿', '診斷', '關於', '模型'])
         self.assertEqual(buttons['settings_ok_button'], '確定')
         self.assertEqual(state, '設定')       # the dividing header over the settings tabs
 
     def test_en(self):
         tabs, buttons, state = self.texts(self.build('en'))
-        self.assertEqual(tabs[:7], ['Status', 'Correction', 'Transcripts', 'Dictionary',
+        self.assertEqual(tabs[:7], ['Status', 'Correction', 'Dictionary', 'Transcripts',
                                     'Diagnostics', 'About', 'Model options'])
         self.assertEqual(buttons['settings_ok_button'], 'OK')
         self.assertEqual(state, 'Settings')
@@ -232,6 +232,20 @@ class D_RenderedLanguage(unittest.TestCase):
         loaded = use_language('zh_TW')
         self.assertIn('qtbase', loaded)
         self.assertEqual(i18n.translate('QPlatformTheme', 'Cancel'), '取消')
+
+    def test_a_change_of_the_language_leaves_no_translator_behind(self):
+        # #317: each one keeps its whole file in memory on Windows
+        from i18n_support import use_language
+        from PySide6.QtCore import QTranslator
+        count = lambda: (APP.sendPostedEvents(None, QEvent.Type.DeferredDelete),
+                         len(APP.findChildren(QTranslator)))[1]
+        i18n.uninstall()
+        before = count()
+        for language in ('zh_TW', 'en', 'zh_TW'):
+            loaded = use_language(language)
+            self.assertEqual(count(), before + len(loaded))
+        i18n.uninstall()
+        self.assertEqual(count(), before)
 
 
 class E_Plurals(unittest.TestCase):

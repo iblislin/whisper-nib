@@ -23,14 +23,14 @@ import unittest  # noqa: E402
 import numpy as np  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.path.insert(0, os.path.join(REPO, 'tools', 'streaming-c', 'onnx'))
 
 HAVE_ORT = importlib.util.find_spec('onnxruntime') is not None
 
 if HAVE_ORT:
     import ortstream as osr  # noqa: E402
-    from whisperwriter import whisper_stream as ws  # noqa: E402
+    import whisper_stream as ws  # noqa: E402
 
 
 @unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')

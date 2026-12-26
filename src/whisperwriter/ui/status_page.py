@@ -44,6 +44,7 @@ from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart
+from whisperwriter.ui.unused_line import UnusedLine
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
@@ -397,6 +398,15 @@ class StatusPage(QWidget):
         self.no_model_message.add_action(self.no_model_button)
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
+        # #272: the engine is another one now; only where no balloon could say it
+        self.engine_message = Message(None, '', variant='info')
+        self.engine_message.setObjectName('status_engine_notice')
+        self.engine_read_button = Button(translate('status_page', 'OK'))
+        self.engine_read_button.setObjectName('status_engine_notice_read')
+        self.engine_read_button.clicked.connect(self._engine_notice_read)
+        self.engine_message.add_action(self.engine_read_button)
+        self.engine_message.hide()
+        layout.addWidget(self.engine_message)
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
@@ -417,11 +427,15 @@ class StatusPage(QWidget):
         self.preview_message.setObjectName('status_preview_hint')
         self.preview_message.hide()
         layout.addWidget(self.preview_message)
+        # #309: models that nobody has used for a long time; the last one, for nothing is wrong
+        self.unused_line = UnusedLine()
+        layout.addWidget(self.unused_line)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
         # same in both (`_align_item_columns`), so the value columns start at one x.
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)])
+        # a model or device name breaks where it must (#374: the page has no horizontal scroll bar)
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], overflow_wrap='anywhere')
         self.memory_header = DividingHeader(tr(HEADING_MEMORY))
         self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)])
         self.dot = StatusDot()
@@ -472,6 +486,16 @@ class StatusPage(QWidget):
             .format(model=model))
         self.review_message.show()
 
+    def set_engine_notice(self, text):
+        """engine_notice.text(), until 「確定」 is pressed."""
+        self.engine_message.setText(text)
+        self.engine_message.show()
+
+    def _engine_notice_read(self):
+        from whisperwriter import engine_notice
+        engine_notice.dismiss()
+        self.engine_message.hide()
+
     # -- wiring ------------------------------------------------------------------------------
     def set_facts_provider(self, provider):
         self._facts = provider
@@ -490,6 +514,10 @@ class StatusPage(QWidget):
         for the chart (#27); it is read on the GUI thread, only while the page is visible."""
         self.token_rate_chart.set_source(source)
         self.token_rate_chart.refresh()
+
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line about them (#309)."""
+        self.unused_line.set_source(unused)
 
     def set_listening_keys(self, activation_key):
         self.keys.set_chords(activation_key)
@@ -708,7 +736,9 @@ class StatusPage(QWidget):
         if self._sampler is not None:
             self._sampler.request()
         self.timer.start()
+        self.unused_line.shown()
 
     def hideEvent(self, event):
         self.timer.stop()
+        self.unused_line.left()
         super().hideEvent(event)

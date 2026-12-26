@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -22,6 +23,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 
 import x11_user  # noqa: E402
+from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import x11_clipboard, x11_loan  # noqa: E402
 from whisperwriter.clipboard_types import LOST, worth_keeping  # noqa: E402
 
@@ -258,10 +260,13 @@ class OnAnXServer(unittest.TestCase):
 
     def test_too_large_is_lost(self):
         for most, lost in ((len(PICTURE), False), (len(PICTURE) - 1, True), (1000, True)):
-            # each time anew: xclip ends when a receiver goes away in the middle
             self.xclip('-i', '-t', 'image/png', data=PICTURE)
-            with self.subTest(most=most), mock.patch.object(x11_clipboard, 'MAX_BYTES', most):
-                self.assertEqual(x11_clipboard.read(LONG_S) == LOST, lost)
+            with self.subTest(most=most):
+                with mock.patch.object(x11_clipboard, 'MAX_BYTES', most):
+                    self.assertEqual(x11_clipboard.read(LONG_S) == LOST, lost)
+                # #386: xclip ended when we went away in the middle, and the copy with it
+                self.none_waits()
+                self.assertTrue(self.xclip('-o', '-t', 'image/png').stdout == PICTURE, 'it still has it')
 
     def test_an_owner_that_does_not_answer_costs_only_the_time_given(self):
         go_on = threading.Event()
@@ -277,6 +282,79 @@ class OnAnXServer(unittest.TestCase):
             began = time.monotonic()
             self.assertEqual(x11_clipboard.read(0.2), LOST)
             self.assertGreaterEqual(time.monotonic() - began, 0.2)
+
+
+    def stopped(self, *arguments, data):
+        """xclip with `data` on the clipboard; it stands still, as on a busy computer."""
+        self.xclip('-i', *arguments, data=data)
+        owner = x11_user.owner_of()
+        os.kill(owner, signal.SIGSTOP)      # (the cleanup of the copy ends it, stopped or not)
+        return owner
+
+    def another_client(self):
+        """It gets the numbers of a connection that was closed before."""
+        from Xlib import display
+        other = display.Display()
+        self.addCleanup(other.close)
+
+    def none_waits(self):
+        """Every late answer has come. (Before that xclip, which gives a large content in pieces, drops what others ask.)"""
+        assert_within(self, lambda: not any(thread.name == 'clipboard-late' for thread in threading.enumerate()),
+                      'the windows to be closed', pump=sleep_pump)
+
+    def test_a_late_answer_in_pieces_does_not_end_its_owner(self):
+        # #386: a reading that gave up, and one that comes after it
+        owner = self.stopped('-t', 'image/png', data=PICTURE)
+        with mock.patch.object(x11_clipboard, '_names', lambda _reader: ['image/png']):
+            self.assertIs(x11_clipboard.read(0.2), LOST)
+        self.another_client()
+        os.kill(owner, signal.SIGCONT)
+        self.none_waits()
+        self.assertTrue(self.xclip('-o', '-t', 'image/png').stdout == PICTURE)
+        self.assertEqual(x11_user.owner_of(), owner)
+
+    def test_the_end_of_our_program_does_not_end_the_owner_either(self):
+        owner = self.stopped(data=b'x')
+        subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); '
+                        'from whisperwriter import x11_clipboard; x11_clipboard.read(0.2)',
+                        os.path.dirname(os.path.dirname(x11_clipboard.__file__))], check=True, timeout=LONG_S)
+        self.another_client()
+        os.kill(owner, signal.SIGCONT)
+        self.assertEqual((self.xclip('-o').stdout, x11_user.owner_of()), (b'x', owner))
+
+    def test_how_many_windows_wait_for_a_late_answer(self):
+        self.none_waits()                   # (of the tests before)
+        owner = self.stopped(data=b'x')
+        with mock.patch.object(x11_clipboard, 'LATE_S', LONG_S):
+            for _ in range(x11_clipboard.MOST_LATE):
+                self.assertIs(x11_clipboard.read(0.01), LOST)
+            self.assertEqual(len(x11_clipboard._late), x11_clipboard.MOST_LATE)
+            began = time.monotonic()
+            self.assertIs(x11_clipboard.read(LONG_S), LOST)
+            self.assertLess(time.monotonic() - began, LONG_S / 2, 'it is not asked any more')
+            self.assertEqual(len(x11_clipboard._late), x11_clipboard.MOST_LATE)
+            os.kill(owner, signal.SIGCONT)
+            self.none_waits()
+        self.assertEqual((x11_clipboard.read(LONG_S), x11_user.owner_of()), ('x', owner))
+
+    def test_an_owner_that_never_answers_is_waited_for_only_so_long(self):
+        self.none_waits()
+        self.stopped(data=b'x')
+        with mock.patch.object(x11_clipboard, 'LATE_S', 1):
+            self.assertIs(x11_clipboard.read(0.01), LOST)
+            began = time.monotonic()
+            self.none_waits()
+        self.assertGreater(time.monotonic() - began, 0.5, 'control: it did wait')
+        self.assertLess(time.monotonic() - began, x11_clipboard.LATE_S)
+
+    def test_no_window_gets_the_number_of_one_before(self):
+        # an answer that comes later still would pass for one to the next question
+        numbers = set()
+        for _ in range(5):
+            reader = x11_clipboard._Reader(1, 'CLIPBOARD')
+            numbers.add(reader.window.id)
+            reader.close()
+        self.assertEqual(len(numbers), 5)
 
 
 class WithoutADisplay(unittest.TestCase):

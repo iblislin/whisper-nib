@@ -174,7 +174,7 @@ def make_list_editor(kind, fill=False):
 
 class _Relay(QObject):
     """Carries key events from the listener's thread to the GUI thread (queued signal)."""
-    event = Signal(object, bool)
+    keyEvent = Signal(object, bool)     # (`event` is the method through which Qt delivers to this object)
 
 
 class KeyCaptureButton(Button):
@@ -200,7 +200,7 @@ class KeyCaptureButton(Button):
         self.recorder = None
         self._source = None
         self._relay = _Relay()
-        self._relay.event.connect(self.feed, Qt.QueuedConnection)
+        self._relay.keyEvent.connect(self.feed, Qt.QueuedConnection)
         self.clicked.connect(self.toggle_recording)
 
     def is_recording(self):
@@ -219,7 +219,7 @@ class KeyCaptureButton(Button):
         self._source = self.source_provider()
         if self._source is not None:
             relay = self._relay         # the listener's thread holds this, not the button (#134)
-            self._source.begin(lambda key, pressed: relay.event.emit(key, pressed))
+            self._source.begin(lambda key, pressed: relay.keyEvent.emit(key, pressed))
         else:
             self.grabKeyboard()
 
@@ -596,12 +596,8 @@ class SettingPathField(PathField):
                  start_folder=None, parent=None):
         from whisperwriter import app_paths
         # `mode` is the setting's `path` metadata: what its picker chooses and how the value
-        # is checked. 'model_dir' is a folder that is only read (a CTranslate2 model).
-        picker_mode, check = {
-            'directory': ('directory', app_paths.folder_problem),
-            'model_dir': ('directory', app_paths.model_dir_problem),
-        }.get(mode, ('file', app_paths.file_problem))
-        mode = picker_mode
+        # is checked.
+        check = app_paths.folder_problem if mode == 'directory' else app_paths.file_problem
         # unset_text comes from the config models' metadata (English source, context
         # 'config_models'), translated here where it is shown.
         shown_unset = translate('config_models', unset_text) if unset_text else unset_text

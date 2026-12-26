@@ -790,7 +790,9 @@ class ExportToolbox(QFrame):
             path, _selected_filter = QFileDialog.getSaveFileName(
                 host, tr(AUDIO_SAVE_CAPTION), start, tr(AUDIO_FILTERS[fmt]))
             if path and not os.path.splitext(path)[1]:
-                path += '.' + fmt           # the muxer is named by `-f`, but a file needs its type
+                # The muxer is named by `-f`, but a file needs its type. The dialog asked about the name
+                # without it, so a file that has the whole name is not replaced (#359).
+                path = audio_export.free_name(f'{path}.{fmt}')
             return path or None
         folder = QFileDialog.getExistingDirectory(host, tr(AUDIO_FOLDER_CAPTION), self._start_dir)
         return folder or None

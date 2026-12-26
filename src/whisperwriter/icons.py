@@ -67,8 +67,8 @@ def pixmap(name, logical_px, color=None, dpr=None):
     return _render(svg_path(name, weight_for(logical_px, dpr)), logical_px, color, dpr)
 
 
-def menu_icon(name, menu):
-    """The Phosphor icon `name` for an item of `menu`, in the menu text colour.
+def menu_icon(name, menu, colour=None):
+    """The Phosphor icon `name` for an item of `menu`, in the menu text colour (or `colour`).
 
     Sized like the style's own menu icons (PM_SmallIconSize, 16 logical px, so 20 at most in
     practice), which is what a QMenu asks for; the weight then follows the physical size like
@@ -78,7 +78,7 @@ def menu_icon(name, menu):
     from whisperwriter.ui import tokens
     from whisperwriter.ui.widgets.colour import qcolor
     side = max(1, menu.style().pixelMetric(QStyle.PM_SmallIconSize, None, menu))
-    return icon(name, side, qcolor(tokens.TEXT))
+    return icon(name, side, qcolor(colour or tokens.TEXT))
 
 
 def _logo_glyph_svg():
@@ -111,30 +111,35 @@ def _logo_glyph_aspect():
 
 
 def engraved_logo_size(height_px, dpr):
-    """(glyph width, glyph height, highlight offset) of `engraved_logo_pixmap(height_px, dpr, ...)`
+    """(glyph width, glyph height, highlight rows) of `engraved_logo_pixmap(height_px, dpr, ...)`
     in LOGICAL px, without rendering it: the pixmap is the glyph plus the highlight row(s) below
-    it, so its own height is glyph height + offset. Callers lay a label out from this."""
+    it, so its own height is the sum of both. Callers lay a label out from this."""
+    from whisperwriter.ui.widgets import soft_shade
     glyph_h = max(1, round(height_px * dpr))
     glyph_w = max(1, round(glyph_h * _logo_glyph_aspect()))
-    return glyph_w / dpr, glyph_h / dpr, max(1, round(dpr)) / dpr
+    return glyph_w / dpr, glyph_h / dpr, soft_shade.reach(max(1, round(dpr))) / dpr
 
 
-def letterpress_image(width, height, offset, fg, highlight, draw_glyph):
+def letterpress_image(width, height, offset, fg, highlight, draw_glyph, steps):
     """The letterpress engraving, shared by the REC label's Transcribing logo (`engraved_logo_pixmap`)
     and the transcript box's spinner (`engraved_glyph_image`). `draw_glyph(painter)` paints the glyph
     into a `width` x `height` canvas; it is coloured twice: first in `highlight`, `offset` device px
     lower, then in `fg` on top, so a light edge shows under every stroke as if pressed into the
-    surface. The result is `height + offset` tall with a transparent background. QtSvg has no
-    filters, hence the two passes. A colour is a QColor or anything QColor() parses; pass opaque
-    colours, or the highlight shows through."""
+    surface. QtSvg has no filters, hence the two passes. A colour is a QColor or anything QColor()
+    parses; pass opaque colours, or the highlight shows through. The light edge fades in `steps`
+    (ui/widgets/soft_shade.py); with an `offset` of one px there is no room for that and it is hard. The
+    result is `height + soft_shade.reach(offset)` tall with a transparent background."""
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
+    from whisperwriter.ui.widgets import soft_shade
+    below = soft_shade.reach(offset)
 
-    def tinted(color):
-        image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+    def tinted(color, room=0, down=0.0):
+        image = QImage(width, height + room, QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         painter = QPainter(image)
         try:
+            painter.translate(0, down)
             draw_glyph(painter)
             # the drawing may have left its transform behind (the nib's turn): the colour must cover
             # the whole canvas, so the fill is done untransformed
@@ -145,11 +150,15 @@ def letterpress_image(width, height, offset, fg, highlight, draw_glyph):
             painter.end()
         return image
 
-    out = QImage(width, height + offset, QImage.Format_ARGB32_Premultiplied)
+    out = QImage(width, height + below, QImage.Format_ARGB32_Premultiplied)
     out.fill(Qt.transparent)
     painter = QPainter(out)
     try:
-        painter.drawImage(QPoint(0, offset), tinted(highlight))
+        if offset >= soft_shade.SOFT_FROM:
+            light = soft_shade.faded(lambda way: tinted(highlight, below, way), offset, steps)
+            painter.drawImage(QPoint(0, 0), _tinted(light, highlight))
+        else:
+            painter.drawImage(QPoint(0, offset), tinted(highlight))
         painter.drawImage(QPoint(0, 0), tinted(fg))
     finally:
         painter.end()
@@ -167,11 +176,13 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
 
     The view is cropped to the glyph's own bounds (QSvgRenderer.boundsOnElement('glyph'),
     which includes the stroke half-width), so the glyph fills height_px and the width follows
-    its aspect; strokes scale with it in SVG units (never thickened). The pixmap is the
-    highlight offset taller than height_px so the highlight under the nib's tip is kept.
+    its aspect; strokes scale with it in SVG units (never thickened). The highlight fades from two
+    device px on (#297). The pixmap is taller than height_px by what the highlight reaches, so that
+    the part under the nib's tip is kept.
     """
     from PySide6.QtCore import QByteArray, QRectF
     from PySide6.QtGui import QPixmap
+    from whisperwriter.ui.widgets import soft_shade
     try:
         from PySide6.QtSvg import QSvgRenderer
     except ImportError:
@@ -184,16 +195,16 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     glyph_h = max(1, round(height_px * dpr))
     glyph_w = max(1, round(glyph_h * bounds.width() / bounds.height()))
     out = letterpress_image(glyph_w, glyph_h, offset, fg, highlight,
-                            lambda painter: renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h)))
+                            lambda painter: renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h)),
+                            soft_shade.SOFT_STEPS)
     pm = QPixmap.fromImage(out)
     pm.setDevicePixelRatio(dpr)
     return pm
 
 
-FLAT_LOGO_STROKE = 11           # on logo.svg's 256 grid; the artwork's own Thin stroke is 8
 # The round label's carved logos (#255, maintainer 2026-12-23): engraved while transcribing, raised
 # while recording. One line for both:
-ROUND_LOGO_STROKE = 6               # finer than the artwork's 8: the line the maintainer chose by eye
+ROUND_LOGO_STROKE = 6               # on logo.svg's 256 grid; finer than the artwork's 8: the line the maintainer chose by eye
 ROUND_ENGRAVED_SHADOW_SHARE = 0.4   # of the line's width, from its upper edge, inside the line
 ROUND_ENGRAVED_SHADOW_ALPHA = 0.75  # black over the disc's colour: #3A3A3A on LABEL_BACKGROUND
 ROUND_ENGRAVED_RIM = 2.6 / 170      # the white rim below the line, a share of the disc's diameter
@@ -205,40 +216,6 @@ ROUND_RAISED_SHADOW = '#3B0001'     # the dark red of the shadow the line casts 
 ROUND_RAISED_DROP = 5.5 / 170       # how far below the line it reaches, a share of the diameter
 ROUND_RAISED_BLUR = 0.8 / 170       # its blur, a share of the diameter
 ROUND_RAISED_STRENGTH = 1.9         # how dark it is right under the line, before it is cut at 1
-
-
-def flat_logo_pixmap(height_px, dpr, color):
-    """The logo glyph in one flat colour, for the middle of the round status label (#255): white on
-    red has no engraving to show its shape, so the strokes are a little heavier than the artwork's.
-    height_px is the glyph's height with its own strokes; the heavier ones reach a little further."""
-    from PySide6.QtCore import QByteArray, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-    try:
-        from PySide6.QtSvg import QSvgRenderer
-    except ImportError:
-        _warn_no_qtsvg()
-        return QPixmap()
-    source = _logo_glyph_svg()
-    own = QSvgRenderer(QByteArray(source)).boundsOnElement('glyph')
-    heavy = source.replace(b'stroke-width="8"', b'stroke-width="%d"' % FLAT_LOGO_STROKE)
-    renderer = QSvgRenderer(QByteArray(heavy))
-    bounds = renderer.boundsOnElement('glyph')
-    renderer.setViewBox(bounds)
-    per_unit = height_px * dpr / own.height()
-    width, height = (max(1, round(side * per_unit)) for side in (bounds.width(), bounds.height()))
-    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    try:
-        renderer.render(painter, QRectF(0, 0, width, height))
-        painter.resetTransform()
-        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-        painter.fillRect(image.rect(), QColor(color))
-    finally:
-        painter.end()
-    pixmap = QPixmap.fromImage(image)
-    pixmap.setDevicePixelRatio(dpr)
-    return pixmap
 
 
 def round_engraved_tones(disc):
@@ -256,6 +233,15 @@ def round_engraved_tones(disc):
                          (colour.blue(), under.blue()))))
 
     return over(ink, ink.alphaF()), over(QColor(0, 0, 0), ROUND_ENGRAVED_SHADOW_ALPHA)
+
+
+def groove_tones(colour):
+    """(floor, shadow) of what is engraved in `colour` (#297: an error, a notice, an empty track): the
+    shadow is as much darker than the floor as LOGO_SHADOW is than LOGO_FLOOR."""
+    from PySide6.QtGui import QColor
+    floor = QColor(colour)
+    share = QColor(LOGO_SHADOW).valueF() / QColor(LOGO_FLOOR).valueF()
+    return floor, QColor(*(round(c * share) for c in (floor.red(), floor.green(), floor.blue())))
 
 
 # The carved logos are masks (only their alpha counts) drawn LOGO_SUPERSAMPLE times the device size,
@@ -303,8 +289,7 @@ def _outside(mask, dy, colour):
 def _round_line(height_px, dpr, reach_x, reach_y):
     """(mask, px per grid unit) of the glyph with a line of ROUND_LOGO_STROKE, supersampled, with at
     least reach_x / reach_y (supersampled px) of room on either side, so that the glyph is in the
-    middle; None without QtSvg. height_px is the glyph's height with its own strokes, as for
-    flat_logo_pixmap."""
+    middle; None without QtSvg. height_px is the glyph's height with its own strokes."""
     from PySide6.QtCore import QByteArray, QRectF, QSize
     from PySide6.QtGui import QPainter
     try:
@@ -341,25 +326,34 @@ def _reduced(image, dpr):
     return pixmap
 
 
-def round_engraved_logo_pixmap(height_px, dpr, disc, rim_px):
+def round_engraved_logo_pixmap(height_px, dpr, tones, rim_px):
     """The logo glyph engraved into the round label's disc (#255), lit from straight above: a
     floor line of ROUND_LOGO_STROKE, its upper ROUND_ENGRAVED_SHADOW_SHARE in shadow (inside the
-    line, which gets no wider) and a white rim `rim_px` (logical) below it. The pixmap has room for
-    the rim above and below alike, so centring it centres the glyph."""
+    line, which gets no wider) and a white rim `rim_px` (logical) below it, both fading
+    (ui/widgets/soft_shade.py). The pixmap has room for the rim above and below alike, so centring it
+    centres the glyph. `tones`: (floor, shadow), from round_engraved_tones or groove_tones."""
     from PySide6.QtGui import QPainter, QPixmap
-    rim = round(rim_px * dpr * LOGO_SUPERSAMPLE)
-    made = _round_line(height_px, dpr, 0, rim)
+    from whisperwriter.ui.widgets import soft_shade
+    rim = rim_px * dpr * LOGO_SUPERSAMPLE
+    made = _round_line(height_px, dpr, 0, soft_shade.reach(rim))
     if made is None:
         return QPixmap()
     line, unit = made
-    floor, shadow = round_engraved_tones(disc)
-    depth = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_ENGRAVED_SHADOW_SHARE))
+    floor, shadow = tones
+    depth = ROUND_LOGO_STROKE * unit * ROUND_ENGRAVED_SHADOW_SHARE
+    lit = soft_shade.faded(lambda way: _moved(_blank(line.size()), line, 0, round(way)), depth)
     atop = QPainter.CompositionMode_SourceAtop      # keeps the line's own alpha: it gets no wider
-    carved = _moved(_tinted(line, floor), _outside(line, depth, shadow), mode=atop)
-    swept = _blank(line.size())
-    for dy in range(1, rim + 1):
-        _moved(swept, line, 0, dy)
-    return _reduced(_moved(_tinted(swept, LOGO_HIGHLIGHT), carved), dpr)
+    carved = _moved(_tinted(line, floor), _outside(lit, 0, shadow), mode=atop)
+    swept, reached = _blank(line.size()), 0
+
+    def down_to(way):       # all the way down: the rim reaches further than the line is wide
+        nonlocal reached
+        for reached in range(reached + 1, round(way) + 1):
+            _moved(swept, line, 0, reached)
+        return swept.copy()
+
+    light = soft_shade.faded(down_to, rim) if rim else swept
+    return _reduced(_moved(_tinted(light, LOGO_HIGHLIGHT), carved), dpr)
 
 
 def round_raised_logo_pixmaps(height_px, dpr, disc_px):
@@ -395,6 +389,7 @@ def round_raised_logo_pixmaps(height_px, dpr, disc_px):
     strength = ROUND_RAISED_STRENGTH - 1
     _moved(cast, _tinted(cast, QColor(0, 0, 0, round(255 * strength))), mode=plus)
 
+    # hard edges, not soft_shade: they are 1 to 2 device px of a line 2 to 5 px wide, no room to fade
     edge = max(1, round(ROUND_LOGO_STROKE * unit * ROUND_RAISED_EDGE_SHARE))
     carved = _tinted(line, ROUND_RAISED_FACE)
     _moved(carved, _outside(line, -edge, ROUND_RAISED_UNDER), mode=atop)
@@ -518,7 +513,7 @@ def _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, shift, exte
     turn.rotate(nib_angle, Qt.YAxis, LOGO_SPIN_PERSPECTIVE * scale)
     turn.translate(-cx * scale, -cy * scale)
     painter.setRenderHint(painter.RenderHint.Antialiasing, True)
-    painter.setTransform(turn)
+    painter.setTransform(turn, True)        # on top of the painter's own: the light edge is drawn moved down
     nib_renderer.render(painter, QRectF(0, 0, extent, extent))
 
 
@@ -532,13 +527,8 @@ _logo_images = {}       # (physical px, light) -> the resting logo
 _logo_layer_cache = []
 
 # The soft engraving of a logo lit from a given side (#273), as make_logo.soft_image draws the large
-# picture: the mean of the engraving over shifts from 0.5 to 1.5 of its depth. Five steps look like 48
-# at these sizes (tests/test_logo_light.py), and a fifth of 255 is a whole number, so the layers add up
-# to full strength in 8 bits. While the nib turns each picture is on the screen for one frame and is
-# drawn in that frame: three steps (a third of 255 is whole too), at most 5 of 255 away from five.
-LOGO_SOFT_START = 0.5
-LOGO_SOFT_LENGTH = 1.0
-LOGO_SOFT_STEPS = 5
+# picture: ui/widgets/soft_shade.py. While the nib turns each picture is on the screen for one frame and
+# is drawn in that frame: three steps (a third of 255 is whole too), at most 5 of 255 away from five.
 LOGO_SOFT_STEPS_TURNING = 3
 
 
@@ -566,6 +556,7 @@ def _logo_image(physical, nib_angle=0.0, light=None):
     from PySide6.QtCore import QByteArray, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
+    from whisperwriter.ui.widgets import soft_shade
     hi = physical * LOGO_SUPERSAMPLE
 
     def blank():
@@ -613,22 +604,9 @@ def _logo_image(physical, nib_angle=0.0, light=None):
 
     def mean_shifted():
         """The mean of the shifted masks, away from the light."""
-        out = blank()
-        painter = QPainter(out)
-        painter.setCompositionMode(QPainter.CompositionMode_Plus)
         right, down = math.sin(math.radians(light)), math.cos(math.radians(light))
-        steps = LOGO_SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING
-        share = QColor(0, 0, 0, 255 // steps)       # not setOpacity: it rounds to 1/256
-        for i in range(steps):
-            way = depth * (LOGO_SOFT_START + LOGO_SOFT_LENGTH * (i + 0.5) / steps)
-            layer = glyph_mask(way * down, way * right)
-            fade = QPainter(layer)      # in place, a copy costs more; only the alpha counts below
-            fade.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-            fade.fillRect(layer.rect(), share)
-            fade.end()
-            painter.drawImage(0, 0, layer)
-        painter.end()
-        return out
+        return soft_shade.faded(lambda way: glyph_mask(way * down, way * right), depth,
+                                soft_shade.SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING)
 
     depth = max(1.0, LOGO_THIN_STROKE * hi / 256.0 / 2.0)    # half the stroke, at least 1 px
     mask, shifted = glyph_mask(), glyph_mask(depth) if light is None else mean_shifted()
@@ -738,16 +716,18 @@ def _glyph_parts():
 def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
     """The logo's glyph alone (no blue square) letterpressed into a surface, as a physical x physical
     QImage of device pixels, exactly as the REC label's Transcribing logo is (`letterpress_image`):
-    the glyph, Thin strokes, fills the height less `offset` and is centred, and the white highlight
-    sits `offset` device px below the ink. The pen nib is turned `nib_angle` degrees about the
+    the glyph, Thin strokes, fills the height less what the white highlight below it reaches, and is
+    centred; the highlight is `offset` device px deep and fades like the label's, in fewer steps while
+    the nib turns (LOGO_SOFT_STEPS_TURNING). The pen nib is turned `nib_angle` degrees about the
     vertical axis by `_paint_nib_turn`, the same function the status page's logo uses; the
     microphone stays. Rendered at the pixels asked for, nothing resampled. The artwork is the Thin
     one (this is for 24 physical px and up, where the logo is engraved; below that the logo has its
     own heavier flat artwork, which a line-high spinner never reaches)."""
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainter
+    from whisperwriter.ui.widgets import soft_shade
     mic_renderer, nib_renderer, (cx, cy), bounds = _glyph_parts()
-    glyph_h = max(1, physical - offset)
+    glyph_h = max(1, physical - soft_shade.reach(offset))
     scale = glyph_h / bounds.height()
     left, top = physical / 2 - bounds.center().x() * scale, -bounds.top() * scale
     extent = 256 * scale
@@ -757,7 +737,9 @@ def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
         mic_renderer.render(painter, QRectF(left, top, extent, extent))
         _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (left, top), extent)
 
-    return letterpress_image(physical, glyph_h, offset, fg, highlight, draw_glyph)
+    resting = nib_angle % 360.0 == 0.0
+    return letterpress_image(physical, glyph_h, offset, fg, highlight, draw_glyph,
+                             soft_shade.SOFT_STEPS if resting else LOGO_SOFT_STEPS_TURNING)
 
 
 def _render(path, logical_px, color, dpr):

@@ -51,9 +51,9 @@ class Case(RouteCase):
         self.addCleanup(self.may_go_back.set)
         later = input_simulation.WindowsRoute._take_back_later
 
-        def take_back_later(route, loan, report):
+        def take_back_later(route, *arguments):
             self.may_go_back.wait()
-            later(route, loan, report)
+            later(route, *arguments)
         for target, name, value in (
                 (input_simulation, 'active_window_id', lambda: self.front),
                 (input_simulation, 'WINDOWS_VIEWER_DELAY_S', self.delay_s),
@@ -249,14 +249,14 @@ class WhoIsInFront(Case):
     def test_a_viewer_control(self):
         self.assertFalse(self.was_offered())
 
-    def test_not_the_window_of_the_start(self):
+    def test_when_the_window_of_the_start_is_not_known(self):
+        self.sim.target_window_id = None
+        self.assertFalse(self.was_offered())
         self.front = str(WORD)
         self.assertTrue(self.was_offered())
-        self.front, self.sim.target_window_id = str(VIEWER), str(WORD)
-        self.assertFalse(self.was_offered())
 
     def test_the_window_that_comes_to_the_front_while_ctrl_is_down(self):
-        self.front = self.sim.target_window_id = str(WORD)
+        self.front = self.sim.target_window_id = None       # (a known one gets the paste, or nobody: #353)
 
         def press(key):
             if key == Key.ctrl:
@@ -269,9 +269,11 @@ class WhoIsInFront(Case):
         self.finish()
         self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
 
-    def test_when_windows_names_no_window_the_one_of_the_start(self):
-        self.front = None
-        self.assertFalse(self.was_offered())
+    def test_when_windows_names_no_window_there_is_no_key(self):
+        self.front = None               # (#353: it may be any window; before, the text was pasted there)
+        self.assertIsNotNone(self.type()[1])
+        self.finish()
+        self.assertEqual((self.pasted, self.windows.text()), ([], 'NEW'))
 
     def test_a_program_that_cannot_be_found(self):
         self.windows.programs[VIEWER] = None

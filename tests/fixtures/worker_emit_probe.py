@@ -131,7 +131,9 @@ def build_token_budget():
     prompt_budget.tokenizer_for = tokenizer
     window = Window()
     token_budget.TokenBudget.snapshot = lambda self: {
-        'texts': {}, 'unsent': set(), 'kept': {}, 'model_dir': None, 'model_name': None}
+        'texts': {'a': 'x'}, 'members': {'a': 'prompt'}, 'after': {}, 'features': None, 'leading_space': False,
+        'model': {'use_api': True, 'base_url': '', 'api_model': '', 'model_path': None},
+        'model_dir': None, 'model_name': None}
     window.budget = token_budget.TokenBudget(window)
     window.budget.start_count()
     return window, Threads()
@@ -195,20 +197,6 @@ def build_model_list():
 
     models.fetch_listing = listing
     controller = update_ui.ModelController(lambda: (object(), ''), nothing, nothing)
-    controller.ensure_listing()
-    return controller, Threads()
-
-
-def build_ct2_list():
-    """#134: ct2_controller.Ct2ModelController, the same for the CT2 models."""
-    from whisperwriter import ct2_controller
-
-    class Client:
-        def release_by_tag(self, _tag):
-            read.set()
-            return {}
-
-    controller = ct2_controller.Ct2ModelController(lambda: (Client(), ''), nothing, nothing)
     controller.ensure_listing()
     return controller, Threads()
 
@@ -299,7 +287,7 @@ BUILD = {'label_stats': build_label_stats, 'resource_sampler': build_resource_sa
          'token_budget': build_token_budget,
          'api_account': build_api_account, 'update_check': build_update_check,
          'update_download': build_update_download, 'model_list': build_model_list,
-         'ct2_list': build_ct2_list, 'audio_export': build_audio_export,
+         'audio_export': build_audio_export,
          'evalset_listen': build_evalset_listen,
          'transcript_queue': build_transcript_queue}[site]
 

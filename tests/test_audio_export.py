@@ -224,6 +224,14 @@ class FakeFfmpegCase(unittest.TestCase):
         os.chmod(binary, os.stat(binary).st_mode | stat.S_IXUSR)
         return binary
 
+    def ffmpeg_runs(self):
+        """Whether the fake has started and said its pid: the moment to cancel, however slow the machine is."""
+        try:
+            with open(self.pid_file) as f:
+                return bool(f.read())
+        except FileNotFoundError:
+            return False
+
     def argvs(self):
         with open(self.record, encoding='utf-8') as f:
             return [json.loads(line)['argv'] for line in f]
@@ -253,13 +261,35 @@ class FakeFfmpegSingle(FakeFfmpegCase):
             self.assertEqual(f.read(), b'the old clip')
         self.assertEqual(os.listdir(self.dest), ['x.wav'], 'no .part left')
 
+    def test_a_file_of_the_user_with_the_name_of_the_part_file_stays(self):          # #359
+        target = os.path.join(self.dest, 'x.wav')
+        theirs = {target + '.part': b'a download', os.path.join(self.dest, 'x.wav (2).part'): b'another'}
+        for path, content in theirs.items():
+            with open(path, 'wb') as f:
+                f.write(content)
+        for name, fake, whole in (
+                ('whole', lambda: self.fake(write_bytes=300), True),
+                ('does not start', lambda: os.path.join(self.tmp, 'no such ffmpeg'), False),
+                ('fails', lambda: self.fake(write_bytes=50, exit=1, stderr='Error\n'), False)):
+            with self.subTest(name):
+                ffmpeg = fake()
+                if whole:
+                    ae.export_single(CLIPS[0], 'in.mp4', ffmpeg, 'wav', target)
+                    self.assertEqual(os.path.getsize(target), 300)
+                    os.remove(target)
+                else:
+                    with self.assertRaises((media.MediaError, OSError)):
+                        ae.export_single(CLIPS[0], 'in.mp4', ffmpeg, 'wav', target)
+                for path, content in theirs.items():
+                    with open(path, 'rb') as f:
+                        self.assertEqual(f.read(), content)
+                self.assertEqual(len(os.listdir(self.dest)), 2, 'and nothing of ours')
+
     def test_a_cancelled_cut_leaves_nothing_and_stops_ffmpeg(self):
         target = os.path.join(self.dest, 'x.wav')
         ffmpeg = self.fake(write_bytes=50, hang=True)
-        flag = threading.Event()
-        threading.Timer(0.5, flag.set).start()
         with self.assertRaises(media.MediaError) as caught:
-            ae.export_single(CLIPS[0], 'in.mp4', ffmpeg, 'wav', target, cancelled=flag.is_set)
+            ae.export_single(CLIPS[0], 'in.mp4', ffmpeg, 'wav', target, cancelled=self.ffmpeg_runs)
         self.assertEqual(caught.exception.kind, 'cancelled')
         self.assertEqual(os.listdir(self.dest), [])
         with open(self.pid_file) as f:
@@ -323,10 +353,8 @@ class FakeFfmpegMany(FakeFfmpegCase):
         self.assertEqual(os.listdir(self.dest), [], 'two clips were written, then all were taken back')
 
     def test_cancel_while_ffmpeg_runs_removes_the_folder(self):
-        flag = threading.Event()
-        threading.Timer(0.5, flag.set).start()
         with self.assertRaises(media.MediaError) as caught:
-            self.export(self.fake(write_bytes=10, hang=True), cancelled=flag.is_set)
+            self.export(self.fake(write_bytes=10, hang=True), cancelled=self.ffmpeg_runs)
         self.assertEqual(caught.exception.kind, 'cancelled')
         self.assertEqual(os.listdir(self.dest), [])
 

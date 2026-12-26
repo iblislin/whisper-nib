@@ -103,7 +103,7 @@ md(f"""
 
 **這份 notebook 做什麼。** 它從 WhisperNib **最新一輪的建議模型**出發（執行時從專案的模型清單查出是哪一輪，並下載那一輪公開的
 權重），用 LoRA 在**你自己標註過的錄音**上再微調一次，讓模型更習慣你的聲音與用詞；然後把結果轉成 WhisperNib 能用的兩種格式
-（CTranslate2 與 ggml），並和起點那一輪比較，告訴你值不值得換。訓練資料只有你的錄音，**沒有合成語音**，也不再下載公開語音：
+（ggml 與 CTranslate2），並和起點那一輪比較，告訴你值不值得換。訓練資料只有你的錄音，**沒有合成語音**，也不再下載公開語音：
 起點的模型已經學過了（它的資料與授權見 [`docs/train-data-licences.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/train-data-licences.md)）。
 你**不需要**會寫程式，也**不需要**用過 Colab：照著每一格上面的說明，從上往下按「執行」就好。
 
@@ -328,7 +328,7 @@ md(r"""
 | `USER_RECORDINGS_DIR` | **必填。** 你的錄音資料夾，例如 `/content/drive/MyDrive/my-recordings`。 |
 | `SMOKE_TEST` | 打勾＝最多只訓練 20 步來測試整條路。測完請取消勾選。 |
 | `BATCH_SIZE` × `GRAD_ACCUM` | 每步的樣本數必須是 32（16×2、8×4、4×8…）。預設 @@BATCH@@×@@ACCUM@@ 是專案訓練時用的，在 V100 上量到的尖峰是 6.64 GB；在 T4 上沒有量過。**若第 8 步說記憶體不足，改成 8×4。** 開始訓練之後再改這兩個，會被拒絕接續（見常見問題）。 |
-| `MAKE_GGML_Q8` / `MAKE_GGML_F16` | 要不要產生給 Windows 版 WhisperNib 用的 ggml 檔（q8_0 約 0.9 GB，f16 約 1.6 GB、較精確）。雲端硬碟空間緊時只留 q8_0。 |
+| `MAKE_GGML_Q8` / `MAKE_GGML_Q6K` / `MAKE_GGML_F16` | 要做哪些 ggml 檔（Windows 版與 Linux AppImage 用），三個可以任意組合。<br>`q8_0`（約 0.9 GB）：有獨立顯示卡的電腦用。<br>`q6_k`（約 0.7 GB）：沒有獨立顯示卡的電腦用。用處理器比較快，準確度目前量不出差別。<br>`f16`（約 1.6 GB）：比較精確。<br>*Which ggml files to make (for the Windows app and the Linux AppImage), in any combination. q8_0: for a computer with a graphics card. q6_k: for one without; faster on the processor, accuracy as good as far as we could measure. f16: more precise.* |
 | `KAGGLE_PREVIOUS_OUTPUT` | 只有 Kaggle 的第二次以後才需要，見上面的說明。 |
 
 起點的模型、步數、暖身步數、學習率都**沒有欄位**：起點永遠是最新的建議模型，其餘由你的錄音量依固定的規則算出（第 7 步會印出來），和在自己電腦上訓練的 skill 完全相同。
@@ -353,9 +353,10 @@ SMOKE_TEST = False  #@param {type:"boolean"}
 BATCH_SIZE = @@BATCH@@  #@param {type:"integer"}
 GRAD_ACCUM = @@ACCUM@@  #@param {type:"integer"}
 MAKE_GGML_Q8 = True  #@param {type:"boolean"}
+MAKE_GGML_Q6K = False  #@param {type:"boolean"}
 MAKE_GGML_F16 = False  #@param {type:"boolean"}
 KAGGLE_PREVIOUS_OUTPUT = ""  #@param {type:"string"}
-DOWNLOAD_Q8_IN_BROWSER = False  #@param {type:"boolean"}
+DOWNLOAD_GGML_IN_BROWSER = False  #@param {type:"boolean"}
 
 if SMOKE_TEST:
     RUN_NAME = RUN_NAME if RUN_NAME.endswith("-smoke") else RUN_NAME + "-smoke"
@@ -658,8 +659,14 @@ else:
 md(r"""
 ## 第 9 步 · 合併並轉成 CTranslate2 · Step 9: merge and convert to CTranslate2
 
-訓練出來的只是一個小的「LoRA 附加層」。這一格取**開發集上最好的那一份**，把它**合併回起點那一輪的權重**成完整的模型，再轉成 **CTranslate2**
-格式（Linux 版 WhisperNib 與 faster-whisper 用），並實際載入一次確認它能用。估計約 5 到 15 分鐘；輸出很長，所以只顯示最後幾行，
+訓練出來的只是一個小的「LoRA 附加層」。這一格做三件事：
+
+1. 取**開發集上最好的那一份**，**合併回起點那一輪的權重**。
+2. 轉成 **CTranslate2** 格式。
+3. 實際載入一次，確認它能用。
+
+第 11 步的比較要用 CTranslate2 格式。
+約 5 到 15 分鐘（估計）；輸出很長，所以只顯示最後幾行。
 完整紀錄在雲端硬碟的 `logs/`。成果放在雲端硬碟的 `outputs/<名字>-ct2/`（約 1.6 GB）。
 
 **沒有 GPU 也可以。** GPU 額度用完、或想把額度留給訓練時，選單 **「執行階段」→「變更執行階段類型」**，硬體加速器選 **「CPU」**，按「儲存」
@@ -671,7 +678,7 @@ int8 載入（CTranslate2 在 CPU 上不支援 float16，int8 佔的記憶體也
 已經存到 `outputs/` 的成果不會重做。
 
 *Takes the adapter that did best on the dev set, merges it back into the weights of the round it started from, converts the result to
-CTranslate2 (Linux WhisperNib, faster-whisper) and loads it once as a check. An estimated 5 to 15 minutes. Result: `outputs/<name>-ct2/` on Drive (about 1.6 GB).
+CTranslate2 (needed by the comparison of step 11) and loads it once as a check. An estimated 5 to 15 minutes. Result: `outputs/<name>-ct2/` on Drive (about 1.6 GB).
 No GPU needed: when the GPU quota is gone, or to keep it for training, use
 Runtime → Change runtime type → Hardware accelerator → CPU → Save (the notebook asks for a T4 by default and does not switch by itself). Merging and converting already run in system RAM; only the final load check used the GPU, and without one it
 loads on the CPU as int8 (CTranslate2 has no float16 on the CPU, and int8 takes the least memory). How long this takes on a CPU
@@ -693,7 +700,7 @@ ct2_final = os.path.join(paths.outputs_dir, names["ct2"])
 merged = os.path.join(paths.merge_work, "merged-hf")
 ct2_tmp = os.path.join(paths.merge_work, "ct2")
 ct2_done = os.path.isfile(os.path.join(ct2_final, "model.bin"))
-need_merged = (MAKE_GGML_Q8 or MAKE_GGML_F16) and not os.path.isdir(merged)
+need_merged = (MAKE_GGML_Q8 or MAKE_GGML_Q6K or MAKE_GGML_F16) and not os.path.isdir(merged)
 
 if ct2_done and not need_merged:
     print(f"CTranslate2 模型已經在 {ct2_final}。 Already done.")
@@ -716,15 +723,19 @@ store.sync_outputs(paths)      # Hugging Face option: upload the result (a few G
 
 # =============================================================================================
 md(r"""
-## 第 10 步 · 轉成 ggml（給 Windows 版 WhisperNib）· Step 10: convert to ggml (for WhisperNib on Windows)
+## 第 10 步 · 轉成 ggml（給 WhisperNib）· Step 10: convert to ggml (for WhisperNib)
 
-Windows 版 WhisperNib 用 whisper.cpp，要 **ggml** 格式的單一檔案。這一格用 whisper.cpp **v1.9.6**（專案轉換發佈檔用的版本）的轉換程式
-轉成 f16，再（若 `MAKE_GGML_Q8` 有勾）量化成較小較快的 **q8_0**。需要下載兩個小專案並編譯量化工具，估計約 5 到 15 分鐘。
-若你只用 Linux 版，可以跳過這一格（把第 3 步兩個 `MAKE_GGML_*` 都取消勾選）。
+WhisperNib 用 whisper.cpp，要 **ggml** 格式的單一檔案。
 
-*Uses the converter of whisper.cpp v1.9.6 (the version the project converts its release files with) to turn the merged model into ggml f16 and,
-if ticked, into q8_0 (smaller and faster). It needs two small downloads and builds the quantizer. Skip this step if you only
-use Linux: untick both `MAKE_GGML_*` in step 3.*
+1. 在第 3 步勾要做的檔案。
+2. 執行這一格。約 5 到 15 分鐘（估計）。
+
+這一格用 whisper.cpp **v1.9.6** 轉成 f16，再量化成你勾的 `q8_0`、`q6_k`。
+三個 `MAKE_GGML_*` 都不勾，這一格什麼都不做，WhisperNib 也就沒有檔案可以用。
+
+*WhisperNib uses whisper.cpp, which needs one ggml file. Tick the files in step 3 and run this cell
+(an estimated 5 to 15 minutes). It converts with whisper.cpp v1.9.6 (the version the project converts its release files with) to f16,
+then quantizes to q8_0 and q6_k as ticked. With no `MAKE_GGML_*` ticked it does nothing, and WhisperNib has no file to use.*
 """)
 
 code(r'''
@@ -733,7 +744,7 @@ import glob, os, shutil, subprocess, sys
 
 names = ch.output_names(RUN_NAME)
 merged = os.path.join(paths.merge_work, "merged-hf")      # step 9 made it; a restarted runtime has forgotten the variable
-wanted = [(MAKE_GGML_F16, "ggml_f16"), (MAKE_GGML_Q8, "ggml_q8")]
+wanted = [(MAKE_GGML_F16, "ggml_f16"), (MAKE_GGML_Q8, "ggml_q8"), (MAKE_GGML_Q6K, "ggml_q6k")]
 todo = [k for want, k in wanted if want and not os.path.isfile(os.path.join(paths.outputs_dir, names[k]))]
 if not todo:
     print("沒有要做的 ggml 轉換（沒勾選，或已經做完）。 Nothing to convert (not requested, or already done).")
@@ -759,8 +770,9 @@ else:
         shutil.copyfile(f16, os.path.join(paths.outputs_dir, names["ggml_f16"] + ".part"))
         os.replace(os.path.join(paths.outputs_dir, names["ggml_f16"] + ".part"), os.path.join(paths.outputs_dir, names["ggml_f16"]))
         print("已存 f16：", names["ggml_f16"])
-    if "ggml_q8" in todo:
-        print("編譯量化工具並量化成 q8_0 …（約 5 到 10 分鐘） building the quantizer ...")
+    quantized = [k for k in todo if k in ch.QUANT_TYPES]
+    if quantized:
+        print("編譯量化工具 …（約 5 到 10 分鐘） building the quantizer ...")
         c, tail = ch.run_logged(["cmake", "-S", cpp, "-B", os.path.join(cpp, "build"), "-DCMAKE_BUILD_TYPE=Release"], log, tail=4)
         if c == 0:
             c, tail = ch.run_logged(["cmake", "--build", os.path.join(cpp, "build"), "--target", "whisper-quantize", "-j", "4"], log, tail=4)
@@ -768,14 +780,17 @@ else:
         if c != 0 or not found:
             print("\n".join(tail))
             raise RuntimeError("編譯量化工具失敗（完整紀錄：logs/ggml.log）。可以先只用 f16。 Building the quantizer failed; f16 still works.")
-        q8 = os.path.join(ggml_dir, "ggml-model-q8_0.bin")
-        c, tail = ch.run_logged([found[0], f16, q8, "q8_0"], log, tail=4)
-        if c != 0 or not os.path.isfile(q8):
+    for key in quantized:
+        kind = ch.QUANT_TYPES[key]
+        out = os.path.join(ggml_dir, f"ggml-model-{kind}.bin")
+        print(f"量化成 {kind} … quantizing to {kind} ...")
+        c, tail = ch.run_logged([found[0], f16, out, kind], log, tail=4)
+        if c != 0 or not os.path.isfile(out):
             print("\n".join(tail))
-            raise RuntimeError("量化失敗。 Quantization failed.")
-        shutil.copyfile(q8, os.path.join(paths.outputs_dir, names["ggml_q8"] + ".part"))
-        os.replace(os.path.join(paths.outputs_dir, names["ggml_q8"] + ".part"), os.path.join(paths.outputs_dir, names["ggml_q8"]))
-        print("已存 q8_0：", names["ggml_q8"])
+            raise RuntimeError(f"量化成 {kind} 失敗。 Quantization to {kind} failed.")
+        shutil.copyfile(out, os.path.join(paths.outputs_dir, names[key] + ".part"))
+        os.replace(os.path.join(paths.outputs_dir, names[key] + ".part"), os.path.join(paths.outputs_dir, names[key]))
+        print(f"已存 {kind}：", names[key])
     store.sync_outputs(paths)      # Hugging Face option: upload the ggml files; Drive: nothing to do
 ''', boot=True)
 
@@ -826,16 +841,23 @@ store.sync_outputs(paths)      # Hugging Face option: upload the numbers; Drive:
 md(r"""
 ## 第 12 步 · 取得成果，並在 WhisperNib 裡使用 · Step 12: get the files and use them in WhisperNib
 
-下面這一格列出成果、告訴你它們在雲端硬碟的哪裡，再說一次第 11 步的建議，並印出**在 WhisperNib 裡安裝的步驟**（Windows 與 Linux 各一份）。
+下面這一格列出成果、告訴你它們在雲端硬碟的哪裡，再說一次第 11 步的建議，並印出**在 WhisperNib 裡安裝的步驟**。
 
 **怎麼下載：** 打開 <https://drive.google.com>，進入 `我的雲端硬碟 → whisper-nib-train → <你的 RUN_NAME> → outputs`，
-在檔案上按右鍵 →「下載」。檔案很大（q8_0 約 0.9 GB、CTranslate2 資料夾約 1.6 GB，資料夾會被壓成 zip），建議用電腦的瀏覽器下載，
-並保持網路穩定。也可以在第 3 步勾選 `DOWNLOAD_Q8_IN_BROWSER`，讓這一格直接叫瀏覽器下載 q8_0 檔（只適用於 Colab）。
+在檔案上按右鍵 →「下載」。一般只要下載一個 ggml 檔：
+
+* `ggml-<名字>-q8_0.bin`（約 0.9 GB）：有獨立顯示卡的電腦。
+* `ggml-<名字>-q6_k.bin`（約 0.7 GB）：沒有獨立顯示卡的電腦。
+* `ggml-<名字>-f16.bin`（約 1.6 GB）：比較精確。
+
+檔案很大，請用電腦的瀏覽器下載，並保持網路穩定。
+在第 3 步勾 `DOWNLOAD_GGML_IN_BROWSER`，這一格會叫瀏覽器下載做出來的最小 ggml 檔（只適用於 Colab）。
 **第 2 步選了 `huggingface` 的話**，成果在你的私人 repo 的 `<RUN_NAME>/outputs/`：登入 huggingface.co 後從 repo 的「Files」頁下載。
 
 *Lists the results, where they are on Drive, repeats the advice of step 11, and prints the install steps for WhisperNib. Download from drive.google.com →
-My Drive → whisper-nib-train → your run → outputs (right click → Download). Tick `DOWNLOAD_Q8_IN_BROWSER` to have the
-browser fetch the q8_0 file directly (Colab only).*
+My Drive → whisper-nib-train → your run → outputs (right click → Download). Usually one ggml file is all you need: q8_0 for a computer with a
+graphics card, q6_k for one without, f16 for more precision. Tick `DOWNLOAD_GGML_IN_BROWSER` to have the
+browser fetch the smallest ggml file that was made (Colab only).*
 """)
 
 code(r'''
@@ -849,7 +871,7 @@ else:
     print(f"成果在這台電腦 {paths.outputs_dir}（斷線就消失），也已上傳到 Hugging Face 私人 repo {store.repo_id} 的 {RUN_NAME}/outputs/。 "
           "Results are on this runtime (gone after a disconnect) and uploaded to the private repo.\n")
 ggml_files = []
-for key in ("ggml_q8", "ggml_f16"):
+for key in ch.GGML_KEYS:
     p = os.path.join(paths.outputs_dir, names[key])
     if os.path.isfile(p):
         ggml_files.append(p)
@@ -866,11 +888,11 @@ else:
     print("\n".join(advice["zh"] + advice["en"]))
 print()
 info = ch.base_round(TOOLS, paths)
-print(ch.install_text(paths, info["name"], ct2_final, ggml_files, store=store))
+print(ch.install_text(paths, info["name"], ggml_files, store=store))
 
-if DOWNLOAD_Q8_IN_BROWSER and PLATFORM == "colab" and ggml_files:
+if DOWNLOAD_GGML_IN_BROWSER and PLATFORM == "colab" and ggml_files:
     from google.colab import files
-    files.download(os.path.join(paths.outputs_dir, names["ggml_q8"]))
+    files.download(min(ggml_files, key=os.path.getsize))
 ''', boot=True)
 
 md(r"""

@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #35: bin/whispernib names no Python minor version. It runs in $WHISPERNIB_VENV, else
-$HOME/venv/whisper-nib-314, and asks that venv's own Python (isolated, `-I`) where its
-site-packages is: the pip CUDA libraries sit under it and go on LD_LIBRARY_PATH, so the answer
-must be a path inside the venv.
+$HOME/venv/whisper-nib-314. Until #272 it put that venv's CUDA libraries on LD_LIBRARY_PATH; now it
+leaves the variable alone.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispernib_launcher
 
@@ -22,36 +21,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import venv
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.path.join(REPO, 'bin', 'whispernib')
 sys.dont_write_bytecode = True
 
-# `python -I -c ...` is the launcher asking for purelib (the answer is baked in below); anything
-# else is the final exec.
 FAKE_PYTHON = '''#!/bin/sh
-if [ "$1" = -I ] && [ "$2" = -c ]; then
-    printf '%s\\n' '@PURELIB@'
-    exit 0
-fi
 printf 'EXEC|%s\\n' "$*"
-printf 'LD|%s\\n' "$LD_LIBRARY_PATH"
+printf 'LD|%s\\n' "${LD_LIBRARY_PATH-unset}"
 printf 'PYTHON|%s\\n' "$0"
 '''
 
 
-def make_venv(folder, purelib=None):
-    """A fake venv at `folder` whose python answers the purelib question with `purelib`
-    (default: a python3.99 site-packages inside the venv). Returns (python, purelib)."""
-    if purelib is None:
-        purelib = os.path.join(folder, 'lib', 'python3.99', 'site-packages')
+def make_venv(folder):
+    """A fake venv at `folder`; returns its python, which prints what it was given."""
     os.makedirs(os.path.join(folder, 'bin'))
     path = os.path.join(folder, 'bin', 'python')
     with open(path, 'w') as f:
-        f.write(FAKE_PYTHON.replace('@PURELIB@', purelib))
+        f.write(FAKE_PYTHON)
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-    return path, purelib
+    return path
 
 
 class Launcher(unittest.TestCase):
@@ -69,26 +58,23 @@ class Launcher(unittest.TestCase):
     def lines(done):
         return dict(line.split('|', 1) for line in done.stdout.splitlines() if '|' in line)
 
-    def test_the_site_packages_comes_from_the_venvs_own_python(self):
+    def test_the_venv_named_runs_the_program_and_the_library_path_is_the_callers(self):
         folder = os.path.join(self.home.name, 'any-venv')
-        python, site = make_venv(folder)
-        done = self.run_launcher(WHISPERNIB_VENV=folder)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        got = self.lines(done)
-        # control: the fake ran as the final exec, with the module and the arguments
-        self.assertEqual(got['PYTHON'], python)
-        self.assertEqual(got['EXEC'], '-m whisperwriter --probe')
-        self.assertIn('python3.99', site)
-        self.assertTrue(got['LD'].startswith(f'{site}/nvidia/cublas/lib:{site}/nvidia/cudnn/lib'), got['LD'])
+        python = make_venv(folder)
+        for given, seen in (({}, 'unset'), ({'LD_LIBRARY_PATH': '/already/there'}, '/already/there')):
+            done = self.run_launcher(WHISPERNIB_VENV=folder, **given)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.lines(done), {'PYTHON': python, 'LD': seen,
+                                                'EXEC': '-m whisperwriter --probe'})
 
-    def test_an_existing_ld_library_path_is_kept_after_the_cuda_libraries(self):
-        folder = os.path.join(self.home.name, 'any-venv')
-        make_venv(folder)
-        got = self.lines(self.run_launcher(WHISPERNIB_VENV=folder, LD_LIBRARY_PATH='/already/there'))
-        self.assertTrue(got['LD'].endswith(':/already/there'), got['LD'])
+    def test_a_relative_venv_is_refused(self):      # the launcher changes the directory before the start
+        make_venv(os.path.join(self.home.name, 'v'))
+        done = self.run_launcher(cwd=self.home.name, WHISPERNIB_VENV='v')
+        self.assertEqual((done.returncode, done.stdout), (1, ''))
+        self.assertIn('absolute path', done.stderr)
 
     def test_the_default_venv_is_whisper_nib_314_under_home(self):
-        python, _site = make_venv(os.path.join(self.home.name, 'venv', 'whisper-nib-314'))
+        python = make_venv(os.path.join(self.home.name, 'venv', 'whisper-nib-314'))
         done = self.run_launcher()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.lines(done)['PYTHON'], python)
@@ -99,45 +85,6 @@ class Launcher(unittest.TestCase):
         self.assertEqual(done.stdout, '')
         self.assertIn('WHISPERNIB_VENV', done.stderr)
         self.assertIn(os.path.join(self.home.name, 'venv', 'whisper-nib-314', 'bin', 'python'), done.stderr)
-
-    def test_a_site_packages_outside_the_venv_is_refused(self):
-        for answer in ('/elsewhere/lib/python3.99/site-packages', 'relative/site-packages', ''):
-            with self.subTest(answer=answer):
-                folder = tempfile.mkdtemp(dir=self.home.name)
-                make_venv(os.path.join(folder, 'v'), purelib=answer)
-                done = self.run_launcher(WHISPERNIB_VENV=os.path.join(folder, 'v'))
-                self.assertEqual(done.returncode, 1)
-                self.assertEqual(done.stdout, '')       # never reached the final exec
-                self.assertIn('not inside', done.stderr)
-
-    def test_a_planted_sysconfig_in_the_callers_directory_is_not_imported(self):
-        # a real venv, so the real interpreter answers; its bin/python is a wrapper that forwards
-        # the purelib question to the interpreter and prints the final exec instead of running
-        # the app
-        folder = os.path.join(self.home.name, 'real-venv')
-        venv.create(folder, with_pip=False, symlinks=True)
-        real = os.path.join(folder, 'bin', 'python-real')
-        os.rename(os.path.join(folder, 'bin', 'python'), real)
-        wrapper = os.path.join(folder, 'bin', 'python')
-        with open(wrapper, 'w') as f:
-            f.write('#!/bin/sh\n'
-                    f'for a in "$@"; do [ "$a" = -c ] && exec "{real}" "$@"; done\n'
-                    'printf "EXEC|%s\\n" "$*"\n')
-        os.chmod(wrapper, 0o755)
-        cwd = os.path.join(self.home.name, 'start-here')
-        os.makedirs(cwd)
-        marker = os.path.join(cwd, 'PLANTED')
-        with open(os.path.join(cwd, 'sysconfig.py'), 'w') as f:
-            f.write(f'open({marker!r}, "w").write("x")\nraise SystemExit(0)\n')
-        # control: the plant works. Without -I the same interpreter run from that directory
-        # imports it, so the assertion below is not vacuous.
-        subprocess.run([wrapper, '-c', 'import sysconfig'], cwd=cwd, capture_output=True)
-        self.assertTrue(os.path.exists(marker), 'the control: an un-isolated python imports the plant')
-        os.remove(marker)
-        done = self.run_launcher(cwd=cwd, WHISPERNIB_VENV=folder)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertFalse(os.path.exists(marker), 'the launcher imported a sysconfig.py from its cwd')
-        self.assertEqual(self.lines(done)['EXEC'], '-m whisperwriter --probe')
 
     def test_the_script_names_no_python_minor_version(self):
         with open(LAUNCHER, encoding='utf-8') as f:

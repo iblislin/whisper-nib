@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from app_timer_support import stop_timers  # noqa: E402
 from whisperwriter import main, single_instance  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -104,6 +105,7 @@ class Base(unittest.TestCase):
         self.host = host
         # a deferred build still queued when the test ends must not run in the next test
         self.addCleanup(setattr, host, '_shutting_down', True)
+        self.addCleanup(stop_timers, host)
         if settle:
             self.assertTrue(pump(lambda: not host._engine_loading), 'the engine never arrived')
             self.assertTrue(pump(lambda: host.correction_popup is not None))
@@ -271,7 +273,7 @@ class NeededBeforeTheDeferredBuild(Base):
         host = self.start(settle=False)
         host.input_simulator.target_window_id = 'TARGET'
         host.open_correction_popup_from_tray()
-        self.popup.open_popup.assert_called_once_with('TARGET')
+        self.popup.open_popup.assert_called_once_with('TARGET', from_tray=True)
         self.assertEqual(self.events, ['tray', 'AppWindow', 'CorrectionPopup'])
 
     def test_the_toggle_request_and_the_hotkey_build_the_popup_too(self):

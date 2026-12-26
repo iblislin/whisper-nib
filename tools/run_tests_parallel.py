@@ -72,6 +72,12 @@ job (one sub-directory per job) and fails unless the modules they ran are exactl
 list, each once, with nothing failed and every shard complete; `--write-durations FILE` writes
 the durations it read, the way to refresh the committed file.
 
+`--coverage DIR` records which lines ran (#378): every shard, and every Python program that a test
+starts, writes a data file into DIR/shard-NN, and at the end tools/coverage_report.py joins them into
+DIR/coverage.data. The interpreter of the shards needs the `coverage` package. A shard that recorded
+nothing fails the run; the durations are not saved, because recording makes the tests slower. Without
+the option nothing changes.
+
 Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md).
 Standard library only: it runs before any package is installed.
 """
@@ -255,8 +261,8 @@ def _module_skip(name, seconds, reason):
 
 
 def reset_fomantic_config():
-    """Put fomantic-qt's process-wide root em, font family and theme variables back to its
-    defaults, unfrozen.
+    """Put fomantic-qt's process-wide root em, font family, theme variables and animation curves
+    back to its defaults, unfrozen.
 
     fomantic-qt freezes that configuration at the first widget and then refuses a different
     `configure()`; the application theme configures it (the app font's size and family), so a
@@ -270,6 +276,7 @@ def reset_fomantic_config():
     if config is not None:
         config._em_px = config.FOMANTIC_EM_PX
         config._families = None
+        config._easing, config._animations = None, {}       # (since fomantic-qt 0.20.0)
         config._frozen = False
         apply_variables = getattr(config, '_apply_variables', None)   # fomantic-qt with variables
         if apply_variables is not None:
@@ -538,6 +545,23 @@ def isolated_env(base_env, shard_root):
     return env
 
 
+def coverage_env(folder):
+    """The variables that make a shard, and every Python program that inherits them, record into `folder`
+    (#378): coverage's .pth file in site-packages reads the first one when an interpreter starts."""
+    return {'COVERAGE_PROCESS_START': os.path.join(REPO, 'pyproject.toml'),
+            'COVERAGE_FILE': os.path.join(folder, 'data'),
+            'COVERAGE_DEBUG': 'process',            # one entry for each process that starts, ...
+            'COVERAGE_DEBUG_FILE': os.path.join(folder, 'processes.txt'),       # ... also a killed one
+            'WN_COVERAGE_ROOT': REPO}
+
+
+def join_coverage(python, folder, shards):
+    """Join what the shards recorded. Returns (text, ok)."""
+    done = subprocess.run([python, os.path.join(REPO, 'tools', 'coverage_report.py'), 'join', folder,
+                           '--shards', str(shards)], capture_output=True, text=True, check=False)
+    return (done.stdout + done.stderr).rstrip(), done.returncode == 0
+
+
 def summarize(shard_results):
     """Totals over the shards.
 
@@ -683,7 +707,8 @@ def plan_runs(modules, weight, jobs, serial):
     return shards, [[m] for m in sorted(serial & set(modules))]
 
 
-def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_path, save=True):
+def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_path, save=True,
+                 coverage_dir=None):
     sizes = {m: os.path.getsize(module_path(m, tests_dir)) for m in modules}
     shards, serial_runs = plan_runs(
         modules, weights(modules, load_durations(durations_path), sizes), jobs,
@@ -700,6 +725,10 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
     def start(index, mods):
         root = os.path.join(sandbox, f's{index:02d}')
         env = isolated_env(os.environ, root)
+        if coverage_dir:
+            folder = os.path.join(coverage_dir, f'shard-{index:02d}')
+            os.makedirs(folder)
+            env.update(coverage_env(folder))
         result_path = os.path.join(log_dir, f'shard-{index:02d}.json')
         log_path = os.path.join(log_dir, f'shard-{index:02d}.log')
         log = open(log_path, 'w', encoding='utf-8')
@@ -768,6 +797,14 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
             new[module] = entry['seconds']
     if new and durations_path and save:
         save_durations(new, durations_path)
+    if coverage_dir:
+        text, joined = join_coverage(python, coverage_dir, len(procs))
+        print(text, flush=True)
+        # for the report: what these did not reach is missing in it
+        with open(os.path.join(coverage_dir, 'failed.json'), 'w', encoding='utf-8') as handle:
+            json.dump([p['id'] for p in summary['problems']]
+                      + [f"{m['module']} (no result)" for m in summary['missing']], handle)
+        summary['ok'] = summary['ok'] and joined
     print(format_summary(summary, wall), flush=True)
     return 0 if summary['ok'] else 1
 
@@ -899,6 +936,9 @@ def main(argv=None):
                         help='with --verify: write the durations that were read to FILE')
     parser.add_argument('--write-skips', metavar='FILE',
                         help='with --verify: write every skipped test and its reason to FILE')
+    parser.add_argument('--coverage', metavar='DIR',
+                        help='record which lines ran, into DIR (new or empty); needs the coverage '
+                        'package (tools/coverage_report.py makes the report)')
     parser.add_argument('--tests-dir', default=TESTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--result', help=argparse.SUPPRESS)
@@ -942,12 +982,20 @@ def main(argv=None):
         print(f'--shard {args.shard}: {len(modules)} modules', flush=True)
         if not modules:
             parser.error(f'--shard {args.shard} selects no module')
+    coverage_dir = None
+    if args.coverage:
+        coverage_dir, save = os.path.abspath(args.coverage), False
+        if os.path.isdir(coverage_dir) and os.listdir(coverage_dir):
+            parser.error(f'--coverage {args.coverage}: the directory is not empty')
+        if subprocess.run([args.python, '-c', 'import coverage'], capture_output=True,
+                          check=False).returncode:
+            parser.error(f'--coverage: {args.python} has no coverage package (pyproject.toml, group test)')
     log_dir = args.log_dir or tempfile.mkdtemp(prefix='ww-test-logs-')
     # SIGTERM (a stopped systemd scope, kill) unwinds like Ctrl-C, so the shards are killed
     # and the sandbox is removed by run_parallel's `finally`.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     return run_parallel(modules, args.jobs, args.python, tests_dir, log_dir, args.timeout,
-                        durations_path, save)
+                        durations_path, save, coverage_dir)
 
 
 if __name__ == '__main__':

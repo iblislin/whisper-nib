@@ -29,6 +29,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
+sys.path.insert(0, SRC)
+
+from whisperwriter.config_upgrade import SHIPPED_INITIAL_PROMPTS  # noqa: E402
+
 # the application package (#18): what is walked and what paths are relative to
 PACKAGE = os.path.join(SRC, 'whisperwriter')
 
@@ -43,6 +47,8 @@ SKIPPED_FILES = {
     'ui/status_phrases.py': 'per-language phrase lists, picked by the interface language',
     # The numerals step (#5): the numerals, measure words and set words its rules look for.
     'numerals.py': 'the Chinese words the numerals_to_digits rules match, data not UI text',
+    # The conversion for Taiwan (#303): the characters and words its rules look for.
+    'taiwan_script.py': 'the characters the conversion for Taiwan matches, data not UI text',
 }
 
 # Calls whose text arguments reach the user.
@@ -77,6 +83,8 @@ ALLOWED_LITERALS = {
 
 # (file, literal) -> reason: Han literals that are data, not interface text.
 ALLOWED_HAN = {
+    **{('config_upgrade.py', text): 'a prompt text we once shipped, compared with a stored one (#315), data'
+       for text in SHIPPED_INITIAL_PROMPTS},
     ('ui/settings_window.py', '逐字稿範例 Transcript sample 123'):
         'the font specimen beside 逐字稿框字型 (#93), the same in both interface languages',
     ('ui/typing_preview.py', '今天的 standup 改到下午三點'):

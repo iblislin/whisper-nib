@@ -35,11 +35,12 @@ from collections import namedtuple
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter import token_rate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.ui.widgets.action_row import ActionRowLayout
 from whisperwriter.ui.widgets.buttons import ButtonGroup
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
@@ -566,18 +567,17 @@ class TokenRateChart(QWidget):
         layout.setSpacing(gap)
         self.header = DividingHeader(tr(HEADING))
         layout.addWidget(self.header)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(gap)
+        # one row while the words and the choice fit it, else the choice on a line under them (#374)
+        row = ActionRowLayout(gap=gap, line_gap=gap)
         self.subtitle = QLabel()
         self.subtitle.setTextFormat(Qt.PlainText)
         self.subtitle.setProperty(theme.ROLE, 'field-hint')
-        row.addWidget(self.subtitle, 1)
+        row.addWidget(self.subtitle)
         remembered = load_length()
         self.length_group = ButtonGroup([(n, str(n)) for n in LENGTHS], remembered)
         self.length_group.setObjectName('token_rate_length')
         self.length_group.setToolTip(tr(LENGTH_TIP))
-        row.addWidget(self.length_group, 0)
+        row.addWidget(self.length_group)
         layout.addLayout(row)
         self.canvas = TokenRateCanvas()
         layout.addWidget(self.canvas)

@@ -297,14 +297,13 @@ class TheLoaderAndSaver(Case):
                 self.assertTrue(all(isinstance(i, str) and i == i.strip() and i for i in value))
             self.assertEqual(config_models.problems(data), [], name)
 
-    def test_the_twin_templates_differ_only_in_the_five_windows_keys(self):
+    def test_the_twin_templates_differ_only_in_the_four_windows_keys(self):
         with open(os.path.join(REPO, 'config.zh-TW.yaml'), encoding='utf-8-sig') as f:
             linux = yaml.safe_load(f)
         with open(os.path.join(REPO, 'config.zh-TW.windows.yaml'), encoding='utf-8-sig') as f:
             windows = yaml.safe_load(f)
         windows_keys = {('model_options', 'use_api'), ('model_options', 'api', 'base_url'),
-                        ('model_options', 'local', 'device'), ('recording_options', 'activation_key'),
-                        ('recording_options', 'recording_mode')}
+                        ('recording_options', 'activation_key'), ('recording_options', 'recording_mode')}
 
         def leaves(tree, trail=()):
             for key, value in tree.items():
@@ -342,15 +341,15 @@ class TheConsumers(Case):
 
     def test_the_opencc_keep_list_shields_each_item(self):
         # convert_keeping lives in postprocess (re-exported by transcription), so the converter
-        # it calls is looked up there
+        # it calls is looked up there; the text is Simplified, or OpenCC would not be asked (#303)
         postprocess = transcription.postprocess
         with mock.patch.object(postprocess, 'convert_with_opencc', side_effect=lambda t, c: t):
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']), '文件 參數')
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', ['文件']), '文件 参数')
         with mock.patch.object(postprocess, 'convert_with_opencc',
-                               side_effect=lambda t, c: t.replace('文件', '檔案').replace('參數', '引數')):
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', ['文件']),
+                               side_effect=lambda t, c: t.replace('文件', '檔案').replace('参数', '引數')):
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', ['文件']),
                              '文件 引數')
-            self.assertEqual(transcription.convert_keeping('文件 參數', 's2twp', '文件'),
+            self.assertEqual(transcription.convert_keeping('文件 参数', 's2twp', '文件'),
                              '文件 引數')
 
 

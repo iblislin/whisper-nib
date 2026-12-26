@@ -36,11 +36,16 @@ label has no border (a solid Fomantic label draws none), so there is no border c
 
 A round label (#255) shows the progress as a ring around its logo, which stands out of the disc
 while recording and is engraved while transcribing (icons.round_raised_logo_pixmaps,
-icons.round_engraved_logo_pixmap). With no progress value while
+icons.round_engraved_logo_pixmap); between the two it goes with the disc's colour, on the same
+progress, as the voice fades out and the ring in, or all changes at once with less motion asked for. With no progress value while
 transcribing it shows a turning arc (one turn in LOGO_SPIN_MS, repainted from the repaint timer,
 only the ring's band); a take that has shown a value and ends successfully fills the ring to 100 %
-(PROGRESS_FILL_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before
+(DURATION_FAST_MS) and keeps the full ring for CLOSE_DWELL_MS (the transcript box's dwell) before
 the label goes, and anything that comes next ends that at once.
+
+The repaint timer has two paces (#297): WAVE_FPS, and the pace of the label's screen (frame_rate) while
+the arc turns, a fill is on its way or a round label changes its colour. Each of them is placed by the
+clock, never by counting ticks. The bar label's own change of width and colour is Qt's animation.
 
 A transcription of a recording longer than one Whisper window (30 s) shows a progress bar along the
 label's bottom edge (0.3.0): the groove and its rim are painted INSIDE the bottom padding, so the
@@ -52,8 +57,8 @@ glyph), a white rim under both, offset by a quarter of the groove's height, roun
 composited in device pixels so it is crisp at any device pixel ratio. The value (0..1, or None
 for no bar) is computed
 off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the fill eases to it
-on the repaint timer's tick like the fade under the pointer (`.bar { transition: width .1s ease }`,
-unchanged), with no timer of its own, and the bar is part of the label's paint, so the background
+on the repaint timer's tick like the fade under the pointer (PROGRESS_GLIDE_MS, `ease`; at once with
+less motion asked for), with no timer of its own, and the bar is part of the label's paint, so the background
 opacity setting and the fade under the pointer apply to it as to everything else.
 
 While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): the
@@ -66,7 +71,7 @@ label's height always comes from the plain font's metrics, so it is the same in 
 
 A continuous session's text so far is NOT drawn in the label (#75 did, #89 moved it): it is shown
 in a transcript box of its own beside the label (ui/transcript_box.py), below it, or above it when
-the label is at the bottom of the screen. This class owns the box: it hands it the text, the font
+the label is in the lower half of the screen. This class owns the box: it hands it the text, the font
 (`misc.transcript_font`) and where the label is; it stays while the label changes state and closes
 on `end_session_text()`, after the session's one paste.
 
@@ -98,7 +103,7 @@ import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, Slot,
+    QAbstractAnimation, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Slot,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
@@ -115,6 +120,9 @@ from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
+from whisperwriter.ui.label_place import (
+    CUSTOM, DEFAULT_PLACE, box_above, place_for, read_place, small_label_below, spot,
+)
 from whisperwriter.ui.label_scale import label_scale
 from whisperwriter.ui.label_style import (BAR, SPECTRUM_BANDS as BANDS, configured_style,
                                         mirrored_bands)
@@ -136,7 +144,7 @@ from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND,
     LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
-    PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
+    PARTIAL_TEXT_OPACITY, PROGRESS_GLIDE_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
     PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
     REC_WAVE_INSET_EM, SEMANTIC_REM_PX, TEXT,
@@ -275,12 +283,36 @@ NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
 METERS_PER_INCH = 0.0254  # QImage stores its resolution in dots per metre
-# The progress bar's fill follows the value like Fomantic's `.bar { transition: width .1s ease }`.
+# What moves on the label is stepped at its screen's refresh rate, divided by a whole number so that
+# each picture stays for the same number of refreshes and there are at most FRAMES_MAX a second.
+FRAMES_MAX = 90
+FRAMES_DEFAULT = 60                 # for a screen that says nothing, or nonsense
+REFRESH_RATES = (30, 500)           # what is believed
+# The progress bar's fill glides to each value in PROGRESS_GLIDE_MS (#297; Fomantic's `.bar` takes .1s:
+# whisper.cpp reports once a window, a quarter of the bar at a time, which was a jump). It stays `ease` where the program's other animations are EASE_IN_OUT, for the reason of
+# `progress.width` in theme.configure_fomantic: it follows real progress, and each new value starts
+# the curve again, so one that starts slowly would fall behind.
 PROGRESS_EASING = motion.cubic_bezier_curve(*EASE)
 # Where the label sits (rc.8 item 4, `misc.status_position`): an edge of the screen's available
-# area, centred along it.
+# area, centred along it; or CUSTOM (#254), at the place of `misc.status_place`. All five are
+# places of ui/label_place.py, which has the arithmetic.
 POSITIONS = ('top', 'bottom', 'left', 'right')
 DEFAULT_POSITION = 'top'
+
+
+def frame_rate(refresh_rate):
+    """How many frames a second to step a movement at, on a screen that refreshes `refresh_rate` times a
+    second (QScreen.refreshRate(); None or nonsense counts as FRAMES_DEFAULT)."""
+    low, high = REFRESH_RATES
+    if not refresh_rate or not low <= refresh_rate <= high:     # (NaN is in no range)
+        return FRAMES_DEFAULT
+    rate = round(refresh_rate)          # 59.94 and 143.98 are 60 and 144
+    return rate / math.ceil(rate / FRAMES_MAX)
+
+
+def frame_ms(refresh_rate):
+    """frame_rate as the interval of a QTimer, which takes whole ms: 17 for 60 frames, 14 for 72."""
+    return round(1000 / frame_rate(refresh_rate))
 
 
 def _rgba(css):
@@ -371,11 +403,13 @@ def _delete_later(widget):
 
 
 class RecIndicator(QWidget):
+    placed = Signal()       # it has appeared, taken another place or size, or gone (#376)
+
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
                  random_source=None, transcript_font_source=None, transcript_typing_source=None,
-                 style_source=None):
+                 style_source=None, box_width_source=None, place_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -393,7 +427,11 @@ class RecIndicator(QWidget):
         `misc.transcript_font` setting); transcript_typing_source: a callable returning the box's
         typing step in ms per character (default: the `misc.transcript_typing_ms` setting);
         style_source: a callable returning the LabelStyle (ui/label_style.py) of the next label shown
-        (default: the `misc.status_style` setting and its parts)."""
+        (default: the `misc.status_style` setting and its parts); box_width_source: a callable
+        returning how wide the transcript box may get, in percent of the screen's width (default:
+        the `misc.transcript_box_width` setting, #254); place_source: a callable returning the
+        {x, y} where the label sits while the position is CUSTOM (default: the `misc.status_place`
+        setting, #254; anything that is no such pair is the top centre)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -414,6 +452,7 @@ class RecIndicator(QWidget):
         self._scale = 1.0           # the label's size on its screen (#253), set by _present
         self._style = BAR           # what the label shown is made of (#255), set by _present
         self._layout = None         # a round label's place: round_label.Layout, global px
+        self._ring_band = QRegion()     # ... and the part of the window its ring moves in
         self._accent = None         # a round label's notice: the colour the bar would have
         self._notice_lines = []     # ... and its text, wrapped
         self._plain_font = plain_label_font()
@@ -433,7 +472,7 @@ class RecIndicator(QWidget):
         self._background = LABEL_BACKGROUND
         self.pulse = self._looping(1.0, 1.0, PULSE_MS)    # icon opacity
         self.pulse.setKeyValueAt(0.5, PULSE_MIN_OPACITY)
-        self.pulse.setEasingCurve(QEasingCurve.InOutSine)
+        self.pulse.setEasingCurve(MORPH_EASING)      # the same down as up: the curve is symmetric
         self.morph = live_animation(self)            # REC -> Transcribing, progress 0..1
         self.morph.setStartValue(0.0)
         self.morph.setEndValue(1.0)
@@ -442,12 +481,16 @@ class RecIndicator(QWidget):
         self.morph.valueChanged.connect(while_alive(self, self._morph_frame))
         self._morph_from = (0, QColor(), QColor())   # (width px, background, text colour) it started from
         self._morph_progress = 0.0
-        self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
+        self._place_now = DEFAULT_PLACE              # where the label shown sits (label_place.Place)
+        self._company = None                         # says whether another label stands below (set_company)
+        self._box_up = False                         # the box opens above although the label is at a side
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._screen_rect = None                     # its available area, kept for the transcript box
         self._position_source = position_source or self._configured_position
+        self._place_source = place_source or self._configured_place
         self._playful_source = playful_source or self._configured_playful
         self._opacity_source = opacity_source or self._configured_opacity
+        self._opacity_seen = None       # the opacity the last _tick_opacity saw
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
         self._style_source = style_source or configured_style
@@ -462,7 +505,12 @@ class RecIndicator(QWidget):
         self._progress = None                        # a long transcription's progress 0..1; None: no bar
         self._progress_shown = 0.0                   # where the fill is drawn: it eases towards _progress
         self._progress_from = 0.0
-        self._progress_started = None                # clock seconds the running fill transition began
+        self._progress_started = None                # clock seconds the running fill transition began ...
+        self._progress_ms = PROGRESS_GLIDE_MS        # ... and how long it takes
+        self._still = False                          # less motion asked for, as the label was shown
+        self._leaving = ((), ())                     # (bar heights, bands) that fade while a round label morphs
+        self._morph_started = 0.0                    # clock seconds a round label's morph began
+        self._frame_ms = frame_ms(None)              # one frame of what moves, on the label's screen
         self._transcribing_since = 0.0               # clock seconds: a round label's arc turns from here
         self._transcribed = False                    # a round label's transcription has ended
         self._closing = False                        # a round label fills its ring, then hides
@@ -481,7 +529,9 @@ class RecIndicator(QWidget):
         self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
-        self._box = TranscriptBox(self.masked, self.background_opacity)
+        self._box_width_source = box_width_source or self._configured_box_width
+        self._rec_width = 0                          # REC's width on its screen: the box's least (#254)
+        self._box = self._make_box()
         # The box goes with the label. Through Python, not `connect(self._box.deleteLater)`: see
         # _delete_later. Weakly, or the connection would keep the box, and so the label, for good.
         box = weakref.ref(self._box)
@@ -492,6 +542,7 @@ class RecIndicator(QWidget):
         self._bands = [0.0] * BANDS                  # the spectrum's bars (#255), as drawn
         self._levels_dirty = False
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
+        self._level_timer.setTimerType(Qt.PreciseTimer)     # evenly: a coarse one is not, on Windows (#297)
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
         self._level_timer.timeout.connect(self._repaint_levels)
         self._water = WaterEdge()                    # the drifting join edge (#192): caches only
@@ -504,6 +555,10 @@ class RecIndicator(QWidget):
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
         self._box.setFont(transcript_font(self._transcript_font_source()))
+
+    def _make_box(self):
+        """The transcript box beside this label (a sample of the label has its own kind, #254)."""
+        return TranscriptBox(self.masked, self.background_opacity)
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge's icon."""
@@ -692,6 +747,7 @@ class RecIndicator(QWidget):
         self._partial = text
         if self.morph.state() == QAbstractAnimation.Stopped:
             self._place(self.sizeHint().width())
+            self.placed.emit()
         self.update()
 
     # -- the live Whisper preview (#71) ------------------------------------------------------
@@ -850,13 +906,46 @@ class RecIndicator(QWidget):
             if provisional:
                 grey.append((len(text), len(text) + len(provisional)))
                 text += provisional
-        self._box.place(text, font, self._room_taken(), self._anchor[0] == 'bottom', self._screen_rect,
+        self._box.place(text, font, self.room_taken(), self.box_is_above(), self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
                         recognising=self._recognising, grey=grey, scale=self._scale,
-                        joined=not self._style.round)
+                        joined=not self._style.round, width_percent=self.box_width_percent(),
+                        least=self._rec_width)
         self._refresh_shape()
 
-    def _room_taken(self):
+    def set_company(self, source):
+        """`source()` says whether the small label of a window's recording shows (#376); None: there is
+        none. Where it stands below this label (label_place.small_label_below), the transcript box opens
+        above this one. Asked when a dictation begins, so the box keeps its side until it is over."""
+        self._company = source
+
+    def box_width_percent(self):
+        """How wide the transcript box may get, in percent of the screen's width, 20 to 100: the
+        box width source (#254). A value that is not a number in that range is 100."""
+        value = self._box_width_source()
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 20 <= value <= 100:
+            value = 100
+        return value
+
+    def box_is_above(self):
+        """Whether the transcript box stands above the label, or would."""
+        return box_above(self._place_now) or self._box_up and small_label_below(self._place_now)
+
+    def stands_at(self):
+        """Where the label stands on its screen: a label_place.Place."""
+        return self._place_now
+
+    def stands_on(self):
+        """The QScreen the label is on; None before the first one, or when it is gone."""
+        return self._live_screen()
+
+    def middle(self):
+        """The middle of the bar or of the disc, in global px."""
+        if self._style.round and self._layout is not None:
+            return QPointF(self._layout.centre).toPoint()
+        return self.geometry().center()
+
+    def room_taken(self):
         """What the transcript box stands beside: the label, or a round label with the room of its
         ripples (#255), which is the same in every state, so the box does not move with them."""
         if not self._style.round or self._layout is None:
@@ -882,6 +971,14 @@ class RecIndicator(QWidget):
             return DEFAULT_TRANSCRIPT_FONT
 
     @staticmethod
+    def _configured_box_width():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'transcript_box_width')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return 100
+
+    @staticmethod
     def _configured_transcript_typing():
         from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
         try:
@@ -897,18 +994,54 @@ class RecIndicator(QWidget):
 
     def _repaint_levels(self):
         """The one repaint timer's tick: a repaint when levels arrived, and the pointer check of
-        the fade under it (#11) and the progress fill's step (0.3.0), which need no timer of
-        their own."""
+        the fade under it (#11), the progress fill's step (0.3.0) and a round label's change of
+        colour (#297), which need no timer of their own."""
         self._tick_hover()
+        self._tick_opacity()
         self._tick_progress()
+        self._tick_morph()
+        self._set_pace()
+        self._repaint_moved()
+
+    def _tick_opacity(self):
+        """A new opacity setting repaints all of the label and its box (#356). Each paint reads the
+        setting, but a label at rest asks for none, and a step of the icon's breath paints only
+        the icon."""
+        percent = self.opacity_percent()
+        if percent != self._opacity_seen:
+            self._opacity_seen = percent
+            self.update()
+            self._box.update()
+
+    def _moves(self):
+        """Whether something moves that the eye follows, so that the timer keeps the screen's pace:
+        the turning arc, a fill on its way, or a round label's change of colour."""
+        return (self._arc_shows() or self._progress_started is not None
+                or self._style.round and self.morph.state() == QAbstractAnimation.Paused)
+
+    def _set_pace(self):
+        """The repaint timer runs at the screen's pace (frame_rate) while something _moves, and at WAVE_FPS
+        otherwise: levels come no faster, and the pointer's check needs no more."""
+        ms = self._frame_ms if self._moves() else round(1000 / WAVE_FPS)
+        if self._level_timer.interval() != ms:
+            self._level_timer.setInterval(ms)       # (a running timer starts again with it)
+
+    def _tick_morph(self):
+        """A round label's change of colour, moved on by the clock: its animation is held (_present),
+        so that it is not painted once by Qt's animation timer and once by this one."""
+        if self._style.round and self.morph.state() == QAbstractAnimation.Paused:
+            elapsed_ms = round((self._clock() - self._morph_started) * 1000)
+            self.morph.setCurrentTime(min(elapsed_ms, self.morph.duration()))   # (ends at the last)
+
+    def _repaint_moved(self):
         if self._style.round:
             self._levels_dirty = False
             if self._wave:
                 changed = self._face.tick(self._disc_centre(), self._disc_radius())
                 if not changed.isEmpty():
                     self.update(changed)
-            elif self._arc_turn() is not None:
-                self.update(self._face.ring_region(self._disc_centre(), self._disc_radius()))
+            elif self._arc_shows():
+                self.update(self._ring_band)
             return
         if self.water_animating() and not self._levels_dirty:
             # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
@@ -951,40 +1084,64 @@ class RecIndicator(QWidget):
                 self.update()
             return
         value = min(1.0, max(0.0, float(value)))
-        if self._progress is None:
-            self._progress_shown = self._progress_from = 0.0
-        self._progress_from = self._progress_shown
-        self._progress = value
-        self._progress_started = self._clock()
-        self.update()
+        if self._progress is None:      # the bar appears; later the timer's tick shows what moved
+            self._progress_shown = 0.0
+            self.update()
+        else:
+            self._step_progress()       # from where the fill is now, not at the last frame
+        if self._still:
+            self._progress = self._progress_shown = value
+            self._progress_started = None
+            self.update()
+        elif value != self._progress:
+            self._fill_towards(value, PROGRESS_GLIDE_MS)
+
+    def _fill_towards(self, value, ms):
+        self._progress_from, self._progress = self._progress_shown, value
+        self._progress_started, self._progress_ms = self._clock(), ms
+        self._set_pace()
 
     def _tick_progress(self):
-        """Advance the fill one step towards the value: PROGRESS_FILL_MS, CSS `ease`."""
+        """Advance the fill one step, or hide the label whose ring has been full long enough."""
         if self._closing and self._progress_started is None:
             if round((self._clock() - self._full_since) * 1000, 6) >= CLOSE_DWELL_MS:
                 self.hide()         # the full ring has been seen
             return
+        before = self._progress_shown
+        self._step_progress()
+        if self._progress_shown == before or self._progress is None:
+            return
+        if self._style.round:
+            self.update(self._ring_band)
+        else:
+            self.update(self.progress_rect().toAlignedRect().adjusted(-1, -1, 1, 1))
+
+    def _step_progress(self):
+        """Put the fill where it is by the clock, on its way to the value along CSS `ease`."""
         if self._progress is None or self._progress_started is None:
             return
         elapsed_ms = round((self._clock() - self._progress_started) * 1000, 6)
-        progress = min(1.0, max(0.0, elapsed_ms / PROGRESS_FILL_MS))
-        before = self._progress_shown
+        progress = min(1.0, max(0.0, elapsed_ms / self._progress_ms))
         self._progress_shown = self._progress_from + (self._progress - self._progress_from) * \
             PROGRESS_EASING.valueForProgress(progress)
         if progress >= 1.0:
             self._progress_shown = self._progress
             self._progress_started = None
             self._full_since = self._clock()
-        if self._progress_shown != before:
-            self.update()
+
+    def _arc_shows(self):
+        """Whether a round label shows the turning arc: transcribing, with no progress value to show and
+        no less motion asked for."""
+        return (self._style.round and self._status == 'transcribing' and self._progress is None
+                and not self._face.still)
 
     def _arc_turn(self):
-        """How far round (0..1) a round label's turning arc is now, by the clock; None where there
-        is no arc: not transcribing, a progress value to show, or less motion asked for."""
-        if not self._style.round or self._status != 'transcribing' or self._progress is not None \
-                or self._face.still:
+        """How far round (0..1) a round label's turning arc is now, by the clock: each turn begins and
+        ends slowly at the top (EASE_IN_OUT, the logo's spin). None where there is no arc."""
+        if not self._arc_shows():
             return None
-        return (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0
+        return MORPH_EASING.valueForProgress(
+            (self._clock() - self._transcribing_since) * 1000 / LOGO_SPIN_MS % 1.0)
 
     def _ring_to_fill(self):
         """Whether 'idle' ends a take whose ring is on screen and whose transcription has ended (a
@@ -993,11 +1150,11 @@ class RecIndicator(QWidget):
                 and self.isVisible() and not self._face.still)
 
     def _fill_ring_then_hide(self):
-        """Run the ring to 100 %; the repaint timer's tick hides the label CLOSE_DWELL_MS after it
-        is full. Nothing waits for it."""
+        """Run the ring to 100 %, from where it is and faster than to a value; the repaint timer's tick
+        hides the label CLOSE_DWELL_MS after it is full. Nothing waits for it."""
         self._closing = True
-        self._progress_from, self._progress = self._progress_shown, 1.0
-        self._progress_started = self._clock()
+        self._step_progress()
+        self._fill_towards(1.0, DURATION_FAST_MS)
 
     def _end_closing(self):
         """Whatever comes next takes a label that is filling its ring off the screen first."""
@@ -1009,7 +1166,7 @@ class RecIndicator(QWidget):
         of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
         font times the label's scale, like the corner radius) tall, as wide as the label's inside.
         It is placed on whole DEVICE pixels, so the engraving is composited without resampling at
-        any ratio; its rim (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
+        any ratio; its rim (below it, groove.extent_for) is not part of this rectangle,
         but the groove and its rim together are centred in the bottom padding, so the label's height
         does not change."""
         if self._progress is None:
@@ -1019,9 +1176,9 @@ class RecIndicator(QWidget):
         dpr = self.devicePixelRatioF()
         pad_dev = pad_v * dpr
         height = max(1, round(px(PROGRESS_TINY_BAR_HEIGHT_EM, tiny_em) * dpr))
-        while height > 1 and height + groove.depth_for(height) > pad_dev:   # groove + rim fit
+        while height > 1 and groove.extent_for(height) > pad_dev:   # groove + rim fit
             height -= 1
-        extent = height + groove.depth_for(height)
+        extent = groove.extent_for(height)
         top = round((self.height() - pad_v) * dpr + (pad_dev - extent) / 2)
         left = round(pad_h * dpr)
         width = max(0, round((self.width() - 2 * pad_h) * dpr))
@@ -1030,7 +1187,7 @@ class RecIndicator(QWidget):
     def _paint_progress(self, painter):
         """The engraved groove (ui/widgets/groove.py): the filled part in the logo's floor and
         upper-wall colours, the unfilled track in the label's own engraved grey over the label
-        (as the Transcribing logo glyph is), a white rim under both."""
+        (as the Transcribing logo glyph is) and its shade, a white rim under both."""
         track = self.progress_rect()
         if track is None or track.width() <= 0:
             return
@@ -1039,8 +1196,8 @@ class RecIndicator(QWidget):
         radius = min(scaled(PROGRESS_RADIUS_PX, self._base_px()) * dpr, height / 2)
         ink = _over(PROGRESS_GROOVE_TRACK_INK, self.background_color())
         image = groove.groove_image(
-            width, height, radius, round(width * self._progress_shown), PROGRESS_GROOVE_FLOOR,
-            PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_RIM, ink)
+            width, height, radius, round(width * self._progress_shown),
+            (PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_WALL), icons.groove_tones(ink), PROGRESS_GROOVE_RIM)
         image.setDevicePixelRatio(dpr)
         painter.drawImage(track.topLeft(), image)
 
@@ -1082,7 +1239,8 @@ class RecIndicator(QWidget):
         if screen is not None and not screen.geometry().contains(pos):
             return False
         if self._style.round:       # not the clear corners, nor the room of the ripples
-            return self.isVisible() and self.label_region().contains(self.mapFromGlobal(pos))
+            return (self.isVisible() and self.geometry().contains(pos)
+                    and self.label_region().contains(self.mapFromGlobal(pos)))
         return self.isVisible() and self.geometry().contains(pos)
 
     def _tick_hover(self):
@@ -1466,28 +1624,34 @@ class RecIndicator(QWidget):
     def _place_round(self):
         """Put a round label's window where its disc belongs: the disc never moves between the
         states; a notice widens the window on the side away from the screen's edge."""
-        position, screen, margin = self._anchor[0], self._screen_rect, self._edge_margin()
+        place, screen, margin = self._place_now, self._screen_rect, self._edge_margin()
         radius, reach = self._disc_radius(), self._face.reach()
-        centre = centre_of(position, screen, margin, radius, reach)
+        centre = centre_of(place, screen, margin, radius, reach)
         size = None
         if self._accent is not None:
-            size = self._notice_size(text_room(position, screen, margin, centre, radius, margin))
-        self._layout = lay_out(position, screen, centre, radius, reach, margin, size)
+            size = self._notice_size(text_room(place, screen, margin, centre, radius, margin))
+        self._layout = lay_out(place, screen, centre, radius, reach, margin, size)
+        self._ring_band = self._face.ring_region(self._disc_centre(), radius)
         self.setGeometry(self._layout.window)
         self._sync_box()
+
+    def _carved(self):
+        """How far a round label has gone from recording (0.0) to what follows (1.0): with the disc's
+        colour while it morphs."""
+        if self._wave:
+            return 0.0
+        return 1.0 if self.morph.state() == QAbstractAnimation.Stopped else self._morph_progress
 
     def _paint_round(self, painter):
         radius, centre = self._disc_radius(), self._disc_centre()
         if self._accent is None:
-            mark = _over(self.text_color(), self.background_color())
             progress = None if self._progress is None else self._progress_shown
-            self._face.paint(painter, centre, radius, self._label_fill(), mark,
-                             shown=self._shown if self._wave else (), progress=progress,
-                             bands=self._bands, turn=self._arc_turn(),
-                             engraved=self._status == 'transcribing' or self._closing)
+            shown, bands = (self._shown, self._bands) if self._wave else self._leaving
+            self._face.paint(painter, centre, radius, self._label_fill(), _rgba(self._background),
+                             self._carved(), shown, bands, progress, self._arc_turn())
             return
         accent = _rgba(self._accent)
-        self._face.paint(painter, centre, radius, self._label_fill(), accent, ring=accent)
+        self._face.paint(painter, centre, radius, self._label_fill(), accent=accent)
         text = QRectF(self._notice_rect())
         em = self._em()
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1511,11 +1675,11 @@ class RecIndicator(QWidget):
 
     def shared_edge(self):
         """The edge of REC the transcript box touches (#93): the top while the box is above REC
-        (REC at the bottom of the screen), the bottom while it is below. None while no box is
+        (REC in the lower half of the screen), the bottom while it is below. None while no box is
         shown."""
         if not self._box.isVisible() or self._style.round:
             return None
-        return 'top' if self._anchor[0] == 'bottom' else 'bottom'
+        return 'top' if self.box_is_above() else 'bottom'
 
     def square_corners(self):
         """The corners drawn square: both corners of the shared edge while the box is shown (#93),
@@ -1581,8 +1745,10 @@ class RecIndicator(QWidget):
         self._progress = None   # and without the last transcription's bar
         self._progress_started = None
         self._transcribed = self._closing = False
+        self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
         super().hideEvent(event)
+        self.placed.emit()
 
     def _morph_frame(self, progress):
         """One frame of REC -> Transcribing: resize around the anchor (every resize re-cuts the
@@ -1591,36 +1757,46 @@ class RecIndicator(QWidget):
         if self._style.round:       # the same disc: only its colour changes
             if progress == 0.0:
                 self._place_round()
+            elif progress >= 1.0:
+                self._face.ripples = []
             self.update()
             return
         start_width = self._morph_from[0]
         width = round(start_width + (self.sizeHint().width() - start_width) * self._morph_progress)
         self._place(width)
+        if progress >= 1.0:
+            self.placed.emit()
         self.update()
 
     def _place(self, width):
-        """Put the label, `width` wide, around its anchor: the anchored side stays still while
-        the width morphs (centre for top and bottom, the screen-side edge for left and right)."""
+        """Put the label, `width` wide, at its place. The place is a share of the free room, so
+        while the width morphs the label grows to both sides by those shares (at the left or right
+        edge that edge stays still, at the centre the centre) and is inside in every frame.
+        A label never shown has no screen and no place yet."""
+        if self._screen_rect is None:
+            return
         if self._style.round:
             self._place_round()
             return
-        position, x, y = self._anchor
-        height = self.sizeHint().height()
-        if position == 'top':
-            self.setGeometry(x - width // 2, y, width, height)
-        elif position == 'bottom':
-            self.setGeometry(x - width // 2, y - height, width, height)
-        elif position == 'left':
-            self.setGeometry(x, y - height // 2, width, height)
-        else:       # right
-            self.setGeometry(x - width, y - height // 2, width, height)
+        size = QSize(width, self.sizeHint().height())
+        self.setGeometry(QRect(spot(self._screen_rect, self._edge_margin(), self._place_now, size),
+                               size))
         self._sync_box()
 
     def position(self):
-        """Where the label sits: one of POSITIONS, read from `misc.status_position` every time a
-        label is shown (so a changed setting applies to the next one), 'top' when it is unset."""
+        """Where the label sits: one of POSITIONS or CUSTOM, read from `misc.status_position`
+        every time a label is shown (so a changed setting applies to the next one), 'top' when it
+        is unset."""
         value = self._position_source()
-        return value if value in POSITIONS else DEFAULT_POSITION
+        return value if value in POSITIONS or value == CUSTOM else DEFAULT_POSITION
+
+    @staticmethod
+    def _configured_place():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_place')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test)
+            return None
 
     @staticmethod
     def _configured_position():
@@ -1659,18 +1835,6 @@ class RecIndicator(QWidget):
         except RuntimeError:        # no configuration loaded (a bare widget in a test): plain text
             return False
 
-    def _anchor_for(self, position, screen, margin):
-        """(position, x, y) the label is laid out around, on `screen` (its available area):
-        top / bottom: the horizontal centre and the edge `margin` in from the screen's edge;
-        left / right: the edge `margin` in from the screen's edge and the vertical centre."""
-        if position == 'top':
-            return position, screen.center().x(), screen.top() + margin
-        if position == 'bottom':
-            return position, screen.center().x(), screen.top() + screen.height() - margin
-        if position == 'left':
-            return position, screen.left() + margin, screen.center().y()
-        return position, screen.left() + screen.width() - margin, screen.center().y()
-
     def _screen_for_label(self):
         """The screen the label sits on, chosen once per appearance (#72).
 
@@ -1686,7 +1850,9 @@ class RecIndicator(QWidget):
     def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False,
                  keep_held=False):
         style = self._style_source()
-        morph = morph and style.round == self._style.round      # (no way from a bar to a disc)
+        self._still = still = motion.motion_reduced()
+        # (no way from a bar to a disc; a disc with less motion asked for changes at once)
+        morph = morph and style.round == self._style.round and not (style.round and still)
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
@@ -1694,13 +1860,17 @@ class RecIndicator(QWidget):
         # the size goes with the place: both are read from the label's screen at every presentation,
         # so a screen that changed its resolution or was removed meanwhile gives a matching pair
         self._set_scale(self._size_on(chosen))
+        self._frame_ms = frame_ms(chosen.refreshRate())
+        # what a round label showed of the voice, which fades while it morphs
+        self._leaving = ((tuple(self._shown), tuple(self._bands)) if morph and style == self._style
+                         else ((), ()))
         self._style = style
         self._accent = None
         if style.round:
             if self._status not in ('recording', 'transcribing'):   # an error or a notice (#255):
                 self._accent = background           # a grey disc, a ring in its colour, and its
                 background = LABEL_BACKGROUND       # text in a box beside it
-            self._face.configure(style, still=motion.motion_reduced(), compositor=not self.masked)
+            self._face.configure(style, still, not self.masked, going=morph)
             if wave:
                 self._face.start_take()
         self.setAccessibleName(text if style.round else '')     # (the bar shows its text)
@@ -1726,14 +1896,24 @@ class RecIndicator(QWidget):
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
+        if style.round:             # a disc sets the transcript box no least width (#254) ...
+            self._rec_width = 0
+        elif wave:                  # ... a bar is REC's: the box is never narrower than it
+            self._rec_width = self.sizeHint().width()
         screen = chosen.availableGeometry()
         self._screen_rect = screen      # the transcript box is placed on the same screen
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
-        # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
-        self._anchor = self._anchor_for(self.position(), screen, self._edge_margin())
+        # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges, #254
+        # any place.
+        self._place_now = place_for(self.position(), read_place(self._place_source()))
+        if not self.isVisible() and not self._box.isVisible():
+            self._box_up = self._company is not None and bool(self._company())
         self._morph_progress = 0.0
         if morph:
             self.morph.start()      # its first frame sets the old width and colour again
+            self._morph_started = self._clock()
+            if style.round:
+                self.morph.pause()      # moved by _tick_morph
             self._morph_frame(0.0)
         else:
             self._place(self.sizeHint().width())
@@ -1747,4 +1927,7 @@ class RecIndicator(QWidget):
     def _appear(self):
         self.show()
         self.raise_()
+        self._tick_opacity()        # the box may be up already
+        self._set_pace()
         self._level_timer.start()   # the pointer check of every state needs the tick, not only the wave's
+        self.placed.emit()

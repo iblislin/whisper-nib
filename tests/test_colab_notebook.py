@@ -261,7 +261,7 @@ class TheBaseIsTheNewestRound(unittest.TestCase):
         helpers = read(os.path.join(TOOLS, 'colab_helpers.py'))
         for name in ('newest_round', 'build_personal_mix', 'compare_models', 'check_data'):
             self.assertIn(f'"{name}"', helpers)
-        for copied in ('ct2_catalogue.json', 'browser_download_url', 'def dev_split', 'def schedule', 'def paired_bootstrap'):
+        for copied in ('rounds.json','browser_download_url', 'def dev_split', 'def schedule', 'def paired_bootstrap'):
             self.assertNotIn(copied, helpers)
 
     def test_the_new_model_is_compared_before_it_is_installed(self):
@@ -383,7 +383,7 @@ class AcceptanceList(unittest.TestCase):
 
     def test_each_item_is_in_the_guide_too(self):
         for w in ('Google 帳號', 'T4 GPU', '雲端硬碟', '斷線', 'ggml', 'CTranslate2', '無法連線到 GPU 後端',
-                  'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', 'whisper-profile', '%LOCALAPPDATA%'):
+                  'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', '%LOCALAPPDATA%'):
             self.assertIn(w, self.guide, w)
 
     def test_both_places_to_keep_progress_are_documented_in_the_notebook_and_the_guide(self):

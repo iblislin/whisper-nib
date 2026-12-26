@@ -62,9 +62,9 @@ It opens by itself, with no slide while the list is built and with one after tha
 user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a
 path typed into the field becomes, or a download in progress); nothing closes it but the user, a
 row that stays under work does not reopen what the user closed, and its row takes the keyboard
-focus (Tab; Enter or Space toggles it). While it slides, the rows above it never move (one painted
-table), and the page around the table grows or shrinks with it in the same pass
-(`Table.grow_with_page`), so nothing above the table moves either.
+focus (Tab; Enter or Space toggles it). The page takes its new height
+at once and what the user sees slide are pictures of it (`Table.grow_with_page`, #328), so nothing
+above the group moves; a refresh ends the slide, a report of progress does not.
 
 The rows read update_ui.ModelController, which does every slow thing on a worker thread (the
 listing, hashing, the download); the list only looks at the disk with cheap stat calls.
@@ -73,7 +73,6 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
-import re
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
@@ -81,11 +80,12 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from whisperwriter import ct2_models
 from whisperwriter import error_log
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import whispercpp_preview
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.utils import ConfigManager
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
@@ -93,6 +93,7 @@ from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.table import Block, Table, group
+from whisperwriter.ui.unused_line import UnusedLine
 from whisperwriter.ui import theme
 
 CONTEXT = 'model_list'
@@ -110,7 +111,11 @@ STATE_TEXT = {
     'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
     'waiting': QT_TRANSLATE_NOOP('model_list', 'In the download queue'),     # #246
+    'outdated': QT_TRANSLATE_NOOP('model_list', 'Older file'),               # #308
 }
+OUTDATED_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'This file was made before the q6_k model, so the live preview cannot run q6_k '
+                  'with it. Download the new one. The old file stays good for q8_0 and f16.')
 # the row whose file is being hashed (#233)
 CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
 # #274: in place of the bar while a broken connection is taken up again
@@ -140,7 +145,12 @@ GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
 PREVIEW_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'An extra file that lets the program show text while you are still speaking. It '
-                  'is not a model: it works only together with {round} (q8_0 or f16).')
+                  'is not a model: it works only together with {round}.')
+# #272: under the table where q6_k is the recommended file and another one is in use
+NO_CARD_HINT = QT_TRANSLATE_NOOP(
+    'model_list', 'This computer transcribes on the processor or an integrated graphics chip, so '
+                  '{name} is recommended. It is faster, and as far as we could measure just as '
+                  'accurate.')
 # #232: deleting
 DELETE = QT_TRANSLATE_NOOP('model_list', 'Delete')
 DELETE_NAME = QT_TRANSLATE_NOOP('model_list', 'Delete {name}')
@@ -158,9 +168,11 @@ WHY_IN_USE = QT_TRANSLATE_NOOP(
 WHY_PREVIEW = QT_TRANSLATE_NOOP(
     'model_list', 'The live preview is using this file. Turn the live preview off and apply first.')
 WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
+WHY_PROFILE_PREVIEW = QT_TRANSLATE_NOOP('model_list', 'The live preview of the profile {name} uses this file.')
+WHY_BELOW_PROFILE = QT_TRANSLATE_NOOP('model_list', 'Without a profile, your settings use this file.')
 WHY_CHECKING = QT_TRANSLATE_NOOP('model_list', 'The file is being checked.')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
-HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
+HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch', 'outdated')
 
 
 def tr(text):
@@ -208,31 +220,6 @@ class MiddleElidedLabel(QLabel):
 
     def _elide(self):
         self.setText(self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(0, self.width())))
-
-
-BREAK_HERE = '\u200b'        # a zero width space: a line may break after it
-
-
-class NameLabel(QLabel):
-    """A model's name in a cell: on one line where there is room, else broken after a hyphen,
-    or before the 「en」 of 「medium.en」 (#251)."""
-
-    def __init__(self, name, tip, parent=None):
-        super().__init__(re.sub(r'\.(?=[a-z])', '.' + BREAK_HERE, name), parent)
-        self.setTextFormat(Qt.PlainText)
-        self.setWordWrap(True)
-        self.setToolTip(tip)
-
-    def sizeHint(self):
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 1,
-                     super().sizeHint().height())
-
-    def minimumSizeHint(self):
-        """The widest piece between two places it may break (Qt answers with a wider one)."""
-        width = self.fontMetrics().horizontalAdvance
-        pieces = re.split(rf'(?<=-)|{BREAK_HERE}| ', self.text())
-        return QSize(max(width(piece) for piece in pieces) + 1,
-                     super().minimumSizeHint().height())
 
 
 class StateCell(QWidget):
@@ -316,6 +303,7 @@ class ModelList(QWidget):
     def __init__(self, path_value=None, parent=None):
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
+        self._seen = None           # what one refresh has found on the disk (_once)
         self.controller = None
         self.specs = self.catalogue()
         base = _base(self)
@@ -337,6 +325,7 @@ class ModelList(QWidget):
         self._buttons = {}          # key -> its Button
         self._deletes = {}          # key -> its trash Button (#232)
         self._profiles = None       # what the profiles select, read once per showing
+        self._hinted = ''           # the line of `hint` as last set
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -370,15 +359,19 @@ class ModelList(QWidget):
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
             self.table.set_column_width(column, 1)
-        for spec in self.specs:
-            self.table.set_tooltip(self.row_of[spec.key], 0, self.row_tip(spec))
         layout.addWidget(self.table)
         # the folded group (#188): closed until something the user works with is inside
-        # (_show_fold); while it slides the page grows with the table in the same pass
+        # (_show_fold); the page gets its new height at once, and pictures of it slide
         self._working = set()       # the folded keys the user was working with at the last refresh
         self._settled = False       # False until the first refresh has run (it opens with no slide)
         if self.fold_row is not None:
             self.table.grow_with_page()
+        # #272: which file to take on a computer without a graphics card; under the table, so that
+        # its coming and going never moves a row
+        self.hint = Message(None, '', variant='info')
+        self.hint.setObjectName('model_list_hint')
+        self.hint.hide()
+        layout.addWidget(self.hint)
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
@@ -393,6 +386,9 @@ class ModelList(QWidget):
         self.freed_timer.setSingleShot(True)
         self.freed_timer.setInterval(FREED_SHOWN_MS)
         self.freed_timer.timeout.connect(self.freed.hide)
+        # #309: files that nobody has used for a long time, in either list
+        self.unused_line = UnusedLine()
+        layout.addWidget(self.unused_line)
         folder_row = QHBoxLayout()
         folder_row.setContentsMargins(0, 0, 0, 0)
         folder_row.setSpacing(theme.px(theme.LABELS_GAP_EM * 2, base))
@@ -416,14 +412,13 @@ class ModelList(QWidget):
         self.refresh()
         self._settled = True
 
-    # -- what a list of another catalogue changes (Ct2ModelList) -------------------------------
-    # Both lists must fit the narrowest settings window with a long English state (#54, #56's
-    # test now covers both local backends: the whisper.cpp list asked 86 px too much in
-    # English), so a list is `compact`: a state wraps at a space, a name wraps at a space or a
-    # hyphen, and 「下載」 is the icon alone (its text is the tooltip and the accessible name).
+    # -- what a list of another catalogue would change -----------------------------------------
+    # The list must fit the narrowest settings window with a long English state (#54, #56), so it
+    # is `compact`: a state wraps at a space, a name wraps at a space, and 「下載」 is the icon
+    # alone (its text is the tooltip and the accessible name).
     compact = True
     # the groups (their untranslated titles) that sit under an accordion title, closed at first
-    # (#188); the CT2 list has none
+    # (#188)
     folded_groups = (GROUP_OLDER,)
 
     def catalogue(self):
@@ -455,7 +450,7 @@ class ModelList(QWidget):
         cell = self.cell(key, 0)
         if isinstance(cell, str):
             return cell
-        return getattr(cell, 'widget', cell).text().replace(BREAK_HERE, '')
+        return getattr(cell, 'widget', cell).text()
 
     def row_name(self, spec):
         if models.is_adapter(spec):
@@ -465,28 +460,52 @@ class ModelList(QWidget):
     def row_tip(self, spec):
         if models.is_adapter(spec):
             return f'{spec.file}\n\n' + tr(PREVIEW_TIP).format(round=spec.round)
-        return spec.file
+        listing = getattr(self.controller, 'listing', None)
+        return f'{spec.file}\n\n' + _catalogue_remote(spec).describe(self._options, listing)
+
+    def _once(self, what, look):
+        """`look()`, the first time in one `refresh`; then what it said. Outside of one always `look()`."""
+        if self._seen is None:
+            return look()
+        if what not in self._seen:
+            self._seen[what] = look()
+        return self._seen[what]
 
     def local_files(self, spec):
         """The files or folders on this computer that may be the row's model."""
-        return models.local_candidates(_catalogue_remote(spec))
+        return self._once(('files', spec.key), lambda: self.look_for_files(spec))
+
+    def look_for_files(self, spec):
+        return models.local_candidates(_catalogue_remote(spec),
+                                       bundled=self._once('bundled', models.bundled_here))
+
+    def _chosen_file(self):
+        """The model file that the path in the field stands for, or None."""
+        path = self.path_value()
+        return self._once(('chosen', path), lambda: models.resolve_model(path)).path
 
     def can_download_row(self, spec):
         controller = self.controller
         return controller is not None and controller.can_download()
 
     def row_hidden(self, spec):
-        """Whether the row is left out for now (our own CT2 model while its release does not
-        carry it); a group whose rows are all hidden hides its title too."""
-        return False
+        """Whether the row is left out for now; a group whose rows are all hidden hides its title
+        too. Here: a model that its round's release, which was read, does not carry (r7.1 q6_k
+        before it is published, #272), and of which there is no copy on this computer: its
+        「下載」 could do nothing."""
+        controller = self.controller
+        if controller is None or controller.listing is None or models.is_adapter(spec):
+            return False
+        return (spec.round in {m.spec.round for m in controller.listing.models}
+                and controller.remote(spec.key) is None
+                and not self.local_files(spec) and not self._busy_with(spec.key))
 
     def row_size(self, path):
         """The size of a local file (a folder: its weights) in bytes."""
         return os.path.getsize(path)
 
-    def in_use_key_for(self, path):
-        choice = models.resolve_model(path)
-        return models.catalogue_key(choice.path) if choice.path else None
+    def look_for_key_in_use(self):
+        return models.catalogue_key(self._chosen_file())
 
     # -- wiring ------------------------------------------------------------------------------
     def set_controller(self, controller):
@@ -548,6 +567,22 @@ class ModelList(QWidget):
                 # network and no hashing when none did (#233)
                 controller.start_checks()
         self.refresh()
+        self.unused_line.shown()
+
+    def hideEvent(self, event):
+        self.unused_line.left()
+        super().hideEvent(event)
+
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line under the table (#309)."""
+        self.unused_line.set_source(unused)
+        self._tell_unused(self.in_use_key())
+
+    def _tell_unused(self, in_use):
+        """The model in the path field is about to be used, applied or not: not one to delete."""
+        if self.unused_line.source is not None:
+            self.unused_line.source.pick(type(self).__name__, in_use)
+            self.unused_line.refresh_buttons()
 
     # -- reading -----------------------------------------------------------------------------
     def keys(self):
@@ -564,9 +599,8 @@ class ModelList(QWidget):
         self.table.set_text(self.row_of[key], column, text)
 
     def summary_text(self):
-        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row in use
-        counts only with a copy on this computer: a CT2 stock size named by the settings file is
-        in use before it is downloaded (#205)."""
+        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row counts
+        only with a copy on this computer (#205)."""
         specs = {s.key: s for s in self.specs}
         # a preview file (#235) is not a model
         keys = [key for key in self.fold_keys if not models.is_adapter(specs[key])]
@@ -689,8 +723,11 @@ class ModelList(QWidget):
                 tip = tr(WHY_IN_USE)
             elif reason == model_delete.PREVIEW:
                 tip = tr(WHY_PREVIEW)
+            elif reason == model_delete.BELOW_PROFILE:
+                tip = tr(WHY_BELOW_PROFILE)
             elif reason:
-                tip = tr(WHY_PROFILE).format(name=reason[1])
+                why = WHY_PROFILE if reason[0] == model_delete.PROFILE else WHY_PROFILE_PREVIEW
+                tip = tr(why).format(name=reason[1])
             elif self.controller.check(spec.key) in ('verifying', 'queued'):
                 tip = tr(WHY_CHECKING)      # the hashing thread has the file open
             else:
@@ -758,7 +795,7 @@ class ModelList(QWidget):
 
     def in_use_key(self):
         """The catalogue key of the model the field's path resolves to, or None."""
-        return self.in_use_key_for(self.path_value())
+        return self._once('key in use', self.look_for_key_in_use)
 
     def state_of(self, spec, in_use):
         controller, key = self.controller, spec.key
@@ -775,9 +812,22 @@ class ModelList(QWidget):
             return 'in_use'
         if check in ('verifying', 'queued'):
             return check
+        if models.is_adapter(spec) and self._outdated(spec):
+            return 'outdated'
         if self.local_files(spec):
             return 'downloaded'
         return 'absent'
+
+    def _outdated(self, spec):
+        """Whether the preview file row `spec` has only an older file, and the model in the field
+        needs the new one (#308, whispercpp_preview.wants_newer_adapter)."""
+        section = (self._options or {}).get('whispercpp') or {}
+        try:
+            preview_on = ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True
+        except RuntimeError:            # no configuration (a list built on its own)
+            return False
+        return whispercpp_preview.wants_newer_adapter(
+            spec, self._chosen_file(), section.get('stream_precision'), preview_on)
 
     def local_path(self, spec):
         """The file 「使用」 puts into the field: the verified one, else the first found."""
@@ -787,10 +837,55 @@ class ModelList(QWidget):
         found = self.local_files(spec)
         return found[0] if found else None
 
+    def is_recommended(self, spec):
+        """Whether the row's 「下載」 is the primary button."""
+        return spec.key == self._recommended
+
+    def _recommended_key(self):
+        """The key of the recommended file on this computer (models.recommended_asset, #272)."""
+        try:
+            self._options = ConfigManager.get_config_section('model_options')
+        except RuntimeError:                # no configuration (a list built on its own)
+            self._options = None
+        listing = getattr(self.controller, 'listing', None)
+        return models.recommended_asset(self._options, listing).key
+
+    def hint_text(self, in_use):
+        """The line under the table: only where the recommended file is the one for computers
+        without a graphics card and another model is in use (#272); else ''."""
+        spec = models.asset_by_key(self._recommended)
+        if spec.variant != models.NO_CARD_VARIANT or in_use == spec.key:
+            return ''
+        return tr(NO_CARD_HINT).format(name=self.row_name(spec))
+
+    def _show_tips(self):
+        """Each row's tooltip, set when it says something else than before."""
+        for spec in self.specs:
+            row, tip = self.row_of[spec.key], self.row_tip(spec)
+            if self.table.tooltip(row, 0) != tip:
+                self.table.set_tooltip(row, 0, tip)
+
+    def _show_hint(self, in_use):
+        text = self.hint_text(in_use)
+        if text != self._hinted:            # a message restyles for every setText (repaint cost)
+            self._hinted = text
+            self.hint.setText(text)
+        self.hint.setVisible(bool(text))
+
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
+        """Every row, from one look at the disk: several parts of a row ask for the same files."""
+        before, self._seen = self._seen, {}
+        try:
+            self._refresh()
+        finally:
+            self._seen = before
+
+    def _refresh(self):
+        self.table.end_slide()          # its pictures show the rows as they were
         controller = self.controller
         in_use = self.in_use_key()
+        self._recommended = self._recommended_key()
         # the reason first: a disabled download button carries it as its tooltip (#154)
         reason = None
         if controller is None:
@@ -809,6 +904,9 @@ class ModelList(QWidget):
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
         self._show_deletes()
+        self._show_tips()
+        self._show_hint(in_use)
+        self._tell_unused(in_use)
         self._show_rows()
         self._show_fold()
         folder = self.folder()
@@ -865,6 +963,8 @@ class ModelList(QWidget):
             tip = self.controller.error(spec.key)
         elif state == 'mismatch':
             tip = tr(MISMATCH_TIP)
+        elif state == 'outdated':
+            tip = tr(OUTDATED_TIP)
         elif state == 'verifying':
             percent = getattr(self.controller, 'check_percent', lambda _key: None)(spec.key)
             if percent is not None:
@@ -875,7 +975,8 @@ class ModelList(QWidget):
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
         # the download arrow belongs to the states that offer a download
-        button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
+        button.set_icon('download-simple'
+                        if state in ('absent', 'mismatch', 'failed', 'outdated') else None)
         # a preview file (#235) is used with its model by itself: nothing to choose once it is here
         if state == 'in_use' or (models.is_adapter(spec)
                                  and state in ('downloaded', 'verifying', 'queued')):
@@ -894,14 +995,14 @@ class ModelList(QWidget):
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
             self._style(button, primary=False)
-        else:                                   # absent, mismatch, failed
+        else:                                   # absent, mismatch, failed, outdated
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
             # #246: enabled while another file downloads: a click joins the queue
             button.setEnabled(can_download)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
-            self._style(button, primary=spec.recommended and state == 'absent')
+            self._style(button, primary=self.is_recommended(spec) and state == 'absent')
 
     @staticmethod
     def _style(button, primary):
@@ -915,7 +1016,7 @@ class ModelList(QWidget):
             self.controller.cancel()
         elif state == 'waiting':
             self.controller.cancel(key)
-        elif state in ('absent', 'mismatch', 'failed'):
+        elif state in ('absent', 'mismatch', 'failed', 'outdated'):
             if self.controller is not None:
                 self.controller.download(key)
         elif state == 'downloaded' and not models.is_adapter(spec):
@@ -943,106 +1044,7 @@ class ModelList(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
 
-# short on purpose: a group's title sits in the name column, which must not widen the page
-GROUP_OWN = QT_TRANSLATE_NOOP('model_list', 'WhisperNib')
-GROUP_OWN_OLDER = QT_TRANSLATE_NOOP('model_list', 'WhisperNib, older')
-GROUP_OPENAI = QT_TRANSLATE_NOOP('model_list', 'OpenAI original')
-OWN_TIP = QT_TRANSLATE_NOOP('model_list', 'From the WhisperNib models release')
-STOCK_TIP = QT_TRANSLATE_NOOP('model_list', 'faster-whisper conversion of the OpenAI model: {repo}')
-
-
-class Ct2ModelList(ModelList):
-    """The same list for the CT2 (faster-whisper) backend (#54, ct2_models): one row per
-    catalogue model, in two groups, our own model and the original OpenAI sizes, each with its
-    name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
-    folder into it. With no path the row 「使用中」 is the stock size the settings file names
-    (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
-    still loads. `name_value()` is that stored name.
-
-    The original OpenAI sizes fold as the whisper.cpp list's older rounds do (#205, maintainer
-    2026-12-20): a collapsible row, closed at first, that opens by itself when the model in use or
-    a download is among them; our own groups stay in view."""
-
-    folded_groups = (GROUP_OPENAI,)
-
-    def name_cell(self, spec):
-        """#251: 「whisper-turbo-zhtw」 and 「large-v3-turbo」 are one word each for the table,
-        wider than the column in the narrowest window; a label breaks them after a hyphen."""
-        return Block(NameLabel(self.row_name(spec), self.row_tip(spec)))
-
-    def __init__(self, path_value=None, name_value=None, parent=None):
-        self.name_value = name_value or (lambda: None)
-        super().__init__(path_value, parent)
-
-    def catalogue(self):
-        return ct2_models.catalogue()
-
-    def groups(self):
-        """Our recommended (newest) round, our older rounds (#154; only when there are any), then
-        the original sizes."""
-        own = [s for s in self.specs if s.origin == ct2_models.WHISPERNIB]
-        stock = [s for s in self.specs if s.origin == ct2_models.OPENAI]
-        groups = [(tr(GROUP_OWN), [s for s in own if s.recommended])]
-        older = [s for s in own if not s.recommended]
-        if older:
-            groups.append((tr(GROUP_OWN_OLDER), older))
-        return groups + [(tr(GROUP_OPENAI), stock)]
-
-    def row_name(self, spec):
-        return spec.name
-
-    def row_tip(self, spec):
-        return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)
-
-    def local_files(self, spec):
-        return ct2_models.local_folders(spec)
-
-    def row_size(self, path):
-        return os.path.getsize(os.path.join(path, ct2_models.WEIGHTS))
-
-    def in_use_key_for(self, path):
-        return ct2_models.in_use_key(path, self.name_value())
-
-    def can_download_row(self, spec):
-        controller = self.controller
-        return controller is not None and controller.can_download_key(spec.key)
-
-    def row_hidden(self, spec):
-        """One of our rounds is shown once its release carries it, or while a copy is on this
-        computer or a download of it runs, or when its release could not be asked (the row stays
-        and the message under the list says why it cannot be downloaded); a stock row always is."""
-        controller = self.controller
-        if spec.source != 'release':
-            return False
-        if self.local_files(spec):
-            return False
-        return controller is None or not (controller.published(spec.key)
-                                          or controller.unreadable(spec.key)
-                                          or self._busy_with(spec.key))
-
-    def folder(self):
-        controller = self.controller
-        root = controller.models_dir() if controller is not None else models.models_dir()
-        return os.path.join(root, ct2_models.SUBDIR)
-
-
 # -- the panels a setting may declare (`ui(panel=...)`) ------------------------------------------
-
-def attach_ct2_model_list(setting):
-    """`attach_model_list` for the CT2 model folder: the list reads the stored size name through
-    the window (`shown_value`), and the controller is the window's `ct2_model_controller`."""
-    window = setting.window
-    panel = Ct2ModelList(path_value=setting.peek,
-                         name_value=lambda: window.shown_value('model_options.local.model'))
-    panel.setObjectName(f'{setting.prefix}_model_list')
-    margins = setting.field.layout().contentsMargins()
-    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
-    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
-    for signal in setting.changed_signals():
-        signal.connect(panel.refresh)
-    panel.set_controller(getattr(window, 'ct2_model_controller', None))
-    return panel
-
 
 def attach_model_list(setting):
     """The model list for `setting` (a path setting): 「使用」 sets the field's value as a user
@@ -1078,9 +1080,8 @@ def attach_style_parts(setting):
     return style_parts.attach(setting)
 
 
-PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
-          'api_account': attach_api_account, 'preview_needs': attach_preview_needs,
-          'style_parts': attach_style_parts}
+PANELS = {'model_list': attach_model_list, 'api_account': attach_api_account,
+          'preview_needs': attach_preview_needs, 'style_parts': attach_style_parts}
 
 
 def attach(name, setting):

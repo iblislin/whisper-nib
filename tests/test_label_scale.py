@@ -64,6 +64,9 @@ class Screen:
     def availableGeometry(self):    # noqa: N802
         return self.full.adjusted(0, 0, 0, -TASKBAR)
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 class Factor(unittest.TestCase):
     def test_the_height_of_the_screen_over_1440_with_its_limits(self):
@@ -375,7 +378,8 @@ class Sharp(Case):
                 self.assertGreater(round(height), 2 * depth, where)     # more floor than wall
                 pad_v = round(LABEL_PADDING_EM[0] * self.badge._em())
                 self.assertGreaterEqual(track.top(), self.badge.height() - pad_v - 1e-6, where)
-                self.assertLessEqual(track.bottom() + depth / dpr, self.badge.height(), where)
+                extent = rec_indicator.groove.extent_for(round(height))
+                self.assertLessEqual(track.top() + extent / dpr, self.badge.height() + 1e-6, where)
 
     def test_the_groove_grows_with_the_label(self):
         heights = []

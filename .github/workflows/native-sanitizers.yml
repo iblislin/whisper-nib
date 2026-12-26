@@ -27,6 +27,14 @@ on:
       - tools/streaming-d/wcpp_server.py
       - tools/streaming-d/wcpp_adapter.py
       - tools/streaming-d/tiny_model.py
+      # the server test's "tokens" case: the program's count, the texts and the tokenizer
+      - src/whisperwriter/whispercpp_tokens.py
+      - tests/fixtures/whispercpp_token_ids.json
+      - assets/whisper-tokenizer.json
+      # the contract suite over the program's engine on this server (#383)
+      - tests/local_engine_bridge.py
+      - tests/contract/server_suite.py
+      - src/whisperwriter/model_details.py
       - .github/workflows/native-sanitizers.yml
   workflow_dispatch:
     inputs:
@@ -61,7 +69,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # for numpy: the locked .venv of the test jobs, from their cache
+      # numpy and the program's own packages: the locked .venv of the test jobs, from their cache
       - name: Set up Python
         uses: ./.github/actions/test-env
 

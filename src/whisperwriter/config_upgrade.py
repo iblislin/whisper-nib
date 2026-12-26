@@ -171,9 +171,122 @@ def upgrade_6_to_7(config, ask):
         del section['threads']
 
 
+# Every text that a configuration of ours (config.zh-TW.yaml, config.zh-TW.windows.yaml) ever had as
+# model_options.common.initial_prompt, oldest first (#315). Fixed here, like the step that uses it.
+SHIPPED_INITIAL_PROMPTS = (
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後在 GitLab 開了一個 MR,'
+     '請幫我看 pipeline 有沒有過。'),
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 '
+     'MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。'),
+    ('以下是繁體中文的口述紀錄,內容中英夾雜。範例:我剛把 Kafka 的 consumer group 重設,然後用 glab 在 GitLab 開了一個 '
+     'MR,請幫我看 pipeline 有沒有過。我請 Claude Code 讀 CLAUDE.md 裡的規則,Claude 回完我就 commit。'
+     '我的工作站是 Arch Linux,機器上跑 Ubuntu 跟 Debian,另外還有 Fedora、Alpine 跟 Rocky Linux 的容器。'),
+    ('以下是繁體中文的口述紀錄，內容中英夾雜。範例：我把會議資料放在 Google Drive，下午再用 email 寄給大家，'
+     '順便確認一下 Wi-Fi 密碼。'),
+)
+
+
+def upgrade_7_to_8(config, ask):
+    """#315: an initial prompt that we shipped is cleared, once.
+
+    Our configurations came with a text in model_options.common.initial_prompt that nobody had typed.
+    It did nothing with the local whisper.cpp engine; from this version on that engine reads the
+    setting. The text goes only when it is exactly one of SHIPPED_INITIAL_PROMPTS: one other character
+    makes it the user's own, and so does typing it again later (a version-8 file is not looked at).
+
+    A model's own value (`model_overrides`) is cleared in the same way. There, an empty value is
+    kept when the shared one still has a text, or the model would begin to use that."""
+    def common_of(node):
+        options = node.get('model_options') if isinstance(node, dict) else None
+        common = options.get('common') if isinstance(options, dict) else None
+        return common if isinstance(common, dict) else {}
+
+    shared = common_of(config)
+    if shared.get('initial_prompt') in SHIPPED_INITIAL_PROMPTS:
+        del shared['initial_prompt']
+    overrides = config.get('model_overrides')
+    for values in overrides.values() if isinstance(overrides, dict) else ():
+        own = common_of(values)
+        if own.get('initial_prompt') in SHIPPED_INITIAL_PROMPTS:
+            if shared.get('initial_prompt'):
+                own['initial_prompt'] = None
+            else:
+                del own['initial_prompt']
+
+
+# The settings of model_options.local that only faster-whisper read, up to version 8 (#272).
+FASTER_WHISPER_KEYS = ('model', 'model_path', 'device', 'compute_type', 'without_timestamps')
+
+
+def _section_of(node, name):
+    options = node.get('model_options') if isinstance(node, dict) else None
+    section = options.get(name) if isinstance(options, dict) else None
+    return section if isinstance(section, dict) else {}
+
+
+def selects_faster_whisper(config):
+    """Whether a file of version 8 or older runs its local model with faster-whisper: it says so, or
+    it names no engine and has a setting of that one, which was the default."""
+    local = _section_of(config, 'local')
+    if local.get('backend') is not None:
+        return local['backend'] == 'ctranslate2'
+    return any(key in local for key in FASTER_WHISPER_KEYS)
+
+
+def loses_its_engine(config):
+    """Whether step 8 to 9 takes the engine away that this file, as it was read, transcribes with."""
+    options = config.get('model_options')
+    return (stored_version(config) < 9 and selects_faster_whisper(config)
+            and not (isinstance(options, dict) and options.get('use_api')))
+
+
+def upgrade_8_to_9(config, ask):
+    """0.5.0 #272: the faster-whisper (CTranslate2) engine is gone, whisper.cpp is the only one.
+
+    Its settings are dropped, with every engine's name but the one that is left. What the user chose
+    for faster-whisper is taken over only where it means the same:
+    - Device cpu: the program saves every setting, so the `gpu` stored for the engine that was not
+      in use is nobody's choice;
+    - a null VAD model, saved for the same reason, goes: the new default is the file that the
+      packages ship, and without it the VAD filter would be off.
+    The model is not taken over. A CTranslate2 folder cannot run, and with no model path the
+    program takes the newest whisper.cpp file on this computer or offers the download.
+
+    With whisper.cpp selected already, only the left-over settings go."""
+    was_faster_whisper = selects_faster_whisper(config)
+    local = _section_of(config, 'local')
+    on_cpu = was_faster_whisper and local.get('device') == 'cpu'
+    overrides = config.get('model_overrides')
+    for node in [config, *(overrides.values() if isinstance(overrides, dict) else ())]:
+        section = _section_of(node, 'local')
+        for key in FASTER_WHISPER_KEYS:
+            section.pop(key, None)
+        if section.get('backend') == 'ctranslate2':
+            del section['backend']
+    if on_cpu:
+        options = config['model_options']
+        if not isinstance(options.get('whispercpp'), dict):
+            options['whispercpp'] = {}
+        options['whispercpp']['device'] = 'cpu'
+    whispercpp = _section_of(config, 'whispercpp')
+    if was_faster_whisper and 'vad_model_path' in whispercpp and not whispercpp['vad_model_path']:
+        del whispercpp['vad_model_path']
+
+
+def without_engine(overlay):
+    """A profile as it was read, for `upgrade`: when it names no engine, the settings that only
+    faster-whisper read go before the steps. In a file they mean that this engine ran, the default
+    then; a profile is laid over settings that say which one did, so step 8 to 9 must not take its
+    `device: cpu` over to whisper.cpp."""
+    if stored_version(overlay) < 9 and _section_of(overlay, 'local').get('backend') is None:
+        for key in FASTER_WHISPER_KEYS:
+            _section_of(overlay, 'local').pop(key, None)
+    return overlay
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
-         upgrade_6_to_7)
+         upgrade_6_to_7, upgrade_7_to_8, upgrade_8_to_9)
 
 
 # -- running the chain -----------------------------------------------------------------------

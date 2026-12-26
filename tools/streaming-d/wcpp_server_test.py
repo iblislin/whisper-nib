@@ -24,6 +24,7 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,14 +33,48 @@ import time
 
 import numpy as np
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+import tiny_model  # noqa: E402
 from wcpp_server import FIELDS, SAMPLE_RATE, Server, multipart, read_audio, tokens_of, wav_bytes  # noqa: E402
+
+from whisperwriter import whispercpp_tokens  # noqa: E402
+
+# the texts of the "tokens" case with the ids of the model's tokenizer, and that tokenizer
+TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
+TOKENIZER = os.path.join(REPO, 'assets', 'whisper-tokenizer.json')
+_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
+
+
+def model_with_the_vocabulary(source, out):
+    """A copy of the ggml file `source` that has the vocabulary of TOKENIZER: the tiny model's own (and so
+    its single bytes) is not the one of a real model."""
+    with open(TOKENIZER, encoding='utf-8') as f:
+        vocab = json.load(f)['model']['vocab']
+    # GPT-2 writes every byte as a visible character
+    printable = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+    others = [b for b in range(256) if b not in printable]
+    decode = {chr(b): b for b in printable} | {chr(256 + i): b for i, b in enumerate(others)}
+    words = [bytes(decode[c] for c in token) for token, _ in sorted(vocab.items(), key=lambda kv: kv[1])]
+    with open(source, 'rb') as f:
+        data = f.read()
+    n_mel, n_fft = struct.unpack_from('<ii', data, 48)      # after the magic and 11 hyper-parameters
+    start = 56 + 4 * n_mel * n_fft
+    count, = struct.unpack_from('<i', data, start)
+    end = start + 4
+    for _ in range(count):
+        end += 4 + struct.unpack_from('<I', data, end)[0]
+    block = struct.pack('<i', len(words)) + b''.join(struct.pack('<I', len(w)) + w for w in words)
+    with open(out, 'wb') as f:
+        f.write(data[:start] + block + data[end:])
 
 STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'start_prompt', 'detection', 'windows', 'threads', 'api', 'bad_adapter', 'kv_growth',
+         'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -64,6 +99,27 @@ int posix_memalign(void ** p, size_t align, size_t size) {
         if (at > 0 && i >= at && (k == 0 || i < at + k)) return ENOMEM;
     }
     return real(p, align, size);
+}
+'''
+# While the file NO_THREADS is there, every second std::thread that is made fails as when the system gives no more (EAGAIN).
+# Only those: ggml makes its own, and OpenMP too, and both end the process when they get none.
+THREADS_SHIM = r'''
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static atomic_int n;
+int pthread_create(pthread_t * t, const pthread_attr_t * attr, void * (*run)(void *), void * arg) {
+    static int (*real)(pthread_t *, const pthread_attr_t *, void * (*)(void *), void *);
+    if (!real) real = (int (*)(pthread_t *, const pthread_attr_t *, void * (*)(void *), void *)) dlsym(RTLD_NEXT, "pthread_create");
+    Dl_info from;
+    if (access(getenv("NO_THREADS"), F_OK) == 0 && dladdr(__builtin_return_address(0), &from) && strstr(from.dli_fname, "libstdc++")
+        && atomic_fetch_add(&n, 1) % 2 == 1) return EAGAIN;
+    return real(t, attr, run, arg);
 }
 '''
 
@@ -94,10 +150,10 @@ class Suite:
         self.cancel_ms = self.leave_ms = None
         self.alloc = {}
 
-    def server(self, name, adapter=None, extra=(), **kw):
+    def server(self, name, adapter=None, extra=(), model=None, vad=None, **kw):
         log = os.path.join(self.tmp, name + '.log')
         self.logs.append(log)
-        return Server(self.a.server, self.a.model, log, adapter, self.a.vad, [*extra, *self.a.extra], **kw)
+        return Server(self.a.server, model or self.a.model, log, adapter, vad or self.a.vad, [*extra, *self.a.extra], **kw)
 
     # -- helpers ------------------------------------------------------------------------------
 
@@ -155,6 +211,134 @@ class Suite:
             c('kv self size' in s.log(), 'the log does name allocations (control)')
             c.same(s.request('GET', '/nothing')[0], 404, "an unknown path keeps the stock server's answer")
             c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def case_tokens(self):
+        """The server cuts a prompt into as many tokens as the program counts, which is as many as the
+        model's tokenizer makes (patch 0016, #294)."""
+        c = self.check
+        with open(TOKEN_TABLE, encoding='utf-8') as f:
+            cases = json.load(f)['cases']
+        model = os.path.join(self.tmp, 'tokens-model.bin')
+        model_with_the_vocabulary(self.a.model, model)
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        silence = np.zeros(SAMPLE_RATE, dtype=np.int16)
+        with self.server('tokens', model=model) as s:
+            c(s.up, 'the server starts with the vocabulary of the tokenizer')
+            c('whisper_model_load: prompt tokenizer = bpe' in s.log(), 'the server says how it cuts a prompt')
+            asked, wrong = 0, []
+            for text, ids in cases:
+                want = whispercpp_tokens.count_tokens(vocabulary, text)
+                if want != len(ids):
+                    wrong.append((text[:40], 'program', want, len(ids)))
+                if want < 2:
+                    continue        # the server names the count only when max_context=2 has to cut
+                before = len(s.log())
+                status, _ = s.infer(silence, [('response_format', 'text'), ('language', 'zh'), ('prompt', text),
+                                              ('carry_initial_prompt', 'true'), ('max_context', '2'),
+                                              ('beam_size', '1'), ('best_of', '1'), ('temperature', '0.00'),
+                                              ('temperature_inc', '0.00'), ('vad', 'false')])
+                found = _TOO_LONG.search(s.log()[before:])
+                got = int(found.group(1)) if status == 200 and found else None
+                asked += 1
+                if got != want:
+                    wrong.append((text[:40], 'server', got, want))
+            c(asked > 30, 'prompts were counted by the server', asked)
+            c.same(wrong, [], "the server's counts, the program's and the tokenizer's")
+
+    def case_start_prompt(self):
+        """The start_prompt field (#315): the first window reads it behind the prompt, no later window does, and
+        max_context does not limit it. Without time stamps every window is 30 s long and one segment. The tiny
+        model's text is another one for each length of a prompt, so equal tokens mean a prompt of equal length."""
+        c = self.check
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)        # two windows, and more than 5 s in the last one
+        words, start = dict(NO_VAD)['prompt'], ' 你好，今天。'
+        model = os.path.join(self.tmp, 'start-prompt-model.bin')
+        model_with_the_vocabulary(self.a.model, model)      # the tiny model's own lacks single bytes
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        count = lambda text: whispercpp_tokens.count_tokens(vocabulary, text)   # noqa: E731
+        only_prompt = str(count(words) + 1)                 # room for the prompt and no text before
+
+        def ask(s, prompt, start=None, **more):
+            fields = dict(NO_VAD, no_timestamps='true', prompt=prompt, **more)
+            if start is not None:
+                fields['start_prompt'] = start
+            status, r = s.infer(pcm, list(fields.items()))
+            c.same(status, 200, '/inference of 40 s')
+            return [x['tokens'] for x in r['segments']]
+
+        with self.server('start-prompt', model=model) as s:
+            for room in ('224', only_prompt):
+                c.same(ask(s, words, '', max_context=room), ask(s, words, max_context=room),
+                       f'an empty field is no field (max_context {room})')
+            plain = ask(s, words, max_context=only_prompt)
+            both = ask(s, words, start, max_context=only_prompt)
+            joined = ask(s, words + start, max_context='224')
+            c.same((len(plain), len(both)), (2, 2), 'two windows (control)')
+            c(plain[0] != both[0], 'the field changes the first window')
+            c.same(both[0], joined[0], 'the first window reads the prompt and then the field, whatever max_context is')
+            c.same(both[1], plain[1], 'the second window does not read the field')
+            alone, nothing = ask(s, '', start, max_context='0'), ask(s, '', max_context='0')
+            c.same(alone[0], ask(s, start, max_context='224')[0], 'the field without a prompt')
+            c(alone[0] != nothing[0], 'the field without a prompt changes the first window (control)')
+            c.same(alone[1], nothing[1], 'the field without a prompt: not in the second window')
+            hot = [ask(s, words, x, temperature='0.60', temperature_inc='0.00') for x in (None, start)]
+            c.same(hot[0][0], hot[1][0], 'at temperature 0.6 no window reads it, as with every prompt')
+            if self.a.vad:
+                heard = ask(s, words, start, max_context=only_prompt, vad='true', vad_threshold='0.0')
+                c.same(heard, both, 'with voice detection it is the same')
+            before = len(s.log())
+            ask(s, words, start * 60, max_context=only_prompt)
+            found = re.search(r'start prompt is cut to its last (\d+) of (\d+) tokens', s.log()[before:])
+            c.same(found and (int(found[1]), int(found[2])), (223 - count(words), count(start * 60)),
+                   'a long one keeps its end, in what the prompt leaves of 223 tokens')
+
+    def case_detection(self):
+        """The voice detection gives its model the 64 samples before each window (patch 0028, #306). The synthetic model
+        hears a window only by its first samples and those 64, and in this sound only the last 64 of a window are loud."""
+        c = self.check
+        vad = os.path.join(self.tmp, 'detection-vad.bin')
+        tiny_model.write_voice_detection(vad, always=False)
+        pcm = np.zeros(6 * SAMPLE_RATE, dtype=np.int16)
+        first, last = 50, 130
+        for window in range(first, last + 1):
+            pcm[512 * window + 448:512 * (window + 1)] = 16000
+        with self.server('detection', vad=vad) as s:
+            status, _ = s.infer(pcm, [('beam_size', '1'), ('best_of', '1'), ('temperature_inc', '0.00'), ('vad', 'true'),
+                                      ('vad_min_silence_duration_ms', '100'), ('vad_speech_pad_ms', '0')])
+            c.same(status, 200, '/inference with the voice detection')
+            kept = [(float(a), float(b)) for a, b in re.findall(r'Including segment \d+: ([\d.]+) - ([\d.]+)', s.log())]
+            c('detected' in s.log() or 'detecting speech' in s.log(), 'the server names what the detection does (control)')
+        want = [(512 * (first + 1) / SAMPLE_RATE, 512 * (last + 2) / SAMPLE_RATE)]
+        c(len(kept) == 1 and max(abs(x - y) for x, y in zip(kept[0], want[0])) < 0.05,
+          'the windows after a loud end are speech', (kept, want))
+
+    def case_windows(self):
+        """After the voice detection a window that stops early, or has no end time, is not left 30 s later: the next one
+        begins where the text ended (patch 0029, #306)."""
+        c = self.check
+        vocabulary = tiny_model.read_vocabulary(self.a.model)
+        begin = 50364 + (vocabulary[0] >= 51866)        # <|0.00|>
+        words = [(t, None) for t in range(6000, 6010)]
+        vad = os.path.join(self.tmp, 'windows-vad.bin')
+        tiny_model.write_voice_detection(vad, always=True)
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)
+        fields = [(k, {'prompt': '', 'carry_initial_prompt': 'false', 'max_context': '0',
+                       'temperature_inc': '0.00'}.get(k, v)) for k, v in FIELDS]
+        for name, said, ends in (
+                ('early', [(begin, None), *words, (begin + 900, None)], 18.0),
+                ('no-end', [(begin, None), *words, (tiny_model.END_OF_TEXT, begin + 1350)], 27.0),
+                ('doubtful', [(begin, None), *words, (tiny_model.END_OF_TEXT, begin + 600)], None)):
+            model = os.path.join(self.tmp, f'windows-{name}.bin')
+            tiny_model.write_model(model, vocabulary, 7, said)
+            with self.server('windows-' + name, model=model, vad=vad) as s:
+                for detection, want in (('true', [0.0, ends]), ('false', [0.0, 30.0])):
+                    status, r = s.infer(pcm, [(k, detection if k == 'vad' else v) for k, v in fields])
+                    c.same(status, 200, f'{name}: /inference of 40 s')
+                    begins = [round(x['start'], 1) for x in r.get('segments', [])]
+                    if want[1] is None:     # an end far from the window's own is not believed: that text has failed
+                        c(len(begins) == 2 and begins[1] != 12.0, f'{name}: where the windows begin', begins)
+                    else:
+                        c.same(begins, want, f'{name}: where the windows begin, detection {detection}')
 
     def case_api(self):
         c = self.check
@@ -338,14 +522,84 @@ class Suite:
         with self.server('language', self.a.adapter, ['--stream-language', 'xx']) as s:
             c.same(s.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
 
+    def library(self, name, source):
+        """The path of the LD_PRELOAD library made from `source`."""
+        src, lib = (os.path.join(self.tmp, name + end) for end in ('.c', '.so'))
+        if not os.path.exists(lib):
+            with open(src, 'w') as f:
+                f.write(source)
+            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        return lib
+
+    def case_threads(self):
+        """#402. Each request on another thread of httplib made one more team of OpenMP threads, until the system gave no
+        more (patch 0032; a build without OpenMP has no teams, so this can only fail with a build as the releases are).
+        And a std::thread that could not be made ended the server (patch 0031)."""
+        c = self.check
+        with self.server('threads', self.a.adapter) as s:
+            def threads():
+                """The fewest in a moment: one that has just ended is still listed."""
+                counts = []
+                for _ in range(20):
+                    counts.append(len(os.listdir(f'/proc/{s.proc.pid}/task')))
+                    time.sleep(0.01)
+                return min(counts)
+            c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
+            seen = []
+            for _ in range(8):
+                status, r = self.feed(s, self.clip[:6 * SAMPLE_RATE])       # long enough for a step
+                c.same((status, bool(r['steps']), s.infer(self.clip, NO_VAD)[0]), (200, True, 200), 'a feed and /inference')
+                seen.append(threads())
+            c(max(seen) == seen[0], 'the number of threads does not grow with the requests', seen)
+            self.queue(s)
+        if not self.a.alloc_failures:
+            return
+        no_threads = os.path.join(self.tmp, 'no-threads')
+        s = self.server('no-threads', env={'LD_PRELOAD': self.library('threads', THREADS_SHIM), 'NO_THREADS': no_threads})
+        ask = [NO_VAD, dict(NO_VAD, temperature='0.40', beam_size='1', temperature_inc='0.00').items()]    # beam, best of 5
+        want = [tokens_of(s.infer(self.clip, list(fields))[1]) for fields in ask]
+        c('whisper_run_parallel' not in s.log(), 'every thread was there (control)')
+        open(no_threads, 'w').close()
+        for fields, tokens in zip(ask, want):
+            before = len(s.log())
+            try:
+                got = tokens_of(s.infer(self.clip, list(fields))[1])
+            except OSError as e:
+                got = type(e).__name__
+            c.same(got, tokens, 'the text with fewer threads than asked for')
+            c(re.search(r'whisper_run_parallel: \d of 4 threads', s.log()[before:]), 'threads were missing (control)')
+        os.remove(no_threads)
+        c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def queue(self, s):
+        """Requests are answered in the order they came, and one whose client has left is given up, also when it
+        was still waiting."""
+        c, gone, answered = self.check, 'client disconnected, aborted processing', []
+        body, ctype = multipart(NO_VAD, wav_bytes(np.tile(self.long, 5)))
+        before, left = s.log().count(gone), [s.connect(), s.connect()]
+        for client in left:                             # one that runs, and one that waits behind it
+            client.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+            time.sleep(self.a.settle)
+
+        def ask(name):
+            answered.append((name, s.infer(self.clip, NO_VAD)[0]))
+        threads = [threading.Thread(target=ask, args=(name,)) for name in 'abc']
+        for t in threads:
+            t.start()
+            time.sleep(self.a.settle)
+        c.same(answered, [], 'all of them wait (else the case proves nothing)')
+        c.same(s.request('GET', '/health')[0], 200, '/health is answered while they wait')
+        for client in left:
+            client.close()
+        for t in threads:
+            t.join()
+        c.same(answered, [('a', 200), ('b', 200), ('c', 200)], 'first come, first served')
+        c.same(s.log().count(gone) - before, 2, 'the requests of the clients that left are given up')
+
     def failing(self, name, adapter, at, times=0, at_least=None):
         """A server whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),
         and a function that says how many it has made. `at_least` None: --alloc-min."""
-        src, lib, count = (os.path.join(self.tmp, f) for f in ('fail.c', 'fail.so', name + '.count'))
-        if not os.path.exists(lib):
-            with open(src, 'w') as f:
-                f.write(SHIM)
-            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        lib, count = self.library('fail', SHIM), os.path.join(self.tmp, name + '.count')
         open(count, 'w').close()
 
         def made():
@@ -440,7 +694,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'start_prompt', 'detection', 'windows', 'threads', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

@@ -92,7 +92,7 @@ env:
   WHISPER_CPP_SHA: 96ec4d9823e9d0211944172da35f9f29134af990
   # the tree of v1.9.6 plus packaging/whisper.cpp/patches (build-whispercpp.ps1 asserts it; same
   # value as packaging/linux/pins.env, which tests/test_linux_packaging.py compares)
-  WHISPER_CPP_PATCHED_TREE: 0031630fbb46e7c4589a649f414a0c69e4ba7027
+  WHISPER_CPP_PATCHED_TREE: 9ac1c45549ee45fecf4a9db8f4a943a850ce66d3
   VULKAN_SDK_VERSION: 1.4.341.1
   SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
   PYTHON_VERSION: 3.14.11
@@ -670,7 +670,11 @@ jobs:
           $app = (Resolve-Path build/stage-next).Path
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$next -d Variant=app `
             -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-next -o $msi
+          # #211: an installation that stays under way, so that the update test meets a real 1618
+          wix build packaging/windows/busy-installation.wxs -arch x64 -intermediatefolder build/wixobj-busy -o build/update-test/busy-installation.msi
           Remove-Item -Recurse -Force build/stage-next, build/wixobj-next
+          # wix makes this folder only when it has something to put there
+          if (Test-Path build/wixobj-busy) { Remove-Item -Recurse -Force build/wixobj-busy }
           "version=$next" >> $env:GITHUB_OUTPUT
           "msi=$msi" >> $env:GITHUB_OUTPUT
 
@@ -725,7 +729,7 @@ jobs:
           NEXT_MSI: ${{ steps.next.outputs.msi }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $msis = @("out/WhisperNib-$env:VERSION-app.msi", $env:NEXT_MSI, "out/WhisperNib-$env:VERSION-q8_0.msi", 'wcpp-out/samples/jfk.wav')
+          $msis = @("out/WhisperNib-$env:VERSION-app.msi", $env:NEXT_MSI, 'build/update-test/busy-installation.msi', "out/WhisperNib-$env:VERSION-q8_0.msi", 'wcpp-out/samples/jfk.wav')
           if ($env:F16 -eq 'true') { $msis += "out/WhisperWriter-zhTW-$env:VERSION-f16.msi" }
           $installers = @(python packaging/windows/ci.py handoff-list @msis)
           $zips = @(python packaging/windows/ci.py handoff-list "out/$(python packaging/windows/ci.py portable-name --version $env:VERSION)" "out/$(python packaging/windows/ci.py portable-name --version $env:VERSION --with-model)")

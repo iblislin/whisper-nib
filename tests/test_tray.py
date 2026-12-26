@@ -21,6 +21,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStyle, QSystemTrayIcon  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -65,8 +66,14 @@ class TrayCase(unittest.TestCase):
             on_exit=lambda: self.calls.append('exit'),
             add_update_actions=add_update_actions, log_dir_text='/tmp/ww-logs')
 
+    def items(self, built):
+        """The items that can be chosen: all but the line with the version, the last one (#362)."""
+        found = [a for a in built.icon.contextMenu().actions() if not a.isSeparator()]
+        self.assertIs(found.pop(), built.version_line)
+        return found
+
     def actions(self):
-        return [a for a in self.tray.icon.contextMenu().actions() if not a.isSeparator()]
+        return self.items(self.tray)
 
 
 class Icon(TrayCase):
@@ -182,13 +189,13 @@ class Icon(TrayCase):
     def test_show_message_is_information_for_ten_seconds_when_supported(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=True), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperNib', '你好')
+            self.assertIs(self.tray.show_message('WhisperNib', '你好'), True)
         show.assert_called_once_with('WhisperNib', '你好', QSystemTrayIcon.Information, 10000)
 
     def test_show_message_is_silent_when_the_platform_has_no_messages(self):
         with mock.patch.object(QSystemTrayIcon, 'supportsMessages', return_value=False), \
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
-            self.tray.show_message('WhisperNib', '你好')
+            self.assertIs(self.tray.show_message('WhisperNib', '你好'), False)
         show.assert_not_called()
 
 
@@ -248,7 +255,7 @@ class Menu(TrayCase):
         with mock.patch.object(QSystemTrayIcon, 'show'):
             bare = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
                              on_open_logs=lambda: None, on_exit=lambda: None)
-        texts = [a.text() for a in bare.icon.contextMenu().actions() if not a.isSeparator()]
+        texts = [a.text() for a in self.items(bare)]
         self.assertEqual(texts, [SETTINGS, CORRECT, LOGS, EXIT])
 
     def test_english_source_texts_are_unchanged(self):
@@ -256,8 +263,47 @@ class Menu(TrayCase):
         with mock.patch.object(QSystemTrayIcon, 'show'):
             english = tray.Tray(APP, on_open_window=lambda: None, on_correct=lambda: None,
                                 on_open_logs=lambda: None, on_exit=lambda: None)
-        texts = [a.text() for a in english.icon.contextMenu().actions()]
+        texts = [a.text() for a in self.items(english)]
         self.assertEqual(texts, ['Settings', 'Correct recent dictation', 'Open log folder', 'Exit'])
+
+    def click(self, action):
+        """A click on the item in the open menu, from the edge that is at the pointer when it opens.
+        Returns whether the menu is still there."""
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        menu = self.tray.menu
+        menu.popup(QPoint(20, 20))
+        self.addCleanup(menu.close)
+        place = menu.actionGeometry(action).center()
+        # Qt counts no release that comes near the place where the menu opened
+        for step in range(10):
+            QTest.mouseMove(menu, place - QPoint(step, 0))
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=place)
+        return menu.isVisible()
+
+    def test_a_line_that_cannot_be_chosen_is_under_exit(self):
+        # #362: the last item is next to the pointer when the menu opens, and it was Exit
+        menu, line = self.tray.menu, self.tray.version_line
+        self.assertFalse(line.isEnabled())
+        self.assertEqual([a.text() for a in menu.actions()][-2:], [EXIT, tray.version_text()])
+        self.assertGreaterEqual(menu.actionGeometry(line).top(),
+                                menu.actionGeometry(self.actions()[-1]).bottom())
+        self.click(line)
+        self.assertEqual(self.calls, [])
+
+    def test_a_click_on_exit_still_ends_the_program(self):
+        self.assertFalse(self.click(self.actions()[-1]))
+        self.assertEqual(self.calls, ['exit'])
+
+    def test_the_line_says_the_version_that_the_program_has(self):
+        from whisperwriter import app_info
+        for version, text in (('0.4.1', 'WhisperNib 0.4.1'), ('v0.4.0-rc.11-1-gabc', 'WhisperNib 0.4.0-rc.11-1-gabc'),
+                              ('dev (abc)', 'WhisperNib dev (abc)'), (None, 'WhisperNib')):
+            with self.subTest(version), \
+                    mock.patch.object(app_info, 'current_build', return_value={'version': version}):
+                self.assertEqual(tray.version_text(), text)
+        with mock.patch.object(app_info, 'current_build', side_effect=OSError):
+            self.assertEqual(tray.version_text(), 'WhisperNib')
 
 
 class Transcripts(TrayCase):
@@ -271,7 +317,7 @@ class Transcripts(TrayCase):
     def test_tray_has_transcripts_item(self):
         from whisperwriter import icons
         built = self.build(on_transcripts=lambda: self.calls.append('transcripts'))
-        actions = [a for a in built.icon.contextMenu().actions() if not a.isSeparator()]
+        actions = self.items(built)
         self.assertEqual([a.text() for a in actions], [SETTINGS, CORRECT, '逐字稿', LOGS, EXIT])
         item = actions[2]
         self.assertTrue(same_picture(item.icon(), icons.menu_icon('subtitles', built.menu), 16))
@@ -289,6 +335,28 @@ class Transcripts(TrayCase):
         texts = [a.text() for a in built.icon.contextMenu().actions()]
         self.assertEqual(texts[2], 'Transcripts')
         self.assertEqual(tray.TRANSCRIPTS_LABEL, 'Transcripts')
+
+    def test_a_window_s_sound_is_recorded(self):          # #376
+        stopped = []
+        built = self.build(on_transcripts=lambda: None, on_stop_recording=lambda: stopped.append(1))
+        item = built.stop_recording
+        self.assertEqual((item.text(), item.isVisible()), ('停止錄製視窗的聲音', False))
+        built.set_extra_line('x 42%')
+        built.set_recording('Islet Meeting')
+        self.assertTrue(item.isVisible())
+        self.assertEqual(built.icon.toolTip(),
+                         tray.tray_tooltip('idle') + '\n正在錄製「Islet Meeting」的聲音\nx 42%')
+        with mock.patch.object(built.icon, 'setToolTip') as handed:
+            built.set_recording('Islet Meeting')
+            handed.assert_not_called()          # some times a second
+        built.set_recording('n' * 300)
+        self.assertLess(len(built.icon.toolTip()), 127)
+        item.trigger()
+        self.assertEqual(stopped, [1])
+        built.set_recording(None)
+        self.assertFalse(item.isVisible())
+        self.assertEqual(built.icon.toolTip(), tray.tray_tooltip('idle') + '\nx 42%')
+        self.assertIsNone(self.tray.stop_recording, 'without a callback there is no item')
 
     def test_extra_line_survives_status_change(self):
         base = tray.tray_tooltip('idle')

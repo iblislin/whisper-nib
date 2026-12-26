@@ -161,11 +161,9 @@ class Wording(unittest.TestCase):
 
 
 class FailingPath(unittest.TestCase):
-    def test_only_the_whispercpp_engine_has_a_model_file_to_blame(self):
+    def test_the_api_has_no_model_file_to_blame(self):
         self.assertIsNone(model_check.failing_model_path(
             {'use_api': True, 'local': {'backend': 'whispercpp'}}))
-        self.assertIsNone(model_check.failing_model_path(
-            {'use_api': False, 'local': {'backend': 'ctranslate2'}}))
 
     def test_the_configured_file_is_the_one(self):
         with tempfile.TemporaryDirectory() as t:

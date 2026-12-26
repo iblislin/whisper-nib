@@ -66,9 +66,8 @@ HANDOFFS = {
     'Worker': Handoff(),                        # updater.Worker
     'OrderedWorker': Handoff(),
     'PartialsWorker': Handoff(),
-    'PreviewWorker': Handoff(),                 # whisper_stream (#71)
     'ServerPreviewWorker': Handoff(),           # whisper_stream_wcpp (#208)
-    'start_for_take': Handoff(),                # streaming_partials, whisper_stream, whisper_stream_wcpp
+    'start_for_take': Handoff(),                # streaming_partials, whisper_stream_wcpp
     'report_async': Handoff(),                  # transcription_timing
     'Progress': Handoff(None, 'whisperwriter.transcribe_progress'),
     'LoadProgress': Handoff(),                  # the engine loader and whisper-server's log reader
@@ -492,7 +491,7 @@ class Workers(unittest.TestCase):
                       ('ui/transcripts_view.py', 'AudioExportJob'),
                       ('ui/transcript_source.py', '_ClipJob'),
                       ('ui/settings_widgets.py', 'begin'), ('update_ui.py', 'Worker'),
-                      ('update_ui.py', 'Thread'), ('ct2_controller.py', 'Worker'),
+                      ('update_ui.py', 'Thread'),
                       ('evalset/ui.py', 'Thread'), ('transcripts/queue.py', 'Thread'),
                       ('main.py', 'Thread'), ('result_thread.py', 'ResultThread.run'),
                       ('result_thread.py', 'report_async'), ('result_thread.py', 'Progress')]:

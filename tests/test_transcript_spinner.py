@@ -56,6 +56,9 @@ class FakeScreen:
     def geometry(self):
         return self.rect
 
+    def refreshRate(self):    # noqa: N802
+        return 60.0
+
 
 def rgb_of(colour):
     """The RGB of a QColor or a QRgb-like colour, without its opacity."""

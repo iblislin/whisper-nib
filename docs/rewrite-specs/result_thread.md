@@ -55,7 +55,11 @@ once when the session is over, after the last `resultSignal` and before the fina
 (`True`: it ended on a failure, such as a microphone that could not be opened; `False`: the user
 stopped it). Each segment's text goes through the same `mark`: main.py makes an `OfSession` of both, which
 names the session's buffer (#287). Never for a cancelled session (`stop()`), which delivers nothing. `main.py` collects
-the segments of the session and pastes them once when this arrives (main.md §17.5a).
+the segments of the session and pastes them once when this arrives (main.md §17.5a). `note_session_id`,
+another attribute main.py may set, is called with the session's id at its start, before any report (#321).
+
+Both recorders have `window` (class attribute, default `None`), which main.py may set before the start: the
+window that was in front. Only when it is not `None`, `transcribe()` gets it as `window=` (#296).
 
 Constructor `ResultThread(local_model=None)`; after construction:
 
@@ -81,6 +85,17 @@ Sets `is_running = False` under the mutex, emits `statusSignal('idle')`, then bl
 `QThread.wait()` until the thread finishes (returns at once for a thread that was never started).
 Used by `main.py` to cancel: in `continuous` mode a second activation, and closing the status
 window, both call it. A stopped object is not reused.
+`cancel()` (#285) is its first part alone, here and in `ContinuousRecorder`: no signal, no wait. `main.py`
+calls it when the program ends. It also ends a wait for a server at once (#357, `api_watch.Waits.end`):
+`transcribe()` raises `api_watch.WaitEnded`.
+
+`press_in_long_wait()` (#357), here and in `ContinuousRecorder`: the hotkey during the wait for a slow
+server. It does nothing and returns `None` unless a request waits past the usual limit
+(`longWaitSignal` has told it, once a recorder). The first press ends nothing (`api_watch.ASKED`). A
+second one within `api_watch.PRESS_AGAIN_S` (5 s) ends the wait (`GIVEN_UP`): `'idle'`, no result,
+nothing reported. Later than that, a press is a first one again. A session delivers the segments that
+have their text and leaves out the others; while it still listens, the answer is `None`, because the
+hotkey ends the recording first.
 
 ### 3.4 `run() -> None` (the thread body)
 

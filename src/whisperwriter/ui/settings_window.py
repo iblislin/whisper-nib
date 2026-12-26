@@ -23,6 +23,7 @@ import copy
 import html
 import os
 
+import shiboken6
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import connection_file  # noqa: E402
 from whisperwriter import cpu_threads  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
@@ -63,22 +65,32 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from whisperwriter.ui.label_editor import LabelEditor, Start  # noqa: E402
+from whisperwriter.ui.label_place import read_place  # noqa: E402
+from whisperwriter.ui.label_style import style_from  # noqa: E402
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui.rec_indicator import composited, transcript_font  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
-from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.utils import SAVE_ERRORS, ConfigManager  # noqa: E402
 
 # No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
 # (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
 # file would win over the store for ever.
 
+API_KEY = ('model_options', 'api', 'api_key')
+BASE_URL = ('model_options', 'api', 'base_url')
 KEY_SAVED_HINT = QT_TRANSLATE_NOOP('settings_window', 'Saved. Type a new key to replace it.')
 KEY_ENV_HINT = QT_TRANSLATE_NOOP(
     'settings_window',
     'OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.')
 KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the API key')
+# under the connection file's words about a public http address, where a key goes with it (#355)
+PLAIN_HTTP_WHAT = QT_TRANSLATE_NOOP(
+    'settings_window', 'Use https, or an address on your local network, or remove the key.')
+KEY_OVER_HTTP = frozenset({'model_options.api.base_url', 'model_options.api.api_key'})      # what it reads
 
 
 def key_placeholder(base_url=None):
@@ -115,6 +127,8 @@ TAB_ICONS = {
 FONT_SAMPLE_TEXT = '逐字稿範例 Transcript sample 123'
 
 # English source texts, translated where they are shown (context 'settings_window').
+RECORDING_HINT = QT_TRANSLATE_NOOP(
+    'settings_window', 'A recording is running. Adjust the position when it has ended.')
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
 RESTART_TEXT = QT_TRANSLATE_NOOP(
@@ -207,6 +221,8 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         return 'number'
     if kind == 'float':
         return 'decimal'
+    if kind == 'place':
+        return 'place'         # #254: a place on the screen, set by a button
     if kind != 'str':
         return None
     if meta.get('hotkey'):
@@ -447,6 +463,11 @@ def tab_icon(name, base_px):
                       qcolor(theme.TEXT))
 
 
+def cannot_save(parent, error):
+    """Say that a change was not saved, and why (`error`: one of SAVE_ERRORS)."""
+    Modal.message(parent, translate('settings_window', 'Cannot save'), str(error))
+
+
 def ask_unapplied(parent):
     """The themed question 「有尚未套用的修改」: 'apply', 'discard' or 'keep'."""
     modal = Modal(translate('settings_window', UNAPPLIED_TITLE),
@@ -508,6 +529,14 @@ class Setting:
             self.kind = widget_kind(meta, max(states, key=len), self.fits_every_state(states))
         self.greyed = greyed
         self.widget = self.build_widget(stored, offered, greyed)
+        # `ui(beside=...)`: no field of its own, its control stands in the named setting's row
+        self.anchor = window.settings[meta['beside']] if meta.get('beside') else None
+        if self.anchor is not None:
+            self.widget.setObjectName(f'{self.prefix}_input')
+            self.field = self.anchor.field
+            self.field.add_beside(self.widget)
+            self.panel = self.scope_toggle = self.unlimited_toggle = None
+            return
         if self.option_controller is not None and self.kind in ('button_group', 'dropdown'):
             self.keep(stored)
         self.widget.setObjectName(f'{self.prefix}_input')
@@ -710,6 +739,11 @@ class Setting:
         self.field.refresh_enabled()
 
     @property
+    def control(self):
+        """The widget that is this setting's own: the field's control, or the one beside it."""
+        return self.field.control if self.anchor is None else self.widget
+
+    @property
     def is_unlimited(self):
         return self.unlimited_toggle is not None and self.unlimited_toggle.isChecked()
 
@@ -832,6 +866,8 @@ class Setting:
 
     def build_widget(self, stored, offered, greyed):
         meta, window, kind = self.meta, self.window, self.kind
+        if kind == 'place':
+            return PlaceButton(stored)
         if kind == 'toggle':
             return Toggle(self.label, bool(stored))
         if kind == 'number':
@@ -914,7 +950,9 @@ class Setting:
     def error_targets(self):
         """The widgets that turn red with the field, when not just the control itself."""
         widget = self.widget
-        if self.kind in ('path', 'hotkey'):
+        if self.kind == 'path':
+            return [widget]         # it shows a problem of its own as well (PathField, #286)
+        if self.kind == 'hotkey':
             return [widget.display]
         if self.kind in ('list', 'hotkey_list'):
             inner = widget if self.kind == 'list' else widget.editor
@@ -948,9 +986,13 @@ class Setting:
             return [widget.changed]
         if kind == 'hotkey_list':
             return [widget.editor.changed]
-        if kind in ('hotkey', 'sound_device', 'path'):
+        if kind in ('hotkey', 'sound_device', 'path', 'place'):
             return [widget.changed]
         return [widget.textChanged]
+
+    def edited(self, *_):
+        """Every signal of `changed_signals` comes here (SettingsWindow.wire_validation)."""
+        self.window.setting_edited(self)
 
     def raw(self):
         """What the widget shows, untyped; never raises on half-typed input."""
@@ -964,7 +1006,7 @@ class Setting:
                 return ''
             return self.spin.lineEdit().text()
         if kind in ('button_group', 'dropdown', 'editable_dropdown', 'sound_device', 'slider',
-                    'style_cards'):
+                    'style_cards', 'place'):
             return widget.value()
         if kind == 'textarea':
             return widget.toPlainText()
@@ -999,6 +1041,8 @@ class Setting:
             return float(self.spin.value())
         if kind == 'slider':
             return int(self.widget.value())
+        if kind == 'place':
+            return self.widget.value()
         if kind in ('button_group', 'dropdown', 'sound_device'):
             shown = self.widget.value()
             if self.kept is not None and shown == self._shown_kept:
@@ -1033,6 +1077,8 @@ class Setting:
             self.spin.setValue(float(value) if value else 0.0)
         elif kind == 'slider':
             widget.setValue(int(value) if value else widget.minimum())
+        elif kind == 'place':
+            widget.set_value(value)
         elif kind in ('button_group', 'style_cards'):
             widget.set_value(on_off(value, widget.options()))
         elif kind in ('dropdown', 'editable_dropdown'):
@@ -1125,6 +1171,8 @@ class SettingsWindow(Window):
     settings_applied = Signal(str, list)     # (strongest apply level, the changed paths)
     restart_requested = Signal()
     page_requested = Signal(str)             # the `edited_in` of a list whose button was pressed
+    # #254: the ids of the editing view's windows while it is open, [] when it has ended
+    place_windows_changed = Signal(object)
 
     def __init__(self, environment=None):
         super().__init__(translate('settings_window', 'Settings'), *PREFERRED_SIZE)
@@ -1140,7 +1188,6 @@ class SettingsWindow(Window):
         self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
         self.panels = []            # the blocks of `ui(panel=...)` (#65: the model list)
         self.model_controller = None
-        self.ct2_model_controller = None
         self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
@@ -1148,9 +1195,19 @@ class SettingsWindow(Window):
         self.hotkey_connected = False
         self.category_fields = {}
         self.category_settings = {}
+        self.messages = {}          # path -> what is wrong with its value, as the last check found
+        self.unapplied = set()      # the settings marked as not applied yet
+        self.shared = []            # the settings that share a field with another (`ui(beside=...)`)
+        self.check_everything = True    # the next edit checks the whole form (setting_edited)
         self.upgrade_asked = False
+        self.place_editor = None    # the view of 「調整位置」 (ui/label_editor.py), from its first use
+        self._place_edit = None     # while it is open: what to come back to (adjust_place)
+        self._place_return = 'front'    # ... and how
+        self._hinted_field = None   # the field that says why the view did not open
+        self.recording_provider = None  # () -> bool: a dictation is under way (main.py)
         self.build_schema_notice()
         self.build_tabs()
+        self.running_engine = lambda: None      # set_engine_provider
         self.token_budget = TokenBudget(self)
         self.build_restart_message()
         self.build_action_bar()
@@ -1197,10 +1254,19 @@ class SettingsWindow(Window):
         self.building_switches = switches      # mode_depth, while this tab's settings are made
         # What goes where, in display order: container (a mode switch's path, None for the
         # page) -> widgets. Collected first and laid out at the end, because a mode's settings
-        # may be declared before their switch (the backend comes after the ctranslate2 ones).
+        # may be declared before their switch.
         items = {None: []}
+        # `ui(beside=...)`: after the others, so that the field it stands in exists
+        entries.sort(key=lambda entry: bool(entry[3].get('beside')))
         for category, sub_category, key, meta in entries:
             keys = tuple(part for part in (category, sub_category, key) if part)
+            if meta.get('beside'):      # nothing of its own on the page: no field, no header
+                setting = Setting(self, category, sub_category, key, meta)
+                setting.tab = tab
+                self.settings[setting.path] = setting
+                self.category_settings[tab].append(setting)
+                self.shared += [s for s in (setting.anchor, setting) if s not in self.shared]
+                continue
             container = mode_container(keys, switches)
             target = items.setdefault(container, [])
             section = meta.get('section')
@@ -1219,6 +1285,7 @@ class SettingsWindow(Window):
                 row = None
                 continue
             setting = Setting(self, category, sub_category, key, meta)
+            setting.tab = tab
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
             self.category_settings[tab].append(setting)
@@ -1264,6 +1331,9 @@ class SettingsWindow(Window):
         block_layout.addWidget(setting.field)
         segment = AttachedSegment(spacing=spacing)
         segment.setObjectName(f'{setting.prefix}_segment')
+        if setting.meta.get('option_help'):
+            # between the buttons and the segment the line would part the two: it opens the segment
+            segment.content_layout.addWidget(setting.field.hint_label)
         holder = QVBoxLayout()
         holder.setContentsMargins(margins.left(), 0, margins.right(), margins.bottom())
         holder.addWidget(segment)
@@ -1312,6 +1382,11 @@ class SettingsWindow(Window):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if self._place_edit is not None:    # #254: shown while the view is open, by whoever asked
+            self.end_place_editor('shown')
+        if self._hinted_field is not None:  # ... and what was true at the last press may not be now
+            self._hinted_field.set_hint('')
+            self._hinted_field = None
         self.token_budget.window_shown()    # #3: the counters load no tokenizer while hidden
         # The upgrade's questions are asked the first time the window is shown, never while
         # it is only built (a start into the tray has nothing to ask a person about).
@@ -1352,8 +1427,8 @@ class SettingsWindow(Window):
         if role == 'accept':
             try:
                 ConfigManager.answer_upgrade(answers)
-            except (OSError, ValueError) as error:
-                Modal.message(self, translate('settings_window', 'Cannot save'), str(error))
+            except SAVE_ERRORS as error:
+                cannot_save(self, error)
             else:
                 self.update_widgets_from_config()
                 self.mark_clean()
@@ -1402,6 +1477,13 @@ class SettingsWindow(Window):
         self.option_ruled = [s for s in self.settings.values()
                              if s.option_controller is not None]
         controlling |= {s.option_controller for s in self.option_ruled}
+        # a control beside a setting may follow what that one shows (`follow`, place_button.py)
+        for setting in self.settings.values():
+            if setting.anchor is not None and hasattr(setting.widget, 'follow'):
+                self.wire_follower(setting)
+            if setting.kind == 'place':
+                setting.widget.clicked.connect(
+                    lambda _checked=False, chosen=setting: self.adjust_place(chosen))
         for path in controlling:
             if path in self.settings:
                 for signal in self.settings[path].changed_signals():
@@ -1411,10 +1493,18 @@ class SettingsWindow(Window):
                 panel.wire()
         self.refresh_conditions()
 
+    def wire_follower(self, setting):
+        def follow(*_):
+            anchor = setting.anchor
+            setting.widget.follow(anchor.peek(), ConfigManager.get_config_value(*anchor.keys))
+        follow()
+        for signal in setting.anchor.changed_signals():
+            signal.connect(follow)
+
     def wire_validation(self):
         for setting in self.settings.values():
             for signal in setting.changed_signals():
-                signal.connect(self.refresh_validation)
+                signal.connect(setting.edited)
         self.refresh_validation()
 
     # hooks for subclasses --------------------------------------------------------------------
@@ -1442,6 +1532,12 @@ class SettingsWindow(Window):
         for setting in self.ruled:
             verdict = config_models.applicability(setting.keys, self.shown_value,
                                                   self.environment)
+            if setting.anchor is not None:      # its own control only: the field is another's
+                setting.widget.setEnabled(verdict.applies)
+                # greyed, it says why; else it has the field's text, as what stands beside does
+                setting.widget.setToolTip(setting.field.control.toolTip() if verdict.applies
+                                          else reason_text(verdict.reason))
+                continue
             setting.field.setVisible(not verdict.hidden)
             setting.field.set_enabled_with_reason(verdict.applies or verdict.hidden,
                                                   reason_text(verdict.reason))
@@ -1500,23 +1596,85 @@ class SettingsWindow(Window):
             errors.setdefault(path, message)
         return errors
 
+    def _plain_http_errors(self):
+        """{Base URL's path: message} for an address that would carry a key unencrypted over a
+        public network (#355): the connection file's rule and words. Without a key, typed or
+        saved, such an address stays as it was."""
+        url = (self.shown_value('model_options.api.base_url') or '').strip()
+        try:
+            connection_file.check_url(url)
+        except connection_file.ConnectionFileError as error:
+            if error.kind != connection_file.INSECURE:
+                return {}           # empty, or not a URL: the field's own check says that
+            cached = credentials.peek(url)
+            if (self.shown_value('model_options.api.api_key') or (cached and cached[0])
+                    or credentials.env_key_applies(url)):
+                return {'model_options.api.base_url': '\n'.join((
+                    setting_actions.import_error_text(error), translate('settings_window', PLAIN_HTTP_WHAT)))}
+        return {}
+
     def invalid_settings(self):
         """[(Setting, message)] of the shown, enabled settings in error; every setting's field
         shows its own error, a hidden or greyed one just does not block."""
         errors = self.model_errors()
-        invalid = []
+        errors.update(self._plain_http_errors())
+        self.messages = {}
         for setting in self.settings.values():
-            message = setting.validate() or errors.get(setting.path)
-            setting.field.set_error(message)
-            if message and not setting.field.isHidden() and setting.field.control.isEnabled():
-                invalid.append((setting, message))
-        return invalid
+            self.show_message(setting, setting.validate() or errors.get(setting.path))
+        return self.blocking()
+
+    def show_message(self, setting, message):
+        if message:
+            self.messages[setting.path] = message
+        else:
+            self.messages.pop(setting.path, None)
+        # (settings beside one another share a field, #254: it shows the first message)
+        setting.field.set_error(message or next(
+            (self.messages[other.path] for other in self.sharing(setting) if other.path in self.messages), None))
+
+    def sharing(self, setting):
+        """The other settings whose control stands in the same field (`ui(beside=...)`)."""
+        return [] if setting not in self.shared else [
+            other for other in self.shared if other is not setting and other.field is setting.field]
+
+    def blocking(self):
+        """[(Setting, message)] of the settings in error that are shown and enabled now."""
+        if not self.messages:
+            return []
+        return [(setting, self.messages[setting.path]) for setting in self.settings.values()
+                if setting.path in self.messages and not setting.field.isHidden()
+                and setting.control.isEnabled()]
 
     def refresh_validation(self, *_):
+        """Check the whole form and show what it says."""
         invalid = self.invalid_settings()
+        self.refresh_unapplied()
+        self.show_form_state(invalid)
+        self.check_everything = False
+
+    def setting_edited(self, setting):
+        """The control of one setting changed (#337: each character typed comes here). What the others
+        show depends on their own values, so only this one is checked and marked, unless
+        - its value can clash with another one's (config_models.CAN_CLASH, KEY_OVER_HTTP), or
+        - a saved value changed without a look at the form since (_mark_setting_clean).
+        A setting that decides about others is connected to `refresh_conditions` too, which checks
+        the whole form."""
+        if self.check_everything or setting.keys in config_models.CAN_CLASH or setting.path in KEY_OVER_HTTP:
+            self.refresh_validation()
+            return
+        self.show_message(setting, setting.validate()
+                          or config_models.field_error(setting.keys, setting.peek()))
+        if self.is_unapplied(setting) != (setting in self.unapplied):
+            self.unapplied ^= {setting}
+            self.show_bar(setting)
+            self.show_tab_mark(setting.tab)
+        self.show_form_state(self.blocking())
+
+    def show_form_state(self, invalid):
+        """The buttons and their tooltip, for the settings `invalid` that block."""
         read_only = self.is_read_only()
         self.ok_button.setEnabled(not invalid and not read_only)
-        self.apply_button.setEnabled(not invalid and not read_only and self.has_unsaved_changes())
+        self.apply_button.setEnabled(not invalid and not read_only and bool(self.unapplied))
         tip = ''
         if read_only:
             tip = translate('settings_window', READ_ONLY_TIP)
@@ -1526,7 +1684,6 @@ class SettingsWindow(Window):
                 setting=setting.label, message=message)
         self.apply_button.setToolTip(tip)
         self.ok_button.setToolTip(tip)
-        self.refresh_unapplied()
 
     # what is unapplied -----------------------------------------------------------------------
     def widget_values(self):
@@ -1539,6 +1696,9 @@ class SettingsWindow(Window):
     def mark_clean(self):
         """Take what the widgets show as the applied state."""
         self.flush_lists()
+        for setting in self.settings.values():
+            if setting.anchor is not None and hasattr(setting.widget, 'settle'):
+                setting.widget.settle()     # (a control beside a setting: place_button.py)
         self.saved_values = self.widget_values()
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}
@@ -1558,16 +1718,18 @@ class SettingsWindow(Window):
         self.saved_values[(setting.category, setting.sub_category, setting.key)] = setting.raw()
         if setting.scope_toggle is not None:
             self.scoped_baseline[setting.keys] = setting.value()
+        self.check_everything = True
+
+    def is_unapplied(self, setting):
+        """Whether its widget differs from the applied state."""
+        if self.saved_values is None:
+            return False
+        key = (setting.category, setting.sub_category, setting.key)
+        return key not in self.saved_values or setting.raw() != self.saved_values[key]
 
     def unapplied_settings(self):
         """The settings whose widgets differ from the applied state: what Apply would write."""
-        if self.saved_values is None:
-            return []
-        values = self.widget_values()
-        missing = object()
-        return [s for s in self.settings.values()
-                if values[(s.category, s.sub_category, s.key)]
-                != self.saved_values.get((s.category, s.sub_category, s.key), missing)]
+        return [s for s in self.settings.values() if self.is_unapplied(s)]
 
     def has_unsaved_changes(self):
         return bool(self.unapplied_settings())
@@ -1575,21 +1737,28 @@ class SettingsWindow(Window):
     def refresh_unapplied(self):
         """The unapplied marks (#94): an orange dot on each tab with some, and a bar on each such
         field. Updated in place (pages are built once, #88), with each Apply-state refresh."""
-        changed = set(self.unapplied_settings())
+        self.unapplied = set(self.unapplied_settings())
         for setting in self.settings.values():
-            setting.field.set_bar(theme.ORANGE if setting in changed else None)
+            self.show_bar(setting)
         for category in self.tab_categories:
-            count = sum(1 for setting in self.category_settings[category] if setting in changed)
-            index = self.tabs.indexOf(self.tab_pages[category])
-            news = self.unseen_news(category)
-            if count:
-                # orange wins over blue (#156); blue comes back once the changes are applied
-                self.tabs.set_tab_mark(index, theme.ORANGE, translate(
-                    'settings_window', '%n change(s) not applied yet', '', count))
-            elif news is not None:
-                self.tabs.set_tab_mark(index, theme.BLUE, news[1])
-            else:
-                self.tabs.set_tab_mark(index, None)
+            self.show_tab_mark(category)
+
+    def show_bar(self, setting):
+        marked = setting in self.unapplied or any(other in self.unapplied for other in self.sharing(setting))
+        setting.field.set_bar(theme.ORANGE if marked else None)
+
+    def show_tab_mark(self, category):
+        count = sum(1 for setting in self.category_settings[category] if setting in self.unapplied)
+        index = self.tabs.indexOf(self.tab_pages[category])
+        news = self.unseen_news(category)
+        if count:
+            # orange wins over blue (#156); blue comes back once the changes are applied
+            self.tabs.set_tab_mark(index, theme.ORANGE, translate(
+                'settings_window', '%n change(s) not applied yet', '', count))
+        elif news is not None:
+            self.tabs.set_tab_mark(index, theme.BLUE, news[1])
+        else:
+            self.tabs.set_tab_mark(index, None)
 
     # news marks (#156) ---------------------------------------------------------------------
     def unseen_news(self, category):
@@ -1642,32 +1811,39 @@ class SettingsWindow(Window):
 
     def apply_settings(self):
         """Write the form. Returns the strongest apply level of what changed, '' when nothing
-        did, None when the form is invalid (nothing written)."""
+        did, None when nothing was applied: the form is invalid, or the key or the file could not
+        be written. Then the settings in force are the old ones (#400): the program must not work
+        with values it said it did not take ("keep 1 recording" deletes at the next dictation)."""
         if self.invalid_settings() or self.is_read_only():
             return None
         changed = self.changed_paths()
         if not changed:
             return ''
-        # the baseline: what the model-scoped settings showed, so a value the user did not touch
-        # is never copied into a layer (utils.set_config_values)
-        ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
-                                        baseline=getattr(self, 'scoped_baseline', None))
         # The API key lives in the credential store, never in the configuration file (#48). An
         # empty field means "unchanged": the stored key is not shown, so it cannot be emptied
-        # here. It is stored (and read back) BEFORE the configuration is saved without it.
-        key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
+        # here. It is stored (and read back) BEFORE anything of the form is in force: the store may
+        # refuse it, and it may take seconds while other threads read the settings.
+        values = {s.keys: s.value() for s in self.settings.values()}
+        key = values.get(API_KEY, ConfigManager.get_config_value(*API_KEY))
         if key:
-            base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+            base_url = values.get(BASE_URL, ConfigManager.get_config_value(*BASE_URL))
             try:
                 credentials.store(base_url, key)
             except credentials.CredentialError as error:
-                ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
                 Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
                 return None
             # a key typed in is not the one the sign-in details (or an "invalid" marker) described
             app_sign_in.forget(base_url)
-        ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
-        ConfigManager.save_config()
+        values[API_KEY] = None
+        try:
+            with ConfigManager.saved_change():
+                # the baseline: what the model-scoped settings showed, so a value the user did not
+                # touch is never copied into a layer (utils.set_config_values)
+                ConfigManager.set_config_values(list(values.items()),
+                                                baseline=getattr(self, 'scoped_baseline', None))
+        except SAVE_ERRORS as error:
+            cannot_save(self, error)
+            return None
         self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()
@@ -1728,11 +1904,11 @@ class SettingsWindow(Window):
         key = (setting.category, setting.sub_category, setting.key)
         edited = self.saved_values is not None and setting.raw() != self.saved_values.get(key)
         try:
-            ConfigManager.set_scope(setting.keys, scope)
-            ConfigManager.save_config()
-        except Exception as e:     # read-only file, or no model: say so, change nothing shown
-            print(f'Scope of {setting.path} not changed: {e}')
+            with ConfigManager.saved_change():
+                ConfigManager.set_scope(setting.keys, scope)
+        except SAVE_ERRORS as error:        # nothing has changed: the switch goes back
             self.refresh_scopes()
+            cannot_save(self, error)
             return
         after = ConfigManager.get_config_value(*setting.keys)
         if after != before:
@@ -1866,8 +2042,12 @@ class SettingsWindow(Window):
         ticked = [row for row in rows if row.checked]
         if not ticked:
             return
-        config_transfer.apply_import(ConfigManager, rows)
-        ConfigManager.save_config()
+        try:
+            with ConfigManager.saved_change():
+                config_transfer.apply_import(ConfigManager, rows)
+        except SAVE_ERRORS as error:
+            cannot_save(self, error)
+            return
         self.update_widgets_from_config()
         self.mark_clean()
         self.refresh_scopes()
@@ -1891,7 +2071,9 @@ class SettingsWindow(Window):
 
     # keys and closing ------------------------------------------------------------------------
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
+        if event.isAutoRepeat() and event.key() in (Qt.Key_Escape, Qt.Key_Return, Qt.Key_Enter):
+            event.accept()      # a key still held after it closed or answered something else (#400)
+        elif event.key() == Qt.Key_Escape:
             self.close()
             event.accept()
         elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
@@ -1902,29 +2084,42 @@ class SettingsWindow(Window):
             super().keyPressEvent(event)
 
     def closeEvent(self, event):
+        if self._place_edit is not None:
+            # #254: closed while the view is open. The form is unchanged; the window comes back
+            # first only when it has to ask about unapplied changes (which may keep it open)
+            self._place_return = 'front' if self.has_unsaved_changes() else None
+            self.place_editor.end(False)
         for setting in self.settings.values():
             capture = getattr(setting.widget, 'capture', None)
             if capture is not None and capture.is_recording():
                 capture.stop(cancel=True)
+        if not self.settle_unapplied():
+            event.ignore()
+            return
+        self.settings_closed.emit()
+        super().closeEvent(event)
+
+    def settle_unapplied(self, program_ends=False):
+        """Ask about the edits that are not applied; False when the user stays with them. Without edits
+        it asks nothing, so a second call (the close of the window at the end of the program) is silent.
+        `program_ends`: settings that need a restart are saved like any other then; without it the window
+        stays, because its message about the restart has to be seen."""
         if self.is_read_only() and self.has_unsaved_changes():
             # nothing can be saved to a newer file: the edits are dropped, not offered
             self.update_widgets_from_config()
             self.mark_clean()
-        if self.has_unsaved_changes():
-            answer = ask_unapplied(self)
-            if answer == 'apply':
-                if self.apply_settings() in (None, 'restart'):
-                    event.ignore()
-                    return
-            elif answer == 'discard':
-                ConfigManager.reload_config()
-                self.update_widgets_from_config()
-                self.mark_clean()
-            else:
-                event.ignore()
-                return
-        self.settings_closed.emit()
-        super().closeEvent(event)
+        if not self.has_unsaved_changes():
+            return True
+        answer = ask_unapplied(self)
+        if answer == 'apply':
+            level = self.apply_settings()
+            return level is not None and (program_ends or level != 'restart')
+        if answer == 'discard':
+            ConfigManager.reload_config()
+            self.update_widgets_from_config()
+            self.mark_clean()
+            return True
+        return False
 
     # size and position -----------------------------------------------------------------------
     def fit_to_screen(self):
@@ -1933,9 +2128,15 @@ class SettingsWindow(Window):
         column = self.tabs.column_reserve()
         width = max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))
         height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
-        self.setMinimumSize(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))
+        self.setMinimumSize(min(MINIMUM_SIZE[0] + column + self.minimum_room(), width),
+                            min(MINIMUM_SIZE[1], height))
         self.resize(width, height)
         self.center_on_screen()
+
+    def minimum_room(self):
+        """What the smallest width has on top of the form and the column of tabs (the main
+        window adds room for its pages, #374). A screen too narrow for it gives it up."""
+        return 0
 
     def control_width_at_minimum(self):
         """The width a control gets in a field on the page itself when the window is at its
@@ -2007,6 +2208,7 @@ class SettingsWindow(Window):
         return depth
 
     def bring_to_front(self):
+        self.end_place_editor('front')      # #254: this window is what was asked for
         if self.isMinimized():
             self.showNormal()
         else:
@@ -2014,24 +2216,131 @@ class SettingsWindow(Window):
         self.raise_()
         self.activateWindow()
 
+    # 「調整位置」: the view on the real screen (#254) --------------------------------------------
+    def adjust_place(self, setting):
+        """Put this window away and open the editing view with what the form shows, applied or
+        not; `setting` is the place the view edits."""
+        if self._place_edit is not None:
+            return
+        if self.recording_provider is not None and self.recording_provider():
+            setting.field.set_hint(translate('settings_window', RECORDING_HINT))
+            self._hinted_field = setting.field
+            return
+        setting.field.set_hint('')
+        self._hinted_field = None
+        if self.place_editor is None:
+            self.build_place_editor()
+        width = self.settings[setting_actions.BOX_WIDTH_PATH]
+        start = Start(read_place(setting.widget.value()), width.value(),
+                      style_from(self.shown_value),
+                      self.settings[setting_actions.OPACITY_PATH].value(), self.screen())
+        self._place_edit = (setting, self.geometry(), self.normalGeometry(), self.isMaximized())
+        self._place_return = 'front'
+        self.hide()         # not minimised: KDE would take the sample box along (measured)
+        try:
+            self.place_editor.open(start)
+        except Exception:
+            self.place_editor.end(False)
+            self._place_edit_ended()        # (nothing, when the view did end)
+            raise
+        # as the platform names a window that has the keyboard (input_simulation.active_window_id)
+        self.place_windows_changed.emit([str(int(w.winId())) for w in self.place_editor.windows()])
+
+    def place_sample(self):
+        """The sample label of the open view, a RecIndicator; None when it is not open."""
+        return None if self.place_editor is None else self.place_editor.sample()
+
+    def build_place_editor(self):
+        editor = self.place_editor = LabelEditor()
+        editor.done.connect(self._place_kept)
+        editor.ended.connect(self._place_edit_ended)
+
+        def with_the_window(*_):        # (no self in here: it would keep the window for ever)
+            if shiboken6.isValid(editor):
+                editor.blockSignals(True)       # nobody is left to tell
+                editor.end(False)
+
+        self.destroyed.connect(with_the_window)
+        QApplication.instance().aboutToQuit.connect(self._leave_place_editor)
+
+    def end_place_editor(self, how='quiet'):
+        """End the view if it is open, keeping what was dragged so far (unapplied). `how` this
+        window comes back: 'quiet' without being activated (a dictation starts: main.py), 'front'
+        activated, 'shown' as whoever shows it already does."""
+        if self._place_edit is None:
+            return
+        self._place_return = how
+        self.place_editor.end(True)
+
+    def _leave_place_editor(self):
+        """The program ends: the view goes, the form stays and nothing comes back."""
+        if self._place_edit is not None:
+            self._place_return = None
+            self.place_editor.end(False)
+
+    def set_recording_provider(self, provider):
+        self.recording_provider = provider
+
+    def _place_kept(self, place, percent):
+        """What the user kept goes into the form: unapplied, 「套用」 saves it."""
+        setting = self._place_edit[0]
+        if place._asdict() != setting.widget.value():
+            setting.widget.set_value(place._asdict())
+        width = self.settings[setting_actions.BOX_WIDTH_PATH]
+        if percent != width.value():
+            width.set_value(percent)
+
+    def _place_edit_ended(self):
+        """The view is gone: come back as `_place_return` says."""
+        state, self._place_edit = self._place_edit, None
+        how, self._place_return = self._place_return, 'front'
+        if state is not None:
+            self.place_windows_changed.emit([])
+        if state is None or how is None:
+            return
+        _setting, geometry, ordinary, maximised = state
+        if QGuiApplication.screenAt(geometry.center()) is None:
+            if QGuiApplication.primaryScreen() is not None:
+                self.fit_to_screen()        # its screen is gone
+        elif not maximised:
+            self.setGeometry(geometry)      # before it is shown: GNOME would move it
+        elif how != 'shown' and ordinary.isValid():
+            # GNOME and KDE forgot the size it had before it was maximised when it was hidden: it is
+            # shown with that one, then maximised (measured with the real program)
+            self.setWindowState(self.windowState() & ~Qt.WindowMaximized)
+            self.setGeometry(ordinary)
+        if how == 'shown':
+            return
+        if how == 'quiet':          # the focus stays where the user is dictating
+            self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        try:
+            self.show()
+            if maximised:
+                self.showMaximized()
+        finally:
+            self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+        if how == 'front':
+            self.raise_()
+            self.activateWindow()
+
     # the model list (0.2.1 #65) --------------------------------------------------------------
     def set_model_controller(self, controller):
         """The update_ui.ModelController behind the model list (main.py hands it over)."""
         self.model_controller = controller
         for panel in self.panels:
-            if hasattr(panel, 'set_controller') and not self.is_ct2_list(panel):
+            if hasattr(panel, 'set_controller'):
                 panel.set_controller(controller)
 
-    def set_ct2_model_controller(self, controller):
-        """The ct2_controller.Ct2ModelController behind the CT2 model list (#54)."""
-        self.ct2_model_controller = controller
+    def set_unused_models(self, unused):
+        """The unused_models.UnusedModels behind the line under the list (#309)."""
         for panel in self.panels:
-            if hasattr(panel, 'set_controller') and self.is_ct2_list(panel):
-                panel.set_controller(controller)
+            if hasattr(panel, 'set_unused_models'):
+                panel.set_unused_models(unused)
 
     def set_engine_provider(self, provider):
         """`provider()` -> the engine that is running, for the panels that say what works with it
         (#235)."""
+        self.running_engine = provider
         for panel in self.panels:
             if hasattr(panel, 'set_engine_provider'):
                 panel.set_engine_provider(provider)
@@ -2039,21 +2348,15 @@ class SettingsWindow(Window):
 
     def engine_changed(self):
         """Another engine is running, or none any more."""
+        self.token_budget.set_engine(self.running_engine())
         for panel in self.panels:
             if hasattr(panel, 'engine_changed'):
                 panel.engine_changed()
 
-    @staticmethod
-    def is_ct2_list(panel):
-        from whisperwriter.ui.model_list import Ct2ModelList
-        return isinstance(panel, Ct2ModelList)
-
     def model_list(self):
-        """The model list of the backend selected (ui/model_list.py), or None when no setting
-        declares one: the one that is shown, else the first."""
+        """The model list (ui/model_list.py), or None when no setting declares one."""
         from whisperwriter.ui.model_list import ModelList
-        lists = [p for p in self.panels if isinstance(p, ModelList)]
-        return next((p for p in lists if not p.isHidden()), lists[0] if lists else None)
+        return next((p for p in self.panels if isinstance(p, ModelList)), None)
 
     def show_model_settings(self):
         """Switch to the model's settings tab, scrolled to the model list when it is shown."""

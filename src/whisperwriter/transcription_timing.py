@@ -57,33 +57,24 @@ def output_tokens(text, model_options):
     """How many tokens the transcribed `text` is in the active model's vocabulary (#26), or
     None when there is no tokenizer for it.
 
-    The tokenizer is the one the app counts its prompts with: the whisper.cpp backend reads the
-    vocabulary of its own model file (whispercpp_tokens), faster-whisper uses the model's
-    tokenizer.json (prompt_budget.tokenizer_for, as the settings counter does). Text is counted
+    The vocabulary is that of the engine's own model file (whispercpp_tokens). Text is counted
     the way Whisper writes it, ' ' + text.strip(). In API mode the server's model and its
-    vocabulary are unknown, so nothing is counted rather than guessed. Both lookups are cached
-    by their modules; the first one may take a few hundred ms, so this runs on a worker
+    vocabulary are unknown, so nothing is counted rather than guessed. The lookup is cached
+    by its module; the first one may take a few hundred ms, so this runs on a worker
     (`report_async`), never on the GUI thread.
     """
     options = model_options or {}
     if options.get('use_api'):
         return None
     stripped = (text or '').strip()
-    local = options.get('local') or {}
     try:
-        if local.get('backend') == 'whispercpp':
-            from whisperwriter import whispercpp_tokens
-            vocabulary = whispercpp_tokens.vocabulary_for(
-                (options.get('whispercpp') or {}).get('model_path'))
-            if vocabulary is None:
-                return None
-            return whispercpp_tokens.count_tokens(vocabulary, ' ' + stripped) if stripped else 0
-        from whisperwriter import prompt_budget
-        model_path = local.get('model_path')
-        tokenizer = prompt_budget.tokenizer_for(
-            prompt_budget.ctranslate2_model_dir(model_path), local.get('model'))
-        return prompt_budget.count_tokens(stripped, tokenizer)
-    except Exception:       # TokenizerUnavailable, or a tokenizer that fails: no count
+        from whisperwriter import whispercpp_tokens
+        vocabulary = whispercpp_tokens.vocabulary_for(
+            (options.get('whispercpp') or {}).get('model_path'), gently=True)
+        if vocabulary is None:
+            return None
+        return whispercpp_tokens.count_tokens(vocabulary, ' ' + stripped) if stripped else 0
+    except Exception:       # a vocabulary that fails: no count
         return None
 
 

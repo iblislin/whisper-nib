@@ -6,12 +6,12 @@
     newest_round.py show  --source SRC [--json]
     newest_round.py fetch --source SRC --out DIR [--kind hf|ct2] [--repo OWNER/NAME]
 
-The skill never names a round. The app's model list is `src/whisperwriter/ct2_catalogue.json` of the
-release (its `own` list, newest first: the first entry is the recommended model), and this script
-reads exactly that file from the release's source (`--source`, the folder step 4 of SKILL.md cloned),
-so the skill and the app agree on what "newest" is.
+The skill never names a round. The list is `tools/gpu-train/rounds.json` of the release (newest
+first: the first entry is the recommended model), and this script reads exactly that file from the
+release's source (`--source`, the folder step 4 of SKILL.md cloned). A test holds its first entry
+equal to the app's newest round (`models.NEWEST`), so the skill and the app agree on what "newest" is.
 
-* `show` prints the first `own` entry: the round (the part of the key after `whisper-turbo-zhtw-`,
+* `show` prints the first entry: the round (the part of the key after `whisper-turbo-zhtw-`,
   for example `r7.1`), its key, name, GitHub release tag, the prefix its CTranslate2 assets carry
   and the prefix of its Hugging Face assets (the same name with `hf-` for `ct2-`).
 * `fetch` downloads one kind of that release's assets (`<prefix><file name>`) into `--out`, under
@@ -32,7 +32,7 @@ import os
 import sys
 import urllib.request
 
-CATALOGUE = os.path.join('src', 'whisperwriter', 'ct2_catalogue.json')
+CATALOGUE = os.path.join('tools', 'gpu-train', 'rounds.json')
 KEY_PREFIX = 'whisper-turbo-zhtw-'
 SUMS_FILE = 'SHA256SUMS.txt'
 CT2_PREFIX = 'ct2-'
@@ -51,12 +51,12 @@ def newest(source):
     path = os.path.join(source, CATALOGUE)
     try:
         with open(path, encoding='utf-8') as f:
-            own = json.load(f)['own']
+            rounds = json.load(f)['rounds']
     except (OSError, ValueError, KeyError) as exc:
         raise RoundError(f'cannot read the model list {path}: {exc}')
-    if not own:
+    if not rounds:
         raise RoundError(f'{path} lists no round of our own')
-    first = own[0]
+    first = rounds[0]
     for field in ('key', 'name', 'tag', 'prefix'):
         if not isinstance(first.get(field), str) or not first[field]:
             raise RoundError(f'{path}: the first round has no {field}')

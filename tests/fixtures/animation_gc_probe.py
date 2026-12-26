@@ -30,13 +30,19 @@ if sys.platform != 'win32':
 faulthandler.enable()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
 
-from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QScrollBar, QWidget  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication, QLineEdit, QListWidget, QScrollArea, QScrollBar, QVBoxLayout, QWidget,
+)
 
 app = QApplication([])
 
-from whisperwriter.ui import app_window, motion, ratio_bar, rec_indicator, theme  # noqa: E402
-from whisperwriter.ui.widgets import form_state, scrollbar, vertical_tabs  # noqa: E402
+from whisperwriter.transcripts import live_session  # noqa: E402
+from whisperwriter.ui import app_window, block_glide, capture_label, motion  # noqa: E402
+from whisperwriter.ui import ratio_bar, rec_indicator, theme  # noqa: E402
+from whisperwriter.ui.widgets import (  # noqa: E402
+    fold_slide, form_state, leaving_rows, scrollbar, table, vertical_tabs,
+)
 
 DURATION_MS = 40
 LIMIT_MS = 1000             # for one window; 50 of them stay below the 240 s of the test
@@ -109,6 +115,65 @@ def pulse(window):
     return window.badge.pulse
 
 
+def fold(window):
+    area = QScrollArea(window)
+    area.setWidgetResizable(True)
+    page = QWidget()
+    lines = table.Table(('Name', 'State'), parent=page)
+    lines.set_rows([table.group('Older', collapsible=True), ('one', '1'), ('two', '2')])
+    column = QVBoxLayout(page)
+    column.addWidget(lines)
+    column.addStretch()
+    area.setWidget(page)
+    area.resize(400, 400)
+    area.grab()                 # (it lays the page of a window out that is not shown)
+    return fold_slide.FoldSlide.start(lines, 0, area, True, lambda opening: lines.open_group(0, False),
+                                      table.grow_at_once).animation
+
+
+def leaving(window):
+    rows = leaving_rows.LeavingRows(QListWidget(window), theme.qcolor(theme.PAGE_BACKGROUND))
+    rows._running = True                    # as `play` does for a list that is on the screen
+    app.installEventFilter(rows)
+    rows._go()
+    return rows.animation
+
+
+def block(window):
+    area = QScrollArea(window)
+    page = QWidget()
+    moved = QWidget(page)
+    moved.resize(100, 40)
+    page.resize(300, 300)
+    area.setWidget(page)
+    area.resize(400, 400)
+    before = block_glide._Page(area, moved)     # as `start` does for a page that is on the screen
+    moved.move(0, 100)
+    return block_glide.BlockGlide(area, before, block_glide._Page(area, moved)).animation
+
+
+class Recorded(QObject):
+    """What capture_label.CaptureLabel asks of a recording."""
+    changed = Signal()
+
+    def recording(self):
+        return True
+
+    def source(self):
+        return live_session.AudioSource('m', 'Islet Meeting', True)
+
+    def state(self):
+        return live_session.SessionState(phase=live_session.RECORDING)
+
+
+def aside(window):
+    window.recorded = Recorded(window)
+    window.small = capture_label.CaptureLabel(window.recorded)
+    window.small.setParent(window)
+    window.small.glide.start()
+    return window.small.glide
+
+
 class Ticking(QWidget):
     """The control for a QTimer: a child of its widget, deleted inside its own timeout."""
 
@@ -127,9 +192,10 @@ def timer(window):
 
 
 ARMS = {'glide': glide, 'logo': logo, 'light': light, 'ratio': ratio, 'tab': tab, 'scroll': scroll, 'focus': focus,
-        'morph': morph, 'pulse': pulse, 'timer': timer}
+        'morph': morph, 'pulse': pulse, 'fold': fold, 'leaving': leaving, 'block': block,
+        'aside': aside, 'timer': timer}
 SLOTS = {'_tick', '_set_nib_angle', '_eased', '_fade_tick', '_apply', '_morph_frame', '_breathe',
-         '_timer_slot', 'slot'}
+         '_step', '_glided', '_timer_slot', 'slot'}
 
 
 def loop(ms, done=lambda: False):

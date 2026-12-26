@@ -829,13 +829,15 @@ class InTheProgram(unittest.TestCase):
     def test_it_is_on(self):
         self.assertIs(logo_light.FOLLOWS_THE_WINDOW, True)
 
-    def test_a_logo_without_it_watches_nothing_and_is_todays(self):
+    def test_a_logo_without_it_watches_nothing_and_is_lit_from_straight_above(self):
         logo = aw.LogoBanner(spin=True)
         self.addCleanup(logo.deleteLater)
         self.assertIsNone(logo.light)
         self.assertEqual(logo.findChildren(QObject), [], 'no filter, no Glide, no timer')
-        self.assertEqual(logo.logo_pixmap(1.0).toImage(), icons.logo_pixmap(logo.width(), 1.0).toImage())
-
+        for angle in (0.0, 70.0):       # its shadows fade like those of the one with the light
+            shown = logo.logo_pixmap(1.0, angle).toImage()
+            self.assertEqual(shown, icons.logo_pixmap(logo.width(), 1.0, angle, 0).toImage(), angle)
+            self.assertNotEqual(shown, icons.logo_pixmap(logo.width(), 1.0, angle).toImage(), 'control: hard')
 
 class TwoScreens(unittest.TestCase):
     """Two real screens of different device pixel ratios, in a process of their own."""

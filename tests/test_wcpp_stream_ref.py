@@ -20,9 +20,9 @@ import unittest  # noqa: E402
 import numpy as np  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
 
-from whisperwriter import whisper_stream as ws  # noqa: E402
+import whisper_stream as ws  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(

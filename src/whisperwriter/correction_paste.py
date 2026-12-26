@@ -10,8 +10,8 @@ import functools
 
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import (EXACT_CARET_BEHIND, EXACT_DONE, EXACT_UNKNOWN,
-                                            ReplaceRequest)
-from whisperwriter.last_paste import NOT_SUPPORTED
+                                            INTERRUPTED, PasteOvertaken, ReplaceRequest)
+from whisperwriter.last_paste import NOT_SUPPORTED, SESSION_MISMATCH, TEXT_MISMATCH
 
 
 class ReplaceRefused(Exception):
@@ -29,8 +29,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     """
     Insert corrected `text` into window `target`.
 
-    submission: the popup's Submission (verified / row / original), or None.
-    announce(kind, message): kind is 'replaced' or 'plain'. Called only for Shift+Enter,
+    submission: the popup's Submission, or None. One of a whole continuous recording (#321, its
+        `session_id` is set) has its spaces already, those of its segments, and may replace the last
+        paste only when that was this very recording with exactly this text. When a part of it is
+        `missing`, the user is told.
+    announce(kind, message): kind is 'replaced' or 'plain'; on any thread. Called only for Shift+Enter,
         the one path that tries to replace, so Enter stays quiet as it always was.
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
@@ -48,8 +51,9 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
 
     PasteNotSent goes on to the caller, which tells the user as it does for a dictation.
     """
-    if add_trailing_space:
-        text += ' '
+    session = None if submission is None else submission.session_id
+    space = ' ' if add_trailing_space and session is None else ''
+    text += space
     # (not through target_window_id: that is the window of a dictation that may be under way)
     typewrite = functools.partial(simulator.typewrite, target=target)
 
@@ -59,7 +63,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         # Whatever the popup pasted is now on screen as the correction of this entry, so a
         # second Shift+Enter on the same entry must delete THAT, not the original dictation.
         if submission is not None and result is not None and getattr(result, 'pasted', False):
-            last.mark_correction_of(submission.original)
+            last.mark_correction_of(submission.original, session, submission.segments)
 
     def refused(reason, notice):
         announce('plain', notice)
@@ -68,32 +72,45 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
 
     if submission is None or not submission.verified:
         remember_correction(typewrite(text))
+        if submission is not None and submission.missing:
+            announce('plain', translate(
+                'correction_paste', 'a part of this continuous recording is missing; the rest was '
+                                    'pasted'))
         return
 
-    expected = last.expected_for(submission.original,
-                                 submission.original + (' ' if add_trailing_space else ''))
+    expected = last.expected_for(submission.original, submission.original + space)
 
     def guard():
-        return last.replace_blocker(expected, target, submission.row)
+        return last.replace_blocker(expected, target, submission.row, session)
 
     # #85, off by default: find the pasted text again and replace it where it is. That may also be done
     # when a BackSpace may not (the user typed on, or moved the caret).
     exact = (simulator.exact_replace_on() is True
-             and last.exact_blocker(expected, target, submission.row) is None)
+             and last.exact_blocker(expected, target, submission.row, session) is None)
     blocker = guard()
     if blocker is not None and not exact:
         remember_correction(typewrite(text))
         if blocker.startswith(NOT_SUPPORTED):
             refused(blocker, translate(
                 'correction_paste', 'replace is not supported here; delete the old text by hand'))
+        elif session is not None and blocker.startswith((SESSION_MISMATCH, TEXT_MISMATCH)):
+            refused(blocker, translate(
+                'correction_paste', 'not replaced: the last paste is not this recording with all its '
+                                    'parts; delete the old text by hand'))
         else:
             refused(blocker, _plain(blocker))
         return
 
     # Either guard has just proved last.text == expected, so this is the pasted length. The BackSpace
     # guard is asked again before the first one, so a caret that moved gets none.
-    result = typewrite(
-        text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    try:
+        result = typewrite(
+            text, replace=ReplaceRequest(len(expected), guard, expected if exact else None))
+    except Exception as error:
+        # (#352) The caller tells of the failure; only here is it known that the old text is gone.
+        if getattr(error, 'replaced', 0):
+            announce('plain', _deleted_only(error.replaced, error))
+        raise
     remember_correction(result)
     if result.exact == EXACT_UNKNOWN:
         refused(result.note, translate(
@@ -112,13 +129,16 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     # The fixed wording is translated; a guard's reason (last_paste.py) is a diagnostic and
     # stays as it is.
     if result.replaced and result.pasted:
-        announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
-            count=result.replaced))
-    elif result.replaced:
-        # The BackSpaces went out and the paste did not: say so rather than claim success.
-        announce('plain', translate(
-            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
-                                'is on the clipboard, press Ctrl+V').format(count=result.replaced))
+        def ended(error):
+            if error is None:
+                announce('replaced', translate('correction_paste', 'replaced {count} chars').format(
+                    count=result.replaced))
+            else:
+                announce('plain', _deleted_only(result.replaced, error))
+        if result.ending is None:
+            ended(None)
+        else:
+            result.ending.then(ended)       # (perhaps later, on another thread)
     elif result.pasted:
         reason = result.note or 'replace was not attempted'
         refused(reason, _plain(result.note or translate('correction_paste',
@@ -126,6 +146,25 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     else:
         announce('plain', translate('correction_paste',
                                     'nothing was pasted (the paste keystroke failed)'))
+
+
+def _deleted_only(count, error):
+    if isinstance(error, PasteOvertaken):       # (#301)
+        return translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; something else is on the '
+                                'clipboard, the corrected text is in the correction window').format(count=count)
+    if getattr(error, 'text_gone', False):
+        return translate(
+            'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                                'is in the correction window').format(count=count)
+    if getattr(error, 'paste_blocked', None) == INTERRUPTED:
+        # (#353) no number: the user's own key may have deleted or brought back some, Ctrl+Z for example
+        return translate(
+            'correction_paste', 'stopped while the old text was being deleted; look how much of it is left. The '
+                                'corrected text is on the clipboard, press Ctrl+V')
+    return translate(
+        'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
+                            'is on the clipboard, press Ctrl+V').format(count=count)
 
 
 def _plain(reason):

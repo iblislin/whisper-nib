@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -45,7 +46,7 @@ import transcript_job_support as support  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whisperwriter import gui_thread  # noqa: E402
+from whisperwriter import gui_thread, simulate  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from whisperwriter.transcripts import queue as tqueue  # noqa: E402
 from whisperwriter.transcripts import recording_files, session_audio  # noqa: E402
@@ -1001,6 +1002,7 @@ class Lists(Case):
             self.assertFalse(window.delete_selected())
         ask.assert_called_once()
         self.assertIn('2', ask.call_args.args[2])
+        self.assertEqual((ask.call_args.kwargs['yes'], ask.call_args.kwargs['variant']), ('刪除', 'red'))
         self.assertEqual(len(self.store.list()), 3, 'declining deletes nothing')
         with mock.patch.object(tw.Modal, 'confirm', return_value=True) as ask:
             self.assertTrue(window.delete_selected())
@@ -1008,6 +1010,66 @@ class Lists(Case):
         self.assertEqual([t.id for t in self.store.list()], [keep.id])
         self.assertEqual(window.past_table.row_count(), 1)
         self.assertFalse(os.path.exists(os.path.join(self.store.root, drop_a.id)))
+
+    def test_one_that_cannot_be_deleted_is_reported_and_stays(self):            # #354
+        first, second = self.transcript(name='a.mp4'), self.transcript(name='b.mp4')
+        stays, goes = sorted((first.id, second.id))
+        window = self.window(None)
+        for tid in (stays, goes):
+            window.set_checked(tid)
+        simulate.arm('transcript-delete')
+        self.addCleanup(simulate.disarm)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report') as report:
+            self.assertFalse(window.delete_selected())
+        report.assert_called_once_with(self.store.delete_error, stage='transcript-delete')
+        self.assertIsInstance(self.store.delete_error, PermissionError)
+        self.assertEqual(window._past_ids, [stays])
+        self.assertEqual(window._checked, {stays})
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report') as report:
+            self.assertTrue(window.delete_selected(), 'the next try')
+        report.assert_not_called()
+        self.assertEqual(os.listdir(self.store.root), [])
+
+    def recording(self, status=tstore.DONE):
+        """A transcript of a recording, its sound in its folder."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        with open(os.path.join(self.store.folder(made.id), 'audio.wav'), 'wb') as f:
+            f.write(b'x' * 100)
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.set_status(made.id, status)
+        return made
+
+    def test_the_sound_is_let_go_before_its_folder_is_deleted(self):       # #376
+        # Windows removes no file that is open, and the keeper may be reading this one
+        gone, stays = self.recording(), self.recording()
+        order, window = [], self.window(None)
+        window.keeper = mock.Mock(release=lambda tid: order.append(('release', tid)),
+                                  keep=lambda tid: order.append(('keep', tid)))
+        for tid in (gone.id, stays.id):
+            window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.error_log, 'report'), \
+                mock.patch.object(self.store, 'delete', side_effect=lambda ids: (
+                    order.append(('delete', *ids)), [stays.id])[1]):
+            window.delete_selected()
+        ids = sorted((gone.id, stays.id))
+        self.assertEqual(order, [('release', ids[0]), ('release', ids[1]), ('delete', *ids),
+                                 ('keep', stays.id)])
+
+    def test_what_is_being_recorded_is_not_deleted(self):                  # #376
+        runs, plain = self.recording(tstore.RECORDING), self.transcript()
+        window = self.window(None)
+        window._checked = {runs.id, plain.id}
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertEqual([t.id for t in self.store.list()], [runs.id])
+
+    def test_the_words_of_a_deletion_that_failed(self):
+        self.assertEqual(tw.error_log.classify(PermissionError(13, 'x'), tw.error_log.TRANSCRIPT_DELETE),
+                         ('export', 'transcript-not-deleted'))
+        self.assertEqual(tw.error_log.code_title('transcript-not-deleted'), '逐字稿沒有刪除')
 
     def test_what_entered_the_queue_during_the_question_is_not_deleted(self):
         plain, runs, waits = (self.transcript(name=f'{n}.mp4') for n in 'abc')
@@ -1260,6 +1322,19 @@ class Review(Case):
         self.assertEqual(window.panel.list.count(), 4)
         self.assertEqual(window.panel.entries[3][1], '第3句 text3')
 
+    def test_a_replaced_recognition_does_not_leave_the_old_one_as_a_draft(self):
+        """#350: the second pass replaces the text of the line shown, which nobody touched."""
+        record = self.transcript(n=2, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.panel.list.setCurrentRow(0)
+        self.store.review(record.id, {0: '重新辨識的字'}, 3726.0)
+        self.assertEqual(window.panel.edit.toPlainText(), '重新辨識的字')
+        self.assertEqual(window.panel.committed.toPlainText(), '重新辨識的字')
+        window.panel.list.setCurrentRow(1)
+        self.assertNotIn('0', window.source.drafts)
+
     def test_a_transcript_with_no_cues_yet_says_so(self):
         record = self.transcript(n=0, status=tstore.RUNNING)
         window = self.window(None)
@@ -1324,6 +1399,167 @@ class Review(Case):
         self.assertEqual(on_disk.cues[4].edited, '新來的一條也改')
         self.assertEqual(window.panel.entries[0][1], '使用者改的')
         self.assertEqual(window.panel.list.count(), 5)
+
+    def test_only_the_open_transcript_has_its_lines_in_memory(self):
+        """#324, and what was typed a moment ago is on disk before the lines go."""
+        first, second = (self.transcript(name=name).id for name in ('a.mp4', 'b.mp4'))
+        whole = self.store._cache
+        window = self.window(None)
+        wait_until(lambda: not list(whole), what='the list has the heads only')
+        window.open_transcript(first)
+        self.edit_row(window, 0, '改過的')
+        window.panel.list.setCurrentRow(1)
+        window.panel.edit.setPlainText('還沒送出的')
+        self.assertEqual(self.store.load(first).drafts, {}, 'the control: not saved yet')
+        window.open_transcript(second)
+        wait_until(lambda: list(whole) == [second], what='the lines of the first are gone')
+        kept = TranscriptStore(root=self.store.root).load(first)
+        self.assertEqual((kept.cues[0].edited, kept.drafts), ('改過的', {1: '還沒送出的'}))
+        window.open_transcript(first)
+        self.assertEqual([c.text for c in window._all_cues()][0], '改過的')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.edit.toPlainText(), '還沒送出的')
+
+    def test_a_transcript_whose_lines_are_damaged_says_so_and_can_be_deleted(self):
+        good, bad = (self.transcript(name=name).id for name in ('good.mp4', 'bad.mp4'))
+        path = os.path.join(self.store.folder(bad), 'transcript.json')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        middle, end = text.index('第1句'), text.index('\n ]')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text[:middle] + text[end:])         # the lines stop in the middle of one
+        with open(path, 'rb') as f:
+            damaged = f.read()
+        self.store = TranscriptStore(root=self.store.root)      # the next start
+        window = self.window(None)
+        window._open_folder = opened = mock.Mock()
+        message, row = window.unreadable_message, window._past_ids.index(bad)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(good)
+        window._past_row_activated(row)
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '無法讀取這份逐字稿')
+        self.assertIn('沒有更動', message.text())
+        self.assertIn(path, message.text().replace('\u200b', ''))
+        self.assertEqual(message.toolTip(), path)
+        self.assertIsNone(window.source, 'the one shown before is not taken for it')
+        self.assertFalse(window.toolbox.isVisible() or window.review_hint.isVisible())
+        self.assertEqual(window.past_table.active_row(), row)
+        window.unreadable_button.click()
+        opened.assert_called_once_with(path)
+        window.open_transcript(good)
+        self.assertFalse(message.isVisible())
+        window.open_transcript(bad)
+        window.hide()                                   # drafts are saved here
+        window.show()
+        self.store.flush()
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(), damaged, 'the file is not touched')
+        window.set_checked(bad)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            self.assertTrue(window.delete_selected())
+        self.assertFalse(os.path.exists(self.store.folder(bad)))
+        self.assertEqual(window._past_ids, [good])
+        self.assertFalse(message.isVisible())
+        self.assertTrue(window.review_hint.isVisible())
+
+    def test_a_resume_that_cannot_be_says_why(self):                             # #359
+        def damage(path):
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text.replace('"第1句', '第1句'))
+        cases = {'damaged': (lambda t: damage(os.path.join(self.store.folder(t.id), 'transcript.json')),
+                             'unreadable_message', '無法讀取這份逐字稿'),
+                 'gone': (lambda t: shutil.rmtree(self.store.folder(t.id)),
+                          'unreadable_message', '這份逐字稿已經不在了'),
+                 'another source': (lambda t: os.utime(t.source_path, (1.0, 1.0)),
+                                    'missing_message', '原始檔已經不是同一個檔案')}
+        engine = dict(ffmpeg=lambda: self.ffmpeg, engine=lambda: None, unavailable=lambda: 'no_model')
+        self.queue = tqueue.TranscriptQueue(self.store, **engine)
+        for name, (change, message, header) in cases.items():
+            with self.subTest(name):
+                shown = self.transcript(name='shown.mp4').id
+                tid = self.transcript(name=f'{name}.mp4', status=tstore.INTERRUPTED).id
+                window = self.window(None)
+                window.open_transcript(shown)
+                cell = window.past_table.cell_widget(window._past_ids.index(tid), tw.RESUME_COLUMN)
+                change(self.store.head(tid))
+                self.buttons(cell)['繼續'].click()
+                self.assertFalse(self.queue.active())
+                said = getattr(window, message)
+                self.assertTrue(said.isVisible())
+                self.assertEqual(said.header_text(), header)
+
+    def test_a_row_whose_file_somebody_else_deleted_does_not_show_the_one_before(self):       # #351
+        for whole in (True, False):         # the folder too, or only the file
+            with self.subTest(whole):
+                gone, before = (self.transcript(name=name).id for name in ('gone.mp4', 'before.mp4'))
+                window = self.window(None)
+                window.open_transcript(before)
+                folder = self.store.folder(gone)
+                shutil.rmtree(folder)
+                if not whole:
+                    os.mkdir(folder)
+                row = window._past_ids.index(gone)
+                window.past_table.setFocus()
+                window._past_row_activated(row)             # what Up / Down ends in
+                self.assertIsNone(window.source)
+                self.assertEqual(window.past_table.active_row(), row)
+                message = window.unreadable_message
+                self.assertTrue(message.isVisible())
+                self.assertEqual(message.header_text(), '這份逐字稿已經不在了')
+                self.assertIn(folder, message.text().replace('\u200b', ''))
+                self.assertEqual(window.unreadable_button.isVisible(), not whole)
+                window.open_transcript(before)
+                self.assertFalse(message.isVisible())
+                self.assertIsNotNone(window.source)
+
+    def test_a_transcript_that_cannot_be_saved_is_said_once_and_until_it_is(self):       # #351
+        first, second = (self.transcript(name=name).id for name in ('a.mp4', 'b.mp4'))
+        window = self.window(None)
+        window._open_folder = opened = mock.Mock()
+        message = window.unsaved_message
+        self.assertFalse(message.isVisible())
+        with mock.patch.object(tw.error_log, 'report') as report:
+            with mock.patch.object(tstore.os, 'replace', side_effect=OSError(28, 'No space left')):
+                for text in ('x', 'y', 'z'):
+                    self.store.set_edit(first, 0, text)
+                self.assertEqual(report.call_count, 1)
+                (error,), words = report.call_args
+                self.assertEqual((error.transcript_name, words), ('a.mp4', {'stage': 'transcript-save'}))
+                self.assertTrue(message.isVisible())
+                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4')
+                for text in ('x', 'y', 'z'):
+                    self.store.set_edit(second, 0, text)
+                self.assertEqual(report.call_count, 2)
+                self.assertEqual(message.header_text(), '還沒有存檔：a.mp4、b.mp4')
+                window.retry_button.click()
+                self.assertTrue(message.isVisible())
+                window.unsaved_folder_button.click()
+                self.assertEqual(os.path.dirname(opened.call_args.args[0]), self.store.folder(first))
+            window.retry_button.click()
+            self.assertFalse(message.isVisible())
+            self.assertEqual(report.call_count, 2)
+
+    def test_the_switch_for_a_save_that_fails(self):              # #351
+        tid = self.transcript().id
+        window = self.window(None)
+        simulate.arm('transcript-save')
+        self.addCleanup(simulate.disarm)
+        with mock.patch.object(tw.error_log, 'report') as report:
+            self.store.set_edit(tid, 0, 'x')
+            self.store.retry()
+        self.assertTrue(window.unsaved_message.isVisible())
+        entry = tw.error_log.ErrorLog(os.path.join(self.tmp, 'errors.json')).report(
+            *report.call_args.args, **report.call_args.kwargs)
+        self.assertEqual((entry['category'], entry['code']), ('export', 'transcript-not-saved'))
+        self.assertEqual(tw.error_log.entry_title(entry), '逐字稿還沒有存檔')
+        self.assertIn(SOURCE_NAME, tw.error_log.entry_hint(entry))
+        self.assertIn(SOURCE_NAME, tw.error_log.entry_summary(entry))
+        self.store.retry()
+        self.assertFalse(window.unsaved_message.isVisible())
+        self.assertEqual(simulate.armed(), [])
 
     def test_range_selection_survives_a_live_append(self):
         record = self.transcript(n=6, status=tstore.RUNNING)
@@ -1413,6 +1649,32 @@ class Review(Case):
         self.assertEqual(self.store.load(record.id).source_path, moved)
         wait_until(lambda: window.panel.player.source() == '0', what='audio after relocating')
 
+    def test_the_sound_of_a_recording_is_gone(self):         # #376
+        """Its file is in our own folder: there is no other one to choose."""
+        made = self.store.create_recording('Finch Player', 'model.bin', 'whisper.cpp')
+        self.store.set_audio(made.id, 'audio.wav', 10.0)
+        self.store.append_cues(made.id, [tstore.TranscriptCue(0.0, 2.0, 'one')], 10.0)
+        self.store.set_status(made.id, tstore.DONE)
+        file = self.transcript(name='gone.mp4', n=2)
+        os.remove(file.source_path)
+        window = self.window(None)
+        window.open_transcript(made.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '找不到這段錄音的聲音')
+        self.assertIn('文字還在', message.text())
+        self.assertNotIn('選擇', message.text())
+        self.assertFalse(window.relocate_button.isVisible())
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'message') as said, mock.patch.object(tw.Modal, 'confirm') as asked:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(said.call_args.args[1:], (message.header_text(), message.text()))
+        asked.assert_not_called()
+        window.open_transcript(file.id)         # control: a file can be chosen again
+        self.assertTrue(window.relocate_button.isVisible())
+        self.assertEqual(message.header_text(), '找不到原始檔')
+
     def test_a_changed_file_of_the_same_name_is_treated_as_missing(self):
         record = self.transcript(n=1)
         with open(record.source_path, 'wb') as f:
@@ -1421,6 +1683,36 @@ class Review(Case):
         window.open_transcript(record.id)
         self.assertTrue(window.missing_message.isVisible())
         self.assertIsNone(window.panel.player.source())
+
+    def test_another_file_in_the_place_of_the_source_is_called_that(self):       # #359
+        other = self.transcript(name='other.mp4', n=2, status=tstore.INTERRUPTED)
+        gone = self.transcript(name='gone.mp4', n=2, status=tstore.INTERRUPTED)
+        window = self.window(None)
+        window.open_transcript(other.id)
+        self.assertIn('按「繼續」', window.review_status.text())
+        os.utime(other.source_path, (1.0, 1.0))
+        os.remove(gone.source_path)
+        window.open_transcript(gone.id)
+        self.assertEqual(window.missing_message.header_text(), '找不到原始檔')
+        window.open_transcript(other.id)
+        message = window.missing_message
+        self.assertTrue(message.isVisible())
+        self.assertEqual(message.header_text(), '原始檔已經不是同一個檔案')
+        window.panel.list.setCurrentRow(1)
+        self.assertEqual(window.panel.timeline.message(), message.header_text(), 'one reason')
+        window.toolbox.set_whole(True)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as confirm:
+            self.assertIsNone(window.export_audio())
+        self.assertEqual(confirm.call_args.args[1:3], (message.header_text(), message.text()))
+        self.assertIn('不能繼續', message.text())
+        self.assertNotIn('按「繼續」', window.review_status.text())
+        cell = window.past_table.cell_widget(window._past_ids.index(other.id), tw.RESUME_COLUMN)
+        self.assertIsNone(cell)
+        # the same recording with another time: the user points at it, and it goes on
+        with mock.patch.object(QFileDialog, 'getOpenFileName', return_value=(other.source_path, '')):
+            self.assertTrue(window.relocate())
+        self.assertFalse(message.isVisible())
+        self.assertIn('按「繼續」', window.review_status.text())
 
 
 class Exporting(Case):
@@ -2561,7 +2853,7 @@ class TheClipIsNotHereYet(Case):
         self.choose_and_press(1)
         self.gate.set()
         wait_until(lambda: self.panel.timeline.message(), what='the message')
-        self.assertIn('decode_failed', self.panel.timeline.message())
+        self.assertEqual(self.panel.timeline.message(), '無法讀取原始檔的這一段')
         self.assertFalse(self.panel.timeline.isPlaying())
         self.assertFalse(self.panel._clip_awaited)
         self.panel.list.setCurrentRow(2)            # and the next line is as usual
@@ -2713,7 +3005,7 @@ class Source(Case):
         source.load_audio('0', lambda key, data, message: answers.append((data, message)))
         wait_until(lambda: answers, what='the failure')
         self.assertIsNone(answers[0][0])
-        self.assertIn('decode_failed', answers[0][1])
+        self.assertEqual(answers[0][1], '無法讀取原始檔的這一段', 'no word of the program')
 
     def test_a_request_the_user_has_left_is_not_decoded(self):
         record = self.transcript()

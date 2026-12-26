@@ -103,6 +103,14 @@ class ExportMatchesLock(unittest.TestCase):
                      'nvidia-ml-py', 'evdev', 'python-xlib'):
             self.assertNotIn(name, names)
 
+    def test_faster_whisper_is_for_a_developers_scripts_only(self):       # #272
+        groups = {p['name']: set(p['groups']) for p in tomllib.loads(read(LOCK))['package']}
+        for name in ('faster-whisper', 'ctranslate2', 'av', 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12',
+                     'nvidia-cuda-nvrtc-cu12'):
+            self.assertEqual(groups[name], {'tools'}, name)
+        with open(os.path.join(REPO, 'pyproject.toml'), 'rb') as f:
+            self.assertIs(tomllib.load(f)['tool']['poetry']['group']['tools']['optional'], True)
+
     def test_one_pydantic_on_the_target(self):
         versions = [v for name, v in on_target(self.export) if name == 'pydantic']
         self.assertEqual(versions, ['2.14.4'])

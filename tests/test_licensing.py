@@ -22,7 +22,7 @@ HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifie
 
 # What counts as a source file that must carry the header: by extension, by name, or by living
 # in a folder of executables (bin/ and libexec/ have no extension).
-SOURCE_SUFFIXES = ('.py', '.pyw', '.sh', '.ps1', '.wxs', '.yml')
+SOURCE_SUFFIXES = ('.py', '.pyw', '.sh', '.ps1', '.wxs', '.yml', '.rs')
 SOURCE_NAMES = ('Dockerfile',)
 SOURCE_FOLDERS = ('bin/', 'libexec/')
 

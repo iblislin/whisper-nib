@@ -18,8 +18,8 @@ is a visible, deliberate decision.
 Turns one recording (16 kHz mono int16 samples) into the text that gets typed. It:
 
 1. optionally saves the recording as a WAV file and logs it in `index.tsv`;
-2. sends the audio to one of three engines — the in-process faster-whisper model, a resident
-   whisper.cpp server, or an OpenAI-compatible HTTP API;
+2. sends the audio to one of two engines: a resident whisper.cpp server or an OpenAI-compatible
+   HTTP API (0.5.0, #272: the in-process faster-whisper model is gone);
 3. runs a fixed post-processing pipeline over the raw text (OpenCC script conversion with a keep
    list, the replacements DSL, punctuation repair, CJK–Latin spacing, trailing period/space,
    lower-casing).
@@ -46,10 +46,7 @@ Standalone, `postprocess` logs nothing.
   `shutil`, `subprocess` and `sys` are used by `postprocess` now, and stay imported here because
   the tests reach them as `transcription.shutil` and so on).
 - Imported lazily, inside functions only:
-  - `faster_whisper.WhisperModel` — only when a faster-whisper model is created. The Windows MSI
-    build does not ship faster-whisper at all, so importing this module must never require it
-    (`tests/test_lazy_import.py` checks this).
-  - `whispercpp_backend` — only for the whisper.cpp backend.
+  - `whispercpp_backend` — only for the local engine.
   - `opencc` (PyPI package) — only when the OpenCC command line tool is not used.
   - `app_paths` — in `recordings_dir()`.
 - External program: `opencc` on `PATH` (optional).
@@ -57,7 +54,7 @@ Standalone, `postprocess` logs nothing.
 
 The tests replace `OpenAI`, `datetime`, `time`, `shutil.which`, `subprocess.run` and the
 `transcribe_api` / `transcribe_local` / `save_recording` functions in the module namespace, and
-inject fake `faster_whisper`, `whispercpp_backend` and `opencc` modules through `sys.modules`. A
+inject fake `whispercpp_backend` and `opencc` modules through `sys.modules`. A
 rewrite should keep these names and the lazy imports patchable in the same way.
 
 ## 3. Public constants
@@ -77,9 +74,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 | `misc.save_recordings` (int, 0 = off; falsy → 0) | `transcribe` |
 | `model_options.use_api` (bool) | `transcribe` |
 | `recording_options.normalise_audio` (bool, default true; #83) | `levelled`, called by `transcribe_local` and `transcribe_api` |
-| `model_options.local.backend` (`ctranslate2` / `whispercpp`, falsy → `ctranslate2`) | `local_backend` |
-| `model_options.local.{model, device, compute_type, model_path}` | `create_local_model` (faster-whisper) |
-| `model_options.local.{condition_on_previous_text, vad_filter, without_timestamps}` | `transcribe_local`, `transcribe_api` (first two) |
+| `model_options.local.{condition_on_previous_text, vad_filter}` | `transcribe_local`, `transcribe_api` |
 | `model_options.common.{language, initial_prompt, temperature, hotwords}` | `transcribe_local`, `transcribe_api` |
 | `model_options.api.{model, base_url}` | `transcribe_api` |
 | the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
@@ -140,11 +135,52 @@ OpenCC with a list of words that must come out exactly as written.
 - Shielding: every occurrence of each form is replaced by the private-use character U+E000 + *i*,
   longest forms first (so a longer kept word containing a shorter one is shielded whole). If two
   words share a form, the first word in the list owns it.
-- Then the shielded text is converted with `convert_with_opencc(text, opencc_config)`, and each
-  placeholder is replaced by the kept word **as written** (so a Simplified occurrence comes back in
-  the Traditional spelling the user listed).
+- Then the shielded text is converted, and each placeholder is replaced by the kept word **as
+  written** (so a Simplified occurrence comes back in the Traditional spelling the user listed).
+  `s2tw` and `s2twp` convert as in 5.3.1; every other configuration is
+  `convert_with_opencc(text, opencc_config)`.
 - **[QUIRK]** private-use characters U+E000.. that were already in the text are indistinguishable
   from placeholders and are replaced by kept words.
+
+#### 5.3.1 Into the characters of Taiwan (2026-12-24, #303, `src/whisperwriter/taiwan_script.py`)
+
+OpenCC takes its input for Simplified, and to it some Traditional characters are the Simplified form
+of another one: `里長`, `岳飛`, `游先生`, `丑時` became `裡長`, `嶽飛`, `遊先生`, `醜時`. So the step from
+Simplified runs only where the text is Simplified. OpenCC's own tables (`opencc_tables.json`, made by
+`tools/opencc_tables.py`) say which characters exist in Simplified only (`们`, `发`) and in
+Traditional only (`們`, `發`). The characters of both (`里 后 干 只 台 岳 游 丑 余 范 于`) never
+start the conversion.
+
+| the text has | what happens |
+|---|---|
+| Simplified only, nothing of Traditional only | `convert_with_opencc(text, opencc_config)`, the whole text, as before |
+| Traditional only, nothing of Simplified only | OpenCC's last step alone: the characters of Taiwan (`裏` → `裡`) and for `s2twp` its words (`軟件` → `軟體`). OpenCC itself does not run |
+| both | the Simplified parts are converted first, then as in the line above |
+| neither (`后天去里面看看`) | the words that cannot be Traditional are converted first (`后天`, `里面`), then the same |
+
+- **The unit in a mixed text is the character, decided by its neighbours.** A character of Simplified
+  only is always converted. A character of both is converted if the nearest character that shows a
+  script shows Simplified: the nearest in its clause, or else in the text. So a Simplified sentence is
+  converted whole, and one Simplified word leaves the names around it alone.
+- `庄 肴 霉 虱 苧 熏 棱 晒` are Simplified to OpenCC, but Taiwan writes them too (`南庄`, `虱目魚`): they
+  count only in a text without any character of Traditional only.
+- **`台` becomes `臺`**, as OpenCC does it, and as the maintainer decided on 2026-12-24, except where
+  `台` is right by itself (`天台山`, `台州`, `仙台`, `控制台`, `台積電`, `郭台銘`, `龍應台`). `兄臺`, `臺端`
+  and `臺啟` are no exceptions: the Ministry of Education's dictionary writes them so. `老么` stays too.
+  The test over the 63 common characters that plain OpenCC changes says for each one what becomes of it.
+- **Words as evidence**, only in a text that shows neither script: the phrases of OpenCC's STPhrases
+  whose Traditional form is another one. Only their places change, so `岳` beside them stays, and the
+  longest phrase wins (`公里` keeps its `里` in `每公里面`). Left out by `tools/opencc_tables.py`: words
+  that Taiwan writes that way too (`了解`, `宣布`, `占有`, `周末`), places and names (`水里`, `于美人`).
+  In a text with a character of Traditional only they mean nothing: `鄰里面對` holds `里面`.
+  After the words, in the same texts, three characters that their place shows: `后` behind two
+  characters or more at the end of a clause or before `的` (`晚餐后`), `于` before `台北` and the like, `丰`
+  but for `丰采`, `丰姿` and `張三丰`.
+- Known price: in a text that shows neither script any other character of both outside such a word
+  stays (`桌游`), and in a Traditional text a stray word of such characters stays (`腦海里的聲音`).
+  A name in a Simplified text cannot be told from a word: `范先生的余额` becomes `範先生的餘額`.
+- The live preview keeps such a character grey until a character shows the script, for 16
+  characters (`taiwan_script.WAIT`) at most.
 
 ### 5.4 Replacements DSL: `parse_replacement_rules(spec)` and `apply_replacements(text, spec)`
 
@@ -294,8 +330,8 @@ off when missing.
 #### 5.6.1 The same steps on the live preview (#238, `src/whisperwriter/preview_text.py`)
 
 The preview of a take goes through the same steps before it is shown, so that it looks like the
-text that will be pasted. `result_thread.start_preview` is the one place that does it, for all three
-previews (whisper-server's stream, PyTorch's, the partials), on the preview worker's thread.
+text that will be pasted. `result_thread.start_preview` is the one place that does it, for both
+previews (whisper-server's stream, the partials), on the preview worker's thread.
 
 An engine gives a committed part, which only grows, and a provisional part. What is shown is the
 result for both together; of it, the characters that no later sound can change are drawn as settled
@@ -304,7 +340,7 @@ and the rest in grey. A character shown as settled stays, always.
 | step | committed part | provisional part | what waits in grey |
 |---|---|---|---|
 | drop U+FFFD, strip | yes | yes | spaces at the end |
-| OpenCC with the keep lists | yes | yes | the last 4 Han characters since the last mark (a phrase may go on: 头 / 头发); an unfinished kept word |
+| OpenCC with the keep lists | yes | yes | the last 4 Han characters since the last mark (a phrase may go on: 头 / 头发); an unfinished kept word; 后, 里 and the like until a character says which script it is (#303) |
 | numerals to digits | yes | yes | a numeral until 8 characters or a clause mark follow it (三天 / 三天到五天) |
 | replacements | yes | yes | an end that is the beginning of a rule's left side, wherever the engine's border cuts it |
 | full-width comma, exclamation to period, collapse | yes | yes | marks at the end |
@@ -338,38 +374,17 @@ The price is grey text: 7.9 characters per update instead of 3.9. One update tak
 (median) on one core limited to 30 %, for takes of 100 to 6,400 characters; without the window the
 last updates of the longest take need 11 ms.
 
-### 5.7 Local engines
+### 5.7 Local engine
 
-`local_backend() -> str` — `model_options.local.backend`, or `'ctranslate2'` when falsy.
+**Changed in 0.5.0 (#272)**: whisper.cpp is the only local engine. The faster-whisper engine, its
+retry on the CPU after a CUDA failure (#69) and `local_backend()` are gone.
 
 `create_local_model()`
 
-- whisper.cpp: log `Starting whisper.cpp server...`; `opts = whispercpp_backend.parse_options(<the
+- Log `Starting whisper.cpp server...`; `opts = whispercpp_backend.parse_options(<the
   model_options section>)`; return `whispercpp_backend.WhisperCppBackend(opts,
   log=ConfigManager.console_print)`. (Starting and supervising the server is that module's job;
-  see `docs/whispercpp-backend.md`.)
-- faster-whisper: log `Creating local model...`. Device: `local.device`, passed through
-  (#51 removed the upstream rule that forced `'cpu'` for `int8`). Compute type: `local.compute_type`,
-  except that on CUDA (`cuda`, or `auto` while CTranslate2 sees a CUDA device) a plain `int8` is
-  passed as `int8_float16` (`config_models.CUDA_COMPUTE_TYPES`); on the CPU it is unchanged.
-  The class built is `capped_prompt_model(WhisperModel)` (#51): its `get_prompt` keeps the hotwords
-  whole and passes faster-whisper at most `223 - N` tokens of previous text (N = the hotwords'
-  tokens; none once N >= 223), so hotwords and previous text share one 223-token budget as in
-  whisper.cpp. A stand-in that is not a class is used as it is.
-  - with `model_path` set: log `Loading model from: <path>`; `WhisperModel(model_path,
-    device=…, compute_type=…, download_root=None)`;
-  - otherwise `WhisperModel(local.model, device=…, compute_type=…)`.
-  - If construction raises: log `Error initializing WhisperModel: <error>` and `Falling back to
-    CPU.`, then `WhisperModel(model_path or model, device='cpu', compute_type=…,
-    download_root=None)` — exceptions from this second attempt propagate (the compute type is
-    then the CPU one: an `int8` stays `int8`).
-  - log `Local model: device=<d> compute_type=<t>` — what the engine reports it runs with
-    (`model.model.device` / `.compute_type`, else the values passed), followed by
-    ` (configured: device=… compute_type=…)` naming each configured value that differs.
-  - log `Local model created.` and return the model.
-  - 0.3.0 (#69): `create_local_model()` first ends the CPU retry mode (`reset_cpu_fallback()`), see
-    `transcribe_local`; the CPU fallback above builds its engine with the same helper the retry
-    uses (`_build_cpu_whisper_model`, same arguments).
+  see `docs/whispercpp-backend.md`.) Without a model on the computer: log it and return `None`.
 
 `transcribe_local(audio_data, local_model=None) -> str`
 
@@ -387,47 +402,17 @@ last updates of the longest take need 11 ms.
   - whisper.cpp: the prompt is `hotwords`, the limit 223, counted by `whispercpp_tokens` with
     the vocabulary of the model file, the string as sent; without a readable vocabulary, the
     UTF-8 length in bytes (never lower than the token count). No request is made to count.
-  - faster-whisper: the prompt is `initial_prompt`, the limit 223 minus the hotwords' tokens,
-    counted with the model's `hf_tokenizer` as `' ' + text.strip()`. Without an initial prompt,
-    or without such a tokenizer, only the 200-character limit applies.
   - API: the prompt is `initial_prompt`, the limit 223, counted with the bundled
     `assets/whisper-tokenizer.json` (bytes when it cannot be loaded). Without an initial prompt
     only the 200-character limit applies.
 - If no model is given, one is created with `create_local_model()` (each call — the caller is
   expected to pass the resident model).
-- whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
+- Compute `parse_options(model_options)`; if it differs (`!=`) from the model's
   `opts` attribute, call `local_model.update_options(new_opts)`; return
   `local_model.transcribe(audio_data, 16000)` unchanged.
-- faster-whisper: convert samples to float32 divided by 32768.0 and call `local_model.transcribe`
-  with keyword arguments exactly: `audio`, `language` (common), `initial_prompt` (common),
-  `hotwords` (common, may be `None`), `condition_on_previous_text` (local), `temperature` =
-  `temperature_ladder(common.temperature)`, `vad_filter` (local), `without_timestamps` =
-  `bool(local.without_timestamps)`. The result is a pair whose first element iterates segments;
-  return the concatenation of every segment's `.text` with no separator (leading spaces that the
-  model emits are kept; post-processing strips them).
-- **The CPU retry (0.3.0, #69; tests/test_cpu_fallback.py).** A CUDA runtime failure
-  (`error_log.is_cuda_error`: the message names CUDA / cuBLAS / cuDNN, as `CUDA failed with error
-  out of memory` and `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal` did)
-  raised while decoding, at the call or while the segments are consumed, is not the end of the
-  take. The same audio is decoded again on a CPU engine: the configured model built with
-  `device='cpu'` (`_build_cpu_whisper_model`, the engine the failed-load fallback above builds
-  too; the retry's own `compute_type` is the CPU one), once, and kept. The take returns that text
-  and `error_log.report(error, stage='transcribe', fallback='cpu')` records it (the toast says
-  「已改用 CPU」). The next takes decode on that CPU engine without touching the card, until the
-  engine is replaced (`create_local_model()` resets the fallback; so does a different engine
-  object being passed) or the card answers again: every `GPU_RETRY_S` (300 s) one take is tried on
-  the card first; if it works the fallback ends, if it fails again that take goes to the CPU
-  engine at once and nothing new is reported. An engine that already reports `device == 'cpu'` is
-  retried as it is (the dev switch on a machine with no card). Any other exception propagates
-  unchanged and builds no CPU engine; the whisper.cpp backend and the API are not retried. If the
-  CPU decode (or building its engine) fails too, the exception is `CpuRetryFailed` (a
-  `RuntimeError` with `cpu_retry_failed = True`, `__cause__` the CPU error, its message naming both),
-  the CPU engine is dropped, and `error_log.classify` calls it a transcription failure
-  (`cpu-failed`), not a GPU one.
 - The dev switch (`simulate.py`, `--simulate-error`): `simulate.fire('cuda-oom', 'cuda-device')`
-  runs before the decode on the engine the configuration built (never on the retry's CPU engine),
-  `simulate.fire('model-load')` at the start of the faster-whisper load (outside the try that falls
-  back to the CPU) and `simulate.fire('network')` in `transcribe()` before the engine is chosen.
+  runs before the decode, `simulate.fire('model-load')` before the server is started and
+  `simulate.fire('network')` in `transcribe()` before the engine is chosen.
   Nothing armed: nothing happens.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
@@ -436,7 +421,7 @@ last updates of the longest take need 11 ms.
    `OPENAI_API_KEY` of the environment, else the key stored for that server (#132: for any other
    server the stored key only), or, if there is neither, the placeholder or an error (#129, see the
    end of this section)>, base_url=<api.base_url, or
-   'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
+   'https://api.openai.com/v1' if empty or null>, timeout=httpx.Timeout(15.0, connect=2.0), max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
    as the empty field's placeholder.) **(0.3.2, #132)** For a server that is not the OpenAI API the
    client also gets `default_headers` that cancel what the openai library would read from the
@@ -447,7 +432,33 @@ last updates of the longest take need 11 ms.
    `OPENAI_WEBHOOK_SECRET` are read by the library but never become part of a transcription
    request (`tests/test_env_key_scope.py` records the request a local server receives).
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
-   resent instead of hanging for the SDK's 600 s default.
+   resent instead of hanging for the SDK's 600 s default. **(0.4.1, #357)** A server that is only
+   slow must not get the same recording again at once: after a TIMEOUT the client waits 5 s, then
+   10 s, and then raises the timeout; a recording above 30 s is sent again only once. For a
+   recording above 15 s, the timeout's `read` is its length in seconds, at most 120. Every other
+   retry stays with the SDK (a 503 waits for its `Retry-After`).
+   **Whether the server is there** is decided beside the request (`api_watch.Watch`, which runs the
+   SDK call on a thread of its own; the caller waits). Connecting takes at most 2 s for each address
+   of the name (they are tried one after the other) and 4 s in all, the name lookup and TLS
+   included; a ping connects within the same limits. While the answer is awaited, `GET /health` is asked every 3 s, with 2 s for the reply, without key
+   or cookie; two in a row without a health answer end the wait and close the connection. Both raise
+   `APIConnectionError('The server does not answer: ...')`, with no further try. Only a server
+   whose `/health` says `"quick": true` (our gateway from 0.4.1) is judged so: known from
+   `server_version`, or found out by the first ping. Any other answer (404, 401, a redirect,
+   another health, an older gateway's) means that it is never pinged again
+   in this process; a first ping without any answer is repeated by the next requests, 3 in all; one
+   that got a server error (5xx) is repeated by each request until there is an answer (#389). The
+   OpenAI API is never pinged.
+   **A server that promises to be quick and answers its pings is waited for**: `read` and the waits
+   above do not count, and the recording is sent once. That wait ends after 300 s from the first
+   sending, or after the recording's length when that is longer: an `APIConnectionError` with
+   `server_too_slow`. A 504 or 524 that comes 15 s or more after the sending is not tried again, a
+   502, 520 or lost connection then only once more: `server_cut_off`. `error_log` has words of
+   their own for both. The caller's `api_watch.Waits` is told once that the wait goes past `read`,
+   and can end it (`WaitEnded`, which nobody reports). The recording is kept or not as in every
+   failure: `misc.save_recordings` decides, and it has no row in index.tsv. One that is kept has the
+   sign of `unfinished.py` with `failed`, also after a `WaitEnded` by the user, so it is listed with a
+   button that transcribes it again (#296).
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
@@ -460,6 +471,12 @@ last updates of the longest take need 11 ms.
    - `hotwords`: `common.hotwords`, only if it is truthy.
    Otherwise `extra_body=None`. These are the four fields the self-hosted whisper-server reads to
    decode the way local mode does.
+   **(0.5.0, #383)** What the server says about its model (`server_details.details`) is read once for
+   each request. Of these four, `prompt` and `temperature`, those that the model has no use for are
+   left out, which the log says once for each server, model and set of fields. The text before is cut to
+   the limit of the model's prompt. A server that says nothing, and OpenAI, get the request as it was.
+   `transcribe` does not send a recording that is longer than the server says it takes
+   (`RecordingTooLong`), when it is kept with its sign: `failed too-long` (#296). A 413 has the same words.
 4. Request: `client.audio.transcriptions.create(model=api.model, file=…, language=common.language,
    prompt=common.initial_prompt, temperature=common.temperature, extra_body=…)` — `temperature` is
    the scalar, not the ladder. Return `response.text`.
@@ -549,11 +566,18 @@ if set and non-empty, else the configured `misc.recordings_dir` (as given to
 - **[QUIRK]** pruning is by name, over every `*.wav` in the folder: a file whose name sorts after
   the timestamp names (e.g. `zz.wav`) outlives newer recordings, and with a small `keep` the
   recording just written can be deleted at once — its name is still returned and logged.
+- **Changed in 0.4.0 (#354)**: a file that cannot be removed does not stop the pruning of the others.
+  It is logged once per run and tried again after each recording; its decode row stays with it.
+- **Changed in 0.5.0 (#296)**: the newest 50 recordings without a text yet (those with a sign,
+  `unfinished.py`) do not count for `keep` and are never deleted by it. All others, with a text or
+  without, count together in the order of their names. So 50 is no limit: with a large `keep` nothing
+  goes, however many wait. A sign goes with its recording.
 
 `log_recording(name, seconds, text)` — append one line to `<recordings_dir>/index.tsv`, UTF-8,
 `\n` line ending on every platform: `<name>\t<seconds with 2 decimals>\t<text>\n`, where tabs and
 `\n` inside the text are replaced by spaces (a `\r` is not replaced). The file is created if
-missing; the directory is not.
+missing; the directory is not. When the file ends in a line that was cut off, that line is ended first
+(`line_files.append`, #354; also for sessions.tsv, decode.jsonl and prompts.jsonl).
 
 **Added in rc.5 (item 26)**: `transcribe(audio, local_model=None, context=None, session=None)`.
 `session` is a `SessionSegment(session_id, number)` given only by the continuous recorder; when a
@@ -561,7 +585,8 @@ recording was saved, `log_session_segment(name, session_id, number, context)` fi
 `<name>\t<session id>\t<number>\t<context>\n` to `<recordings_dir>/sessions.tsv` (same flattening
 as index.tsv; `context` is the end of the text before that was really sent to the model
 (`context_to_send`, #283; the engine's note carries it as `_context_sent`, which is not written
-to decode.jsonl), `''` when none), then the index line is written as above, unchanged. An `OSError` there is
+to decode.jsonl), `''` when none, and when that text is of a segment that was deleted meanwhile
+(`record_delete.context_to_log`, #354)), then the index line is written as above, unchanged. An `OSError` there is
 logged as `could not update recordings/sessions.tsv (<error>).` and ignored. A WAV absent from
 sessions.tsv is a single take.
 
@@ -569,12 +594,12 @@ sessions.tsv is a single take.
 (`src/whisperwriter/decode_log.py`), written after the index line, by `log_decode(name, decoded_with)`.
 
 - `decode.jsonl`: one JSON object per saved WAV, UTF-8, `\n` endings, appended open-append-close.
-  Keys: `v` (1), `wav`, `backend` (`ctranslate2` | `whispercpp` | `api`), `model` (the model path
-  or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
-  was given: the fallback ladder as a list for ctranslate2, a number otherwise),
+  Keys: `v` (1), `wav`, `backend` (`whispercpp` | `api`; `ctranslate2` in rows written before 0.5.0), `model` (the model
+  path or name the engine used; the API model for `api`), `language`, `temperature` (what the decoder
+  was given: a number; in a ctranslate2 row the fallback ladder as a list),
   `condition_on_previous_text` (null where the engine has no such switch: OpenAI; whisper.cpp
   records the setting since 0.3.0, where it chooses the request's `max_context`),
-  ctranslate2 only: `previous_text_budget_tokens` (#51: how many tokens of previous text a window
+  ctranslate2 rows only: `previous_text_budget_tokens` (#51: how many tokens of previous text a window
   may carry next to the hotwords, 223 minus the hotwords' tokens and never below 0; 0 while
   `condition_on_previous_text` is off; null when the model's tokenizer cannot say),
   `vad`, `previous_context` / `previous_context_chars` (the previous segment's text really passed
@@ -597,7 +622,7 @@ sessions.tsv is a single take.
 - `save_recording`, after deleting WAVs for the cap, calls `decode_log.prune(folder, deleted)`:
   the rows of the deleted WAVs are dropped (except a WAV that still exists under `labeled/`),
   the file rewritten through `decode.jsonl.tmp` and an atomic replace, and prompts.jsonl loses the
-  texts no row refers to. Nothing is created or touched when there is no decode.jsonl.
+  texts no row refers to (before the rows go, so that a run cut short is repeated, #354). Nothing is created or touched when there is no decode.jsonl.
 - index.tsv and sessions.tsv are unchanged. Why a new file and not an index.tsv column: see the
   `src/whisperwriter/decode_log.py` docstring (index.tsv readers split a row on tabs into a fixed column set).
 
@@ -630,7 +655,7 @@ visible to the user.
 
 - `transcribe` runs on the `ResultThread`; `create_local_model` runs on the GUI thread at start-up
   (`main.py`) or in `selftest` / `evalset.score` workers. No locking in this module.
-- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (15 s per attempt, up to 3 retries),
+- Blocking calls: OpenCC CLI (≤10 s timeout), the HTTP request (up to minutes, §5; its owner can end it),
   the local model.
 
 ## 8. Platform differences
@@ -656,7 +681,7 @@ visible to the user.
 - `src/whisperwriter/whispercpp_backend.py`: mirrors `TEMPERATURE_FALLBACK_STEP` in a comment/constant.
 - `tools/make_drafts.py`: mirrors the post-processing pipeline (a copy, must be kept in step).
 - Tests: `test_replacements_dsl.py`, `test_windows_default_config.py`, `test_whispercpp_backend.py`,
-  `test_lazy_import.py`, `test_config_rc4d.py`, `test_settings_widgets.py`,
+  `test_config_rc4d.py`, `test_settings_widgets.py`,
   `test_evalset_score.py`, `test_licensing.py` — they patch `transcription.shutil`,
   `transcription.subprocess`, `transcription.sys` and call `_simplified_form.cache_clear()`, so
   those names should survive a rewrite.

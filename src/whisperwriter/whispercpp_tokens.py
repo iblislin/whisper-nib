@@ -15,32 +15,51 @@ computed here from the same two things the server uses:
     length-prefixed byte strings. Reading it from the very file the server loads makes the
     result right for every model, English-only and large-v3 included, with no assumption
     about which Hugging Face tokenizer.json matches;
-  * the algorithm: a port of whisper.cpp's `tokenize()`. It is NOT byte-pair encoding. The
-    text is split with a GPT-2-style regex into words, and each word is cut greedily into
-    the longest vocabulary entry that is a prefix of what is left. (Hugging Face's
-    `tokenizers`, which prompt_budget uses for the settings counter, merges by rank and can
-    give another number.)
+  * the algorithm: a port of whisper.cpp's `tokenize()`, in both forms a server may have:
 
-The regex runs on bytes in the C locale (the server never calls setlocale, so std::regex's
-[[:alpha:]] is ASCII only): every byte of 0x80 and above is "not a letter, not a digit",
-which is why a run of CJK text is one word. The vocabulary holds all 256 single bytes, so
-the "unknown token" branch of whisper.cpp never fires on a real model; the port skips a
-byte there as it does.
+      - tokenize(): the fork (patch 0016, #294), which cuts as the model's own tokenizer does:
+        the GPT-2 split pattern on code points, then byte pair encoding, where the order of the
+        merges is the order of the ids. The same ids as `tokenizers`, which faster-whisper uses
+        for its prompt. prompt_budget counts with it too, with the merges of a tokenizer.json
+        (read_merges, #381).
+      - count_stock(): an unpatched whisper.cpp (a server the user built or installed). It
+        splits the bytes with std::regex in the C locale, so every byte of 0x80 and above is
+        "not a letter, not a digit", and cuts each word into the longest vocabulary entry that
+        is a prefix of what is left.
 
-tests/test_whispercpp_tokens.py checks this against whisper_tokenize() of a real v1.9.6
-build (counts recorded in tests/fixtures/whispercpp_token_counts.json).
+    count_tokens() takes the one the running server uses: the fork says so while it loads the
+    model (`prompt tokenizer = bpe`, whispercpp_backend.DeviceLog); a server that does not say
+    it is unpatched. With another count than the server's, -mc N + 1 could cut the start of the
+    hotwords.
+
+The vocabulary holds all 256 single bytes, so the "unknown token" branch of whisper.cpp never
+fires on a real model; the port skips a byte there as it does. A model file holds no special
+tokens, so no merge can produce one.
+
+tests/test_whispercpp_tokens.py checks tokenize() against the model's tokenizer (ids in
+tests/fixtures/whispercpp_token_ids.json) and count_stock() against whisper_tokenize() of a
+real v1.9.6 build (tests/fixtures/whispercpp_token_counts.json).
 """
+import heapq
+import json
 import os
 import re
 import struct
 import threading
+import time
+import unicodedata
 
 GGML_FILE_MAGIC = 0x67676d6c   # "ggml", whisper_model_load
 _HPARAMS = 11                  # int32 values after the magic: n_vocab ... ftype
 MAX_VOCAB = 1 << 20            # a sane bound; real models have 51864-51866
 
-# whisper.cpp tokenize(): the GPT-2 split pattern, ASCII classes ([[:alpha:]] in the C locale).
-_SPLIT = re.compile(
+# \s of the split pattern (Unicode White_Space)
+_SPACES = frozenset('\t\n\v\f\r \x85\xa0\u1680\u2028\u2029\u202f\u205f\u3000'
+                    + ''.join(map(chr, range(0x2000, 0x200b))))
+_APOSTROPHES = ("'s", "'t", "'re", "'ve", "'m", "'ll", "'d")
+
+# Unpatched whisper.cpp: the GPT-2 split pattern, ASCII classes ([[:alpha:]] in the C locale).
+_SPLIT_STOCK = re.compile(
     rb"'s|'t|'re|'ve|'m|'ll|'d"
     rb"| ?[A-Za-z]+"
     rb"| ?[0-9]+"
@@ -57,9 +76,9 @@ class Vocabulary:
         self.longest = max((len(t) for t in token_to_id), default=0)
 
 
-def read_vocabulary(path):
+def read_vocabulary(path, gently=False):
     """
-    The vocabulary of a ggml whisper model file.
+    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_breathe), 0.1 s longer.
 
     Raises:
         ValueError: not a ggml whisper file, or truncated.
@@ -85,6 +104,8 @@ def read_vocabulary(path):
             raise ValueError(f'implausible vocabulary size {n_vocab}')
         token_to_id = {}
         for i in range(n_vocab):
+            if gently:
+                _breathe(i)
             length, = struct.unpack('<I', take(4))
             if length > 4096:
                 raise ValueError('implausible token length')
@@ -93,9 +114,183 @@ def read_vocabulary(path):
     return Vocabulary(token_to_id)
 
 
-def count_tokens(vocabulary, text):
+# tokenizer.json writes each byte of a token as one character (the byte level alphabet of GPT-2): the printable
+# ones as themselves, the others from U+0100 on.
+_PRINTABLE = [*range(0x21, 0x7f), *range(0xa1, 0xad), *range(0xae, 0x100)]
+_BYTE_OF = {chr(byte): byte for byte in _PRINTABLE}
+_BYTE_OF.update((chr(0x100 + n), byte) for n, byte in enumerate(b for b in range(256) if b not in set(_PRINTABLE)))
+
+# (possessive, `*+`: nothing to go back to, so `re` keeps no stack for each string)
+_STRING = r'"([^"\\]*+(?:\\.[^"\\]*+)*+)"'
+# one merge, "Ġ t" or ["Ġ", "t"], or the end of the list
+_MERGE = re.compile(rf'\[\s*{_STRING}\s*,\s*{_STRING}\s*\]|{_STRING}|(\])')
+_WHISPERS_KIND = {'"normalizer"': r'\s*:\s*null', '"pre_tokenizer"': r'\s*:\s*\{\s*"type"\s*:\s*"ByteLevel"',
+                  '"model"': r'\s*:\s*\{\s*"type"\s*:\s*"BPE"'}
+LEAST_MERGES = 40_000           # Whisper's files have 49,999 or 50,000
+BREATHE_EVERY, BREATH_S = 200, 0.0001
+
+
+def _breathe(n):
+    """After each 0.3 ms or so of a long reading in Python: let the window have the lock. Without the pause a
+    thread that wants it waits up to 5 ms each time, and one paint of the window wants it many times: it stood
+    still for 60 to 100 ms of a reading of 90."""
+    if n % BREATHE_EVERY == 0:
+        time.sleep(BREATH_S)
+
+
+def _after(text, key, pattern):
+    """Where `pattern` ends that stands behind a `key`, or None. (str.find: a regular expression over the whole
+    text is one call that nobody can interrupt, 50 ms.)"""
+    compiled, at = re.compile(pattern), -1
+    while (at := text.find(key, at + 1)) >= 0:
+        found = compiled.match(text, at + len(key))
+        if found:
+            return found.end()
+    return None
+
+
+def read_merges(path):
     """
-    How many tokens whisper.cpp's tokenize() makes of `text` (str, or bytes as sent).
+    The merges of a Whisper `tokenizer.json`, for count_tokens(). Not what a token's number is.
+
+    In Python and piece by piece on purpose (#381): the json module and the `tokenizers` package hold Python's
+    lock for the whole file, 30 to 160 ms in which no other thread runs, the window's neither. This takes 0.15 s.
+
+    Raises:
+        ValueError: no such file of Whisper's kind.
+        OSError: the file cannot be read.
+    """
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    start = _after(text, '"merges"', r'\s*:\s*\[')      # ("merges" is a word of the vocabulary too)
+    if start is None or not all(_after(text, *part) for part in _WHISPERS_KIND.items()):
+        raise ValueError('not a Whisper tokenizer.json')
+    ranks = {bytes([byte]): byte for byte in range(256)}
+    try:
+        for rank, merge in enumerate(_MERGE.finditer(text, start), 256):
+            _breathe(rank)
+            left, right, both, end = merge.groups()
+            if end:
+                break
+            if both is not None:
+                left, _, right = both.partition(' ')
+            if '\\' in left or '\\' in right:
+                left, right = json.loads(f'["{left}", "{right}"]')
+            left, right = (bytes([_BYTE_OF[char] for char in part]) for part in (left, right))
+            # The files of faster-whisper's own models lack the first merge, ' ' + 't'. So ' t' is never made,
+            # nor what is made of it (' t' + 'h'), and the engine cuts ' th' into ' ' and 'th'.
+            if left in ranks and right in ranks:
+                ranks[left + right] = rank
+    except KeyError as error:
+        raise ValueError(f'not a byte of the byte level alphabet: {error}') from None
+    if len(ranks) < LEAST_MERGES:
+        raise ValueError(f'only {len(ranks) - 256} merges')
+    return Vocabulary(ranks)
+
+
+def _class(char):
+    """'s', 'l', 'n' or 'o': \\s, \\p{L}, \\p{N} and the rest of the split pattern."""
+    if char in _SPACES:
+        return 's'
+    kind = unicodedata.category(char)[0]        # a byte that is no UTF-8 is a surrogate: 'o'
+    return 'l' if kind == 'L' else 'n' if kind == 'N' else 'o'
+
+
+def _split_words(text):
+    r"""
+    's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
+    """
+    classes = [_class(char) for char in text]
+    words, i, n = [], 0, len(text)
+    while i < n:
+        end = 0
+        if text[i] == "'":
+            end = next((i + len(s) for s in _APOSTROPHES if text.startswith(s, i)), 0)
+        if not end:
+            j = i + 1 if text[i] == ' ' else i
+            if j < n and classes[j] != 's':
+                end = j + 1
+                while end < n and classes[end] == classes[j]:
+                    end += 1
+        if not end:                             # spaces; the last one stays with the next word
+            end = i + 1
+            while end < n and classes[end] == 's':
+                end += 1
+            if end < n and end - i > 1:
+                end -= 1
+        words.append(text[i:end])
+        i = end
+    return words
+
+
+def _cut_word(token_to_id, word):
+    """The ids of one word (bytes): from single bytes, merge the neighbours whose joined string
+    has the lowest id (the leftmost at a tie) until no pair is in the vocabulary."""
+    n = len(word)
+    nxt, prv = list(range(1, n + 1)), list(range(-1, n - 1))
+    alive = [True] * n
+    queue = []
+
+    def push(left):
+        right = nxt[left]
+        if right < n:
+            end = nxt[right]
+            rank = token_to_id.get(word[left:end])
+            if rank is not None:
+                heapq.heappush(queue, (rank, left, end))
+
+    for i in range(n):
+        push(i)
+    while queue:
+        _rank, left, end = heapq.heappop(queue)
+        right = nxt[left]
+        if not alive[left] or right >= n or nxt[right] != end:     # a piece has changed since
+            continue
+        alive[right] = False
+        nxt[left] = end
+        if end < n:
+            prv[end] = left
+        push(left)
+        if prv[left] >= 0:
+            push(prv[left])
+    ids, i = [], 0
+    while i < n:
+        token = token_to_id.get(word[i:nxt[i]])
+        if token is not None:
+            ids.append(token)
+        i = nxt[i]
+    return ids
+
+
+def tokenize(vocabulary, text):
+    """
+    The ids the fork's whisper.cpp makes of `text` (str, or bytes as sent).
+
+    Returns:
+        list[int]: empty for an empty text.
+    """
+    if isinstance(text, bytes):
+        text = text.decode('utf-8', 'surrogateescape')
+    return [token for word in _split_words(text)
+            for token in _cut_word(vocabulary.token_to_id, word.encode('utf-8', 'surrogateescape'))]
+
+
+def count_tokens(vocabulary, text, bpe=True):
+    """
+    How many tokens a whisper.cpp server makes of `text` (str, or bytes as sent).
+
+    Args:
+        bpe (bool): the server has patch 0016 (the shipped ones do); False for one without.
+
+    Returns:
+        int: 0 for an empty text.
+    """
+    return len(tokenize(vocabulary, text)) if bpe else count_stock(vocabulary, text)
+
+
+def count_stock(vocabulary, text):
+    """
+    How many tokens an unpatched whisper.cpp's tokenize() makes of `text` (str, or bytes).
 
     Returns:
         int: 0 for an empty text.
@@ -103,7 +298,7 @@ def count_tokens(vocabulary, text):
     data = text if isinstance(text, bytes) else text.encode('utf-8')
     token_to_id, longest = vocabulary.token_to_id, vocabulary.longest
     count = 0
-    for word in _SPLIT.findall(data):
+    for word in _SPLIT_STOCK.findall(data):
         i, n = 0, len(word)
         while i < n:
             j = min(n, i + longest)
@@ -121,9 +316,10 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def vocabulary_for(model_path):
+def vocabulary_for(model_path, gently=False):
     """
-    The vocabulary of `model_path`, read once per (path, size, mtime).
+    The vocabulary of `model_path`, read once per (path, size, mtime). `gently`: see read_vocabulary, for a
+    caller that nobody waits for.
 
     Returns:
         Vocabulary | None: None when the file is not a readable ggml whisper model; the
@@ -138,7 +334,7 @@ def vocabulary_for(model_path):
         if key in _cache:
             return _cache[key]
     try:
-        vocabulary = read_vocabulary(model_path)
+        vocabulary = read_vocabulary(model_path, gently)
     except (OSError, ValueError, struct.error):
         return None
     with _cache_lock:

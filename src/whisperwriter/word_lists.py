@@ -7,7 +7,7 @@ thread, as every use of ConfigManager.
 
 The hotwords stay `model_options.common.hotwords`. A new word goes to the END of the list and the list is
 never made longer than the model takes, so nothing is cut. A list that is too long already (edited
-by hand, imported) is cut by the engine: ctranslate2 keeps its head, whisper.cpp its tail.
+by hand, imported) is cut by the engine: whisper.cpp keeps its tail.
 """
 from collections import namedtuple
 

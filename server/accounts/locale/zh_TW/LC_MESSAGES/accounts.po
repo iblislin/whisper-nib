@@ -22,6 +22,10 @@ msgstr ""
 msgid "(none)"
 msgstr "（無）"
 
+#: accounts/app.py
+msgid "1 year"
+msgstr "1 年"
+
 #: accounts/templates/admin.html accounts/templates/audit_row.html
 msgid "Action"
 msgstr "動作"
@@ -30,6 +34,10 @@ msgstr "動作"
 msgid "Actor"
 msgstr "操作者"
 
+#: accounts/templates/calendar_button.html
+msgid "Add to calendar"
+msgstr "加入行事曆"
+
 #: accounts/app.py
 msgid "Admin"
 msgstr "管理"
@@ -37,6 +45,10 @@ msgstr "管理"
 #: accounts/app.py accounts/templates/admin.html
 msgid "Administration"
 msgstr "系統管理"
+
+#: accounts/app.py
+msgid "After you renew or revoke a key, delete its events from your calendar yourself."
+msgstr "更新或撤銷金鑰之後，請自己刪除行事曆裡的舊事件。"
 
 #: accounts/templates/admin.html
 msgid "All keys"
@@ -48,6 +60,10 @@ msgstr "你所有金鑰合計，以 UTC 日期計：只有次數與時間長度�
 
 #: accounts/templates/app_consent.html
 msgid "Allow"
+msgstr "允許"
+
+#: accounts/app.py
+msgid "Allowed"
 msgstr "允許"
 
 #: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
@@ -65,6 +81,18 @@ msgstr "忙碌（503）"
 #: accounts/templates/app_consent.html
 msgid "Cancel"
 msgstr "取消"
+
+#: accounts/app.py
+msgid "Choose a time zone from the list."
+msgstr "請從清單中選擇時區。"
+
+#: accounts/app.py
+msgid "Choose the last day of the key."
+msgstr "請選擇金鑰的最後一天。"
+
+#: accounts/app.py
+msgid "Choose when the key ends."
+msgstr "請選擇金鑰的到期時間。"
 
 #: accounts/templates/landing.html
 msgid "Choose your sign-in provider in the menu."
@@ -116,24 +144,6 @@ msgid "Expires"
 msgstr "到期時間"
 
 #: accounts/app.py
-#, python-brace-format
-msgid "Expires after (days, 1–{max})"
-msgstr "有效期限（天，1–{max}）"
-
-#: accounts/app.py
-msgid "Expires after (days, empty for never)"
-msgstr "有效期限（天，留空表示永不到期）"
-
-#: accounts/app.py
-msgid "Expiry must be a number of days."
-msgstr "有效期限必須是天數。"
-
-#: accounts/app.py
-#, python-brace-format
-msgid "Expiry must be between 0 and {max} days."
-msgstr "有效期限必須大於 0 天，且不超過 {max} 天。"
-
-#: accounts/app.py
 msgid "Failed"
 msgstr "失敗"
 
@@ -147,6 +157,10 @@ msgstr "請給金鑰一個 1 到 {max} 個字元的名稱。"
 msgid "Give the key a name of 1 to {max} printable characters."
 msgstr "請給金鑰一個 1 到 {max} 個可顯示字元的名稱。"
 
+#: accounts/templates/key_policy.html
+msgid "How long new keys may last"
+msgstr "新金鑰的有效期限"
+
 #: accounts/app.py
 msgid "Identity provider problem"
 msgstr "身分提供者發生問題"
@@ -159,9 +173,18 @@ msgstr "如果你剛才沒有在 WhisperNib 程式按「登入」，請按「取
 msgid "Invalid"
 msgstr "無效"
 
+#: accounts/app.py
+msgid "It has no end."
+msgstr "這把金鑰沒有期限。"
+
 #: accounts/templates/app_consent.html
 msgid "It works for $lifetime. You can revoke it at any time on the Keys page."
 msgstr "這把金鑰的有效期限是 $lifetime，可隨時在「金鑰」頁撤銷。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Its last day is {day}."
+msgstr "最後一天是 {day}。"
 
 #: accounts/templates/admin.html accounts/templates/admin_row.html accounts/templates/key_row.html
 #: accounts/templates/keys.html
@@ -185,6 +208,10 @@ msgstr "金鑰最長有效 {days} 天。"
 msgid "Keys used"
 msgstr "使用的金鑰數"
 
+#: accounts/templates/key_policy.html
+msgid "Keys without an end"
+msgstr "沒有期限的金鑰"
+
 #: accounts/app.py
 msgid "Last 30 days"
 msgstr "最近 30 天"
@@ -192,6 +219,19 @@ msgstr "最近 30 天"
 #: accounts/app.py
 msgid "Last 7 days"
 msgstr "最近 7 天"
+
+#: accounts/templates/keys.html
+msgid "Last day"
+msgstr "最後一天"
+
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid "Last day of the WhisperNib key \"{name}\""
+msgstr "WhisperNib 金鑰「{name}」的最後一天"
+
+#: accounts/templates/key_policy.html
+msgid "Longest lifetime (days, 1–$most)"
+msgstr "最長有效期限（天，1–$most）"
 
 #: accounts/templates/base.html
 msgid "Main"
@@ -215,12 +255,20 @@ msgid "Name for this key"
 msgstr "這把金鑰的名稱"
 
 #: accounts/app.py
+msgid "Never"
+msgstr "永不到期"
+
+#: accounts/app.py
 msgid "Not allowed"
 msgstr "不允許"
 
 #: accounts/app.py
 msgid "Not found"
 msgstr "找不到"
+
+#: accounts/app.py
+msgid "On a date"
+msgstr "選擇日期"
 
 #: accounts/app.py
 msgid "Over limit (429)"
@@ -261,6 +309,11 @@ msgstr "最近的稽核記錄"
 msgid "Refused (401/403)"
 msgstr "拒絕（401/403）"
 
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid "Renew the WhisperNib key \"{name}\": it ends on {day}"
+msgstr "請更新 WhisperNib 金鑰「{name}」：{day} 到期"
+
 #: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
 msgid "Requests"
 msgstr "請求數"
@@ -277,6 +330,10 @@ msgstr "最近 {days} 天的每日請求數（UTC）"
 #: accounts/app.py
 msgid "Revoke"
 msgstr "撤銷"
+
+#: accounts/app.py
+msgid "Save"
+msgstr "儲存"
 
 #: accounts/app.py
 #, python-brace-format
@@ -358,6 +415,10 @@ msgid ""
 "asked to confirm before anything is handed over."
 msgstr "$device 上的 WhisperNib 程式需要一把 API 金鑰。請先用你的帳號登入；交出任何東西之前會先請你確認。"
 
+#: accounts/templates/key_policy_fixed.html
+msgid "The configuration of the server sets this ($setting), so it cannot be changed here."
+msgstr "伺服器的設定檔已經指定（$setting），這裡不能修改。"
+
 #: accounts/templates/keys.html
 msgid ""
 "The full key is shown once, right after you create it. Only a hash is kept, so it cannot be shown"
@@ -374,9 +435,39 @@ msgid ""
 "here and never put in a link."
 msgstr "金鑰只會交給那台電腦上正在 $origin 等待的程式，不會顯示在這裡，也不會放進任何連結。"
 
+#: accounts/key_calendar.py
+#, python-brace-format
+msgid ""
+"The key works until {day}. To renew it, create a new key on this page and put it into WhisperNib "
+"under Settings > API:\n"
+"{page}\n"
+"If the app got this key by signing in, press Sign in there again instead.\n"
+"After you renew or revoke the key, delete these events: they do not change by themselves."
+msgstr ""
+"金鑰可以用到 {day}。更新的方法：在這個網頁建立新的金鑰，再填到 WhisperNib 的「設定 › API」。\n"
+"{page}\n"
+"如果金鑰是程式登入時取得的，改在「設定 › API」再按一次「登入」。\n"
+"更新或撤銷金鑰之後，請刪除這些事件，它們不會自己改變。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "The last day must be from {first} to {last}."
+msgstr "最後一天必須在 {first} 到 {last} 之間。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "The longest lifetime must be a whole number of days from 1 to {max}."
+msgstr "最長的有效期限必須是 1 到 {max} 的整數天數。"
+
 #: accounts/app.py
 msgid "There is nothing here."
 msgstr "這裡沒有任何內容。"
+
+#: accounts/templates/key_policy.html
+msgid ""
+"This is for keys that people create on the Keys page from now on. Keys that exist already keep "
+"their end. A key that the WhisperNib app gets by signing in lasts $app_lifetime."
+msgstr "只影響之後在「金鑰」頁建立的金鑰。已經存在的金鑰，到期時間不變。WhisperNib 程式登入取得的金鑰，有效期限是 $app_lifetime。"
 
 #: accounts/app.py
 msgid ""
@@ -385,13 +476,16 @@ msgid ""
 msgstr "這個請求取代了 WhisperNib 程式先前仍在等待中的請求。請核對下面的裝置名稱與位址。"
 
 #: accounts/app.py
-#, python-brace-format
-msgid "This server limits keys to {days} days."
-msgstr "這台伺服器限制金鑰最長 {days} 天。"
+msgid "This server does not allow keys without an end."
+msgstr "這個伺服器不允許沒有期限的金鑰。"
 
 #: accounts/templates/admin.html accounts/templates/audit_row.html
 msgid "Time (UTC)"
 msgstr "時間（UTC）"
+
+#: accounts/templates/keys.html
+msgid "Time zone of this list: $zone."
+msgstr "這份清單的時區：$zone。"
 
 #: accounts/app.py
 msgid "Today"
@@ -437,6 +531,10 @@ msgstr "你的 API 金鑰"
 #: accounts/app.py
 msgid "Your keys"
 msgstr "你的金鑰"
+
+#: accounts/templates/keys.html
+msgid "Your time zone (the key works until the end of its last day there)"
+msgstr "你的時區（金鑰可以用到當地最後一天結束）"
 
 #: accounts/templates/usage_mine.html
 msgid "Your usage"

@@ -304,14 +304,6 @@ The third-party components shipped with the program and the full texts of their 
         <source>File not found</source>
         <translation>找不到這個檔案</translation>
     </message>
-    <message>
-        <source>Folder not found</source>
-        <translation>找不到這個資料夾</translation>
-    </message>
-    <message>
-        <source>No model.bin in this folder</source>
-        <translation>這個資料夾裡沒有 model.bin</translation>
-    </message>
 </context>
 <context>
     <name>app_window</name>
@@ -348,6 +340,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>A window&apos;s sound is being recorded</source>
+        <translation>正在錄製視窗的聲音</translation>
+    </message>
+    <message>
         <source>Floating window</source>
         <translation>浮動視窗</translation>
     </message>
@@ -358,6 +354,14 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>A correction saved here does not change the current model right away: it is kept as a label. Once you have enough of them, the training skill (the buttons above) can train a personal model from them.</source>
         <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
+    </message>
+    <message>
+        <source>Only entries without a label</source>
+        <translation>只看還沒標註的</translation>
+    </message>
+    <message>
+        <source>{count} left</source>
+        <translation>還有 {count} 筆</translation>
     </message>
     <message>
         <source>Transcripts</source>
@@ -591,6 +595,28 @@ The third-party components shipped with the program and the full texts of their 
         <translation>新版在這台電腦上無法啟動（{reason}）</translation>
     </message>
     <message>
+        <source>This is the old version that an update kept: {path}. Rename it to {name}; then it can be updated.</source>
+        <translation>現在執行的是更新時留下的舊版檔案：{path}。請改名為 {name}，之後才能更新。</translation>
+    </message>
+    <message>
+        <source>Version {version} did not start on this computer, and the old version could not be started again. WhisperNib ends now.
+
+Download it here and put it in the place of {path}. Your settings and recordings are kept.
+{url}</source>
+        <translation>{version} 版在這台電腦上無法啟動，舊版也沒辦法重新啟動。WhisperNib 即將結束。
+
+請從下面的網址下載，放到 {path} 的位置。設定與錄音都會保留。
+{url}</translation>
+    </message>
+    <message>
+        <source>The file of the old version is still there: {path}</source>
+        <translation>舊版的檔案還在：{path}</translation>
+    </message>
+    <message>
+        <source>Version {version} did not start on this computer, and the old file could not get its name back. {installed} is running now, from {path}. Delete {name}, then rename {previous} to {name}.</source>
+        <translation>{version} 版在這台電腦上無法啟動，舊檔案也沒辦法換回原來的檔名。現在執行的是 {installed} 版，檔案在 {path}。請刪除 {name}，再把 {previous} 改名為 {name}。</translation>
+    </message>
+    <message>
         <source>The file is still called {name}, so that links to it keep working.</source>
         <translation>檔名維持 {name}，原本指向它的捷徑才能繼續使用。</translation>
     </message>
@@ -638,6 +664,29 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
     </message>
 </context>
 <context>
+    <name>config:misc.capture_max_hours</name>
+    <message>
+        <source>No limit</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <source>Longest recording of a window&apos;s sound</source>
+        <translation>錄製視窗聲音的時間上限</translation>
+    </message>
+    <message>
+        <source>How long a recording of a window&apos;s sound (the Transcripts page) may run. It then stops by itself, so that a forgotten one does not fill the disk. What was recorded is kept, and its transcript is made.
+
+One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.
+
+Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly full. The next recording uses the new choice.</source>
+        <translation>在「逐字稿」頁錄製視窗的聲音，最久錄多久。時間到了會自動停止，忘記關也不會占滿磁碟。已經錄到的聲音會留著，並轉成逐字稿。
+
+錄製時一小時大約占 0.7 GB，錄完後大約剩一半。
+
+不限（設定檔裡是 0）：一直錄到你按停止，或磁碟快滿為止。改了之後，從下一次錄製開始生效。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.log_dir</name>
     <message>
         <source>Log folder</source>
@@ -677,8 +726,8 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
         <translation>輸出到終端機</translation>
     </message>
     <message>
-        <source>Write what the program does and every transcription to its console output.</source>
-        <translation>把程式的動作和每次的轉寫結果寫到主控台輸出。</translation>
+        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whisperwriter.log instead.</source>
+        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whisperwriter.log。</translation>
     </message>
 </context>
 <context>
@@ -738,10 +787,14 @@ The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over
 • 0: keeps none.
 • Unlimited (-1 in the configuration file): keeps all and never deletes one.
 
+Only the sound of old recordings goes; their text stays in the list.
+
 How much space a recording takes depends on Recording quality.</source>
         <translation>在錄音資料夾裡保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
 • 0：都不保留。
 • 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
+
+舊錄音只刪除聲音，文字會留在清單裡。
 
 一筆錄音佔多少空間，看「錄音的音質」。</translation>
     </message>
@@ -783,6 +836,17 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
     </message>
 </context>
 <context>
+    <name>config:misc.status_place</name>
+    <message>
+        <source>Custom place of the status window</source>
+        <translation>狀態視窗的自訂位置</translation>
+    </message>
+    <message>
+        <source>Where the status window sits while Status window position is Custom: how far across and how far down the screen, each as a share of the room the window leaves free.</source>
+        <translation>「狀態視窗位置」選「自訂」時，狀態視窗放在哪裡：在螢幕上橫向與縱向各有多遠，以視窗以外剩下的空間的比例表示。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
@@ -801,20 +865,26 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
         <translation>右方</translation>
     </message>
     <message>
+        <source>Custom</source>
+        <translation>自訂</translation>
+    </message>
+    <message>
         <source>Status window position</source>
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at.
-• Top and Bottom: horizontally centred.
-• Left and Right: vertically centred.
+        <source>Where on the screen the status window sits.
+• Top and Bottom: at that edge, horizontally centred.
+• Left and Right: at that edge, vertically centred.
+• Custom: anywhere on the screen.
 
 It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。
-• 上方與下方：水平置中。
-• 左方與右方：垂直置中。
+        <translation>狀態視窗放在螢幕的哪裡。
+• 上方、下方：靠該邊，水平置中。
+• 左方、右方：靠該邊，垂直置中。
+• 自訂：螢幕上任何地方。
 
-它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+它會留在滑鼠游標所在的螢幕上，不會蓋住工作列。下一個顯示的標籤才套用新位置。</translation>
     </message>
 </context>
 <context>
@@ -971,6 +1041,21 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcript_box_width</name>
+    <message>
+        <source>Preview box width</source>
+        <translation>預覽框寬度</translation>
+    </message>
+    <message>
+        <source>How wide the box that shows what you have said so far may get, as a share of the width of the screen.
+
+A short text makes it only as wide as the text. Beside the bar it is never narrower than the recording label. It shows at most five lines, so a narrower box shows less of the text. The next text shown uses the new width.</source>
+        <translation>顯示你目前說了什麼的那個框最寬可以到多寬，以螢幕寬度的百分比表示。
+
+文字短的時候，框只跟文字一樣寬。在長條樣式旁邊，框不會比錄音標籤窄。框最多顯示 5 行，所以越窄的框看得到的文字越少。下一次顯示文字時套用新的寬度。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.transcript_font</name>
     <message>
         <source>Label font</source>
@@ -981,8 +1066,8 @@ Runs on the processor. The next recording uses the new choice.</source>
         <translation>介面字型</translation>
     </message>
     <message>
-        <source>Transcript box font</source>
-        <translation>逐字稿框字型</translation>
+        <source>Preview box font</source>
+        <translation>預覽框字型</translation>
     </message>
     <message>
         <source>The font of the box that shows, in continuous mode, what you have said so far.
@@ -1000,8 +1085,8 @@ A character the chosen font lacks is drawn from another font of the system. The 
 <context>
     <name>config:misc.transcript_typing_ms</name>
     <message>
-        <source>Transcript typing speed</source>
-        <translation>逐字稿框打字速度</translation>
+        <source>Preview box typing speed</source>
+        <translation>預覽框打字速度</translation>
     </message>
     <message>
         <source>New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.
@@ -1009,7 +1094,7 @@ A character the chosen font lacks is drawn from another font of the system. The 
 • Recommended: 20.
 
 A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.</source>
-        <translation>連續模式逐字稿框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
+        <translation>連續模式預覽框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
 • 0：整段直接顯示，沒有打字效果。
 • 建議：20。
 
@@ -1113,16 +1198,12 @@ Runs on the graphics card and uses some of its memory. The next recording uses t
     <message>
         <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed.
 
-If the list is longer than the prompt can hold, which words are kept depends on the backend:
-• ctranslate2: the words at the start are kept, so put the important ones first.
-• whispercpp: the words at the end are kept, so put the important ones last.
+If the list is longer than the prompt can hold, the local model keeps the words at the end, so put the important ones last. In API mode the server decides.
 
 The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
         <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。
 
-清單比提示詞的容量長時，保留哪些詞要看引擎：
-• ctranslate2：保留開頭的詞，所以重要的放前面。
-• whispercpp：保留結尾的詞，所以重要的放後面。
+清單比提示詞的容量長時，本機模型保留結尾的詞，所以重要的放後面。API 模式下由伺服器決定。
 
 本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
     </message>
@@ -1134,8 +1215,20 @@ The local model always uses them; in API mode they are sent to any server except
         <translation>初始提示詞</translation>
     </message>
     <message>
-        <source>Text placed in front of every recording as if it had just been said, to steer spelling, punctuation and style. OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
-        <translation>放在每段錄音前面、當作剛剛說過的文字，用來引導拼寫、標點和風格。OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
+        <source>Text that the model reads right before a recording, as if it had just been said. It steers spelling, punctuation and style.
+
+Write a sentence in the style you want, for example: &quot;The meeting starts at three this afternoon. Please be on time.&quot; Leave it empty if you do not need it.
+
+It works at the start: in a longer recording the recognized text takes its place. Names and terms belong in the Dictionary, which works for the whole recording.
+
+OpenAI explains how the model uses it: https://platform.openai.com/docs/guides/speech-to-text/prompting</source>
+        <translation>模型在每段錄音之前先讀的文字，就像剛剛說過這些話。它用來引導用字、標點和風格。
+
+請用你想要的風格寫一句話，例如：「今天下午三點開會，請大家準時參加。」不需要就留白。
+
+它在開頭有作用：錄音比較長時，辨識出的文字會取代它。人名和術語請放進「詞庫」，整段錄音都有作用。
+
+OpenAI 對模型怎麼使用它的說明：https://platform.openai.com/docs/guides/speech-to-text/prompting</translation>
     </message>
 </context>
 <context>
@@ -1169,76 +1262,6 @@ There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW
     </message>
 </context>
 <context>
-    <name>config:model_options.local.backend</name>
-    <message>
-        <source>Backend</source>
-        <translation>後端</translation>
-    </message>
-    <message>
-        <source>The engine that runs the local model.
-• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the processor).
-• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD.
-
-The settings under the buttons are those of the backend selected.</source>
-        <translation>執行本機模型的引擎。
-• ctranslate2：在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。
-• whispercpp：啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。
-
-按鈕下方是所選引擎的設定。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.compute_type</name>
-    <message>
-        <source>Compute type</source>
-        <translation>運算精度</translation>
-    </message>
-    <message>
-        <source>The number format faster-whisper computes in. The options offered follow Device: those for an NVIDIA card or those for the processor.</source>
-        <translation>faster-whisper 運算用的數字格式。提供哪些選項依運算裝置而定：NVIDIA 顯示卡用的，或處理器用的。</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>預設</translation>
-    </message>
-    <message>
-        <source>FP16</source>
-        <translation>FP16</translation>
-    </message>
-    <message>
-        <source>INT8+FP16</source>
-        <translation>INT8+FP16</translation>
-    </message>
-    <message>
-        <source>INT8</source>
-        <translation>INT8</translation>
-    </message>
-    <message>
-        <source>FP32</source>
-        <translation>FP32</translation>
-    </message>
-    <message>
-        <source>The number format the model was saved in (converted when the device cannot run it).</source>
-        <translation>模型儲存時的數字格式（裝置無法執行時會自動轉換）。</translation>
-    </message>
-    <message>
-        <source>16-bit floating point on the graphics card: the usual choice for an NVIDIA card.</source>
-        <translation>在顯示卡上用 16 位元浮點數運算：NVIDIA 顯示卡的一般選擇。</translation>
-    </message>
-    <message>
-        <source>8-bit integer weights, computed in 16-bit floating point on the graphics card: less graphics memory than FP16.</source>
-        <translation>8 位元整數權重，在顯示卡上以 16 位元浮點數運算：比 FP16 用更少顯示記憶體。</translation>
-    </message>
-    <message>
-        <source>8-bit integers on the processor: the fastest and smallest there.</source>
-        <translation>在處理器上用 8 位元整數運算：在處理器上最快、最省記憶體。</translation>
-    </message>
-    <message>
-        <source>32-bit floating point: the most memory and the slowest.</source>
-        <translation>32 位元浮點數：最耗記憶體，也最慢。</translation>
-    </message>
-</context>
-<context>
     <name>config:model_options.local.condition_on_previous_text</name>
     <message>
         <source>Use previous text as context (in a take)</source>
@@ -1247,46 +1270,14 @@ The settings under the buttons are those of the backend selected.</source>
     <message>
         <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.
 
-With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
+The hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
 
 The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
         <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。
 
-使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
+自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
 
 連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.device</name>
-    <message>
-        <source>Device</source>
-        <translation>運算裝置</translation>
-    </message>
-    <message>
-        <source>Where faster-whisper runs.
-• cuda: on an NVIDIA graphics card.
-• cpu: on the processor.
-• auto: on the card when one is usable, otherwise on the processor.</source>
-        <translation>faster-whisper 在哪裡執行。
-• cuda：用 NVIDIA 顯示卡。
-• cpu：用處理器。
-• auto：顯示卡可用時用顯示卡，否則用處理器。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.model_path</name>
-    <message>
-        <source>Model path</source>
-        <translation>模型路徑</translation>
-    </message>
-    <message>
-        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder.
-
-Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
-        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。
-
-留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
     </message>
 </context>
 <context>
@@ -1296,19 +1287,8 @@ Empty: faster-whisper downloads the stock Whisper size named in the settings fil
         <translation>VAD 過濾</translation>
     </message>
     <message>
-        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. With whispercpp it uses the VAD model listed on the Diagnostics page.</source>
-        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。用 whispercpp 時使用的 VAD 模型列在「診斷」頁。</translation>
-    </message>
-</context>
-<context>
-    <name>config:model_options.local.without_timestamps</name>
-    <message>
-        <source>Without timestamps</source>
-        <translation>不使用時間戳記</translation>
-    </message>
-    <message>
-        <source>Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained only without them; otherwise it may split one character&apos;s bytes between segments and print U+FFFD (�).</source>
-        <translation>解碼時不產生時間戳記 token。只用沒有時間戳記的資料訓練的微調模型請打開；否則它可能把一個字的位元組拆到兩段之間，印出 U+FFFD（�）。</translation>
+        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. It uses the VAD model listed on the Diagnostics page.</source>
+        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。使用的 VAD 模型列在「診斷」頁。</translation>
     </message>
 </context>
 <context>
@@ -1419,15 +1399,28 @@ Applying the settings restarts the server, which applies it.</source>
     </message>
     <message>
         <source>Which file of the selected model runs while the live preview is on. It also writes the final text.
-• q8_0: smaller, uses less GPU memory.
-• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on with q8_0 and says so on the Status page.
+• Small file: q6_k when you selected the q6_k file, else the 8-bit one. Uses less GPU memory.
+• f16: needs about 0.7 GB more GPU memory.
+
+When f16 or q6_k cannot start, the program uses another small file that is here and says so on the Status page.
 
 Applying the settings restarts the server, which applies it.</source>
-        <translation>開啟即時預覽時，使用所選模型的哪一個檔案；最後打出來的文字也由它轉寫。
-• q8_0：檔案較小，占用的 GPU 記憶體較少。
-• f16：大約多用 0.7 GB 的 GPU 記憶體。放不下時，程式會改用 q8_0 繼續執行，並在「狀態」頁說明。
+        <translation>開啟即時預覽時，使用所選模型的哪一個檔案。
+最後打出來的文字也由它轉寫。
+• 小檔：選了 q6_k 檔就用 q6_k，否則用 8 位元的檔案。占用的 GPU 記憶體較少。
+• f16：大約多用 0.7 GB 的 GPU 記憶體。
 
-套用設定時會重新啟動 server，新的選擇就會生效。</translation>
+f16 或 q6_k 啟動不了時，程式改用另一個現有的小檔，並在「狀態」頁說明。
+
+套用設定時會重新啟動 server。</translation>
+    </message>
+    <message>
+        <source>Small file (q8_0 or q6_k)</source>
+        <translation>小檔（q8_0 或 q6_k）</translation>
+    </message>
+    <message>
+        <source>f16</source>
+        <translation>f16</translation>
     </message>
 </context>
 <context>
@@ -1448,7 +1441,7 @@ Applying the settings restarts the server, which applies it.</source>
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer's processor cores, at most 8.
+        <source>How many processor threads whisper-server uses (-t). Leave the field empty for automatic: it follows this computer&apos;s processor cores, at most 8.
 
 • Device GPU: the model runs on the graphics card, and these threads prepare the audio and choose the words.
 • Device CPU: they run the whole model.
@@ -1473,8 +1466,8 @@ The voice activity detector always uses 4 threads of its own.</source>
         <translation>VAD 模型路徑</translation>
     </message>
     <message>
-        <source>The ggml Silero voice activity model (ggml-silero-v6.2.0.bin). Used only while VAD filter is on, with the same thresholds faster-whisper uses: speech kept from 0 ms, a pause counts from 2000 ms, 400 ms of padding.</source>
-        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.2.0.bin）。只在「VAD 過濾」開啟時使用，門檻和 faster-whisper 相同：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
+        <source>The ggml Silero voice activity model (ggml-silero-v6.0.0.bin). Used only while VAD filter is on: speech is kept from 0 ms, a pause counts from 2000 ms, with 400 ms of padding.</source>
+        <translation>ggml 格式的 Silero 語音活動模型（ggml-silero-v6.0.0.bin）。只在「VAD 過濾」開啟時使用：語音從 0 ms 起保留、停頓從 2000 ms 起算、前後各留 400 ms。</translation>
     </message>
 </context>
 <context>
@@ -1964,18 +1957,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只在使用本機模型時有作用（「使用 API」關閉）。</translation>
     </message>
     <message>
-        <source>Only has an effect when Backend is whispercpp.</source>
-        <translation>只在「後端」為 whispercpp 時有作用。</translation>
-    </message>
-    <message>
-        <source>Only has an effect with the local model.</source>
-        <translation>只在使用本機模型時有作用。</translation>
-    </message>
-    <message>
-        <source>Only has an effect when Backend is ctranslate2.</source>
-        <translation>只在「後端」為 ctranslate2 時有作用。</translation>
-    </message>
-    <message>
         <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
         <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
     </message>
@@ -2018,10 +1999,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Only has an effect while Live Whisper preview is on.</source>
         <translation>只有在「錄音時即時預覽（Whisper）」開啟時才有作用。</translation>
-    </message>
-    <message>
-        <source>Not used while Model path is set: the model in Model path is loaded instead.</source>
-        <translation>已設定模型路徑，這個欄位不會用到：程式會載入模型路徑裡的模型。</translation>
     </message>
     <message>
         <source>Flash attention only has an effect on the GPU: set Device to GPU first.</source>
@@ -2113,12 +2090,12 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 Ctrl / Alt / Shift / Win 其中至少一個，加上一個字母、數字或 F1～F24（例如 Win+Q）</translation>
     </message>
     <message>
-        <source>Only the Windows installer (MSI) has the updater; it has no effect when running from source.</source>
-        <translation>只有 Windows 安裝版（MSI）有更新程式，從原始碼執行時沒有作用。</translation>
+        <source>Not a place on the screen: x and y must each be a number from 0 to 1</source>
+        <translation>不是螢幕上的位置：x 和 y 都必須是 0 到 1 之間的數字</translation>
     </message>
     <message>
-        <source>This version has no faster-whisper (CTranslate2); use whispercpp instead.</source>
-        <translation>這個版本沒有 faster-whisper（CTranslate2），請改用 whispercpp。</translation>
+        <source>Only a version installed with the Windows installer (MSI), and the AppImage, can update themselves.</source>
+        <translation>只有用 Windows 安裝檔（MSI）安裝的版本和 AppImage 能自己更新。</translation>
     </message>
     <message>
         <source>The ydotool program was not found (install it first and make sure it is on PATH).</source>
@@ -2131,6 +2108,14 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
+    </message>
+    <message>
+        <source>This computer cannot record a window&apos;s sound.</source>
+        <translation>這台電腦無法錄製視窗的聲音。</translation>
+    </message>
+    <message>
+        <source>This desktop session gives the program no way to place its windows (Wayland without XWayland).</source>
+        <translation>這個桌面工作階段沒有辦法讓程式指定視窗的位置（沒有 XWayland 的 Wayland）。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -2153,16 +2138,16 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>和開始錄音的快捷鍵相同：{chord}</translation>
     </message>
     <message>
-        <source>Not set: a stock Whisper model is downloaded when first used</source>
-        <translation>未指定：第一次使用時下載標準的 Whisper 模型</translation>
-    </message>
-    <message>
         <source>Not set (whispercpp needs this file)</source>
         <translation>未指定（whispercpp 需要這個檔案）</translation>
     </message>
     <message>
         <source>Not set: no VAD</source>
         <translation>未指定：不使用 VAD</translation>
+    </message>
+    <message>
+        <source>Only has an effect while Status window position is Custom.</source>
+        <translation>只有「狀態視窗位置」是「自訂」時才有作用。</translation>
     </message>
 </context>
 <context>
@@ -2179,8 +2164,20 @@ A new version is only announced (a notification and a tray menu item); nothing i
 <context>
     <name>correction_paste</name>
     <message>
+        <source>a part of this continuous recording is missing; the rest was pasted</source>
+        <translation>這次連續錄音少了幾段，只貼上其餘的文字</translation>
+    </message>
+    <message>
         <source>replace is not supported here; delete the old text by hand</source>
         <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>not replaced: the last paste is not this recording with all its parts; delete the old text by hand</source>
+        <translation>沒有取代：上次貼上的不是這次完整的連續錄音，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>deleted {count} chars but the paste failed; something else is on the clipboard, the corrected text is in the correction window</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「更正」視窗裡</translation>
     </message>
     <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
@@ -2193,6 +2190,14 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>replaced {count} chars; the cursor is now behind the corrected text</source>
         <translation>已取代 {count} 個字元；游標現在在修正後的文字後面</translation>
+    </message>
+    <message>
+        <source>deleted {count} chars but the paste failed; the corrected text is in the correction window</source>
+        <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在修正視窗裡</translation>
+    </message>
+    <message>
+        <source>stopped while the old text was being deleted; look how much of it is left. The corrected text is on the clipboard, press Ctrl+V</source>
+        <translation>刪除原本的文字時中斷了。請先看還剩多少，再按 Ctrl+V。修正後的文字在剪貼簿</translation>
     </message>
     <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
@@ -2232,6 +2237,18 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Cannot play: no audio output device</source>
         <translation>無法播放：沒有可用的音訊輸出裝置</translation>
+    </message>
+    <message>
+        <source>not transcribed yet</source>
+        <translation>還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>could not be transcribed</source>
+        <translation>沒有轉寫成功</translation>
+    </message>
+    <message>
+        <source>Another recording is being transcribed.</source>
+        <translation>正在轉寫另一段。</translation>
     </message>
     <message>
         <source>Label</source>
@@ -2314,6 +2331,14 @@ This cannot be undone.</source>
         <translation>沒有建議，請直接輸入</translation>
     </message>
     <message>
+        <source>Paste this segment only</source>
+        <translation>只貼這一段</translation>
+    </message>
+    <message>
+        <source>Label this segment only: no paste, the window stays open</source>
+        <translation>只標註這一段，不貼上、不關閉</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
@@ -2346,6 +2371,14 @@ This cannot be undone.</source>
         <translation>開啟／關閉這個視窗</translation>
     </message>
     <message>
+        <source>Paste the whole recording</source>
+        <translation>貼上整段連續錄音</translation>
+    </message>
+    <message>
+        <source>Replace the whole recording</source>
+        <translation>取代整段連續錄音</translation>
+    </message>
+    <message>
         <source>no recent dictation</source>
         <translation>沒有最近的口述</translation>
     </message>
@@ -2356,6 +2389,46 @@ This cannot be undone.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+    <message>
+        <source>everything here has a label</source>
+        <translation>清單裡的都標註了</translation>
+    </message>
+    <message>
+        <source>This recording has no text yet</source>
+        <translation>這段還沒轉寫完</translation>
+    </message>
+    <message>
+        <source>This recording could not be transcribed</source>
+        <translation>這段沒有轉寫成功</translation>
+    </message>
+    <message>
+        <source>The audio is still here.</source>
+        <translation>聲音還在。</translation>
+    </message>
+    <message>
+        <source>The server says it is too long. You can send it all the same.</source>
+        <translation>伺服器說它太長。你還是可以送出。</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription. The audio is still here.</source>
+        <translation>程式結束時還在轉寫。聲音還在。</translation>
+    </message>
+    <message>
+        <source>It did not work this time. The audio is still here.</source>
+        <translation>這次沒有成功，聲音還在。</translation>
+    </message>
+    <message>
+        <source>No speech was heard.</source>
+        <translation>沒有聽到說話。</translation>
+    </message>
+    <message>
+        <source>The program ended during the transcription.</source>
+        <translation>程式結束時還在轉寫。</translation>
+    </message>
+    <message>
+        <source>Transcribe</source>
+        <translation>轉寫</translation>
     </message>
 </context>
 <context>
@@ -2379,28 +2452,6 @@ This cannot be undone.</source>
     <message>
         <source>Environment variable {name}</source>
         <translation>環境變數 {name}</translation>
-    </message>
-</context>
-<context>
-    <name>ct2_controller</name>
-    <message>
-        <source>This build cannot download our models ({reason})</source>
-        <translation>這個版本無法下載我們的模型（{reason}）</translation>
-    </message>
-    <message>
-        <source>Could not read the models release: {error}</source>
-        <translation>無法讀取模型 release：{error}</translation>
-    </message>
-</context>
-<context>
-    <name>ct2_models</name>
-    <message>
-        <source>Hugging Face answered HTTP {code} {reason}</source>
-        <translation>Hugging Face 回應 HTTP {code} {reason}</translation>
-    </message>
-    <message>
-        <source>Cannot connect to Hugging Face ({reason})</source>
-        <translation>無法連線到 Hugging Face（{reason}）</translation>
     </message>
 </context>
 <context>
@@ -2519,6 +2570,10 @@ This cannot be undone.</source>
     <message>
         <source>whisper-server was not found; see Diagnostics.</source>
         <translation>找不到 whisper-server；詳見「診斷」。</translation>
+    </message>
+    <message>
+        <source>whisper-server was not found. Use the AppImage, or run tools/build-whispercpp-fork.sh once.</source>
+        <translation>找不到 whisper-server。請改用 AppImage，或執行一次 tools/build-whispercpp-fork.sh。</translation>
     </message>
     <message>
         <source>VAD model not found, so VAD filter is off; see Diagnostics.</source>
@@ -2757,10 +2812,6 @@ This cannot be undone.</source>
         <translation>無法計算這些詞用了多少空間。{reason}</translation>
     </message>
     <message>
-        <source>api.openai.com takes no such words, so none are told to the model now</source>
-        <translation>api.openai.com 不接受提示的詞，所以現在沒有提示模型</translation>
-    </message>
-    <message>
         <source>The model takes at most {cap} tokens of words. A Chinese character is about 1 or 2 tokens, an English word about 1 to 4.</source>
         <translation>模型最多能收 {cap} 個 token 的提示詞。一個中文字大約 1 到 2 個，一個英文詞大約 1 到 4 個。</translation>
     </message>
@@ -2863,6 +2914,30 @@ This cannot be undone.</source>
     <message>
         <source>Exclude</source>
         <translation>不收錄</translation>
+    </message>
+    <message>
+        <source>The model in use takes no such words, so none are told to it now</source>
+        <translation>目前的模型不用這些詞，所以現在一個也沒有告訴它</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters</source>
+        <translation>提示模型：{used} / {cap} 個字</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, nearly full: {left} left</source>
+        <translation>提示模型：{used} / {cap} 個字，快滿了，只剩 {left} 個</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, full: switch off a few words you seldom use</source>
+        <translation>提示模型：{used} / {cap} 個字，放不下了：先關掉幾個少用的詞</translation>
+    </message>
+    <message>
+        <source>Told to the model: {used} / {cap} characters, {over} too many: the model does not get all of them. Switch off a few words</source>
+        <translation>提示模型：{used} / {cap} 個字，超過 {over} 個，模型收不到全部：請關掉幾個詞</translation>
+    </message>
+    <message>
+        <source>The model takes at most {cap} characters of words, the marks between them included.</source>
+        <translation>模型最多能收 {cap} 個字的提示詞，詞和詞之間的符號也算。</translation>
     </message>
     <message>
         <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
@@ -3092,6 +3167,21 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>engine_notice</name>
+    <message>
+        <source>The recognition engine is now whisper.cpp. From 0.5.0 on, faster-whisper is no longer available.</source>
+        <translation>辨識引擎已改成 whisper.cpp。從 0.5.0 起不再提供 faster-whisper。</translation>
+    </message>
+    <message>
+        <source>Download a model in the model settings.</source>
+        <translation>請在模型設定下載模型。</translation>
+    </message>
+    <message>
+        <source>The model in use now is {model}.</source>
+        <translation>現在使用的模型是 {model}。</translation>
+    </message>
+</context>
+<context>
     <name>error_log</name>
     <message>
         <source>GPU error</source>
@@ -3214,8 +3304,12 @@ This cannot be undone.</source>
         <translation>最前面是另一個視窗</translation>
     </message>
     <message>
-        <source>Another program was slow to release the clipboard, and then another window was in front, so the text was not pasted</source>
-        <translation>另一個程式很慢才交出剪貼簿，之後最前面是另一個視窗，所以沒有貼上文字</translation>
+        <source>The replacement was interrupted</source>
+        <translation>取代中斷了</translation>
+    </message>
+    <message>
+        <source>The program was still busy</source>
+        <translation>程式還在忙</translation>
     </message>
     <message>
         <source>The clipboard was not restored</source>
@@ -3242,6 +3336,22 @@ This cannot be undone.</source>
         <translation>模型沒有刪除</translation>
     </message>
     <message>
+        <source>The transcript was not deleted</source>
+        <translation>逐字稿沒有刪除</translation>
+    </message>
+    <message>
+        <source>The dictation was not fully deleted</source>
+        <translation>口述沒有完全刪除</translation>
+    </message>
+    <message>
+        <source>The transcript is not saved yet</source>
+        <translation>逐字稿還沒有存檔</translation>
+    </message>
+    <message>
+        <source>The corrections were not saved</source>
+        <translation>修正沒有存下來</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -3252,6 +3362,14 @@ This cannot be undone.</source>
     <message>
         <source>This server needs an API key</source>
         <translation>這個伺服器需要 API 金鑰</translation>
+    </message>
+    <message>
+        <source>The server is too slow</source>
+        <translation>伺服器太慢</translation>
+    </message>
+    <message>
+        <source>The connection to the server was cut</source>
+        <translation>和伺服器的連線被切斷</translation>
     </message>
     <message>
         <source>The GPU ran out of memory</source>
@@ -3318,6 +3436,42 @@ This cannot be undone.</source>
         <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
     </message>
     <message>
+        <source>Another window came to the front just before the paste, so the text was not pasted</source>
+        <translation>貼上之前，另一個視窗跑到最前面，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>Something else was copied before the program in front took the text, so the text was not pasted</source>
+        <translation>前面的程式還沒取走文字，剪貼簿就換成了別的內容，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>The copy of a transcript was not deleted</source>
+        <translation>逐字稿的副本沒有刪除</translation>
+    </message>
+    <message>
+        <source>The recording is too long for the server</source>
+        <translation>錄音太長，伺服器不收</translation>
+    </message>
+    <message>
+        <source>The text is not pasted yet</source>
+        <translation>文字還沒有貼上</translation>
+    </message>
+    <message>
+        <source>The desktop does not answer, so the text is not pasted yet. It may still be pasted</source>
+        <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
+    </message>
+    <message>
+        <source>WhisperNib does not know which window this recording was for, so the text was not pasted</source>
+        <translation>不知道這段錄音要貼到哪個視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>You clicked or pressed a key while the old text was being deleted, so the corrected text was not pasted</source>
+        <translation>刪除原本的文字時，你按了滑鼠或鍵盤，所以沒有貼上修正後的文字</translation>
+    </message>
+    <message>
+        <source>The program in front was still busy with the text before, so the corrected text was not pasted</source>
+        <translation>最前面的程式還在處理前一段文字，所以沒有貼上修正後的文字</translation>
+    </message>
+    <message>
         <source>The text was pasted, but what you had copied before was too large, or too slow to read, or can only be read by its own program, so it is no longer on the clipboard</source>
         <translation>文字已經貼上，但你先前複製的內容太大、讀取太慢，或只有原本的程式能讀，所以已經不在剪貼簿裡了</translation>
     </message>
@@ -3346,6 +3500,26 @@ This cannot be undone.</source>
         <translation>有模型檔案無法刪除</translation>
     </message>
     <message>
+        <source>A transcript could not be deleted, and is still in the list</source>
+        <translation>有一份逐字稿無法刪除，還在清單裡</translation>
+    </message>
+    <message>
+        <source>A part of a dictation could not be deleted, and it is still in the list</source>
+        <translation>有一筆口述的一部分無法刪除，它還在清單裡</translation>
+    </message>
+    <message>
+        <source>A kept copy of a transcript could not be deleted</source>
+        <translation>有一份留下的逐字稿副本無法刪除</translation>
+    </message>
+    <message>
+        <source>The transcript &quot;{name}&quot; could not be saved</source>
+        <translation>逐字稿「{name}」無法存檔</translation>
+    </message>
+    <message>
+        <source>Not all labels of this continuous recording could be saved</source>
+        <translation>這次連續錄音的標註沒有全部存下來</translation>
+    </message>
+    <message>
         <source>The OpenAI API needs an API key, and none is set</source>
         <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
     </message>
@@ -3356,6 +3530,18 @@ This cannot be undone.</source>
     <message>
         <source>The server refused the request: it needs an API key, and none is set for it. OPENAI_API_KEY from the environment is only sent to api.openai.com</source>
         <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有為它設定。環境變數 OPENAI_API_KEY 只會送給 api.openai.com</translation>
+    </message>
+    <message>
+        <source>The server is running, but it sent no text for several minutes</source>
+        <translation>伺服器還在執行，但是好幾分鐘都沒有送來文字</translation>
+    </message>
+    <message>
+        <source>The server was still working, but the connection was ended before the text came</source>
+        <translation>伺服器還在工作，但是文字送到之前連線就被切斷了</translation>
+    </message>
+    <message>
+        <source>The server says that it takes no recording of this length</source>
+        <translation>伺服器說它不收這麼長的錄音</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -3402,12 +3588,28 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and in the correction window. Wait a moment before you paste it yourself</source>
+        <translation>文字在剪貼簿和修正視窗裡。請先等一下，再自己貼上</translation>
+    </message>
+    <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
     </message>
     <message>
         <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
         <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>The text is in the correction window: paste it from there. The clipboard keeps what was copied</source>
+        <translation>文字在修正視窗裡，請從那裡貼上。剪貼簿保留後來複製的內容</translation>
+    </message>
+    <message>
+        <source>Look how much of the old text is left, then press Ctrl+V: the corrected text is on the clipboard</source>
+        <translation>先看原本的文字還剩多少，再按 Ctrl+V。修正後的文字在剪貼簿</translation>
+    </message>
+    <message>
+        <source>Look at the text in the program first: it may have taken the corrected one by now. It is on the clipboard too</source>
+        <translation>先看程式裡的文字，它可能已經收到修正後的文字。剪貼簿裡也有一份</translation>
     </message>
     <message>
         <source>Copy it again when you need it</source>
@@ -3438,6 +3640,22 @@ This cannot be undone.</source>
         <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
     </message>
     <message>
+        <source>Another program may have a file of it open: close it and delete the transcript again; the details say where the files are</source>
+        <translation>可能有別的程式開著它的檔案：關掉那個程式，再刪除一次。檔案的位置寫在詳細資料裡</translation>
+    </message>
+    <message>
+        <source>Another program may have its sound open: close it and delete the dictation again; the details say which file</source>
+        <translation>可能有別的程式開著它的聲音：關掉那個程式，再刪除一次。是哪個檔案寫在詳細資料裡</translation>
+    </message>
+    <message>
+        <source>Its text is still there while WhisperNib runs, and saving is tried again by itself. Check that the disk has room and that you may write to the folder; the details say which one</source>
+        <translation>WhisperNib 開著時，文字都還在，程式會自己再試。請檢查磁碟空間，以及資料夾能不能寫入；詳細內容寫著是哪個資料夾</translation>
+    </message>
+    <message>
+        <source>The text is pasted all the same. Check the space on the disk, then label the segments again; the details say which file</source>
+        <translation>文字照常貼上。請檢查磁碟空間，再標註一次；詳細資料寫著是哪個檔案</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -3448,6 +3666,18 @@ This cannot be undone.</source>
     <message>
         <source>OPENAI_API_KEY from the environment is only sent to api.openai.com, never to another server. Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
         <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+    </message>
+    <message>
+        <source>Try again later. If it happens again, tell the person who runs the server</source>
+        <translation>請稍後再試。如果又發生，請告訴管理伺服器的人</translation>
+    </message>
+    <message>
+        <source>Try a shorter recording. If it happens again, tell the person who runs the server: a proxy in front of it probably has a time limit that is too short</source>
+        <translation>請錄短一點再試。如果又發生，請告訴管理伺服器的人：伺服器前面的 proxy 時間限制可能太短</translation>
+    </message>
+    <message>
+        <source>Make shorter recordings, or use the continuous mode. If the program keeps your recordings, this one is on the Corrections page, where you can send it all the same</source>
+        <translation>請錄短一點，或改用連續模式。如果程式有保留錄音，這一段就在「修正」頁，你還是可以在那裡送出</translation>
     </message>
     <message>
         <source>Close other GPU programs</source>
@@ -3490,8 +3720,20 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and may still be pasted</source>
+        <translation>文字已放進剪貼簿，等一下還可能會貼上</translation>
+    </message>
+    <message>
         <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
         <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
+    </message>
+    <message>
+        <source>The text is in the correction window</source>
+        <translation>文字在修正視窗裡</translation>
+    </message>
+    <message>
+        <source>Check the text; it is on the clipboard</source>
+        <translation>請檢查文字，剪貼簿裡也有一份</translation>
     </message>
     <message>
         <source>The system font is used</source>
@@ -3518,6 +3760,18 @@ This cannot be undone.</source>
         <translation>請關閉使用這個檔案的程式</translation>
     </message>
     <message>
+        <source>Close the programs that use its files</source>
+        <translation>關掉使用這些檔案的程式</translation>
+    </message>
+    <message>
+        <source>Check the space on the disk</source>
+        <translation>請檢查磁碟空間</translation>
+    </message>
+    <message>
+        <source>{name}: the text is still there; check the disk</source>
+        <translation>{name}：文字還在，請檢查磁碟</translation>
+    </message>
+    <message>
         <source>Enter an API key in the settings</source>
         <translation>請在設定輸入 API 金鑰</translation>
     </message>
@@ -3528,6 +3782,18 @@ This cannot be undone.</source>
     <message>
         <source>Enter its key in Settings &gt; API; OPENAI_API_KEY is only sent to OpenAI</source>
         <translation>請到「設定 › API」輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
+    </message>
+    <message>
+        <source>Try again later</source>
+        <translation>請稍後再試</translation>
+    </message>
+    <message>
+        <source>Try a shorter recording</source>
+        <translation>請錄短一點再試</translation>
+    </message>
+    <message>
+        <source>Make shorter recordings</source>
+        <translation>請錄短一點</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -3548,6 +3814,73 @@ This cannot be undone.</source>
     <message>
         <source>[Details]</source>
         <translation>［詳細］</translation>
+    </message>
+</context>
+<context>
+    <name>event_counter_block</name>
+    <message>
+        <source>Count repaints (for developers)</source>
+        <translation>計算重繪次數（開發用）</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>開始</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>Counts how often each widget is painted, laid out, resized, polished and moved, until you press Stop or close the window. It keeps only the class and the internal name of a widget, never a text.</source>
+        <translation>計算每個元件重繪、排版、改變大小、套用樣式和移動的次數，直到你按「停止」或關閉視窗。只記元件的類別和內部名稱，不記任何文字。</translation>
+    </message>
+    <message>
+        <source>Press Start, use the program, then press Stop.</source>
+        <translation>按「開始」，用一用程式，再按「停止」。</translation>
+    </message>
+    <message>
+        <source>Counting. The program is up to 10 % slower meanwhile. Come back here and press Stop.</source>
+        <translation>正在計算，程式最多約慢 10%。用完請回到這裡按「停止」。</translation>
+    </message>
+    <message>
+        <source>Counted for {seconds} s. Longest pause: {pause} ms.</source>
+        <translation>計算了 {seconds} 秒。最長的停頓：{pause} 毫秒。</translation>
+    </message>
+    <message>
+        <source>No widget had any work.</source>
+        <translation>沒有任何元件重繪。</translation>
+    </message>
+    <message>
+        <source>Rows only in the copied text: {count}</source>
+        <translation>只在複製的文字裡的列數：{count}</translation>
+    </message>
+    <message>
+        <source>Widget</source>
+        <translation>元件</translation>
+    </message>
+    <message>
+        <source>Paints</source>
+        <translation>重繪</translation>
+    </message>
+    <message>
+        <source>Layouts</source>
+        <translation>排版</translation>
+    </message>
+    <message>
+        <source>Resizes</source>
+        <translation>改變大小</translation>
+    </message>
+    <message>
+        <source>Polishes</source>
+        <translation>套用樣式</translation>
+    </message>
+    <message>
+        <source>Moves</source>
+        <translation>移動</translation>
     </message>
 </context>
 <context>
@@ -3586,6 +3919,25 @@ This cannot be undone.</source>
     <message>
         <source>The API key expires in {days} days ({date}). Open Settings &gt; API and sign in again before then.</source>
         <translation>這把 API 金鑰將在 {days} 天後（{date}）到期，請在那之前到「設定 › API」重新登入。</translation>
+    </message>
+</context>
+<context>
+    <name>label_editor</name>
+    <message>
+        <source>Drag the label to where you want it. Drag the left or right side of the preview box to change its width.</source>
+        <translation>拖曳標籤到想要的位置，拉預覽框的左右邊改寬度</translation>
+    </message>
+    <message>
+        <source>Restore default</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
     </message>
 </context>
 <context>
@@ -3658,6 +4010,14 @@ This cannot be undone.</source>
         <translation>逐字稿</translation>
     </message>
     <message>
+        <source>Stop recording the window&apos;s sound</source>
+        <translation>停止錄製視窗的聲音</translation>
+    </message>
+    <message>
+        <source>Recording the sound of {name}</source>
+        <translation>正在錄製「{name}」的聲音</translation>
+    </message>
+    <message>
         <source>idle</source>
         <translation>待命</translation>
     </message>
@@ -3688,6 +4048,30 @@ This cannot be undone.</source>
     <message>
         <source>The model is loading; please wait.</source>
         <translation>模型載入中，請稍候</translation>
+    </message>
+    <message>
+        <source>The server is slow, but it is still working. WhisperNib goes on waiting for the text. To give the text up, press the recording hotkey twice within {seconds} seconds.</source>
+        <translation>伺服器比較慢，但是還在工作。WhisperNib 會繼續等文字。要放棄這段文字，請在 {seconds} 秒內按兩次錄音快捷鍵。</translation>
+    </message>
+    <message>
+        <source>The text of the last dictation is still being made. Press again within {seconds} seconds to give it up.</source>
+        <translation>上一段口述的文字還在處理。{seconds} 秒內再按一次就放棄。</translation>
+    </message>
+    <message>
+        <source>Given up: the text of the last dictation will not come.</source>
+        <translation>已放棄，上一段口述不會有文字。</translation>
+    </message>
+    <message>
+        <source>The recording is then gone too, because recordings are not kept.</source>
+        <translation>放棄後錄音也會不見，因為目前沒有保留錄音。</translation>
+    </message>
+    <message>
+        <source>The recording then stays in the list on the page &quot;Correction&quot;. You can press &quot;Transcribe&quot; there later.</source>
+        <translation>放棄後，錄音會留在「修正」頁的清單裡。之後可以在那裡按「轉寫」。</translation>
+    </message>
+    <message>
+        <source>Given up. The recording is in the list on the page &quot;Correction&quot;. Press &quot;Transcribe&quot; there to get its text.</source>
+        <translation>已放棄。錄音在「修正」頁的清單裡，在那裡按「轉寫」就會補上文字。</translation>
     </message>
     <message>
         <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
@@ -3732,6 +4116,66 @@ This cannot be undone.</source>
     <message>
         <source>Keep transcribing</source>
         <translation>繼續轉寫</translation>
+    </message>
+    <message>
+        <source>Recording in progress</source>
+        <translation>正在錄製</translation>
+    </message>
+    <message>
+        <source>The sound of a program is being recorded. Stop and exit?
+
+What has been recorded is kept. After the next start, Resume on the Transcripts page makes its text.</source>
+        <translation>正在錄製程式的聲音，要停止並結束嗎？
+
+已經錄到的聲音會留著。下次啟動後，在「逐字稿」頁按「繼續」，就會轉成文字。</translation>
+    </message>
+    <message>
+        <source>Stop recording and exit</source>
+        <translation>停止錄製並結束</translation>
+    </message>
+    <message>
+        <source>Keep recording</source>
+        <translation>繼續錄製</translation>
+    </message>
+    <message>
+        <source>A transcript is not saved</source>
+        <translation>有逐字稿還沒有存檔</translation>
+    </message>
+    <message>
+        <source>{names} could not be saved in its place. The whole text is kept here:
+{folders}
+
+WhisperNib puts it back by itself when you next open the Transcripts page.</source>
+        <translation>存不進原本的位置：{names}
+整份文字已經另外存在這裡：
+{folders}
+
+下次打開「逐字稿」頁時，WhisperNib 會自動放回去。</translation>
+    </message>
+    <message>
+        <source>The last changes to {names} could not be saved, nor could a copy. They are lost when the program ends.
+
+Free some space on the disk, then try again. Or cancel, and export the subtitles to another disk.</source>
+        <translation>最後的修改存不進去：{names}
+別的位置也不行。程式一結束，這些修改就會消失。
+
+請先空出磁碟空間，再按「重試」。也可以按「取消」，把字幕匯出到別的磁碟。</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>重新啟動</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重試</translation>
+    </message>
+    <message>
+        <source>Lose the changes</source>
+        <translation>放棄這些修改</translation>
     </message>
     <message>
         <source>Run WhisperNib as administrator?</source>
@@ -3931,6 +4375,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>排隊中</translation>
     </message>
     <message>
+        <source>Older file</source>
+        <translation>舊版檔案</translation>
+    </message>
+    <message>
+        <source>This file was made before the q6_k model, so the live preview cannot run q6_k with it. Download the new one. The old file stays good for q8_0 and f16.</source>
+        <translation>這個檔案比 q6_k 模型早，即時預覽不能用它跑 q6_k。請下載新的檔案。舊檔案仍可用於 q8_0 和 f16。</translation>
+    </message>
+    <message>
         <source>Checking… {percent}%</source>
         <translation>檢查中… {percent}%</translation>
     </message>
@@ -3995,8 +4447,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>{round} 即時預覽</translation>
     </message>
     <message>
-        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round} (q8_0 or f16).</source>
-        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
+        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round}.</source>
+        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round} 一起使用。</translation>
+    </message>
+    <message>
+        <source>This computer transcribes on the processor or an integrated graphics chip, so {name} is recommended. It is faster, and as far as we could measure just as accurate.</source>
+        <translation>這台電腦用處理器或內建顯示晶片轉寫，建議用 {name}。它比較快，準確度目前量不出差別。</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -4043,6 +4499,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>profile {name} 使用這個模型。</translation>
     </message>
     <message>
+        <source>The live preview of the profile {name} uses this file.</source>
+        <translation>profile {name} 的即時預覽使用這個檔案。</translation>
+    </message>
+    <message>
+        <source>Without a profile, your settings use this file.</source>
+        <translation>不用 profile 時，你的設定使用這個檔案。</translation>
+    </message>
+    <message>
         <source>The file is being checked.</source>
         <translation>正在檢查這個檔案。</translation>
     </message>
@@ -4051,26 +4515,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>
             <numerusform>%n 個模型，{downloaded} 個已下載</numerusform>
         </translation>
-    </message>
-    <message>
-        <source>WhisperNib</source>
-        <translation>WhisperNib</translation>
-    </message>
-    <message>
-        <source>WhisperNib, older</source>
-        <translation>WhisperNib 舊版</translation>
-    </message>
-    <message>
-        <source>OpenAI original</source>
-        <translation>OpenAI 原版</translation>
-    </message>
-    <message>
-        <source>From the WhisperNib models release</source>
-        <translation>來自 WhisperNib 的模型 release</translation>
-    </message>
-    <message>
-        <source>faster-whisper conversion of the OpenAI model: {repo}</source>
-        <translation>OpenAI 模型的 faster-whisper 轉換版：{repo}</translation>
     </message>
 </context>
 <context>
@@ -4084,8 +4528,20 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>舊版；較新的是 {newest}</translation>
     </message>
     <message>
+        <source>Smaller and faster than f16, accurate enough for everyday dictation</source>
+        <translation>比 f16 小、比較快，日常聽寫夠用</translation>
+    </message>
+    <message>
         <source>Recommended: smaller and faster, accurate enough for everyday dictation</source>
         <translation>建議使用：檔案較小、速度較快，日常聽寫夠用</translation>
+    </message>
+    <message>
+        <source>Recommended: this computer transcribes on the processor or an integrated graphics chip. This file is faster, and as far as we could measure just as accurate</source>
+        <translation>建議使用：這台電腦用處理器或內建顯示晶片轉寫。這個檔比較快，準確度目前量不出差別</translation>
+    </message>
+    <message>
+        <source>For computers without a graphics card: faster on the processor, and just as accurate as far as we could measure</source>
+        <translation>給沒有獨立顯示卡的電腦：用處理器時比較快，準確度目前量不出差別</translation>
     </message>
     <message>
         <source>More accurate, but larger: needs about 0.7 GB more GPU memory</source>
@@ -4106,6 +4562,13 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Could not copy the model to {folder} ({reason})</source>
         <translation>無法把模型複製到 {folder}（{reason}）</translation>
+    </message>
+</context>
+<context>
+    <name>place_button</name>
+    <message>
+        <source>Adjust the position</source>
+        <translation>調整位置</translation>
     </message>
 </context>
 <context>
@@ -4300,8 +4763,40 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>another-window：另一個視窗跑到最前面（Windows）</translation>
     </message>
     <message>
+        <source>transcript-delete: a transcript cannot be deleted</source>
+        <translation>transcript-delete：無法刪除逐字稿</translation>
+    </message>
+    <message>
+        <source>record-delete: a dictation cannot be deleted</source>
+        <translation>record-delete：無法刪除口述</translation>
+    </message>
+    <message>
+        <source>transcript-save: a transcript cannot be saved</source>
+        <translation>transcript-save：逐字稿無法存檔</translation>
+    </message>
+    <message>
+        <source>copy-delete: a kept copy of a transcript cannot be deleted</source>
+        <translation>copy-delete：留下的逐字稿副本無法刪除</translation>
+    </message>
+    <message>
         <source>On Windows the next paste finds another window in front and leaves the text on the clipboard.</source>
         <translation>在 Windows 上，下一次貼上會發現最前面是另一個視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next deletion of a transcript fails as a folder that is in use does, and removes nothing.</source>
+        <translation>下次刪除逐字稿時會失敗，像資料夾正在使用中一樣，什麼都不會刪除。</translation>
+    </message>
+    <message>
+        <source>The next deletion on the corrections page fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次在「修正」頁刪除時會失敗，像檔案正在使用中一樣，什麼都不會刪除。</translation>
+    </message>
+    <message>
+        <source>The next two times a transcript is saved fail as a full disk does. It is saved 30 seconds later.</source>
+        <translation>接下來兩次儲存逐字稿會失敗，如同磁碟已滿。30 秒後會存好。</translation>
+    </message>
+    <message>
+        <source>The next deletion of the kept copies fails as a file that is in use does, and removes nothing.</source>
+        <translation>下次刪除留下的副本會失敗，如同檔案正在使用中。不會刪除任何東西。</translation>
     </message>
     <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
@@ -4452,6 +4947,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Off</source>
         <translation>關</translation>
+    </message>
+    <message>
+        <source>Across {x}%, down {y}%</source>
+        <translation>橫向 {x}%、縱向 {y}%</translation>
     </message>
     <message>
         <source>{setting}: {current} → {proposed}</source>
@@ -4921,6 +5420,21 @@ Claude Code stops offering the skill in a new session.</source>
     </message>
 </context>
 <context>
+    <name>setting_actions:preview_box_width</name>
+    <message>
+        <source>This is sample text to show how wide the preview box is. While you speak, what has been said so far appears here, one sentence after another. A wide box shows long sentences on one line and covers more of the screen. A narrow box breaks them into several lines and leaves the sides free, but since it shows at most five lines, the oldest words leave it sooner.</source>
+        <translation>這是一段範例文字，用來讓你看到預覽框有多寬。錄音的時候，你已經說過的話會一句接著一句出現在這裡。框越寬，長句子越能排在同一行，但它遮住的螢幕也越多。框越窄，句子會分成好幾行，兩邊的畫面就空出來了；不過框最多只顯示五行，所以越早說的字越快看不到。</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window and the preview box for 3 seconds with the selected width</source>
+        <translation>用目前選的寬度顯示狀態視窗和預覽框 3 秒</translation>
+    </message>
+</context>
+<context>
     <name>setting_actions:preview_status_opacity</name>
     <message>
         <source>Preview</source>
@@ -5190,6 +5704,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Cannot save the API key</source>
         <translation>無法儲存 API 金鑰</translation>
+    </message>
+    <message>
+        <source>Use https, or an address on your local network, or remove the key.</source>
+        <translation>請改用 https 或區域網路內的位址，或移除金鑰。</translation>
+    </message>
+    <message>
+        <source>A recording is running. Adjust the position when it has ended.</source>
+        <translation>正在錄音。錄音結束後再調整位置。</translation>
     </message>
     <message>
         <source>Choices for the configuration update</source>
@@ -5571,6 +6093,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <source>Server decode {seconds:.2f} s</source>
         <translation>伺服器解碼 {seconds:.2f} 秒</translation>
     </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>
         <translation>
@@ -5684,12 +6210,40 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>超過 {cap} 個 token：保留哪一段由伺服器的引擎決定。</translation>
     </message>
     <message>
+        <source>The words of the Dictionary fill the prompt: no token is left for this text.</source>
+        <translation>詞庫的詞已經用滿提示的空間，這段文字不會送給模型。</translation>
+    </message>
+    <message>
         <source>Cannot count: {reason}</source>
         <translation>無法計算：{reason}</translation>
     </message>
     <message>
-        <source>Hotwords are not sent to api.openai.com: its API has no such field</source>
-        <translation>自訂詞彙不會送到 api.openai.com：它的 API 沒有這個欄位</translation>
+        <source>{used} / {cap} characters used, {left} left</source>
+        <translation>已用 {used} / {cap} 字，剩 {left}</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {left} left: almost full</source>
+        <translation>已用 {used} / {cap} 字，剩 {left}：快滿了</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {over} over: the start is dropped, only the last {cap} characters are kept</source>
+        <translation>已用 {used} / {cap} 字，超出 {over}：開頭會被丟掉，只保留最後 {cap} 個字</translation>
+    </message>
+    <message>
+        <source>{used} / {cap} characters used, {over} over: the words at the end are dropped, only the first {cap} characters are kept; put the important words first</source>
+        <translation>已用 {used} / {cap} 字，超出 {over}：結尾的詞會被丟掉，只保留最前面 {cap} 個字；重要的詞請放在前面</translation>
+    </message>
+    <message>
+        <source>Over {cap} characters: which part the server keeps depends on its engine.</source>
+        <translation>超過 {cap} 個字：保留哪一段由伺服器的引擎決定。</translation>
+    </message>
+    <message>
+        <source>The model in use does not read this text, so it has no effect.</source>
+        <translation>目前的模型不讀這段文字，所以它沒有作用。</translation>
+    </message>
+    <message>
+        <source>This whisper-server does not read this text. The one that comes with WhisperNib does.</source>
+        <translation>這個 whisper-server 不讀這段文字。WhisperNib 附的那一個才會讀。</translation>
     </message>
     <message>
         <source>Together {total} tokens. Staying within about {recommended} is recommended: the same {window}-token window also holds the text the model writes.</source>
@@ -5978,6 +6532,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>找不到原始檔</translation>
     </message>
     <message>
+        <source>The sound of this recording was not found</source>
+        <translation>找不到這段錄音的聲音</translation>
+    </message>
+    <message>
         <source>Cannot read this part of the source file</source>
         <translation>無法讀取原始檔的這一段</translation>
     </message>
@@ -6002,8 +6560,24 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>刪除選取的逐字稿</translation>
     </message>
     <message>
+        <source>Copies of transcripts that were kept: {count}</source>
+        <translation>留下的逐字稿副本：{count} 份</translation>
+    </message>
+    <message>
+        <source>They were saved when WhisperNib ended and could not save the transcripts themselves. They may hold text that is not in your transcripts.</source>
+        <translation>程式結束時，逐字稿存不了檔，所以另外存了副本。裡面可能有逐字稿沒有的文字。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete the copies</source>
+        <translation>刪除副本</translation>
+    </message>
+    <message>
+        <source>Delete the kept copies ({count})? Text that is only in them is lost. This cannot be undone.</source>
+        <translation>要刪除留下的 {count} 份副本嗎？只在副本裡的文字會不見，無法復原。</translation>
     </message>
     <message>
         <source>Delete transcripts</source>
@@ -6044,6 +6618,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No subtitles yet</source>
         <translation>還沒有字幕</translation>
+    </message>
+    <message>
+        <source>Its sound file was deleted or moved outside WhisperNib. The text is still here, and you can correct and export it. It cannot be played any more.</source>
+        <translation>聲音檔在 WhisperNib 之外被刪除或移走了。文字還在，可以修正，也可以匯出字幕，但是不能再播放。</translation>
     </message>
     <message>
         <source>Drop recordings here to start transcribing</source>
@@ -6138,6 +6716,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>把滑鼠停在這裡，會顯示詳細內容；回報問題時，可以到「診斷」頁的「最近的錯誤」複製。</translation>
     </message>
     <message>
+        <source>The file changed while it waited, so its text was not added to this one.</source>
+        <translation>排隊的時候檔案換了，所以沒有把它的文字接在後面。</translation>
+    </message>
+    <message>
         <source>There is no sound in it, so there is nothing to transcribe.</source>
         <translation>裡面沒有聲音，所以沒有內容可以轉寫。</translation>
     </message>
@@ -6180,6 +6762,66 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The sound did not come from the program that you chose, so the recording was stopped at once and nothing was kept.</source>
         <translation>聲音不是來自你選擇的程式，所以立刻停止錄製，沒有留下任何內容。</translation>
+    </message>
+    <message>
+        <source>The sound of the program no longer arrives, so the recording has stopped</source>
+        <translation>收不到這個程式的聲音了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>To go on, start a new recording.</source>
+        <translation>要接著錄，請重新開始錄製。</translation>
+    </message>
+    <message>
+        <source>The recorded program was closed, so the recording has stopped</source>
+        <translation>錄製的程式關閉了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>The longest time is over, so the recording has stopped</source>
+        <translation>已經錄到設定的時間上限，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>You can set a longer time in the settings, under Misc.</source>
+        <translation>時間上限可以在設定的「其他」頁改長。</translation>
+    </message>
+    <message>
+        <source>The disk is nearly full, so the recording has stopped</source>
+        <translation>磁碟快滿了，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>Free some space before you record again.</source>
+        <translation>再錄之前，請先清出磁碟空間。</translation>
+    </message>
+    <message>
+        <source>The disk takes no larger file, so the recording has stopped</source>
+        <translation>錄音檔已經到磁碟允許的大小上限，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>The disk could not be written, so the recording has stopped</source>
+        <translation>無法寫入磁碟，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>Check that the disk is connected and has room.</source>
+        <translation>請確認磁碟還接著，而且有空間。</translation>
+    </message>
+    <message>
+        <source>Sound came from a program that you did not choose, so the recording has stopped</source>
+        <translation>收到其他程式的聲音，錄製已經停止</translation>
+    </message>
+    <message>
+        <source>That sound was not kept.</source>
+        <translation>其他程式的聲音沒有留下。</translation>
+    </message>
+    <message>
+        <source>What was recorded is kept and made into a transcript.</source>
+        <translation>已經錄到的聲音會留著，並轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>What was recorded is kept. For its transcript, press Resume at the end of its row in the list.</source>
+        <translation>已經錄到的聲音會留著。要轉成逐字稿，請按清單中這段錄音最右邊的「繼續」。</translation>
+    </message>
+    <message>
+        <source>No sound was recorded</source>
+        <translation>沒有錄到聲音</translation>
     </message>
     <message>
         <source>Running on the CPU: transcribing is slow, and dictation still goes first.</source>
@@ -6254,6 +6896,14 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>文字都還在，但在重新指定錄音檔之前無法播放聲音。</translation>
     </message>
     <message>
+        <source>The source file is another file now</source>
+        <translation>原始檔已經不是同一個檔案</translation>
+    </message>
+    <message>
+        <source>Its size or its time is not what it was. The text is kept, but it cannot be played or resumed. If it is the same recording, choose it again.</source>
+        <translation>檔案的大小或時間和當時不同。文字都還在，但不能播放，也不能繼續。如果是同一份錄音，請重新指定。</translation>
+    </message>
+    <message>
         <source>Choose the file again</source>
         <translation>重新指定位置</translation>
     </message>
@@ -6274,8 +6924,186 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法讀取這個檔案</translation>
     </message>
     <message>
+        <source>This transcript cannot be read</source>
+        <translation>無法讀取這份逐字稿</translation>
+    </message>
+    <message>
+        <source>Its file is damaged or cannot be opened. WhisperNib has not changed the file. It is here:</source>
+        <translation>檔案損壞，或無法開啟。WhisperNib 沒有更動這個檔案。檔案在這裡：</translation>
+    </message>
+    <message>
+        <source>This transcript is no longer there</source>
+        <translation>這份逐字稿已經不在了</translation>
+    </message>
+    <message>
+        <source>Its file was deleted or moved outside WhisperNib. It was here:</source>
+        <translation>它的檔案在 WhisperNib 以外被刪除或移走了。原本的位置：</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <source>Not saved yet: {names}</source>
+        <translation>還沒有存檔：{names}</translation>
+    </message>
+    <message>
+        <source>The text is still there while WhisperNib runs, and saving is tried again every 30 seconds. Check that the disk has room and that you may write to the folder.</source>
+        <translation>WhisperNib 開著時，文字都還在。程式每 30 秒會再試一次。請檢查磁碟空間，以及資料夾能不能寫入。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重試</translation>
+    </message>
+    <message>
         <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
         <translation>音訊是從錄音檔切出來的，但找不到這個錄音檔。請重新指定檔案位置，再匯出。</translation>
+    </message>
+    <message>
+        <source>Record a window&apos;s sound</source>
+        <translation>錄製視窗的聲音</translation>
+    </message>
+    <message>
+        <source>Choose a program</source>
+        <translation>選擇程式</translation>
+    </message>
+    <message>
+        <source>Start recording</source>
+        <translation>開始錄製</translation>
+    </message>
+    <message>
+        <source>Stop recording</source>
+        <translation>停止錄製</translation>
+    </message>
+    <message>
+        <source>{name}: playing</source>
+        <translation>{name}：正在播放</translation>
+    </message>
+    <message>
+        <source>{name}: silent now</source>
+        <translation>{name}：目前沒有聲音</translation>
+    </message>
+    <message>
+        <source>Tell the others first if they will be recorded. Your microphone is not recorded.</source>
+        <translation>會錄到別人說話時，請先告訴對方。不會錄到你的麥克風。</translation>
+    </message>
+    <message>
+        <source>Before your first recording</source>
+        <translation>第一次錄製之前</translation>
+    </message>
+    <message>
+        <source>Got it</source>
+        <translation>我知道了</translation>
+    </message>
+    <message>
+        <source>No program is playing sound</source>
+        <translation>沒有程式在播放聲音</translation>
+    </message>
+    <message>
+        <source>Play something in the program, and it appears here.</source>
+        <translation>先讓程式播放聲音，它就會出現在這裡。</translation>
+    </message>
+    <message>
+        <source>Recording {name}</source>
+        <translation>正在錄製「{name}」</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>正在開始…</translation>
+    </message>
+    <message>
+        <source>Sound arrives. The transcript is made after you stop.</source>
+        <translation>收得到聲音。停止之後會轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>No sound for {count} seconds. Still recording.</source>
+        <translation>已經 {count} 秒沒有聲音，還在錄製。</translation>
+    </message>
+    <message>
+        <source>No sound for {count} minutes. Still recording.</source>
+        <translation>已經 {count} 分鐘沒有聲音，還在錄製。</translation>
+    </message>
+    <message>
+        <source>The disk has too little room. Free at least {size}, then start again.</source>
+        <translation>磁碟空間不夠。請先清出至少 {size}，再按一次「開始錄製」。</translation>
+    </message>
+    <message>
+        <source>The disk has room for about {time}. The recording then stops by itself and is kept.</source>
+        <translation>磁碟空間大約還能錄 {time}。到時會自動停止，錄到的聲音會留著。</translation>
+    </message>
+    <message>
+        <source>{count} hours</source>
+        <translation>{count} 小時</translation>
+    </message>
+    <message>
+        <source>{count} minutes</source>
+        <translation>{count} 分鐘</translation>
+    </message>
+    <message>
+        <source>no sound</source>
+        <translation>沒有聲音</translation>
+    </message>
+</context>
+<context>
+    <name>unused_line</name>
+    <message>
+        <source>{name} (not finished)</source>
+        <translation>{name}（沒下載完）</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>保留</translation>
+    </message>
+</context>
+<context>
+    <name>unused_models</name>
+    <message>
+        <source>The program no longer uses faster-whisper. Its models take {size}.</source>
+        <translation>程式不再使用 faster-whisper，它的模型佔 {size}。</translation>
+    </message>
+    <message>
+        <source>What is left of an unfinished model download has been here for {days} days and takes {size}.</source>
+        <translation>沒下載完的模型檔已經放了 {days} 天，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days and take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用，佔 {size}。</translation>
+    </message>
+    <message>
+        <source>Model files of {rounds} have not been used for {days} days. With what is left of unfinished downloads they take {size}.</source>
+        <translation>{rounds} 的模型已經 {days} 天沒有使用。加上沒下載完的檔案，共佔 {size}。</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n file(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個檔案（{size}）</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %n model(s) ({size})</source>
+        <translation>
+            <numerusform>刪除 %n 個模型（{size}）</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Not every file could be deleted. {size} freed.</source>
+        <translation>有檔案沒有刪除。已釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed.</source>
+        <translation>已刪除，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>Deleted. {size} freed. You can download the model again from &quot;Available models&quot; in the model settings.</source>
+        <translation>已刪除，釋出 {size}。需要時，可以在模型設定的「可用的模型」重新下載。</translation>
     </message>
 </context>
 <context>
@@ -6337,8 +7165,16 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>螢幕解鎖，再過兩分鐘（讓你貼上留在剪貼簿的文字）</translation>
     </message>
     <message>
+        <source>the recording of a window&apos;s sound, on the Transcripts page, has been stopped</source>
+        <translation>「逐字稿」頁的錄製已經停止</translation>
+    </message>
+    <message>
         <source>the files on the Transcripts page have been transcribed</source>
         <translation>「逐字稿」頁的檔案轉寫完成</translation>
+    </message>
+    <message>
+        <source>the transcript that could not be saved has been saved; the Transcripts page says which one</source>
+        <translation>無法存檔的逐字稿已經存好（「逐字稿」頁寫著是哪一份）</translation>
     </message>
     <message>
         <source>the audio export has finished</source>
@@ -6363,6 +7199,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>the open question window has been answered</source>
         <translation>開著的詢問視窗回答完</translation>
+    </message>
+    <message>
+        <source>another installation, which is running on this computer now, has finished</source>
+        <translation>這台電腦正在進行的另一個安裝結束</translation>
     </message>
     <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
@@ -6496,12 +7336,20 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>GitHub 回傳的 release 清單格式不對</translation>
     </message>
     <message>
+        <source>Windows Installer ended with code {code}, and WhisperNib could not be started again</source>
+        <translation>Windows Installer 以代碼 {code} 結束，WhisperNib 也無法重新開啟</translation>
+    </message>
+    <message>
         <source>Incomplete download: {progress}</source>
         <translation>下載不完整：{progress}</translation>
     </message>
     <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
+    </message>
+    <message>
+        <source>Windows cannot open the downloaded installation file (error {code}). An antivirus program may have locked or removed it. Try again, or download the MSI from the releases page and open it yourself</source>
+        <translation>Windows 無法開啟下載的安裝檔（錯誤 {code}），可能被防毒軟體鎖住或移走了。請再試一次，或到 Releases 頁下載 MSI 自己安裝</translation>
     </message>
     <message>
         <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
@@ -6546,6 +7394,30 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The update to {version} did not run: the program did not quit in time.</source>
         <translation>更新到 {version} 沒有進行：程式沒有在時限內結束。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: another installation was running on this computer. The current version stays in use. Update again when it has finished.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦正在進行另一個安裝。仍使用目前的版本。等那個安裝結束，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: a policy on this computer forbids it. The current version stays in use. Ask whoever manages the computer to allow the installation.</source>
+        <translation>更新到 {version} 沒有開始：這台電腦的 Windows 原則禁止安裝。仍使用目前的版本。請洽管理這台電腦的人，請他允許安裝。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: the Windows Installer service cannot be reached. The current version stays in use. Restart Windows, then update again.</source>
+        <translation>更新到 {version} 沒有開始：無法使用 Windows Installer 服務。仍使用目前的版本。請重新開機，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not open the installation file. The current version stays in use. Update again: the file is downloaded anew.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法開啟安裝檔。仍使用目前的版本。請再更新一次，安裝檔會重新下載。</translation>
+    </message>
+    <message>
+        <source>The update to {version} did not begin: Windows could not write its log {log}. The current version stays in use. Look whether the disk is full, then update again.</source>
+        <translation>更新到 {version} 沒有開始：Windows 無法寫入記錄 {log}。仍使用目前的版本。請看看磁碟是不是滿了，再更新一次。</translation>
+    </message>
+    <message>
+        <source>The update to {version} failed, and Windows did not say why. The current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>
+        <translation>更新到 {version} 失敗，Windows 沒有說明原因。仍使用目前的版本。記錄在「開啟記錄資料夾」的 {log}。</translation>
     </message>
     <message>
         <source>The update to {version} failed (msiexec exit code {code}); the current version stays in use. The log is {log} in the folder &quot;Open log folder&quot; opens.</source>
@@ -6803,6 +7675,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>需要預覽檔 {file}，但這台電腦上沒有</translation>
     </message>
     <message>
+        <source>the preview file on this computer was made before the q6_k model; q6_k needs {file}</source>
+        <translation>這台電腦上的預覽檔比 q6_k 模型早，q6_k 需要 {file}</translation>
+    </message>
+    <message>
         <source>it only works for Chinese, and the language is set to another one</source>
         <translation>它只支援中文，而語言設定成另一種</translation>
     </message>
@@ -6839,8 +7715,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>whisper-server 回報錯誤（{step}，代碼 {code}）</translation>
     </message>
     <message>
-        <source>The live preview uses the q8_0 model instead of f16: {reason}.</source>
-        <translation>即時預覽改用 q8_0 模型，沒有使用 f16：{reason}。</translation>
+        <source>The live preview uses the {used} model instead of {precision}: {reason}.</source>
+        <translation>即時預覽改用 {used} 模型，沒有使用 {precision}：{reason}。</translation>
     </message>
     <message>
         <source>No live preview: {reason}. Dictation works as usual.</source>
@@ -6853,10 +7729,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>With an API there is no live preview: the server would have to send text back while you are still speaking, and the servers this program works with cannot do that yet. A local model can.</source>
         <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
-    </message>
-    <message>
-        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Backend.</source>
-        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「後端」選擇它。</translation>
     </message>
     <message>
         <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>
@@ -6879,6 +7751,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>即時預覽還需要模型 {round} 的一個額外檔案，這台電腦上還沒有。</translation>
     </message>
     <message>
+        <source>The preview file on this computer was made before the q6_k model. For the live preview with q6_k, download the new one.</source>
+        <translation>這台電腦上的預覽檔比 q6_k 模型早。要用 q6_k 即時預覽，請下載新的檔案。</translation>
+    </message>
+    <message>
         <source>The live preview needs a graphics card. whisper-server is computing on the processor, which is too slow for it.</source>
         <translation>即時預覽需要顯示卡（GPU）。whisper-server 目前用處理器運算，速度跟不上。</translation>
     </message>
@@ -6893,6 +7769,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Dictation works as usual.</source>
         <translation>聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>The live preview runs on the q8_0 model: the preview file on this computer was made before the q6_k model. To run q6_k, download the new one.</source>
+        <translation>即時預覽目前用 q8_0 模型，因為這台電腦上的預覽檔比 q6_k 模型早。要用 q6_k，請下載新的檔案。</translation>
     </message>
     <message>
         <source>{text} {more}</source>

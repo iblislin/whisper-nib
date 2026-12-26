@@ -178,6 +178,7 @@ class Session:
                 self.test.assertIn(ch.WHISPER_CPP_TAG if "whisper.cpp" in dest else "--depth", cmd)
                 return 0, ["Cloning ..."]
             if "convert-h5-to-ggml.py" in joined:
+                self.test.assertTrue(os.path.isdir(cmd[2]), "the converter needs the merged model that step 9 makes")
                 with open(os.path.join(cmd[-1], "ggml-model.bin"), "wb") as f:
                     f.write(b"ggml-f16")
                 return 0, ["Done. Output file:  ggml-model.bin"]
@@ -191,7 +192,7 @@ class Session:
                 return 0, ["-- Configuring done"]
             if cmd[0].endswith("whisper-quantize"):
                 with open(cmd[2], "wb") as f:
-                    f.write(b"ggml-q8")
+                    f.write(b"ggml-" + cmd[3].encode())
                 return 0, ["ggml_common_quantize_0: model size = ..."]
             return real(cmd, log_path, cwd, env, tail)
         return run
@@ -383,7 +384,7 @@ class NotebookRehearsal(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(p.outputs_dir, names[key])), key)
         self.assertFalse(os.path.exists(os.path.join(p.outputs_dir, names["ggml_f16"])))      # not requested
         self.assertIn("Windows", s.text)
-        self.assertIn("whisper-profile personal", s.text)
+        self.assertIn("在 WhisperNib 裡使用這個模型", s.text)
         self.assertIn(names["ggml_q8"], s.text)
         self.assertEqual(self.hub.dataset_calls, [ch.CV_TEST_REPO])      # only the scoring set
         # the trainer was started on the fetched round, with the resumable flags on a Drive checkpoint directory
@@ -603,11 +604,53 @@ class NotebookRehearsal(unittest.TestCase):
         for key in ("ggml_f16", "ggml_q8"):
             self.assertTrue(os.path.isfile(os.path.join(self.paths().outputs_dir, names[key])), key)
         with open(os.path.join(self.paths().outputs_dir, names["ggml_q8"]), "rb") as f:
-            self.assertEqual(f.read(), b"ggml-q8")
+            self.assertEqual(f.read(), b"ggml-q8_0")
         # a second run of step 10 finds both done and converts nothing
         self.assertNotIn("沒有要做的 ggml 轉換", s.text)
         s.run(10)
         self.assertIn("沒有要做的 ggml 轉換", s.text)
+
+    def builds(self, s):
+        return [c for c in s.calls if c[0] == "run" and c[1][0] == "cmake" and "--build" in c[1]]
+
+    def ggml_outputs(self):
+        return sorted(n for n in os.listdir(self.paths().outputs_dir) if n.startswith("ggml-"))
+
+    def test_only_q6k(self):
+        s = self.session().run(*FIRST_RUN, MAKE_GGML_Q8=False, MAKE_GGML_Q6K=True)
+        s.run(8, 9, 10, 12)
+        self.assertEqual(self.ggml_outputs(), ["ggml-personal-q6_k.bin"])
+        with open(os.path.join(self.paths().outputs_dir, "ggml-personal-q6_k.bin"), "rb") as f:
+            self.assertEqual(f.read(), b"ggml-q6_k")
+        self.assertEqual(len(self.builds(s)), 1)
+        self.assertIn("沒有獨立顯示卡的電腦用", s.text)
+        self.assertNotIn("          有獨立顯示卡的電腦用", s.text)       # no q8_0 entry: there is no such file
+
+    def test_all_three_ggml_files_with_one_build(self):
+        s = self.session().run(*FIRST_RUN, MAKE_GGML_Q6K=True, MAKE_GGML_F16=True)
+        s.run(8, 9, 10, 12)
+        self.assertEqual(self.ggml_outputs(),
+                         ["ggml-personal-f16.bin", "ggml-personal-q6_k.bin", "ggml-personal-q8_0.bin"])
+        self.assertEqual(len(self.builds(s)), 1)
+        s.run(10)
+        self.assertIn("沒有要做的 ggml 轉換", s.text)
+        self.assertEqual(len(self.builds(s)), 1)
+
+    def test_q6k_ticked_after_a_finished_run_adds_only_that_file(self):
+        s = self.session().run(*FIRST_RUN)
+        s.run(8, 9, 10)
+        shutil.rmtree(self.paths().work)                              # disconnect
+        # q8_0 unticked: q6_k alone must be reason enough to make the merged model again
+        s2 = self.session().run(1, 2, 3, 5, 6, 7, 9, 10, MAKE_GGML_Q8=False, MAKE_GGML_Q6K=True)
+        quantized = [c[1][3] for c in s2.calls if c[0] == "run" and c[1][0].endswith("whisper-quantize")]
+        self.assertEqual(quantized, ["q6_k"])
+
+    def test_no_ggml_file_ticked(self):
+        s = self.session().run(*FIRST_RUN, MAKE_GGML_Q8=False)
+        s.run(8, 9, 10, 12)
+        self.assertEqual(self.ggml_outputs(), [])
+        self.assertEqual(self.builds(s), [])
+        self.assertIn("no ggml file was produced", s.text)
 
     def test_step_9_after_a_reconnect_redoes_only_what_is_missing(self):
         s = self.session().run(*FIRST_RUN)
@@ -820,7 +863,7 @@ class NotebookRehearsal(unittest.TestCase):
         for key in ("ct2", "ggml_q8"):
             self.assertTrue(os.path.exists(os.path.join(self.paths().outputs_dir, names[key])), key)
         self.assertIn("訓練完成", s.text)
-        self.assertIn("whisper-profile personal", s.text)
+        self.assertIn("在 WhisperNib 裡使用這個模型", s.text)
         self.assertEqual(len([c for c in s.calls if c[0] == "train"]), 1)
 
     def test_every_cell_after_step_2_survives_a_runtime_restart_with_drive(self):

@@ -172,7 +172,7 @@ class ApiAccountPanel(QWidget):
         self.sign_out_button = self._button('sign_out', SIGN_OUT, self.sign_out, buttons)
         self.web_button = self._button('web', MANAGE, self.open_keys_page, buttons,
                                        icon='arrow-square-out')
-        self.remove_button = self._button('remove', CLEAR, self.remove_key, buttons)
+        self.remove_button = self._button('remove', CLEAR, self.remove_key, buttons, variant='red')
         layout.addWidget(self.buttons_holder)
         self._retry_timer = QTimer(self)
         self._retry_timer.setSingleShot(True)
@@ -196,8 +196,8 @@ class ApiAccountPanel(QWidget):
         layout.addWidget(label)
         return label
 
-    def _button(self, name, text, slot, layout, primary=False, icon=None):
-        button = Button(tr(text), 'primary' if primary else 'default', icon=icon)
+    def _button(self, name, text, slot, layout, primary=False, icon=None, variant=None):
+        button = Button(tr(text), variant or ('primary' if primary else 'default'), icon=icon)
         button.setObjectName(f'api_account_{name}_button')
         button.setAutoDefault(False)
         button.clicked.connect(lambda _checked=False: slot())
@@ -445,6 +445,7 @@ class ApiAccountPanel(QWidget):
         window = self.setting.window if self.setting is not None else None
         if window is not None and hasattr(window, 'clear_secret_fields'):
             window.clear_secret_fields()
+            window.refresh_validation()     # #355: whether there is a key is part of it
         self.changed.emit()
 
 

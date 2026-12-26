@@ -379,6 +379,8 @@ class TheGuard(unittest.TestCase):
                     continue
                 if path in config_defaults.CHANGED_BY_A_STEP:
                     continue
+                if path in config_defaults.STORED_VALUE_KEPT:
+                    continue
                 if not any(config_defaults.same_value(old, listed)
                            for listed in config_defaults.HISTORICAL_DEFAULTS.get(path, ())):
                     unregistered.append(f'{path}: {old!r} (default in {name}) -> '
@@ -400,6 +402,13 @@ class TheGuard(unittest.TestCase):
             self.assertIn(path, self.current)
             self.assertNotIn(path, config_defaults.HISTORICAL_DEFAULTS)
             self.assertTrue(2 <= version <= config_models.SCHEMA_VERSION)
+
+    def test_a_setting_whose_stored_value_is_kept_says_why_and_is_never_migrated(self):
+        for path, reason in config_defaults.STORED_VALUE_KEPT.items():
+            self.assertIn(path, self.current, f'{path} is not a setting')
+            self.assertTrue(reason.strip(), f'{path} gives no reason')
+            self.assertNotIn(path, config_defaults.HISTORICAL_DEFAULTS)
+            self.assertNotIn(path, config_defaults.CHANGED_BY_A_STEP)
 
     def test_the_guard_notices_a_default_changed_behind_its_back(self):
         """Pretend max_duration's default moved on again: the snapshot test must object."""

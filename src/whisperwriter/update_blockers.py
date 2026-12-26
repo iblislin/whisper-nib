@@ -17,10 +17,13 @@ from PySide6.QtWidgets import QApplication
 from whisperwriter import error_log
 from whisperwriter import session_lock
 from whisperwriter import transcription
+from whisperwriter.ui.widgets.modal import Modal
 
 # The failures that leave a text on the clipboard instead of pasting it (input_simulation.py).
 LEFT_ON_THE_CLIPBOARD = (error_log.SCREEN_LOCKED, error_log.OWN_WINDOW, error_log.NO_PASTE_KEY,
-                         error_log.PASTE_NOT_SET_UP, error_log.TARGET_GONE, error_log.ANOTHER_WINDOW)
+                         error_log.PASTE_KEY_LATE, error_log.NOT_TYPED, error_log.PASTE_NOT_SET_UP, error_log.TARGET_GONE,
+                         error_log.ANOTHER_WINDOW, error_log.WINDOW_UNKNOWN, error_log.INTERRUPTED,
+                         error_log.PROGRAM_BUSY)
 TIME_TO_PASTE_S = 120
 
 
@@ -57,25 +60,34 @@ def find(app):
     window = getattr(app, 'settings_window', None)
     popup = getattr(app, 'correction_popup', None)
     queue = getattr(app, 'transcripts_queue', None)
+    store = getattr(app, 'transcripts_store', None)
     view = getattr(app, 'transcripts_view', None)
+    program = getattr(app, 'program_recording', None)
     recorder = getattr(app, 'result_thread', None)
     typist = getattr(app, 'typist', None)
+    late = getattr(app, 'late_transcriber', None)
     panels = [owner.panel for owner in (getattr(window, 'correction_page', None), popup)
               if owner is not None]
     unpasted = getattr(app, 'unpasted_text', None)
-    downloads = [getattr(app, name, None) for name in ('model_controller', 'ct2_model_controller')]
+    downloads = [getattr(app, 'model_controller', None)]
     blockers = {
         # recording or recognising, or what was recognised is still being typed or pasted
-        'dictation': (recorder is not None and recorder.isRunning())
+        'dictation': getattr(app, '_activating', False)     # the key is down, the recorder not yet there
+        or (recorder is not None and recorder.isRunning())
         or (typist is not None and not typist.drain(0))
         or (popup is not None and popup.pastes_pending > 0)
+        # an old recording that gets its text now (#296)
+        or (late is not None and late.running())
         # the kept recording of it on the disk (#247): the end of an update joins no thread
         or transcription.writing_recordings(),
         'clipboard': unpasted is not None and unpasted.waits(),
         'settings': window is not None and window.has_unsaved_changes(),
         'correction': any(panel.has_draft_in_view() for panel in panels),
-        'dialog': QApplication.activeModalWidget() is not None,
+        # a question of ours that waits for its answer is no modal window of Qt (#375)
+        'dialog': (Modal.running() or QApplication.activeModalWidget()) is not None,
+        'recording': program is not None and program.recording(),       # of a window's sound (#376)
         'transcripts': queue is not None and queue.active(),
+        'unsaved': store is not None and bool(store.unsaved()),     # #351
         'export': view is not None and view.audio_exporting(),
         'model': any(c is not None and c.downloading for c in downloads),
         # also the rebuild that applying the settings has just started

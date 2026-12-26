@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -26,7 +27,8 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -47,6 +49,7 @@ from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInpu
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.style_cards import StyleCards  # noqa: E402
+from whisperwriter.ui.place_button import PlaceButton  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -137,6 +140,7 @@ class WidgetByRule(unittest.TestCase):
             'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
             'style_cards': StyleCards,    # #255
+            'place': PlaceButton,         # #254
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
@@ -164,13 +168,14 @@ class WidgetByRule(unittest.TestCase):
         self.assertEqual(kinds['recording_options.activation_key'], 'hotkey_list')
         self.assertEqual(kinds['correction_popup.hotkey'], 'hotkey')
         self.assertEqual(kinds['recording_options.sound_device'], 'sound_device')
-        for path in ('model_options.whispercpp.flash_attn', 'model_options.local.backend',
-                     'updates.channel', 'model_options.local.device'):
+        for path in ('model_options.whispercpp.flash_attn', 'updates.channel',
+                     'model_options.whispercpp.device'):
             self.assertEqual(kinds[path], 'button_group', path)
         numbers = [p for p, k in kinds.items() if k in ('number', 'decimal')]
         # 7 until sample_rate left (rc.4 wave D); rc.5 item 25 added one, 0.2.1 #60 max_duration,
-        # 2026-12-14 misc.transcript_typing_ms, #184 post_processing.paste_key_hold_ms
-        self.assertEqual(len(numbers), 10, numbers)
+        # 2026-12-14 misc.transcript_typing_ms, #184 post_processing.paste_key_hold_ms, #376
+        # misc.capture_max_hours
+        self.assertEqual(len(numbers), 11, numbers)
 
     def test_number_ranges(self):
         w = window(self)
@@ -226,7 +231,7 @@ class WidgetByRule(unittest.TestCase):
         APP.processEvents()
         self.addCleanup(w.hide)
         minimum = theme.row_min_height()
-        for path in ('model_options.use_api', 'model_options.local.device'):
+        for path in ('model_options.use_api', 'model_options.whispercpp.device'):
             self.assertGreaterEqual(w.settings[path].field.body.height(), minimum, path)
         self.assertEqual(theme.LABEL_FONT_PT, theme.BASE_FONT_PT + 1)
 
@@ -345,6 +350,100 @@ def record(events):
     for key, pressed in events:
         (r.press if pressed else r.release)(key)
     return r
+
+
+class TheXOfARow(unittest.TestCase):
+    """#309: the x deletes a saved rule at once. It is grey at rest and red under the mouse; with the
+    keyboard, where Delete removes the selected rows, theirs are red."""
+
+    def setUp(self):
+        self.editor = widgets.make_list_editor('replacements', fill=True)
+        self.addCleanup(self.editor.deleteLater)
+        self.editor.set_value([f'錯{n} => right{n}' for n in range(6)])
+        self.editor.resize(700, 420)
+        self.editor.show()
+        self.addCleanup(self.editor.hide)
+        self.editor.activateWindow()
+        self.editor.add_inputs[0][1].setFocus()
+        QApplication.processEvents()
+        self.view, self.viewport = self.editor.view, self.editor.view.viewport()
+
+    def cell(self, row):
+        item = self.view.topLevelItem(row)
+        return self.view.visualRect(self.view.indexFromItem(item, self.editor.delete_column))
+
+    def mouse(self, where):
+        """Move the mouse to the point `where` of the list, or out of it (None)."""
+        if where is None:
+            QApplication.sendEvent(self.viewport, QEvent(QEvent.Leave))
+        else:
+            QApplication.sendEvent(self.viewport, QMouseEvent(
+                QEvent.MouseMove, QPointF(where), QPointF(self.viewport.mapToGlobal(where)),
+                Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        QApplication.processEvents()
+
+    def red(self):
+        """The rows whose x is drawn red now."""
+        picture = self.viewport.grab().toImage()
+        scale = picture.devicePixelRatio()
+        found = []
+        for row in range(self.view.topLevelItemCount()):
+            rect = self.cell(row)
+            colours = (picture.pixelColor(int(x * scale), int(y * scale))
+                       for x in range(rect.left(), rect.right()) for y in range(rect.top(), rect.bottom()))
+            if any(c.red() - max(c.green(), c.blue()) > 60 for c in colours):
+                found.append(row)
+        return found
+
+    def test_the_mouse(self):
+        self.assertEqual(self.red(), [])
+        self.mouse(self.cell(2).center())
+        self.assertEqual(self.red(), [2])
+        self.mouse(self.cell(3).center())
+        self.assertEqual(self.red(), [3])
+        self.mouse(QPoint(20, self.cell(3).center().y()))       # the row, not its x
+        self.assertEqual(self.red(), [])
+        self.mouse(self.cell(3).center())
+        self.mouse(None)
+        self.assertEqual(self.red(), [])
+
+    def test_the_next_row_comes_under_the_mouse_when_one_is_deleted(self):
+        self.mouse(self.cell(2).center())
+        self.editor.remove_row(2)
+        QApplication.processEvents()
+        self.assertEqual(self.red(), [2])
+
+    def test_the_keyboard(self):
+        """No key leads to the x itself; the rows that Delete would remove show it."""
+        self.view.setFocus()
+        self.view.setCurrentItem(self.view.topLevelItem(1))
+        self.assertEqual(self.red(), [1])
+        self.view.topLevelItem(4).setSelected(True)
+        self.assertEqual(self.red(), [1, 4])
+        self.editor.add_inputs[0][1].setFocus()
+        self.assertEqual(self.red(), [])
+
+    def test_the_mouse_repaints_no_more_than_its_row(self):
+        """Qt repaints the row for each new cell under the mouse by itself; the x adds nothing."""
+        painted = []
+
+        class Watch(QObject):
+            def eventFilter(self, _obj, event):
+                if event.type() == QEvent.Paint:
+                    painted.append(event.region().boundingRect())
+                return False
+        watch = Watch()
+        row = self.cell(2)
+        self.mouse(QPoint(20, row.center().y()))
+        self.viewport.installEventFilter(watch)
+        self.addCleanup(self.viewport.removeEventFilter, watch)
+        self.mouse(row.center())
+        self.assertTrue(painted)                    # the control: the watch sees a paint
+        self.assertTrue(all(row.top() <= rect.top() and rect.bottom() <= row.bottom() + 1
+                            for rect in painted), (row, painted))
+        painted.clear()
+        self.mouse(self.cell(2).center() + QPoint(1, 1))
+        self.assertEqual(painted, [])               # within the x nothing changes
 
 
 class KeyCapture(unittest.TestCase):
@@ -579,35 +678,6 @@ class ConditionalDisable(unittest.TestCase):
         for path in opencc + (cjk,):
             self.assertTrue(self.state(w, path), path)
 
-    def test_model_size_has_no_widget_since_the_model_list_but_is_kept_while_the_path_is_set(self):
-        # #54: the size dropdown is gone (the model list under Model path replaces it); the
-        # setting is still read, saved and conditional: faster-whisper loads Model path when it
-        # is set, and the size in `local.model` is then ignored.
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        w = window(self, **{model: 'large-v3-turbo', model_path: '/models/r3.2'})
-        self.assertNotIn(model, w.settings)
-        self.assertTrue(w.settings[model_path].field.control.isEnabled())
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')        # never cleared
-        picker = w.settings[model_path].widget
-        picker.set_value(None, user=True)                               # 「清除」
-        self.assertEqual(w.shown_value(model), 'large-v3-turbo')
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': '/models/r3.2'}}}
-        verdict = applicability(['model_options', 'local', 'model'], config)
-        self.assertFalse(verdict.applies)
-        self.assertIn('Model path', verdict.reason)     # the English source of the reason
-
-    def test_model_size_applies_when_model_path_is_empty(self):
-        model, model_path = 'model_options.local.model', 'model_options.local.model_path'
-        for unset in (None, ''):
-            w = window(self, **{model: 'small', model_path: unset})
-            self.assertEqual(w.shown_value(model), 'small', repr(unset))
-        from whisperwriter.config_models import applicability
-        config = {'model_options': {'use_api': False, 'local': {
-            'backend': 'ctranslate2', 'model_path': ''}}}
-        self.assertTrue(applicability(['model_options', 'local', 'model'], config).applies)
-
 
 # -- validation -------------------------------------------------------------------------------
 
@@ -694,6 +764,21 @@ class BaseUrlPlaceholder(unittest.TestCase):
 
 
 # -- sound device ------------------------------------------------------------------------------
+
+class ModelPath(unittest.TestCase):
+    def test_a_folder_is_no_model_file(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        window = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        field = window.settings['model_options.whispercpp.model_path'].widget
+        with tempfile.TemporaryDirectory() as folder:
+            field.set_value(folder)
+            self.assertEqual(field.problem(), '找不到這個檔案')
+            path = os.path.join(folder, 'ggml-x.bin')
+            with open(path, 'wb') as f:
+                f.write(b'x')
+            field.set_value(path)
+            self.assertEqual(field.problem(), '')
+
 
 class FakeSd:
     def __init__(self):

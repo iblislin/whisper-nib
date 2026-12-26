@@ -71,6 +71,7 @@ class Backend:
         self.opts = opts
         self.prompt_source = 'local'
         self.prompts = []
+        self.starts = []        # the initial prompt of each request (#315)
         self.updates = 0
 
     def update_options(self, opts):
@@ -79,6 +80,7 @@ class Backend:
 
     def transcribe(self, audio, sample_rate=16000):
         self.prompts.append(self.opts['hotwords'])
+        self.starts.append(self.opts['initial_prompt'])
         return ' text'
 
     def transcribe_segments(self, audio, sample_rate=16000):
@@ -160,6 +162,23 @@ class TheVocabularyStays(WhisperCppEnv):
         self.assertGreater(count(context), CAP)
         self.assertLessEqual(count(sent), CAP)
         self.assertTrue(sent and context.endswith(sent))
+
+    def test_the_initial_prompt_goes_out_until_there_is_a_real_text_before(self):      # #315
+        self.mo['common']['initial_prompt'] = '會議紀錄。'
+        backend = self.backend('Kafka')
+        notes = []
+        for context in (None, '上一句', None):
+            tr.transcribe_local(AUDIO, backend, context=context)
+            notes.append(tr.decode_log.take_note()['_initial_prompt'])
+        self.assertEqual(backend.starts, ['會議紀錄。', '', '會議紀錄。'])
+        self.assertEqual(backend.prompts, ['Kafka', 'Kafka 上一句', 'Kafka'])
+        self.assertEqual(notes, ['會議紀錄。', None, '會議紀錄。'])
+
+    def test_a_vocabulary_that_leaves_no_room_for_the_text_keeps_the_initial_prompt(self):
+        self.mo['common']['initial_prompt'] = '會議紀錄。'
+        backend = self.backend(vocabulary_of(CAP))
+        tr.transcribe_local(AUDIO, backend, context=CHINESE)
+        self.assertEqual(backend.starts, ['會議紀錄。'])      # the engine finds no room for it either
 
     def test_a_vocabulary_that_fills_the_cap_goes_out_alone(self):
         for tokens in (CAP, CAP + 40):
@@ -268,36 +287,6 @@ class WhatIsWrittenDown(WhisperCppEnv):
         self.assertEqual((row['previous_context'], row['previous_context_chars']),
                          (True, len(noted)))
         self.assertNotIn('_context_sent', row)
-
-
-class FasterWhisper(Env):
-    def setUp(self):
-        super().setUp()
-        self.mo['local'].update(backend='ctranslate2', model_path='/models/x')
-        self.tokenizer = prompt_budget.load_tokenizer(BUNDLED)
-
-    def tokens(self, text):
-        return prompt_budget.count_tokens(text, self.tokenizer)
-
-    def send(self, initial_prompt, hotwords, context):
-        self.mo['common'].update(initial_prompt=initial_prompt, hotwords=hotwords)
-        model = mock.Mock(hf_tokenizer=self.tokenizer)
-        model.transcribe.return_value = ([], None)
-        tr.transcribe_local(AUDIO, model, context=context)
-        return model.transcribe.call_args.kwargs['initial_prompt']
-
-    def test_the_initial_prompt_stays_next_to_the_hotwords(self):
-        prompt, hotwords = vocabulary_of(60), vocabulary_of(100)
-        sent = self.send(prompt, hotwords, CHINESE)
-        self.assertTrue(sent.startswith(prompt + ' ') and sent.endswith('尾'))
-        self.assertLessEqual(self.tokens(sent) + self.tokens(hotwords), CAP)
-        self.assertGreaterEqual(self.tokens(sent) + self.tokens(hotwords), CAP - 4)
-
-    def test_hotwords_that_fill_the_cap_leave_no_room_for_the_text(self):
-        self.assertEqual(self.send('提示', vocabulary_of(CAP + 40), CHINESE), '提示')
-
-    def test_without_an_initial_prompt_the_models_own_cap_cuts_the_text(self):
-        self.assertEqual(self.send('', vocabulary_of(100), CHINESE), CHINESE)
 
 
 class Server(Env):

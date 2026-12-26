@@ -30,6 +30,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
+from soft_shade_support import far_apart, groove_rows  # noqa: E402
 from whisperwriter import transcribe_progress  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
@@ -273,7 +274,7 @@ class TheGuiOnlyStoresIt(Base):
         badge = self.label(clock=clock)
         badge.set_progress(0.5)
         self.assertEqual(badge.progress_shown(), 0.0)
-        clock.now += rec_indicator.PROGRESS_FILL_MS / 2000
+        clock.now += rec_indicator.PROGRESS_GLIDE_MS / 2000
         badge._repaint_levels()
         self.assertTrue(0.0 < badge.progress_shown() < 0.5)
         clock.now += 1.0
@@ -298,10 +299,10 @@ class WithTheRestOfTheLabel(Base):
 
     def test_a_bar_does_not_move_the_label_off_its_screen_or_anchor(self):
         badge = self.label()
-        before = (badge.geometry(), badge._anchor, badge._screen)
+        before = (badge.geometry(), badge._place_now, badge._screen)
         badge.set_progress(0.7)
         badge._repaint_levels()
-        self.assertEqual((badge.geometry(), badge._anchor, badge._screen), before)
+        self.assertEqual((badge.geometry(), badge._place_now, badge._screen), before)
 
     def test_the_background_opacity_setting_still_applies_and_the_bar_stays_solid(self):
         alphas = {}
@@ -370,10 +371,11 @@ def load_make_logo():
 class Engraved(Base):
     """0.3.0 #60: the bar is a groove carved into the label, lit from above, in the logo's colours.
 
-    A vertical line through the filled part reads wall (the groove's top quarter, rounded up),
-    floor, and a white rim below; the unfilled track is the same groove in the label's engraved
-    grey, with the rim and no wall; the offset is a quarter of the groove's height, rounded up, in
-    DEVICE pixels, so every row is one colour (no resampling) at 1.0, 1.5 and 2.0."""
+    A vertical line through the filled part reads wall, floor, and a white rim below, the wall fading
+    into the floor and the rim into the label (#297); the unfilled track is the same groove in the
+    label's engraved grey, its wall as much darker as the filled part's. The depth is a quarter of the
+    groove's height, rounded up, in DEVICE pixels, so every row is one colour (no resampling) at 1.0,
+    1.5 and 2.0."""
 
     def label(self, dpr=1.0, value=0.5, playful=False, **kwargs):
         badge = RecIndicator(playful_source=lambda: playful, opacity_source=lambda: 80,
@@ -429,9 +431,9 @@ class Engraved(Base):
             depth = groove.depth_for(height)
             image = self.render(badge, dpr)
             x = x0 + width // 4                     # well inside the filled half
-            expected = ([PROGRESS_GROOVE_WALL] * depth + [PROGRESS_GROOVE_FLOOR] * (height - depth)
-                        + [PROGRESS_GROOVE_RIM] * depth)
-            self.assertEqual(self.colours(image, x, y0, height + depth), expected, dpr)
+            expected = groove_rows(height, depth, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_WALL,
+                                   PROGRESS_GROOVE_RIM, image.pixelColor(x, y0 - 1))
+            self.assertEqual(far_apart(self.colours(image, x, y0, groove.extent_for(height)), expected), [], dpr)
 
     def test_the_offset_is_a_quarter_of_the_grooves_height_rounded_up(self):
         # (groove height, offset) in device pixels at each ratio: the table of issue #225
@@ -442,23 +444,29 @@ class Engraved(Base):
             self.assertEqual((height, groove.depth_for(height)), expected[dpr], dpr)
             self.assertGreaterEqual(height, 6 * dpr / 2, dpr)      # a groove, not a hairline
 
-    def test_the_unfilled_track_is_the_labels_engraved_grey_over_its_rim(self):
+    def track_rows(self, badge, height, ground):
+        ink = QColor(self.ink(badge))
+        darker = QColor(PROGRESS_GROOVE_WALL).value() / QColor(PROGRESS_GROOVE_FLOOR).value()
+        wall = QColor(*(round(c * darker) for c in ink.getRgb()[:3]))
+        return groove_rows(height, groove.depth_for(height), ink, wall, PROGRESS_GROOVE_RIM, ground)
+
+    def test_the_unfilled_track_is_the_same_groove_in_the_labels_engraved_grey(self):
         for dpr in SCALES_ALL:
             badge = self.label(dpr, value=0.25)
             x0, y0, width, height = self.geometry(badge, dpr)
-            depth = groove.depth_for(height)
             image = self.render(badge, dpr)
             x = x0 + width * 3 // 4
-            self.assertEqual(self.colours(image, x, y0, height + depth),
-                             [self.ink(badge)] * height + [PROGRESS_GROOVE_RIM] * depth, dpr)
+            self.assertEqual(far_apart(self.colours(image, x, y0, groove.extent_for(height)),
+                                       self.track_rows(badge, height, image.pixelColor(x, y0 - 1))), [], dpr)
 
     def test_the_groove_is_there_before_it_fills(self):
         for dpr in SCALES_ALL:
             badge = self.label(dpr, value=0.0)
             x0, y0, width, height = self.geometry(badge, dpr)
             image = self.render(badge, dpr)
-            column = self.colours(image, x0 + width // 2, y0, height + groove.depth_for(height))
-            self.assertEqual(set(column), {self.ink(badge), PROGRESS_GROOVE_RIM}, dpr)
+            x = x0 + width // 2
+            self.assertEqual(far_apart(self.colours(image, x, y0, groove.extent_for(height)),
+                                       self.track_rows(badge, height, image.pixelColor(x, y0 - 1))), [], dpr)
             self.assertEqual(self.floor_pixels(image), [], dpr)
 
     def test_a_full_bar_is_all_groove(self):
@@ -481,20 +489,21 @@ class Engraved(Base):
             self.assertEqual(cut - x0, round(width * 0.5), dpr)
             self.assertEqual(image.pixelColor(cut - 1, row).name().upper(), PROGRESS_GROOVE_FLOOR)
 
-    def test_nothing_in_the_middle_of_the_groove_is_blended_or_resampled(self):
+    def test_every_row_of_the_groove_is_one_colour_in_each_part(self):
         for dpr in SCALES_ALL:
             for playful in (False, True):
                 badge = self.label(dpr, value=0.5, playful=playful)
                 x0, y0, width, height = self.geometry(badge, dpr)
-                depth = groove.depth_for(height)
                 image = self.render(badge, dpr)
-                allowed = {PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
-                           self.ink(badge)}
-                for y in range(y0, y0 + height + depth):
-                    for x in range(x0 + height, x0 + width - height):
-                        c = image.pixelColor(x, y)
-                        self.assertEqual(c.alpha(), 255, (dpr, playful, x, y))
-                        self.assertIn(c.name().upper(), allowed, (dpr, playful, x, y))
+                cut = x0 + round(width * 0.5)
+                for y in range(y0, y0 + groove.extent_for(height)):
+                    for part in (range(x0 + height, cut), range(cut, x0 + width - height)):
+                        row = {image.pixelColor(x, y).rgba() for x in part}
+                        self.assertEqual(len(row), 1, (dpr, playful, y))
+                # and its own edges are crisp: the row above is the label, the first one the whole wall
+                x = x0 + width // 4
+                self.assertEqual(image.pixelColor(x, y0 - 1), image.pixelColor(x, y0 - 2), (dpr, playful))
+                self.assertEqual(image.pixelColor(x, y0), QColor(PROGRESS_GROOVE_WALL), (dpr, playful))
 
     def test_the_whole_engraving_is_inside_the_bottom_padding_and_the_label_is_as_tall(self):
         for dpr in SCALES_ALL:
@@ -503,7 +512,7 @@ class Engraved(Base):
                 badge = self.label(dpr, value=1.0, playful=playful)
                 self.assertEqual(badge.height(), bare.height(), (dpr, playful))
                 x0, y0, width, height = self.geometry(badge, dpr)
-                bottom = y0 + height + groove.depth_for(height)
+                bottom = y0 + groove.extent_for(height)
                 band_top = (badge.height() - self.pad_v(badge)) * dpr
                 self.assertGreaterEqual(y0, band_top - 0.5, (dpr, playful))
                 self.assertLessEqual(bottom, badge.height() * dpr + 0.5, (dpr, playful))
@@ -514,7 +523,7 @@ class Engraved(Base):
             _x0, y0, _w, height = self.geometry(badge, dpr)
             band_top = (badge.height() - self.pad_v(badge)) * dpr
             above = y0 - band_top
-            below = badge.height() * dpr - (y0 + height + groove.depth_for(height))
+            below = badge.height() * dpr - (y0 + groove.extent_for(height))
             self.assertLessEqual(abs(above - below), 1.0, dpr)
 
     def test_the_morphing_label_keeps_the_groove_as_wide_as_its_inside(self):

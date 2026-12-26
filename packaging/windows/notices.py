@@ -336,7 +336,7 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
     # The MIT texts of the models the MSI ships (fetched 2026-12-07 from the tags named in the
     # entries' comments): MIT's one condition is that they go with every copy.
     openai_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'openai-whisper-LICENSE.txt'))
-    silero_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'silero-vad-v6.2-LICENSE.txt'))
+    silero_mit = text('LICENSE', os.path.join(LICENCES_DIR, 'silero-vad-v6.0-LICENSE.txt'))
     fomantic_copyright = ('The header of dist/semantic.css of fomantic-ui 2.9.4 reads: '
                           '"Copyright 2025 Contributors. Released under the MIT license".')
     return [
@@ -403,14 +403,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
         # #208: the full packages also carry the live preview's adapter of the bundled round, a LoRA
         # on the encoder (ADAPTER_CARD_PATH: Apache-2.0, the base model's MIT notice kept).
-        Entry('Model: whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf (bundled live preview '
+        Entry('Model: whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf (bundled live preview '
               'adapter; LoRA on the encoder of whisper-turbo-zhtw r7.1, trained on recorded human '
               'speech only, without the maintainer\'s recordings)', 'r7.1',
               ADAPTER_CARD_LICENCE, openai_mit, ADAPTER_CARD_URL),
-        # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
-        # 2020-present Silero Team".
-        Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT (Copyright (c) 2020-present Silero Team)',
-              silero_mit, 'https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE'),
+        # snakers4/silero-vad, LICENSE of the tag v6.0 (fetched 2026-12-25; byte for byte the one of
+        # v6.2): MIT, "Copyright (c) 2020-present Silero Team".
+        Entry('Model: Silero VAD (ggml-silero-v6.0.0.bin)', 'v6.0.0', 'MIT (Copyright (c) 2020-present Silero Team)',
+              silero_mit, 'https://github.com/snakers4/silero-vad/blob/v6.0/LICENSE'),
     ]
 
 

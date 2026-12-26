@@ -26,10 +26,19 @@ goes out, and after it nobody who is known to read without pasting (MANAGERS). E
 after the key, but only the program the key went to (Target) is the proof of the paste. When another
 one took the text first (a clipboard manager, a translator), the target's own reading can only be seen
 by chance, while it has the clipboard open; otherwise the old content waits for the caller's limit.
-An asker who names no window (0) is nobody we know, so the same holds. That is every program built on
-Chromium, and rightly: it reads at the key and AGAIN when the page pastes, seconds later when the page is
-held up, and that second reading nobody tells us of. One read is not the end elsewhere either: Word
-reads again a moment later (QUIET_S).
+An asker who names no window (0) is nobody we know, so the same holds. That is every browser built on
+Chromium 147 or later, and rightly: it reads at the key and AGAIN when the page pastes, seconds later when the page
+is held up, and that second reading nobody tells us of. One read is not the end elsewhere either: Word
+reads again a moment later (READ_AGAIN).
+
+ELECTRON (#387) gives no name either, but it has no reading at the key: that one is Chrome's own, its search for
+passwords that are used twice (OnPaste() in chrome/browser/safe_browsing/chrome_password_reuse_detection_manager_client.cc,
+seen in Chromium 80 to 156; Electron does not build that file, seen in 28 to 45). So the old content goes back ELECTRON_S
+after an Electron app has read. What tells it from a browser is the file resources\\app.asar beside its program.
+Its version need not be asked for: up to Electron 41 (Chromium 146) it reads with its name. Three limits: an app of
+that kind without the file waits as a browser does; one that asks for the text once more by itself, later
+than ELECTRON_S, gets the old content; and a clipboard manager that gives no name and asks only after our key looks like
+the app, so a page held up for more than ELECTRON_S after that can paste the old content (0.4.0 waited 3.8 s).
 
 A REMOTE VIEWER (VIEWERS) is the exception: it reads the local clipboard when it changes and sends the text to
 the other computer, and the paste key pastes what has arrived there. An offer that is refused before the key
@@ -66,7 +75,8 @@ window (WM_DESTROYCLIPBOARD) and waits until it has answered, and our window pro
 the GIL. 0.4.0-rc.1 left its window as the owner after each paste, and the next Ctrl+C in our own text box
 stood for 3 to 5 s. As we read it, the GUI thread kept the GIL inside Qt's call while Windows waited for this
 thread; the keyboard and mouse hooks are Python too, so the whole desktop stood with it. Therefore each write
-has a window of its own, which is destroyed right after it. The data are complete, and stay ("The clipboard
+has a window of its own, which is destroyed right after it, with the clipboard in our hands once more (#372,
+_destroy_windows). The data are complete, and stay ("The clipboard
 can still contain data even if the clipboard is not currently owned", says GetClipboardOwner's page);
 pyperclip, which did this until 0.3.6, destroys its window too. Only the window of an OFFER lives on, until
 the offer is over; in that time our own windows use the clipboard with the GIL free, so that this thread can
@@ -105,11 +115,20 @@ READ_S = 0.5
 INTERRUPT_EVERY_S = 0.05
 # How often a Loan looks.
 POLL_S = 0.001
-# A program that has read the text may read it again (Word did 0.17 s later on a busy computer, and
-# pasted the old text once in 300 when that was back too soon): it is through when nobody has had the
-# clipboard open for so long, and we wait for that at most so long.
+# A program that has read the text may read it again: it is through when nobody has had the
+# clipboard open for so long since then, and we wait for that at most so long.
 QUIET_S = 0.4
 QUIET_TIMEOUT_S = 1.5
+# The same for a program that is known to read twice under its name: never sooner than in 0.4.0, where a fixed wait of
+# 0.4 s came first. So it counts from the last reading, but not before the keys of the paste are up. Word: again up to
+# 0.17 s later in 116 traced pastes, and once in 300 it pasted the old text, which nobody traced, so how late it can be
+# is not known (#256). Outlook writes its mails with Word (from memory, not measured). And a window of Chromium up to
+# 146, which reads at the key and again when the page pastes.
+QUIET_LONG_S = 0.8
+READ_AGAIN = frozenset({'winword.exe', 'outlook.exe'})
+CHROMIUM_WINDOW = 'chrome_widgetwin_'
+# How long after the last reading of an Electron app the old content goes back.
+ELECTRON_S = 1.0
 # From, to (s after a change): when the clipboard service of Windows has it open. Seen between 200 and
 # 212 ms; the rest is room for a computer that is busy, and for a program that needs a moment to read.
 SERVICE_S = (0.17, 0.25)
@@ -162,7 +181,7 @@ class Target:
     program, and a browser is many processes of one program file."""
 
     def __init__(self, api, window):
-        self._api = api
+        self._api, self._window = api, window
         self._processes = set(api.processes_of(window)) if window else set()
         self._programs = {api.program_of(process) for process in self._processes} - {None}
         self._others = set()
@@ -183,8 +202,27 @@ class Target:
 
     def is_viewer(self):
         """Is it one of VIEWERS? False when its program is not known."""
-        return any(fnmatch.fnmatchcase(ntpath.basename(program).lower(), viewer)
-                   for program in self._programs for viewer in VIEWERS)
+        return any(fnmatch.fnmatchcase(name, viewer) for name in self.names() for viewer in VIEWERS)
+
+    def names(self):
+        """The file names of its programs, in lower case; none when they are not known."""
+        return sorted({ntpath.basename(program).lower() for program in self._programs})
+
+    def reads_again(self):
+        """Is it known to read the text twice, under its name (QUIET_LONG_S)?"""
+        return bool(READ_AGAIN.intersection(self.names()) or self._window and any(
+            kind.lower().startswith(CHROMIUM_WINDOW) for kind in self._api.classes_of(self._window)))
+
+    def is_electron(self, known):
+        """Is it an Electron app, and nothing else? Looks at the disk, so never on the GUI thread; `known`
+        keeps the answers: {program file: bool}."""
+        for program in self._programs - known.keys():
+            try:
+                known[program] = self._api.is_file(
+                    ntpath.join(ntpath.dirname(program), 'resources', 'app.asar'))
+            except OSError:
+                known[program] = False
+        return bool(self._programs) and all(known[program] for program in self._programs)
 
 
 class Loan:
@@ -201,6 +239,8 @@ class Loan:
         self._key_went, self._target = False, Target(self._api, None)
         self._early = set()         # who asked before the key (None: one who gives no name)
         self._readers = []          # who was served
+        self._read_at = None        # when somebody was last seen reading, after the key
+        self._served = []           # (process, when) of each who was served, for line()
 
     def hand_over_to(self, process):
         """On the clipboard's thread: `process` (None: it gives no name) asks for the text. Does it
@@ -212,8 +252,24 @@ class Loan:
             return False
         if self._clipboard.is_manager(process):
             return False
+        self._read_at = time.monotonic()        # (before `_readers`, by which wait_read() hears of it)
+        self._served.append((process, self._read_at))
         self._readers.append(process)
         return True
+
+    def line(self, there, since_key=False):
+        """The log line of this paste (#387): who read the text and when, and what is on the clipboard now
+        (`there`; `since_key`: and after how long). Names of program files and numbers, nothing of any text."""
+        def after(when):
+            return f'{(when - self.key_at) * 1000:.0f} ms'
+        name = self._clipboard.name_of
+        read = ', '.join(f'read by {name(process)} {after(when)} after the key' for process, when in self._served)
+        early = ', '.join(sorted(map(name, self._early)))
+        target = ' + '.join(self._target.names())
+        return ('Clipboard: ' + (f'the key went to {target}; ' if target else '')
+                + f'{read or ("given to a remote viewer" if self.viewer else "nobody read it")}; {there}'
+                + (f' after {after(time.monotonic())}' if since_key else '')
+                + (f'; {early} asked before the key' if early else '') + '.')
 
     @property
     def lost(self):
@@ -283,6 +339,17 @@ class Loan:
                 return False
             time.sleep(POLL_S)
 
+    def can_open(self, seconds):
+        """Really open the clipboard, and close it again: the only way to notice a program that keeps it
+        open without having named a window (free() takes that for nobody). False when it did not work
+        within `seconds`."""
+        end = time.monotonic() + seconds
+        while not self._clipboard._ask(self._clipboard._try_open):
+            if time.monotonic() >= end:
+                return False
+            time.sleep(POLL_S)
+        return True
+
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._target = Target(self._api, target)
@@ -294,26 +361,61 @@ class Loan:
         end = time.monotonic() + seconds
         while True:
             verdict = self._verdict()
-            if verdict == UNSURE and not sure:
+            if verdict == UNSURE and (not sure or self._electron_is_through()):
                 return verdict
             if verdict == READ or time.monotonic() >= end:
                 break
             time.sleep(POLL_S)
-        if verdict != UNREAD:
+        if verdict == READ:
+            self._wait_until_through()
+        elif verdict == UNSURE:         # it may read again at any time, unseen: the whole time for it
             self.free(QUIET_TIMEOUT_S, calm=QUIET_S)
         return verdict
 
+    def _wait_until_through(self):
+        """Until QUIET_S (or QUIET_LONG_S) after the last moment at which somebody was seen reading, which may be
+        over already (#387: it used to begin only when this was called)."""
+        begun = time.monotonic()
+        end, quiet = begun + QUIET_TIMEOUT_S, QUIET_S
+        if self._target.reads_again():
+            quiet = QUIET_LONG_S
+            self._read_at = max(self._read_at, begun)       # (0.4.0 began to count here, when the keys were up)
+        while (now := time.monotonic()) < min(end, self._read_at + quiet):
+            if self._api.open_window():
+                self._read_at = now
+            time.sleep(POLL_S)
+
+    def _electron_is_through(self):
+        """Somebody without a name was served: was it the target, an Electron app, and is that ELECTRON_S ago? Not
+        when such a one asked before the key already: it asks for every new text, and may be who was served."""
+        if None not in self._readers or None in self._early or not self._target.is_electron(
+                self._clipboard.electron):
+            return False
+        window = self._api.open_window()
+        if window and self._target.has(self._api.process_of(window)):
+            self._read_at = time.monotonic()
+        return time.monotonic() >= self._read_at + ELECTRON_S
+
     def _verdict(self):
         readers = list(self._readers)
-        if any(self._target.has(process) for process in readers):
-            return READ
         if not readers:
             return UNREAD
+        # In their order. Two are served when the first closed the clipboard before our text was there: Windows
+        # refuses the text then, and asks for the next one again.
+        for process in readers:
+            if process is None:
+                # Chromium: right after a reading without a name it opens the clipboard once more WITH its name, only to
+                # ask where the text came from (#387). No name that comes later is a sign that the page has pasted.
+                return UNSURE
+            if self._target.has(process):
+                return READ
         # Somebody else has the text, and Windows asks no more. The target can only be seen now while
         # it has the clipboard open.
         window = self._api.open_window()
         process = self._api.process_of(window) if window else None
         if self._target.has(process):
+            self._read_at = time.monotonic()
+            self._served.append((process, self._read_at))
             self._readers.append(process)
             return READ
         return UNSURE
@@ -348,12 +450,13 @@ class Clipboard:
         self._thread = None
         self._start, self._ready = threading.Lock(), threading.Event()
         self._loan = None           # what is on offer: (Loan, text); the clipboard's thread only
-        # Changed on the thread only (#278): the windows made for writing that still live, and the one of the
-        # opening under way (None: it only reads); the window that offers our text (None: nothing is on
+        # Changed on the thread only (#278): the windows that own the clipboard or did, and still live; the one
+        # of the opening under way (None: it only reads); the window that offers our text (None: nothing is on
         # offer); and the sequence number of what we last really put there.
         self._windows, self._writer = [], None
         self._lender = self._real = None
-        self._names = {}            # process id -> is it one of MANAGERS
+        self._names = {}            # process id -> name_of()
+        self.electron = {}          # program file -> is it an Electron app (Target.is_electron)
         self.changes = ()           # when the last changes were; replaced on the clipboard's thread only
         self._ahead = None          # the Content read ahead, whole or in part; the thread only
         self._take = None           # stands for the take that read_ahead() was called for, until forget()
@@ -486,17 +589,22 @@ class Clipboard:
     def _open(self, write=True):
         """`write`: with a window of its own, which becomes the owner when the clipboard is emptied."""
         window = self._api.new_window() if write else None
-        if write:
-            self._windows.append(window)
         end = time.monotonic() + OPEN_S
         while not self._api.open(window):
             if time.monotonic() >= end:
-                self._destroy_windows()
+                if write:
+                    self._api.destroy(window)       # (it never owned anything)
                 raise Busy('another program keeps the clipboard open')
             # It may be our own GUI thread, taking the clipboard from our offer: it waits for our answer.
             self._api.rest(OPEN_POLL_S)
         self._opening, self._writer = object(), window
         return self._opening
+
+    def _try_open(self, _given_up):
+        if not self._api.open(None):
+            return False
+        self._api.close()
+        return True
 
     def _close(self, opening):
         if opening is not self._opening:    # _interrupt() has closed it
@@ -510,23 +618,50 @@ class Clipboard:
         # the owner is asked after the number: if it is still our window, the number is that of our content
         if writer != self._lender and self._api.owner() == writer:
             self._real = number
-        self._destroy_windows()
+        if writer not in self._windows:
+            self._api.destroy(writer)       # it never owned anything: _interrupt() came first, or nobody wanted it
+        if not self._destroy_windows():
+            self._tell(self._destroy_later)     # (no paste waits for it)
 
     def _destroy_windows(self):
-        """All but the one of an offer: what else we put on the clipboard has no owner from now on (#278)."""
-        for window in self._windows:
-            if window != self._lender:
+        """All but the one of an offer: what else we put on the clipboard has no owner from now on (#278).
+        False: somebody has the clipboard open, so nothing is done.
+
+        We must have it open ourselves meanwhile, with the window that never owns it (#372). A window that owns
+        the clipboard or did, destroyed while another thread of this process is between OpenClipboard and
+        CloseClipboard, damages the memory of the process: Windows ends it with 0xc0000374. (Measured on Windows,
+        2026-12-25: 9 of 9 processes with such a reader died, 8 of them within 3 s, 2 of them without any code of
+        ours. With one window that is kept: 600 changes, no fault.) Our GUI thread is such a reader when the
+        user pastes into one of our text boxes."""
+        gone = [window for window in self._windows if window != self._lender]
+        if not gone:
+            return True
+        if not self._api.open(None):
+            return False
+        try:
+            for window in gone:
+                self._windows.remove(window)
                 self._api.destroy(window)
-        self._windows = [window for window in self._windows if window == self._lender]
+        finally:
+            self._api.close()
+        return True
+
+    def _destroy_later(self, _given_up):
+        """While somebody keeps the clipboard open for longer than this, they stay until our next change of it."""
+        end = time.monotonic() + OPEN_S
+        while not self._destroy_windows() and time.monotonic() < end:
+            self._api.rest(OPEN_POLL_S)
 
     def _empty(self):
+        if self._writer not in self._windows:
+            self._windows.append(self._writer)
         self._api.empty()       # waits for the owner's thread: this is where a call can hang
         self._lender = self._real = None
 
     def _ask_owner(self, number, most):
         opening, self._waits, inside = self._opening, True, self._inside
         try:
-            return self._api.read(number, most)
+            return self._api.read(number, most, lambda: opening is self._opening)
         finally:
             if opening is not self._opening:
                 self._stuck -= 1
@@ -681,6 +816,10 @@ class Clipboard:
         number of its own accord, for example when it makes ANSI text of it for a reader, is not measured."""
         return loan.viewer or self._api.owner() is None
 
+    def nobody_asks_us(self):
+        """No window of ours owns the clipboard or did, but for that of an offer."""
+        return all(window == self._lender for window in tuple(self._windows))
+
     def let_it_be_read(self, seconds):
         """Our own window is about to put something newer there (#278): wait until the text of a paste under
         way has been read, at most until `seconds` after its key."""
@@ -699,11 +838,15 @@ class Clipboard:
 
     def is_manager(self, process):
         """Is `process` one that reads every new clipboard and never pastes it?"""
+        return process is not None and self.name_of(process) in MANAGERS
+
+    def name_of(self, process):
+        """The file name of its program, in lower case."""
         if process is None:
-            return False
+            return 'a program without a name'
         if process not in self._names:
             program = self._api.program_of(process)
-            self._names[process] = ntpath.basename(program or '').lower() in MANAGERS
+            self._names[process] = ntpath.basename(program or '').lower() or 'an unknown program'
         return self._names[process]
 
     def read_ahead(self):
@@ -840,6 +983,7 @@ class Win32:
                 (gdi.DeleteEnhMetaFile, w.BOOL, [w.HANDLE]),
                 (user.SetClipboardData, w.HANDLE, [w.UINT, w.HANDLE]),
                 (user.GetWindowThreadProcessId, w.DWORD, [w.HWND, pointer]),
+                (user.GetClassNameW, number, [w.HWND, w.LPWSTR, number]),
                 (kernel.CreateToolhelp32Snapshot, w.HANDLE, [w.DWORD, w.DWORD]),
                 (kernel.Process32FirstW, w.BOOL, [w.HANDLE, pointer]),
                 (kernel.Process32NextW, w.BOOL, [w.HANDLE, pointer]),
@@ -942,11 +1086,13 @@ class Win32:
             found.append((number, name.value if known else ''))
         return found
 
-    def read(self, number, most):
+    def read(self, number, most, still_open):
         """The bytes of one format, or None when its owner gives nothing; TooLarge above `most`. Waits
-        for an owner that makes the data only now."""
+        for an owner that makes the data only now. `still_open()`: false when _interrupt() has closed the clipboard
+        during that wait. Then the handle, if one comes at all, is Windows' own again and may be freed already
+        ("must not use the handle after ... CloseClipboard", says GetClipboardData's page): it is not touched (#372)."""
         handle = self._user.GetClipboardData(number)
-        if not handle:
+        if not handle or not still_open():
             return None
         if number == CF_ENHMETAFILE:                    # a handle of its own kind, not global memory
             size = self._gdi.GetEnhMetaFileBits(handle, 0, None)
@@ -1010,6 +1156,19 @@ class Win32:
             return True
         self._user.EnumChildWindows(int(window), self._each_window(child), 0)
         return found - {None}
+
+    def classes_of(self, window):
+        """The names of the classes of a window and of the windows inside it; '' for one that is gone."""
+        name, found = ctypes.create_unicode_buffer(257), set()
+
+        def look(handle, _):
+            found.add(name.value if self._user.GetClassNameW(handle, name, 257) else '')
+            return True
+        look(int(window), 0)
+        self._user.EnumChildWindows(int(window), self._each_window(look), 0)
+        return found
+
+    is_file = staticmethod(os.path.isfile)
 
     def parent_of(self, process):
         """The process that started `process`, if Windows still knows it and it still runs."""

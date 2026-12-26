@@ -9,8 +9,10 @@
 - only what moved is painted again, and that gives the same picture as painting everything;
 - less motion, and a window without a compositor: no ripples, the loudness still shows;
 - while transcribing: a turning arc with no progress to show, a ring with one, full before it goes,
-  and the logo engraved;
-- while recording the logo stands out of the disc (error and notice keep the flat one);
+  both carved into the disc, as is the logo; an error and a notice have them in their colour;
+- while recording the logo stands out of the disc; it goes from
+  there to the engraved one with the disc's colour (#297), with no picture drawn anew in a frame;
+- what moves is stepped at the pace of the label's screen (#297), everything else 30 times a second;
 - the playful texts and the seasonal icons belong to the bar.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_round_label
@@ -50,8 +52,12 @@ FAR = QPoint(-5000, -5000)
 
 
 class Screen:
-    def __init__(self, width, height):
+    def __init__(self, width, height, refreshes=60.0):
         self.full = QRect(0, 0, width, height)
+        self.refreshes = refreshes
+
+    def refreshRate(self):    # noqa: N802
+        return self.refreshes
 
     def geometry(self):
         return self.full
@@ -63,6 +69,7 @@ class Screen:
 class Case(unittest.TestCase):
     def setUp(self):
         self.position, self.style, self.pointer, self.now = 'bottom', STYLES['wavy'], FAR, 100.0
+        self.place = None           # misc.status_place, for the position 'custom' (#254)
         self.screen = Screen(2560, 1440)
         self.spoken = 0             # levels so far: where in a syllable the voice is
         less = mock.patch.object(motion, 'motion_reduced', side_effect=lambda: self.less_motion)
@@ -75,7 +82,7 @@ class Case(unittest.TestCase):
                              position_source=lambda: self.position, playful_source=lambda: playful,
                              opacity_source=lambda: 80, cursor_source=lambda: self.pointer,
                              clock=lambda: self.now, transcript_typing_source=lambda: 0,
-                             style_source=lambda: self.style)
+                             style_source=lambda: self.style, place_source=lambda: self.place)
         badge._face._rng = random.Random(7)
         badge._screen_for_label = lambda: self.screen
         self.addCleanup(badge.deleteLater)
@@ -213,6 +220,73 @@ class Place(Case):
         self.assertEqual(badge.size(), bar)
 
 
+# shares of the free room (#254): the corners, the middle and places between
+ANYWHERE = ((0., 0.), (1., 0.), (0., 1.), (1., 1.), (.5, .5), (.31, .77), (.9, .1))
+
+
+class CustomPlace(Case):
+    """#254: a round label at any place of `misc.status_place`."""
+
+    def setUp(self):
+        super().setUp()
+        self.position = 'custom'
+
+    def states(self, badge):
+        for show in (lambda: badge.updateStatus('recording'),
+                     lambda: badge.updateStatus('transcribing'),
+                     lambda: badge.updateStatus('error'),
+                     lambda: badge.show_notice(LONG, '#21BA45', icon='copy')):
+            show()
+            yield
+
+    def test_the_disc_does_not_move_between_the_states_at_any_place(self):
+        for name in ROUND:
+            for x, y in ANYWHERE:
+                self.style, self.place = STYLES[name], {'x': x, 'y': y}
+                badge = self.make()
+                centres = {self.disc_centre(badge).toTuple() for _ in self.states(badge)}
+                self.assertEqual(len(centres), 1, (name, x, y))
+                badge.hide()
+
+    def test_the_ripples_are_inside_the_screen_in_every_corner(self):
+        for width, height in ((2560, 1440), (1024, 768), (1080, 1920)):
+            self.screen = Screen(width, height)
+            area = self.screen.availableGeometry()
+            for name in ROUND:
+                for x, y in ANYWHERE:
+                    self.style, self.place = STYLES[name], {'x': x, 'y': y}
+                    badge = self.make()
+                    for _ in self.states(badge):
+                        self.assertTrue(area.contains(badge.geometry()), (width, name, x, y))
+                    badge.updateStatus('recording')
+                    centre = self.disc_centre(badge)
+                    room = badge.face().reach() * badge._disc_radius()     # as far as a ripple goes
+                    for side in (centre.x() - area.left(), area.left() + area.width() - centre.x(),
+                                 centre.y() - area.top(), area.top() + area.height() - centre.y()):
+                        self.assertGreaterEqual(side, room, (width, name, x, y))
+                    badge.hide()
+
+    def test_a_notice_opens_to_the_side_with_more_room(self):
+        for x, left in ((0., False), (.31, False), (.5, False), (.51, True), (1., True)):
+            self.place = {'x': x, 'y': .3}
+            badge = self.make()
+            badge.updateStatus('error')
+            self.assertEqual(badge._notice_rect().center().x() < badge._disc_centre().x(), left, x)
+            badge.hide()
+
+    def test_the_box_keeps_clear_of_the_disc_above_it_in_the_lower_half(self):
+        for y, above in ((.2, False), (.5, False), (.77, True)):
+            self.place = {'x': .31, 'y': y}
+            badge = self.make()
+            badge.updateStatus('recording')
+            badge.set_session_text('今天天氣很好')
+            box = badge.transcript_box().geometry()
+            self.assertFalse(box.intersects(badge.geometry()), y)
+            self.assertEqual(box.center().y() < badge.geometry().center().y(), above, y)
+            badge.end_session_text()
+            badge.hide()
+
+
 class Behaviour(Case):
     def test_it_is_as_inert_as_the_bar(self):
         badge = self.make()
@@ -232,8 +306,18 @@ class Behaviour(Case):
         self.speak(badge, 60)
         self.assertGreater(len(badge.face().ripples), 0)
         badge.updateStatus('transcribing')
-        self.assertEqual(badge.face().ripples, [])
         self.assertFalse(badge._wave)
+        self.assertGreater(len(badge.face().ripples), 0, 'they fade with the disc')
+        self.now += tokens.DURATION_FAST_MS / 1000
+        badge._repaint_levels()
+        self.assertEqual(badge.face().ripples, [])
+        for end in ('idle', 'error'):
+            badge.updateStatus('recording')
+            self.speak(badge, 60)
+            self.assertGreater(len(badge.face().ripples), 0)
+            badge.updateStatus('transcribing')
+            badge.updateStatus(end)
+            self.assertEqual(badge.face().ripples, [], end)
 
     def test_levels_that_arrive_all_at_once_send_one_ripple(self):
         badge = self.make()
@@ -378,8 +462,9 @@ class WithoutRipples(Case):
 
 
 def ring_colours(badge):
-    """The pixels on the ring's middle line, every degree clockwise from 12 o'clock."""
-    image, centre = painted(badge), badge._disc_centre()
+    """The pixels on the ring's floor, every degree clockwise from 12 o'clock: its middle line, 2 px down,
+    out of the shade that falls from above."""
+    image, centre = painted(badge), badge._disc_centre() + QPointF(0, 2)
     r = round_label.RING_RADIUS * badge._disc_radius()
     return [image.pixelColor(int(centre.x() + r * math.sin(math.radians(a))),
                              int(centre.y() - r * math.cos(math.radians(a)))) for a in range(360)]
@@ -413,10 +498,10 @@ class Ring(Case):
         badge.set_progress(None)
         badge.updateStatus('idle')
 
-    def test_a_short_take_has_an_arc_and_never_a_track(self):
+    def test_a_short_take_has_an_arc_that_turns_in_the_empty_track(self):
         for name in ROUND:
             badge = self.transcribing(name)
-            plain = ring_colours(badge)[200]                  # the bare disc, opposite the arc
+            plain = ring_colours(badge)[200]                  # the track, opposite the arc
             for _ in range(int(self.TURN_S * 30) + 3):
                 self.tick(badge)
                 arc = filled(badge)
@@ -425,12 +510,34 @@ class Ring(Case):
                 self.assertEqual(ring_colours(badge)[away], plain, name)
             badge.hide()
 
-    def test_no_track_is_under_the_arc(self):
+    def test_the_track_is_the_grey_the_logo_is_engraved_in(self):
         badge = self.transcribing()
-        arc = ring_colours(badge)[200]
-        with mock.patch.object(badge._face, 'still', True):
-            track = ring_colours(badge)[200]
-        self.assertNotEqual(arc, track, 'control: the track shows at that place')
+        floor, shadow = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))
+        self.assertEqual(ring_colours(badge)[200], floor)
+        badge.set_progress(0.0)
+        self.assertEqual({c.name() for c in ring_colours(badge)}, {floor.name()})
+        edge = (round_label.RING_RADIUS + round_label.RING_PEN) * badge._disc_radius() - 2
+        top = badge._disc_centre() - QPointF(0, edge)
+        wall = painted(badge).pixelColor(top.toPoint())
+        self.assertLess(wall.red() - shadow.red(), floor.red() - wall.red(), 'its wall is in shade')
+
+    def test_no_shading_is_worked_out_in_a_frame(self):
+        with mock.patch.object(round_label.groove, 'ring_groove_image',
+                               wraps=round_label.groove.ring_groove_image) as made:
+            badge = self.transcribing()
+            for take in range(2):
+                for _ in range(20):
+                    self.tick(badge)
+                    painted(badge)
+                badge.set_progress(0.4)
+                for _ in range(20):
+                    self.tick(badge)
+                    painted(badge)
+                badge.updateStatus('recording')
+                painted(badge)
+                badge.updateStatus('transcribing')
+                badge.morph.stop()
+        self.assertEqual(made.call_count, 2, 'the track and the coloured ring')
 
     def test_the_arc_turns_with_the_clock_not_with_the_frames(self):
         badge = self.transcribing()
@@ -438,9 +545,22 @@ class Ring(Case):
         for share in (0.0, 0.25, 0.5, 0.75, 1.0, 2.25):
             self.now = start + share * self.TURN_S           # no tick in between
             arc = filled(badge)
-            middle = (share % 1) * 360 + 45
+            middle = rec_indicator.MORPH_EASING.valueForProgress(share % 1) * 360 + 45
             self.assertIn(round(middle) % 360, arc, share)
             self.assertNotIn(round(middle + 180) % 360, arc, share)
+
+    def test_each_turn_of_the_arc_begins_and_ends_slowly(self):
+        badge = self.transcribing()
+        start, turns = self.now, []
+        for tenth in range(10):
+            self.now = start + tenth / 10 * self.TURN_S
+            turns.append(badge._arc_turn())
+        turns.append(1.0)
+        steps = [b - a for a, b in zip(turns, turns[1:])]
+        self.assertLess(steps[0], 0.03)
+        self.assertLess(steps[-1], 0.03)
+        self.assertGreater(steps[5], 0.15)
+        self.assertEqual(steps[:5], sorted(steps[:5]))
 
     def test_the_tick_repaints_the_rings_band_and_only_while_the_arc_shows(self):
         badge = self.transcribing()
@@ -469,11 +589,10 @@ class Ring(Case):
 
     def test_a_value_brings_the_ring_in_place_of_the_arc(self):
         badge = self.transcribing()
-        arc_at_start = ring_colours(badge)[200]
         self.tick(badge, self.TURN_S / 2)
+        self.assertNotEqual(filled(badge), set(), 'control: the arc')
         badge.set_progress(0.0)
         self.assertEqual(filled(badge), set())
-        self.assertNotEqual(ring_colours(badge)[200], arc_at_start, 'the track')
         badge.set_progress(0.5)
         self.tick(badge, 1)
         self.assertTrue(170 <= len(filled(badge)) <= 200, len(filled(badge)))
@@ -489,10 +608,10 @@ class Ring(Case):
         self.tick(badge, 1)
         self.succeed(badge)
         self.assertTrue(badge.isVisible())
-        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 2000)
+        self.tick(badge, tokens.DURATION_FAST_MS / 2000)
         self.assertTrue(0.3 < badge.progress_shown() < 1.0, badge.progress_shown())
         self.assertTrue(badge.isVisible())
-        self.tick(badge, rec_indicator.PROGRESS_FILL_MS / 1000)
+        self.tick(badge, tokens.DURATION_FAST_MS / 1000)
         self.assertEqual(badge.progress_shown(), 1.0)
         self.assertEqual(len(filled(badge)), 360)
         dwell = transcript_box.CLOSE_DWELL_MS / 1000
@@ -521,7 +640,7 @@ class Ring(Case):
             badge = self.transcribing()
             badge.set_progress(0.3)
             self.succeed(badge)
-            self.tick(badge, 0.2)            # the ring is full and stays
+            self.tick(badge, 0.4)            # the ring is full and stays
             self.assertEqual((badge.isVisible(), badge.progress_shown()), (True, 1.0), name)
             show(badge)
             self.assertEqual((badge.isVisible(), badge._closing), (name != 'cancel', False), name)
@@ -544,7 +663,7 @@ class Ring(Case):
         self.assertEqual(filled(badge), set())
         self.assertEqual(first[20], first[200])
         with mock.patch.object(badge._face, 'still', False):
-            self.assertNotEqual(ring_colours(badge)[200], first[200], 'control: the track is there')
+            self.assertNotEqual(ring_colours(badge), first, 'control: the arc')
         asked = []
         badge.update = lambda *region: asked.append(region)
         self.tick(badge, self.TURN_S / 3)
@@ -566,6 +685,156 @@ class Ring(Case):
         self.assertFalse(badge.isVisible())
 
 
+class Pace(Case):
+    """#297: what moves on the label is stepped at its screen's pace, evenly; nothing else is."""
+
+    SLOW = (Qt.PreciseTimer, round(1000 / rec_indicator.WAVE_FPS))
+
+    def pace(self, badge):
+        self.assertEqual(badge._level_timer.isActive(), badge.isVisible())
+        return badge._level_timer.timerType(), badge._level_timer.interval()
+
+    def tick(self, badge, ms):
+        self.now += ms / 1000
+        badge._repaint_levels()
+
+    def transcribing(self, style='ring'):
+        self.style = STYLES[style]
+        badge = self.make()
+        badge.updateStatus('recording')
+        badge.updateStatus('transcribing')
+        return badge
+
+    def test_the_rate_is_the_screens_divided_by_a_whole_number(self):
+        for refresh, frames in ((60, 60), (75, 75), (90, 90), (100, 50), (120, 60), (144, 72), (165, 82.5),
+                                (240, 80), (360, 90), (59.94, 60), (143.98, 144 / 2), (48, 48), (50, 50),
+                                (30, 30), (40, 40), (500, 500 / 6)):
+            self.assertEqual(rec_indicator.frame_rate(refresh), frames, refresh)
+        for nonsense in (None, 0, -1, 1, 29, 501, 1000, float('nan'), float('inf')):
+            self.assertEqual(rec_indicator.frame_rate(nonsense), 60, nonsense)
+        self.assertEqual([rec_indicator.frame_ms(r) for r in (60, 144, 165, 240, 30)], [17, 14, 12, 12, 33])
+
+    def test_only_what_moves_takes_the_screens_pace(self):
+        fast = (Qt.PreciseTimer, 17)
+        self.style = STYLES['ring']
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 20)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the voice')
+        badge.updateStatus('transcribing')
+        self.assertEqual(self.pace(badge), fast, 'the arc')
+        self.tick(badge, 1000)
+        self.assertEqual(self.pace(badge), fast, 'the arc goes on')
+        badge.set_progress(0.3)
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS / 2)
+        self.assertEqual(self.pace(badge), fast, 'the ring on its way')
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the ring stands')
+        badge.set_progress(0.6)
+        self.assertEqual(self.pace(badge), fast, 'the next value')
+        self.tick(badge, 1000)
+        badge.set_progress(0.6)
+        self.assertEqual(self.pace(badge), self.SLOW, 'the same value again')
+        badge.set_progress(None)
+        badge.updateStatus('idle')
+        self.assertEqual(self.pace(badge), fast, 'filling')
+        self.tick(badge, 1000)
+        self.assertEqual(self.pace(badge), self.SLOW, 'full')
+        self.tick(badge, 1000)
+        self.assertFalse(badge.isVisible())
+        self.assertFalse(badge._level_timer.isActive())
+        for show in (lambda: badge.updateStatus('error'), lambda: badge.show_notice('已複製', '#21BA45')):
+            show()
+            self.assertEqual(self.pace(badge), self.SLOW)
+
+    def test_the_bar_takes_it_for_its_fill(self):
+        self.style = BAR
+        badge = self.make()
+        badge.updateStatus('transcribing')
+        self.assertEqual(self.pace(badge), self.SLOW)
+        badge.set_progress(0.3)
+        self.assertEqual(self.pace(badge), (Qt.PreciseTimer, 17))
+        self.tick(badge, tokens.PROGRESS_GLIDE_MS)
+        self.assertEqual((self.pace(badge), badge.progress_shown()), (self.SLOW, 0.3))
+
+    def test_less_motion_keeps_the_slow_pace(self):
+        self.less_motion = True
+        for self.style in (BAR, STYLES['ring']):
+            badge = self.make()
+            badge.updateStatus('recording')
+            badge.updateStatus('transcribing')
+            badge.morph.stop()
+            for value in (0.3, 0.7):
+                badge.set_progress(value)
+                self.assertEqual((badge.progress_shown(), self.pace(badge)), (value, self.SLOW))
+
+    def test_each_dictation_asks_its_own_screen(self):
+        self.style = STYLES['ring']
+        badge = self.make()
+        for refreshes, ms in ((60.0, 17), (144.0, 14), (0.0, 17), (59.94, 17)):
+            self.screen = Screen(2560, 1440, refreshes)
+            badge.updateStatus('recording')
+            self.assertEqual(self.pace(badge), self.SLOW)
+            badge.updateStatus('transcribing')
+            self.assertEqual(self.pace(badge), (Qt.PreciseTimer, ms), refreshes)
+            badge.updateStatus('idle')
+
+    def test_the_change_of_colour_goes_by_the_clock_and_ends(self):
+        badge = self.transcribing()
+        self.assertEqual(badge.morph.state(), QAbstractAnimation.Paused, "Qt's animation timer leaves it alone")
+        seen = [badge._carved()]
+        for ms in (17, 17, 100, 17, 17):            # (a frame that comes late moves further)
+            self.tick(badge, ms)
+            seen.append(badge._carved())
+        self.assertEqual(seen, sorted(set(seen)))
+        self.assertAlmostEqual(seen[-1], rec_indicator.MORPH_EASING.valueForProgress(168 / 300), places=2)
+        self.tick(badge, 200)
+        self.assertEqual((badge.morph.state(), badge._carved()), (QAbstractAnimation.Stopped, 1.0))
+        self.assertEqual(badge.background_color(), QColor(tokens.LABEL_BACKGROUND))
+
+    def test_the_ring_glides_and_never_shows_more_than_was_reported(self):
+        for self.style in (BAR, STYLES['ring']):
+            badge = self.make()
+            badge.updateStatus('transcribing')
+            shown = [0.0]
+            for value in (0.28, 0.56, 0.71, 1.0):       # a 77 s take, 0.5 s a window
+                badge.set_progress(value)
+                for _ in range(30):
+                    self.tick(badge, 1000 / 60)
+                    shown.append(badge.progress_shown())
+                    self.assertLessEqual(shown[-1], value)
+            steps = [b - a for a, b in zip(shown, shown[1:])]
+            self.assertGreater(min(steps), 0.0, 'it moves in every frame')
+            self.assertLess(max(steps), 0.022, 'and never jumps (it was 0.1)')
+            self.tick(badge, 200)
+            self.assertEqual(badge.progress_shown(), 1.0)
+
+    def test_a_value_alone_paints_nothing(self):
+        badge = self.transcribing()
+        badge.set_progress(0.1)
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        badge.set_progress(0.2)
+        self.assertEqual(asked, [])
+        badge.morph.stop()
+        self.tick(badge, 17)
+        self.assertEqual(asked, [(badge.face().ring_region(badge._disc_centre(), badge._disc_radius()),)])
+
+    def test_painting_the_bar_alone_gives_the_same_picture_as_painting_everything(self):
+        self.style = BAR
+        badge = self.make()
+        badge.updateStatus('transcribing')
+        badge.set_progress(0.4)
+        image = painted(badge)
+        asked = []
+        badge.update = lambda *region: asked.append(region)
+        for _ in range(8):
+            asked.clear()
+            self.tick(badge, 40)
+            image = painted(badge, image, *asked[0])
+            self.assertEqual(image, painted(badge))
+
+
 def alpha_of(image):
     return [[image.pixelColor(x, y).alpha() for x in range(image.width())] for y in range(image.height())]
 
@@ -584,7 +853,8 @@ class CarvedLogo(Case):
     GLYPH = round_label.LOGO_HEIGHT_IN_RING * 170
 
     def engraved(self, rim=0.0, dpr=1.0, height=None, disc=tokens.LABEL_BACKGROUND):
-        return icons.round_engraved_logo_pixmap(height or self.GLYPH, dpr, QColor(disc), rim).toImage()
+        return icons.round_engraved_logo_pixmap(
+            height or self.GLYPH, dpr, icons.round_engraved_tones(QColor(disc)), rim).toImage()
 
     def plain(self, height, stroke):
         """The glyph in one colour with `stroke`, drawn here, 4 times larger and reduced."""
@@ -616,8 +886,8 @@ class CarvedLogo(Case):
         painted(badge)
         return badge.face()._disc[1].toImage()
 
-    def flat_disc(self, badge, mark):
-        """The disc as it is with the flat logo, drawn here."""
+    def bare_disc(self, badge):
+        """The disc with nothing on it, drawn here."""
         radius = badge._disc_radius()
         half = math.ceil(radius) + 1
         image = QImage(2 * half, 2 * half, QImage.Format_ARGB32_Premultiplied)
@@ -627,8 +897,6 @@ class CarvedLogo(Case):
         painter.setPen(Qt.NoPen)
         painter.setBrush(badge._label_fill())
         painter.drawEllipse(QPointF(half, half), radius, radius)
-        glyph = icons.flat_logo_pixmap(round_label.LOGO_HEIGHT_IN_RING * 2 * radius, 1.0, mark)
-        painter.drawPixmap(QPointF(round(half - glyph.width() / 2), round(half - glyph.height() / 2)), glyph)
         painter.end()
         return image
 
@@ -658,6 +926,27 @@ class Engraving(CarvedLogo):
         self.assertEqual(rows[0], bare[0] + (image.height() - self.engraved().height()) // 2)
         self.assertGreaterEqual(rows[-1] - rows[0], bare[-1] - bare[0] + 2)
 
+    def test_the_shadow_and_the_rim_fade(self):
+        image = self.engraved(height=800.0, rim=12.0)
+        floor, shadow = (c.red() for c in icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND)))
+        width = round(icons.ROUND_LOGO_STROKE * 800 / 206)
+        pieces = []
+        for x in range(0, image.width(), 5):
+            column = [image.pixelColor(x, y) for y in range(image.height())]
+            line = [y for y, c in enumerate(column) if c.alpha() == 255 and c.red() <= floor + 2]
+            for first in line:                          # where the line lies flat: as thick as it is
+                run = [column[y].red() for y in range(first, min(first + width - 2, len(column)))]
+                if first - 1 not in line and max(run) <= floor + 2 and first + width + 2 not in line:
+                    pieces.append((run, [c.alpha() for c in column[first + width + 2:first + width + 22]]))
+        self.assertGreater(len(pieces), 5)
+        for run, rim in pieces:
+            self.assertLess(run[1], shadow + 12)
+            self.assertGreater(run[-1], floor - 12)
+        between = [sum(shadow + 12 < tone < floor - 12 for tone in run) for run, _rim in pieces]
+        self.assertGreaterEqual(sorted(between)[len(between) // 2], 4, 'rows between the shadow and the floor')
+        fades = [sum(20 < alpha < 235 for alpha in rim) for _run, rim in pieces]
+        self.assertGreaterEqual(sorted(fades)[len(fades) // 2], 4, 'rows between the rim and the disc')
+
     def test_the_shadow_comes_from_the_discs_colour(self):
         floor, shadow = icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))
         for channel in shadow.getRgb()[:3]:
@@ -666,19 +955,33 @@ class Engraving(CarvedLogo):
         red = icons.round_engraved_tones(QColor(tokens.RED))[1]
         self.assertGreater(red.red(), 3 * red.green(), 'a shadow on red is a dark red')
 
-    def test_only_transcribing_is_engraved_and_error_and_notice_stay_flat(self):
+    def test_an_error_and_a_notice_are_engraved_in_their_colour(self):
         badge = self.transcribing()
-        mark = rec_indicator._over(badge.text_color(), badge.background_color())
-        self.assertNotEqual(self.disc_of(badge), self.flat_disc(badge, mark))
+        grey = [icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND))[0].name()]
+        plain = self.disc_of(badge)
+        self.assertGreater(near(plain, grey[0]), 500, 'control: the empty track and the logo')
+        for show, colour in ((lambda: badge.updateStatus('error'), tokens.RED),
+                             (lambda: badge.show_notice('已複製', '#21BA45'), '#21BA45'),
+                             (lambda: badge.show_notice('請稍候', tokens.ORANGE), tokens.ORANGE)):
+            show()
+            disc = self.disc_of(badge)
+            floor, shadow = icons.groove_tones(QColor(colour))
+            middle = disc.width() // 2
+            glyph = disc.copy(middle - 40, middle - 45, 80, 90)
+            for part, least in ((disc, 1000), (glyph, 40)):         # the ring and the logo
+                self.assertGreater(near(part, floor), least, colour)
+                self.assertEqual(near(part, grey[0]), 0, colour)
+            self.assertGreater(near(disc, shadow, 12), 40, colour)
+            self.assertGreater(near(disc, '#FFFFFF', 12), 100, colour)
         badge.updateStatus('recording')
-        mark = rec_indicator._over(badge.text_color(), badge.background_color())
         self.disc_of(badge)
         self.assertEqual(badge.face()._disc[0][-1], 'raised')
-        self.assertNotEqual(self.disc_of(badge), self.flat_disc(badge, mark))
-        for show, colour in ((lambda: badge.updateStatus('error'), tokens.RED),
-                             (lambda: badge.show_notice('已複製', '#21BA45'), '#21BA45')):
-            show()
-            self.assertEqual(self.disc_of(badge), self.flat_disc(badge, QColor(colour)), colour)
+        self.assertEqual(near(self.disc_of(badge), grey[0]), 0, 'no ring while recording')
+
+    def test_the_shadow_of_a_colour_is_as_dark_as_the_progress_one(self):
+        floor, shadow = icons.groove_tones(QColor(tokens.PROGRESS_GROOVE_FLOOR))
+        self.assertEqual(floor, QColor(tokens.PROGRESS_GROOVE_FLOOR))
+        self.assertAlmostEqual(shadow.value(), QColor(tokens.PROGRESS_GROOVE_WALL).value(), delta=1)
 
     def test_it_stays_engraved_while_the_ring_fills(self):
         badge = self.transcribing()
@@ -761,7 +1064,7 @@ class Raised(CarvedLogo):
     def test_the_shadow_stays_on_the_disc_and_leaves_its_opacity(self):
         badge = self.recording('round')                     # the logo alone: the largest one
         disc = self.disc_of(badge)
-        bare = self.flat_disc(badge, QColor(0, 0, 0, 0))    # the disc alone: the mark is clear
+        bare = self.bare_disc(badge)    # the disc alone: the mark is clear
         line = icons.round_raised_logo_pixmaps(
             round_label.LOGO_HEIGHT * 2 * badge._disc_radius(), 1.0, 2 * badge._disc_radius())[1].toImage()
         left, top = (round((disc.width() - side) / 2) for side in (line.width(), line.height()))
@@ -803,9 +1106,254 @@ class Raised(CarvedLogo):
 
 
 
+class FromRaisedToEngraved(CarvedLogo):
+    """#297: while the disc's colour goes from red to grey, the logo goes from standing out of the disc
+    to being carved into it, on the same progress."""
+
+    SAME_SIZE, SMALLER = 'ring', 'wavy'         # the logo's size against the one while recording
+
+    def stopping(self, style):
+        """A label whose recording has just ended, its transition held at the start, and the picture
+        of the disc the recording showed last."""
+        self.style = STYLES[style]
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 5)
+        last = self.disc_of(badge)
+        badge.updateStatus('transcribing')
+        badge.morph.pause()                     # (its clock must not move it on)
+        return badge, last
+
+    def at(self, badge, progress):
+        badge._morph_frame(progress)
+        return self.disc_of(badge)
+
+    @staticmethod
+    def largest_change(one, other):
+        return max(abs(a - b) for a, b in zip(bytes(one.constBits()), bytes(other.constBits())))
+
+    def test_it_begins_as_recording_ended_and_ends_as_transcribing_stays(self):
+        for style in (self.SAME_SIZE, self.SMALLER):
+            badge, last = self.stopping(style)
+            self.assertEqual(self.at(badge, 0.0), last, style)
+            end = self.at(badge, 1.0)
+            badge.morph.stop()
+            self.assertEqual(self.disc_of(badge), end, style)
+            self.assertEqual(self.disc_of(badge), self.disc_of(self.transcribing()), style)
+
+    def test_no_frame_jumps(self):
+        for style, most in ((self.SAME_SIZE, 12), (self.SMALLER, 80)):    # (its lines move)
+            badge, last = self.stopping(style)
+            before, changes = last, []
+            for step in range(1, 50):       # (the disc's picture; TheRest has the last step)
+                now = self.at(badge, step / 50)
+                changes.append(self.largest_change(before, now))
+                before = now
+            self.assertLessEqual(max(changes), most, (style, changes))
+            self.assertGreater(self.largest_change(last, before), 100, 'control: the pictures differ')
+
+    def test_halfway_is_neither_picture_and_keeps_the_discs_opacity(self):
+        for style in (self.SAME_SIZE, self.SMALLER):
+            badge, _last = self.stopping(style)
+            half = self.at(badge, 0.5)
+            bare = self.bare_disc(badge)
+            face, radius, fill = badge.face(), badge._disc_radius(), badge._label_fill()
+            for name, pictures in (
+                    ('raised', icons.round_raised_logo_pixmaps(
+                        round_label.LOGO_HEIGHT_IN_RING * 2 * radius, 1.0, 2 * radius)),
+                    ('engraved', [icons.round_engraved_logo_pixmap(
+                        round_label.LOGO_HEIGHT_IN_RING * 2 * radius, 1.0,
+                        icons.round_engraved_tones(QColor(tokens.LABEL_BACKGROUND)), icons.ROUND_ENGRAVED_RIM * 2 * radius)])):
+                whole = face._disc_with(pictures, radius, 1.0, fill).toImage()
+                self.assertGreater(self.largest_change(half, whole), 40, (style, name))
+            middle = half.width() // 2
+            for x in range(4, 20):              # beside the logo: the disc alone
+                self.assertLessEqual(max(abs(a - b) for a, b in zip(
+                    half.pixelColor(x, middle).getRgb(), bare.pixelColor(x, middle).getRgb())), 1, x)
+
+    def test_the_size_goes_with_it(self):
+        def top(badge, progress):
+            """The first row with something of the logo in it."""
+            image = self.at(badge, progress)
+            bare = self.bare_disc(badge)
+            middle = image.width() // 2
+            return next(y for y in range(8, image.height()) for x in range(middle - 30, middle + 30)
+                        if abs(image.pixelColor(x, y).green() - bare.pixelColor(x, y).green()) > 12)
+
+        steps = (0.0, 0.25, 0.5, 0.75, 0.999)       # (at 1.0 the ring is in the disc's picture)
+        badge, _last = self.stopping(self.SMALLER)
+        rows = [top(badge, p) for p in steps]
+        self.assertEqual(rows, sorted(rows))
+        self.assertEqual(len(set(rows)), len(steps), rows)
+        badge, _last = self.stopping(self.SAME_SIZE)
+        rows = [top(badge, p) for p in steps]
+        self.assertLessEqual(max(rows) - min(rows), 1, rows)
+
+    def test_no_logo_is_drawn_anew_in_a_frame(self):
+        self.style = STYLES[self.SMALLER]
+        badge = self.make()
+        with mock.patch.object(icons, '_round_line', wraps=icons._round_line) as made:
+            for take, wanted in ((1, 2), (2, 0)):       # one of each kind, then none
+                made.reset_mock()
+                badge.updateStatus('recording')
+                painted(badge)
+                badge.updateStatus('transcribing')
+                badge.morph.pause()
+                for step in range(19):
+                    self.at(badge, step / 18)
+                badge.morph.stop()
+                painted(badge)
+                badge.updateStatus('idle')
+                self.assertEqual(made.call_count, wanted, take)
+
+    def test_less_motion_shows_the_engraved_logo_at_once(self):
+        settled = self.disc_of(self.transcribing())
+        self.less_motion = True
+        for style in (self.SAME_SIZE, self.SMALLER):
+            self.style = STYLES[style]
+            badge = self.make()
+            badge.updateStatus('recording')
+            painted(badge)
+            badge.updateStatus('transcribing')
+            self.assertEqual(badge.morph.state(), QAbstractAnimation.Stopped, style)
+            self.assertEqual(self.disc_of(badge), settled, style)
+
+    def test_what_comes_in_the_middle_of_it_is_shown_whole(self):
+        for show, colour in ((lambda b: b.updateStatus('error'), tokens.RED),
+                             (lambda b: b.show_notice('已複製', '#21BA45'), '#21BA45')):
+            badge, _last = self.stopping(self.SMALLER)
+            self.at(badge, 0.4)
+            show(badge)
+            fresh = self.make()
+            show(fresh)
+            self.assertEqual(painted(badge), painted(fresh), colour)
+            self.assertGreater(near(self.disc_of(badge), colour), 1000)
+        badge, last = self.stopping(self.SMALLER)
+        self.at(badge, 0.4)
+        badge.updateStatus('recording')                     # the next take
+        self.assertEqual(self.disc_of(badge), last)
+        badge.updateStatus('transcribing')
+        self.at(badge, 0.4)
+        badge.updateStatus('idle')                          # the end
+        self.assertFalse(badge.isVisible())
+        self.assertEqual(badge.morph.state(), QAbstractAnimation.Stopped)
+        badge.updateStatus('recording')
+        self.assertEqual(self.disc_of(badge), last)
+
+    def test_a_take_that_ends_in_the_middle_of_it_goes_on_while_the_ring_fills(self):
+        badge, _last = self.stopping(self.SAME_SIZE)
+        badge.set_progress(0.5)
+        half = self.at(badge, 0.5)
+        badge.set_progress(None)
+        badge.updateStatus('idle')
+        self.assertTrue(badge._closing)
+        self.assertEqual(self.disc_of(badge), half)
+
+    def test_after_a_notice_there_is_no_way_from_the_raised_logo(self):
+        self.style = STYLES[self.SMALLER]
+        badge = self.make()
+        badge.updateStatus('recording')
+        painted(badge)
+        badge.show_notice('已複製', '#21BA45')
+        badge.updateStatus('transcribing')
+        self.assertEqual(badge.morph.state(), QAbstractAnimation.Stopped)
+        self.assertEqual(self.disc_of(badge), self.disc_of(self.transcribing()))
+
+
+class TheRest(CarvedLogo):
+    """#297: what the recording shows around its logo fades out, and the ring in, with the disc's colour."""
+
+    def frames(self, name, steps=50):
+        """The whole label at each step of the transition, before and after it."""
+        self.style = STYLES[name]
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 45)
+        images = [painted(badge)]
+        badge.updateStatus('transcribing')
+        for step in range(steps + 1):
+            badge._morph_frame(step / steps)
+            images.append(painted(badge))
+        badge.morph.stop()
+        images.append(painted(badge))
+        return badge, images
+
+    def test_no_part_of_the_label_jumps(self):
+        for name in ROUND:
+            _badge, images = self.frames(name)
+            largest = [FromRaisedToEngraved.largest_change(a, b) for a, b in zip(images, images[1:])]
+            self.assertEqual((largest[0], largest[-1]), (0, 0), name)
+            self.assertLess(max(largest), 90, (name, largest))
+            self.assertGreater(FromRaisedToEngraved.largest_change(images[0], images[-1]), 200, 'control')
+
+    def test_nothing_of_the_voice_is_left(self):
+        for name in ROUND:
+            badge, images = self.frames(name)
+            self.style = STYLES[name]
+            fresh = self.make()
+            fresh.updateStatus('transcribing')
+            self.now = badge._transcribing_since
+            fresh._transcribing_since = self.now
+            self.assertEqual(painted(badge), painted(fresh), name)
+
+    def test_less_motion_has_none_of_it(self):
+        self.less_motion = True
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.speak(badge, 45)
+        badge.updateStatus('transcribing')
+        fresh = self.make()
+        fresh.updateStatus('transcribing')
+        self.assertEqual(painted(badge), painted(fresh))
+
+
 class Unchanged(unittest.TestCase):
     def test_every_status_the_bar_knows_is_drawn_by_the_round_ones(self):
         self.assertEqual(set(rec_indicator.STYLES), {'recording', 'transcribing', 'error'})
+
+
+class RoundEnds(unittest.TestCase):
+    """The bars around the logo end as those of the rectangular label do: round, inside their length."""
+
+    RADIUS = 400
+
+    def tips(self, paint):
+        """(first column, last column, thickness at the tip, thickness in the middle) of the bar to the
+        right of the centre, which `paint(face, painter, centre)` draws."""
+        face = round_label.RoundFace(lambda: 0.0)
+        face.configure(LabelStyle(round=True, ripples=False), False, True)
+        image = QImage(2 * self.RADIUS, 2 * self.RADIUS, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        paint(face, painter, QPointF(self.RADIUS, self.RADIUS))
+        painter.end()
+        thick = [sum(image.pixelColor(x, y).alpha() > 127 for y in range(self.RADIUS - 60, self.RADIUS + 60))
+                 for x in range(self.RADIUS, 2 * self.RADIUS)]
+        lit = [x for x, n in enumerate(thick) if n]
+        return lit[0], lit[-1], thick[lit[-1]], thick[(lit[0] + lit[-1]) // 2]
+
+    def check(self, paint, height):
+        first, last, tip, middle = self.tips(paint)
+        self.assertAlmostEqual(first, round_label.WAVE_BASE * self.RADIUS, delta=2)
+        self.assertAlmostEqual(last, (round_label.WAVE_BASE + height) * self.RADIUS, delta=2)
+        self.assertLess(tip, 0.7 * middle)
+
+    def test_the_waveform(self):
+        # four places: the newest bar stands at the top, the one after it (the oldest) to the right
+        self.check(lambda face, painter, centre: face._paint_wave(painter, centre, self.RADIUS, [1.0] * 4),
+                   round_label.WAVE_HEIGHT * (1 - round_label.WAVE_QUIET))
+
+    def test_the_spectrum(self):
+        with mock.patch.object(round_label, 'evened_bands', list):      # one band: a bar on either side
+            self.check(lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [1.0]),
+                       round_label.WAVE_HEIGHT)
+
+    def test_a_silent_band_is_a_dot(self):
+        with mock.patch.object(round_label, 'evened_bands', list):
+            first, last, _tip, middle = self.tips(
+                lambda face, painter, centre: face._paint_spectrum(painter, centre, self.RADIUS, [0.0]))
+        self.assertAlmostEqual(last - first + 1, middle, delta=2)
 
 
 if __name__ == '__main__':

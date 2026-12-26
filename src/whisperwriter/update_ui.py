@@ -20,7 +20,8 @@ Since 0.3.4 (#144) an update opens no window: `UpdateController.state` says wher
                  it, and the installation begins by itself once it is empty; cancel() gives it up
     installing   the program ends now: a worker lets go of the files and starts the installer
                  (#250); `step` says which of the two it is at, and `programs` who else holds a file
-    failed      `failure` is the reason; confirm() (「重試」) tries again
+    failed      `failure` is the reason; retry() (「重試」) downloads the agreed version again, and
+                asks again when a check has found another one since
     cancelled    by the user; start_update() asks again
 
 The page may not exist, or be hidden, in any of them: it reads the state when it is shown. The
@@ -50,6 +51,7 @@ from whisperwriter import icons
 from whisperwriter import install_files
 from whisperwriter import model_delete
 from whisperwriter import models
+from whisperwriter import msi_ready
 from whisperwriter import resumable
 from whisperwriter import update_toast
 from whisperwriter import updater
@@ -116,8 +118,13 @@ BLOCKERS = {
     'clipboard': QT_TRANSLATE_NOOP(
         'update_ui', 'the screen is unlocked and you have had two minutes to paste the text that '
                      'was left on the clipboard'),
+    'recording': QT_TRANSLATE_NOOP(
+        'update_ui', 'the recording of a window\'s sound, on the Transcripts page, has been stopped'),
     'transcripts': QT_TRANSLATE_NOOP(
         'update_ui', 'the files on the Transcripts page have been transcribed'),
+    'unsaved': QT_TRANSLATE_NOOP(
+        'update_ui', 'the transcript that could not be saved has been saved; the Transcripts page says '
+                     'which one'),
     'export': QT_TRANSLATE_NOOP('update_ui', 'the audio export has finished'),
     'model': QT_TRANSLATE_NOOP('update_ui', 'the model download has finished'),
     'engine': QT_TRANSLATE_NOOP('update_ui', 'the model has been loaded'),
@@ -127,6 +134,9 @@ BLOCKERS = {
     'correction': QT_TRANSLATE_NOOP(
         'update_ui', 'the correction you are typing has been submitted or closed'),
     'dialog': QT_TRANSLATE_NOOP('update_ui', 'the open question window has been answered'),
+    # named by the controller itself (msi_ready.BusyWait), not by main.py
+    'installer': QT_TRANSLATE_NOOP(
+        'update_ui', 'another installation, which is running on this computer now, has finished'),
 }
 # How often a waiting update looks whether it may go on.
 LOOK_MS = 500
@@ -306,10 +316,13 @@ class UpdateController(QObject):
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
                  installed=None, install_dir=None, show_page=None, find_blockers=None,
-                 notify_click=None):
+                 notify_click=None, installer_busy=msi_ready.installer_busy, hold_dictations=None):
         super().__init__(parent)
         self.show_page = show_page or (lambda: None)
         self.find_blockers = find_blockers or (lambda: ())
+        # #355: True before the last look at the blockers: no dictation may begin after it
+        self.hold_dictations = hold_dictations or (lambda _held: None)
+        self._other_installation = msi_ready.BusyWait(installer_busy)       # #211
         self.notify_click = notify_click or (lambda title, message, _on_click: notify(title, message))
         # #130: the folder whose files an update must find free, and whose files Windows may have
         # queued for the next restart; None (tests, no installation) checks neither
@@ -344,7 +357,8 @@ class UpdateController(QObject):
         # ('latest', installed version) or ('error', message); None before the first check.
         self.last_check = None
         self._phase = None           # the states from ASKING on; None: `state` is the check's
-        self._confirmed = False      # the question was answered: 「重試」 does not ask it again
+        # the version the question was answered for: 「重試」 downloads that one without asking again
+        self._confirmed = None
         self.progress = (0, 0)       # bytes of the download, as reported last
         self.failure = ''            # why it failed, as rich text
         self.blockers = []           # what a waiting update waits for (BLOCKERS)
@@ -511,7 +525,7 @@ class UpdateController(QObject):
         print(f'updater: {pending.version} is not offered on the {channel} channel any more')
         self.announced.discard(pending.version)
         self.pending = None
-        self._confirmed = False
+        self._confirmed = None
         self._phase = None
         if self.last_check and self.last_check[0] == 'available':
             self.last_check = None
@@ -665,7 +679,7 @@ class UpdateController(QObject):
         page asks. With an update under way, or one that is just being cancelled, it only comes
         to the front."""
         if self.pending is not None and self.state not in UNDER_WAY and not self.stopping:
-            self._confirmed = False
+            self._confirmed = None
             self._ask()
         self.show_page()
 
@@ -686,14 +700,15 @@ class UpdateController(QObject):
         """「更新」 under the question."""
         if self._phase == ASKING:
             print(f'updater: update to {self.pending.version} confirmed')
-            self._confirmed = True
+            self._confirmed = self.pending.version
             self._download()
 
     def retry(self):
-        """「重試」 after a failure: download again, or ask when nothing was confirmed yet."""
+        """「重試」 after a failure: download again, or ask when nothing was confirmed yet, or when a
+        check has offered another version since (#355)."""
         if self._phase != FAILED or self.pending is None:
             return
-        if self._confirmed and self.refusal() is None:
+        if self._confirmed == self.pending.version and self.refusal() is None:
             self._download()
         else:
             self._ask()
@@ -726,6 +741,7 @@ class UpdateController(QObject):
         self.cancel_event = threading.Event()
         self.progress = (0, update.size)
         self._ready, self._waited, self._announced_wait = None, False, False
+        self._other_installation.begin()
         self._enter(DOWNLOADING)
         self._run(self._download_job(update, self.cancel_event))
 
@@ -750,7 +766,7 @@ class UpdateController(QObject):
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event, progress=progress)
             times.done('download verified')
-            checks()
+            checks(path)
             times.done('last checks')
             return path
 
@@ -763,8 +779,9 @@ class UpdateController(QObject):
         folder, before_install = self.install_dir, self.before_install
         waits_for = functools.partial(self._relay.send, '_installStep', updater.STEP_FILES)
 
-        def checks():
+        def checks(path):
             updater.check_installer_allowed()               # #164: a policy may have come since
+            updater.check_package(path)                     # #211: msiexec would end at once
             if folder:
                 updater.check_nothing_queued(folder)
             if before_install is not None:
@@ -812,7 +829,7 @@ class UpdateController(QObject):
     def _install_when_free(self):
         """Install, unless the user is in the middle of something (#144): the installation ends
         the program, so it waits and the page says for what."""
-        blockers = list(self.find_blockers())
+        blockers = self._blockers()
         if blockers:
             self._wait_for(blockers)
             return
@@ -825,7 +842,7 @@ class UpdateController(QObject):
             self._enter(VERIFYING_FILE)
 
             def work():
-                checks()
+                checks(path)
                 times.done('last checks')
                 return path
             self._run(work)
@@ -833,6 +850,11 @@ class UpdateController(QObject):
         self.blockers = []
         self._enter(INSTALLING)
         QTimer.singleShot(INSTALL_DELAY_MS, self, self._install_ready)
+
+    def _blockers(self):
+        """What the user is in the middle of, and another installation: msiexec would end at once
+        (1618), with this program already gone (#211)."""
+        return [*self.find_blockers(), *(['installer'] if self._other_installation.blocks() else [])]
 
     def _wait_for(self, blockers):
         self._waited = True
@@ -849,7 +871,7 @@ class UpdateController(QObject):
             ).format(version=self.pending.version, first=blocker_text(blockers[0])), self.show_page)
 
     def _install_ready(self):
-        blockers = list(self.find_blockers())
+        blockers = self._blockers()
         if blockers:            # begun, or delivered, since the last look
             self._wait_for(blockers)
         else:
@@ -921,7 +943,9 @@ class UpdateController(QObject):
         program cannot go on."""
         if handover.answered():             # 「結束」 was first
             return
-        if self.find_blockers():
+        self.hold_dictations(True)          # first, so that nothing begins after the look (#355)
+        if self._blockers():
+            self.hold_dictations(False)
             handover.answer(error=updater.Cancelled('begun meanwhile'))
             return
         handover.released = True
@@ -1449,7 +1473,8 @@ class ModelController(QObject):
         """`key`'s turn has come."""
         if replace is None:
             check = self.check(key)
-            if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
+            if (isinstance(check, models.LocalCheck) and check.state == 'mismatch'
+                    and not models.is_older_adapter(check.path)):
                 replace = check.path
         self._errors.pop(key, None)
         if self.listing is None:            # the row shows 「下載中」 while the listing comes

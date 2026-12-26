@@ -56,8 +56,13 @@ class RecordingClipboard:
     def free(self, seconds):
         return True
 
+    can_open = free
+
     def wait_read(self, seconds, sure=True):
         return self.verdict
+
+    def line(self, there, since_key=False):
+        return f'Clipboard: {there}.'
 
     def pause_before_key(self, hold):
         pass
@@ -72,11 +77,14 @@ class FakeWindows:
         self.formats, self.owned_by, self.opened = {CF_UNICODETEXT: encode(text)}, None, None
         self.made = 0               # windows of ours that write; they are 101, 102 ...
         self.living = set()         # and those of them that are not destroyed
+        self.owned = set()          # and those that have owned the clipboard at some time
+        self.damage = []            # what would damage the memory on a real Windows (#372): end() looks
         self.lock = threading.RLock()
         self.wakes = threading.Semaphore(0)
         self.over = False
         self.programs = dict(PROGRAMS)
         self.inside, self.parents = {}, {}      # window -> the windows in it; process -> who started it
+        self.classes, self.files = {}, set()    # window -> its class; the files that is_file() finds
         self.noticed = None         # tells the Clipboard of a change; None until it listens
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
@@ -139,6 +147,10 @@ class FakeWindows:
         return 100 + self.made
 
     def destroy(self, window):
+        # #372: while another thread of our own process reads the clipboard, this damages the memory (0xc0000374).
+        # Nobody can when we have it open ourselves.
+        if window in self.owned and self.opened != OURS:
+            self.damage.append(window)
         self.living.remove(window)
         if self.owned_by == window:         # the clipboard keeps its data, but not what was only offered
             self.owned_by = None
@@ -164,6 +176,7 @@ class FakeWindows:
         if self.hang is not None:
             self.hang.wait(30)
         self.formats, self.owned_by, self.changed = {}, self.opened, True
+        self.owned.add(self.opened)
         self.number += 1
 
     def offer_text(self):
@@ -175,9 +188,14 @@ class FakeWindows:
     def listed(self):
         return [(number, self.names.get(number, '')) for number in self.formats]
 
-    def read(self, number, most):
+    def read(self, number, most, still_open):
+        opening = self.openings
         data = self.promised(number)
         self.reads.append(number)
+        if still_open() and (self.opened is None or self.openings != opening):
+            self.damage.append(f'the handle of format {number}, used after the clipboard was closed')
+        if not still_open():
+            return None
         if data is not None and len(data) > most:
             raise TooLarge
         return data
@@ -203,8 +221,10 @@ class FakeWindows:
     def owner(self):
         return self.owned_by
 
+    nameless = False            # has the one who has it open named no window
+
     def open_window(self):
-        return self.opened
+        return None if self.nameless else self.opened
 
     def process_of(self, window):
         return int(window) * 10
@@ -215,6 +235,12 @@ class FakeWindows:
 
     def processes_of(self, window):
         return {self.process_of(each) for each in (window, *self.inside.get(int(window), ()))}
+
+    def classes_of(self, window):
+        return {self.classes.get(int(each), '') for each in (window, *self.inside.get(int(window), ()))}
+
+    def is_file(self, name):
+        return name in self.files
 
     def parent_of(self, process):
         return self.parents.get(process)
@@ -227,7 +253,7 @@ class FakeWindows:
         with self.lock:
             if self.opened is not None:
                 return None
-            self.opened = window
+            self.opened, self.nameless = window, not named
             self.openings += 1
         try:
             if callable(self.formats.get(CF_UNICODETEXT)):
@@ -240,7 +266,7 @@ class FakeWindows:
             time.sleep(open_for)
             return self.text() or ''
         finally:
-            self.opened = None
+            self.opened, self.nameless = None, False
 
     def copy(self, text):
         """The user copies something in another program."""
@@ -268,6 +294,8 @@ class FakeWindows:
         if clipboard._thread is not None:
             clipboard._thread.join(10)
             assert not clipboard._thread.is_alive()
+        # (#372; a number: a window that owned the clipboard, destroyed while others could read)
+        assert not self.damage, f'this damages the memory: {self.damage}'
 
     def left_behind(self):
         """What of ours Windows would still have to ask (#278): windows that live or own the clipboard."""

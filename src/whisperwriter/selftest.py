@@ -437,7 +437,7 @@ def run(args):
     load_only = bool(getattr(args, 'load_only', False))
     if load_only:
         report['load_only'] = True
-    report['backend'] = transcription.local_backend()
+    report['backend'] = transcription.BACKEND_WHISPERCPP
     report['use_api'] = bool(ConfigManager.get_config_value('model_options', 'use_api'))
     options = ConfigManager.get_config_section('model_options')
     source, name, missing = model_state(options)

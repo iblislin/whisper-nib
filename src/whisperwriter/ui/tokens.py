@@ -115,10 +115,13 @@ SLIDER_MIN_WIDTH_EM = 8
 FIELD_MARGIN_EM = 1.0                    # .ui.form .field { margin: 0 0 1em }
 FIELD_LABEL_GAP_REM = 0.28571429         # .field > label { margin: 0 0 .28571429rem }
 FOCUS_FADE_MS = 100                      # transition: color .1s ease, border-color .1s ease
+FOLD_CHEVRON_MS = 100                    # accordion.css, .title .dropdown.icon: transition: transform .1s
 # .ui.form .field.error input / textarea / .ui.dropdown
 ERROR_BACKGROUND = '#FFF6F6'
 ERROR_BORDER = '#E0B4B4'
 ERROR_TEXT = '#9F3A38'
+# .ui.form .field.error .ui.dropdown .menu .item:hover: the menu entry that deletes (#327)
+ERROR_ITEM_HOVER_BACKGROUND = '#FBE7E7'
 # .ui.form .field .prompt.label (a "pointing red basic label" inside a form):
 # background #FFFFFF, border 1px solid #E0B4B4, colour #9F3A38; padding and size from
 # label.css (.ui.label: padding .5833em .833em, font-size .85714286rem; pointing arrow
@@ -299,6 +302,15 @@ STYLE_PICTURE_HEIGHT_EM = 9
 STYLE_CARD_PADDING_EM = 0.7
 STYLE_CARD_GAP_EM = 0.8
 STYLE_CARD_MIN_WIDTH_EM = 11
+# Placing the label by hand (#254, ui/label_sample.py, ui/label_editor.py), WhisperNib's own:
+EDGE_GRAB_EM = 0.6                       # of the box's font: this near to its side, the side is dragged
+SNAP_PX = 8                              # logical px: this near to a side or the middle, it goes there
+KEY_STEP_PX = 1                          # an arrow key ...
+KEY_LONG_STEP_PX = 10                    # ... and with Shift
+EDITOR_GAP_EM = 1.0                      # kept free between the toolbar and the samples
+# Inside the toolbar, and to the edge of the screen. Less than a segment's 1em: on a screen 540 px high
+# the samples leave hardly more than the toolbar's height.
+EDITOR_PADDING_EM = 0.6
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user
@@ -323,6 +335,9 @@ DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
 DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
+# How long the floating label's progress, the bar and the ring, glides to a new value (#297). Not
+# Fomantic's PROGRESS_FILL_MS: the engine reports a quarter of the bar at a time, seconds apart.
+PROGRESS_GLIDE_MS = DURATION_BASE_MS
 # How long the correction panel waits after the last keystroke before it compares the two boxes
 # again (#106). WhisperNib's own, not an animation: the scale's smallest step.
 DIFF_DEBOUNCE_MS = DURATION_FAST_MS
@@ -330,11 +345,12 @@ DIFF_DEBOUNCE_MS = DURATION_FAST_MS
 # curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
 # Qt's built-in polynomial in-out types are NOT these curves (they differ by up to ~0.1 of the
 # range), and a source scan (tests/test_easing.py) forbids them as literals.
-#   EASE_IN_OUT  the CSS `ease-in-out` keyword. The default for an animation WhisperNib defines
-#                itself (the label morph, the logo spin), unless one is specified otherwise.
-#   EASE         the CSS `ease` keyword, which every Fomantic transition without an explicit
-#                timing function uses (toggle, scrollbar, form focus, progress sheen): copied
-#                exactly, never approximated.
+#   EASE_IN_OUT  the CSS `ease-in-out` keyword. The curve of every animation, WhisperNib's own (the
+#                label morph, the logo spin) and since 2026-12-24 Fomantic's too (toggle, popup,
+#                modal, scrollbar, form focus: `theme.configure_fomantic`), unless one is specified
+#                otherwise.
+#   EASE         the CSS `ease` keyword, Fomantic's own. Only for a bar that follows real progress
+#                (`progress.width`, `rec_indicator.PROGRESS_EASING`).
 #   EASE_OUT     `cubic-bezier(0, 0, 0.58, 1)`, the CSS `ease-out` shape: the live waveform's fall.
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)
@@ -346,6 +362,12 @@ EASE_OUT = (0.0, 0.0, 0.58, 1.0)
 # into a jump.
 VTAB_GLIDE_MS = DURATION_FAST_MS
 SCROLL_GLIDE_MS = DURATION_BASE_MS
+# A deleted row of the correction list slides out and the gap closes (#346), with EASE_IN_OUT.
+# WhisperNib's own, and shorter than the scale's fast step (the maintainer: about 200 ms): it comes
+# after each deletion and must not hold anybody up. The other is the longest wait for the question
+# box to fade out before it (Fomantic's modal takes 500 ms).
+ROW_LEAVE_MS = 200
+ROW_LEAVE_WAIT_MS = 1000
 # How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
 # `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
 # the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
@@ -481,6 +503,13 @@ DROP_ZONE_ICON_EM = 3.0
 DROP_ZONE_ICON_GAP_EM = 0.5
 DROP_ZONE_STRIP_ICON_EM = 1.5
 DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
+
+# -- the main window (#374) ----------------------------------------------------------------------
+# Its smallest width is the form's plus the column of tabs plus this room, about 60 px at the base
+# font, which the list of the transcripts page gives to the file names (the maintainer's choice by
+# eye, 2026-12-25). WhisperNib's own; a screen too narrow for it goes without.
+MAIN_WINDOW_ROOM_EM = 3.5
+
 
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""

@@ -24,9 +24,9 @@ shares no history to cherry-pick from.
 
 Upstream pinned `ctranslate2==4.2.1` and `faster-whisper==1.0.2` (frozen 2024-08).
 CTranslate2 only gained working Blackwell support in 4.5, so those pins cannot run on this
-GPU at all. The fork's own list replaced them; since #17 it is `pyproject.toml` (the
-`linux` group holds faster-whisper and the CUDA runtime), locked in `poetry.lock`, and
-`docs/dev-setup.md` says how to install it.
+GPU at all. The fork's own list replaced them; since #17 it is `pyproject.toml`, locked in
+`poetry.lock`, and `docs/dev-setup.md` says how to install it. The program left faster-whisper
+in 0.5.0 (#272); four developer tools still use it, from the optional group `tools`.
 
 Deliberately not listed, carried over from the list #17 replaced:
 
@@ -36,34 +36,12 @@ Deliberately not listed, carried over from the list #17 replaced:
 - `numba`, `llvmlite`, `Pillow`, `pyautogui` and friends: artefacts of upstream's flat
   pip freeze; nothing in `src/` imports them.
 
-What actually got installed: `ctranslate2` 4.8.1, `faster-whisper` 1.2.1,
-`nvidia-cudnn-cu12` 9.24.0.43, `nvidia-cublas-cu12` 12.9.2.10, `numpy` 2.5.1,
-`PyQt5` 5.15.11, `pynput` 1.8.2. (2026-12-05: the GUI moved to Qt 6 --
-`PySide6-Essentials` 6.12.1 replaced PyQt5; the fcitx5 route through Qt's bundled ibus
-plugin and `libexec/fake-ibus` is unchanged, see `bin/whisperwriter`.)
-
-**`LD_LIBRARY_PATH` is mandatory**, and its absence fails in a misleading way.
-CTranslate2 `dlopen()`s `libcublas.so.12` and `libcudnn.so.9` only when it runs the
-encoder, and the pip nvidia wheels put them under `site-packages/nvidia/*/lib` where
-the dynamic loader does not look. Everything before that point succeeds:
-`ctranslate2.get_cuda_device_count()` returns 1 and the model loads, because those
-paths go through the CUDA driver API and never touch cuBLAS. The failure surfaces at
-the first transcription as `RuntimeError: Library libcublas.so.12 is not found or
-cannot be loaded`. `~/bin/whisperwriter` exports the path; anything launching the app
-another way has to do the same.
+2026-12-05: the GUI moved to Qt 6 (`PySide6-Essentials` replaced PyQt5); the fcitx5 route
+through Qt's bundled ibus plugin and `libexec/fake-ibus` is unchanged, see `bin/whisperwriter`.
 
 `evdev` is imported only by key_listener's Wayland backend, which this X11 host never
 takes, but pynput 1.8 declares it as a hard dependency on Linux anyway, so it is in the
 venv (built from source); `pyproject.toml` lists it in the `linux` group.
-
-Two consequences worth remembering:
-
-- **`compute_type` must be `float16`, never `int8`.** CTranslate2's int8 tensor-core
-  path needs padding that sm_120 does not provide.
-- **CUDA comes from pip, not from pacman.** CTranslate2 ships precompiled kernels and
-  needs only the cuBLAS and cuDNN 9 runtime libraries, so `nvidia-cublas-cu12` and
-  `nvidia-cudnn-cu12` live inside the venv. There is no system `cuda` package and none
-  is wanted; the full toolkit would be about 5 GB of compiler that never gets used.
 
 ## Patches
 
@@ -254,7 +232,8 @@ Upstream passes the scalar straight from the config, which disables the retry: t
 output is detected and then returned anyway. One 3-second utterance came back as 為了
 repeated several hundred times. `temperature_ladder()` rebuilds the ascending sequence
 from the configured starting value, so `temperature: 0.0` restores the library default
-rather than defeating it.
+rather than defeating it. Since 0.5.0 (#272) the ladder is sent only to a server that takes it;
+whisper.cpp retries by itself.
 
 This is worth separating from the microphone. Measured on a real recording from the
 Bluetooth headset, the noise floor is −81 dBFS against speech at −29 dBFS, an SNR of

@@ -31,7 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from whisperwriter import audio_clip, main, record_delete, transcription as tr
+from whisperwriter import audio_clip, main, record_delete, transcription as tr, unfinished
 from whisperwriter.capture import Original
 from whisperwriter.evalset import store
 from whisperwriter.ui import correction_panel, label_stats
@@ -63,7 +63,11 @@ class Folder(unittest.TestCase):
         for patcher in (mock.patch.object(ConfigManager, '_instance', cm),
                         mock.patch.object(ConfigManager, 'console_print', self.said.append),
                         mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': self.dir}),
-                        mock.patch.object(tr, 'transcribe_local', lambda *args, **kw: 'text')):
+                        mock.patch.object(tr, 'transcribe_local', lambda *args, **kw: 'text'),
+                        # what a module before this one left (its program's listener), and what the
+                        # clean-up in a test here would leave behind with it: "the program ends"
+                        mock.patch.object(unfinished, 'listener', None),
+                        mock.patch.object(unfinished, 'program_ends', False)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(tr.finish_recordings, WAIT)
@@ -253,6 +257,32 @@ class Exit(unittest.TestCase):
     def test_an_update_ends_the_process_hard_and_waits_first(self):
         clips, rows = self.leave('tr.finish_recordings(60); os._exit(0)')
         self.assertEqual((len(clips), rows), (2, clips))
+
+    def test_an_end_by_sigterm_waits_for_the_pools_and_then_for_the_recordings(self):
+        # #318: main._end_after_sigterm; the second wait has nothing left to do, and says so
+        clips, rows = self.leave('from concurrent.futures import thread; thread._python_exit(); '
+                                 'assert tr.finish_recordings(60) is True; os._exit(0)')
+        self.assertEqual((len(clips), rows), (2, clips))
+
+    def test_a_pool_that_takes_nothing_more_is_still_waited_for(self):
+        writer, gate, written = tr._RecordingWriter(), threading.Event(), []
+        self.addCleanup(gate.set)
+        writer.submit(lambda: gate.wait(WAIT)).add_done_callback(written.append)
+        writer._executor.shutdown(wait=False)
+        self.assertFalse(writer.finish(0.05), 'one is still being written')
+        gate.set()
+        self.assertTrue(writer.finish(WAIT))
+        self.assertEqual(len(written), 1, 'its row too')
+
+    def test_the_thread_of_another_writer_is_not_waited_for(self):
+        # it has nothing to do and does not end, as that of an earlier test
+        other, writer = tr._RecordingWriter(), tr._RecordingWriter()
+        self.addCleanup(lambda: other._executor.shutdown())
+        for each in (other, writer):
+            each.submit(int).result(WAIT)
+        writer._executor.shutdown(wait=False)
+        self.assertTrue(writer.finish(1))
+        self.assertTrue(other.finish(WAIT), 'control: the other one still takes something')
 
     def test_control_a_hard_exit_without_the_wait_loses_them(self):
         clips, rows = self.leave('os._exit(0)')

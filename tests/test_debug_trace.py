@@ -78,10 +78,14 @@ def run_event_loop(done, timeout_s=30.0, tick_ms=20):
 
 
 class FakeEngine:
-    """A faster-whisper stand-in: every segment "contains" the same Simplified-Chinese text."""
+    """A whisper.cpp backend's stand-in: every take "contains" the same Simplified-Chinese text."""
+    opts = {'model_path': '/models/ggml-fake.bin'}      # what a running engine keeps
 
-    def transcribe(self, **kwargs):
-        return [types.SimpleNamespace(text=' ' + SIMPLIFIED + ' ')], None
+    def update_options(self, opts):
+        self.opts = opts
+
+    def transcribe(self, audio, rate):
+        return ' ' + SIMPLIFIED + ' '
 
 
 class Isolated(unittest.TestCase):
@@ -237,6 +241,7 @@ class TimingLines(Isolated):
         self.config.config['post_processing'].update({
             'opencc_config': 's2tw', 'replacements': '', 'exclamation_to_period': True,
             'collapse_punctuation': True, 'cjk_latin_spacing': True})
+        self.config.config['model_options']['whispercpp']['server_path'] = '/opt/whisper-server'
         self.config.config['misc'].update({'print_to_terminal': False, 'save_recordings': 0,
                                            'noise_on_completion': True})
         self.host = build_app(self)
@@ -869,6 +874,7 @@ class ReplayThroughTheApplication(Isolated):
             'recording_mode': 'continuous', 'silence_duration': 300, 'min_duration': 100,
             'use_previous_context': False})
         self.config.config['post_processing'].update({'opencc_config': 's2tw'})
+        self.config.config['model_options']['whispercpp']['server_path'] = '/opt/whisper-server'
         self.config.config['misc'].update({
             'print_to_terminal': False, 'save_recordings': 3, 'noise_on_completion': True,
             'recordings_dir': self.recordings, 'status_indicator': False})
@@ -893,8 +899,12 @@ class ReplayThroughTheApplication(Isolated):
         delay.start()
         self.addCleanup(delay.stop)
 
-    def replay(self, *extra):
-        options = debug_trace.parse_options(['--replay', self.wav, *extra], {})
+    def replay(self, *extra, ring_ms=600_000):
+        """`ring_ms`: how long the device keeps sound that nobody fetched. Longer than the whole run here,
+        because with the 100 ms of a real one a process that stands still loses a part of the speech, and
+        rightly: one burst of the two was not there any more to be cut."""
+        options = debug_trace.parse_options(
+            ['--replay', self.wav, '--replay-ring-ms', str(ring_ms), *extra], {})
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             session = debug_trace.attach(self.host, options)
@@ -962,7 +972,8 @@ class ReplayThroughTheApplication(Isolated):
 
     def test_a_replay_with_the_exit_flag_quits_the_application_after_the_last_result(self):
         self.replay('--replay-exit')
-        self.host.exit_app_mock.assert_called_once_with()
+        # #362: the log does not say that somebody chose Exit
+        self.host.exit_app_mock.assert_called_once_with('the replay has finished')
 
     def test_without_the_exit_flag_the_application_stays_up(self):
         self.replay()
@@ -978,7 +989,7 @@ class ReplayThroughTheApplication(Isolated):
                 time.sleep(0.45)
             return original(status)
         with mock.patch.object(audio_stats, 'note_callback', held):
-            session, output = self.replay('--replay-ring-ms', '100')
+            session, output = self.replay(ring_ms=100)
         feed = session.replay.feed
         self.assertGreaterEqual(feed.flags_sent, 1)
         self.assertGreater(feed.dropped, 3)

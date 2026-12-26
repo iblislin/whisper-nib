@@ -24,6 +24,7 @@ from fake_windows_clipboard import MANAGER, WORD  # noqa: E402
 from test_windows_clipboard_bounded import RETURNS_WITHIN_S, HeldChord  # noqa: E402
 from whisperwriter import error_log, gui_thread, input_simulation, main, win_clipboard  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
+from whisperwriter.ui.correction_panel import Submission  # noqa: E402
 
 Key = input_simulation.Key
 
@@ -66,8 +67,7 @@ class Case(HeldChord):
 
     def correct(self, text, target=WORD, original=None):
         """The user presses Enter, or Shift+Enter over the newest entry `original`."""
-        self.app.correction_popup.submission = original and types.SimpleNamespace(
-            verified=True, row=0, original=original)
+        self.app.correction_popup.submission = original and Submission(True, 0, original)
         try:
             self.app.paste_correction(text, str(target) if target else None)
         finally:
@@ -193,8 +193,7 @@ class TheUserIsTold(Case):
 
     def test_one_that_cannot_be_pasted_is_reported_and_its_text_is_there(self):
         self.front = str(MANAGER)
-        with mock.patch.object(input_simulation, 'activate_window', lambda window: None), \
-                mock.patch.object(input_simulation, 'WINDOWS_LOOK_AGAIN_S', -1):
+        with mock.patch.object(input_simulation, 'activate_window', lambda window: None):
             self.correct('corrected')
             self.done()
         self.assertEqual((self.reported, self.pasted), ([(input_simulation.PasteNotSent, 'paste')], []))

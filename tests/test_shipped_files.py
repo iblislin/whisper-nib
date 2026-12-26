@@ -13,8 +13,10 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import hashlib
 import inspect
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -43,7 +45,8 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 
 WINDOWS_SERVER = 'whisper.cpp/whisper-server.exe'
 LINUX_SERVER = 'whisper.cpp/whisper-server'
-VAD = 'models/ggml-silero-v6.2.0.bin'
+VAD = 'models/ggml-silero-v6.0.0.bin'
+EARLIER_VAD = 'models/ggml-silero-v6.2.0.bin'      # what the packages carried up to 0.4 (#306)
 
 
 def forget_probes():
@@ -221,6 +224,64 @@ class WhichPathsAreOurs(Case):
                      '//nas/tools/WhisperNib/models/ggml-silero-v6.2.0.bin'):
             with self.subTest(path):
                 self.assertFalse(self.ours(path))
+
+
+class EarlierVadFile(Case):
+    """#306: the packages carry Silero v6.0 where they carried v6.2, and the configuration of an
+    installed copy names the old file."""
+    def saved_vad(self):
+        return self.saved()['model_options']['whispercpp']['vad_model_path']
+
+    def engine_vad(self):
+        return wcpp.parse_options(self.options())['vad_model_path']
+
+    def test_the_msi_took_the_old_file_away(self):
+        for configured in (EARLIER_VAD, os.path.join(self.install, EARLIER_VAD),
+                           os.path.join(self.old, EARLIER_VAD)):
+            with self.subTest(configured):
+                forget_probes()
+                self.start(server=WINDOWS_SERVER, vad=configured)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+                shipped_files.repair()
+                self.assertEqual(self.saved_vad(), VAD)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+
+    def test_the_old_file_still_lies_beside_the_new_one(self):
+        # a portable zip unpacked over an older one
+        self.touch(os.path.join(self.install, EARLIER_VAD))
+        for configured in (EARLIER_VAD, os.path.join(self.install, EARLIER_VAD)):
+            with self.subTest(configured):
+                self.start(server=WINDOWS_SERVER, vad=configured)
+                shipped_files.repair()
+                self.assertEqual(self.saved_vad(), VAD)
+                self.assertEqual(self.engine_vad(), os.path.join(self.install, VAD))
+                self.assertNotIn('找不到', self.rows()['VAD 模型'])
+        self.assertEqual(len(self.lines()), 2)
+        shipped_files.repair()                              # and once is enough
+        self.assertEqual(len(self.lines()), 2)
+        self.assertTrue(os.path.exists(os.path.join(self.install, EARLIER_VAD)))
+
+    def test_the_old_file_anywhere_else_was_chosen_by_somebody(self):
+        for folder in (os.path.join(self.tmp, 'mine'), self.old, self.install):
+            own = os.path.join(folder, 'models' if folder != self.install else 'other',
+                               os.path.basename(EARLIER_VAD))
+            with self.subTest(own):
+                self.touch(own)
+                self.start(server=WINDOWS_SERVER, vad=own)
+                before = self.raw()
+                shipped_files.repair()
+                self.assertEqual(self.raw(), before)
+                self.assertEqual(self.engine_vad(), own)
+        self.assertEqual(self.lines(), [])
+
+    def test_a_package_without_the_new_file_keeps_the_old_one(self):
+        os.remove(os.path.join(self.install, VAD))
+        self.touch(os.path.join(self.install, EARLIER_VAD))
+        self.start(server=WINDOWS_SERVER, vad=EARLIER_VAD)
+        before = self.raw()
+        shipped_files.repair()
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(self.engine_vad(), os.path.join(self.install, EARLIER_VAD))
 
 
 class OwnPaths(Case):
@@ -449,6 +510,124 @@ class NoShippedFile(Case):
         host = self.host()
         main._notify_engine_failure(host, OSError('boom'))
         self.assertIn('boom', host.notify.call_args.args[1])
+
+
+class BuiltFromSource(Case):
+    """#272: a source install ships nothing. What tools/build-whispercpp-fork.sh left in its default
+    place stands in, so nobody has to write a path into the configuration file."""
+    SHIPS = ()
+
+    def setUp(self):
+        super().setUp()
+        self.data_home = os.path.join(self.tmp, 'data')
+        patcher = mock.patch.dict(os.environ, {'XDG_DATA_HOME': self.data_home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.build = os.path.join(self.data_home, 'whispernib', 'whisper.cpp-fork')
+
+    def built(self):
+        for relative in (LINUX_SERVER, VAD):
+            self.touch(os.path.join(self.build, relative))
+        os.chmod(os.path.join(self.build, LINUX_SERVER), 0o755)
+
+    def test_the_build_stands_in_for_paths_that_are_not_there(self):
+        self.built()
+        self.start(server=LINUX_SERVER, vad=VAD)
+        before = self.raw()
+        shipped_files.repair()
+        opts = wcpp.parse_options(self.options())
+        self.assertEqual(opts['server_path'], os.path.join(self.build, LINUX_SERVER))
+        self.assertEqual(opts['vad_model_path'], os.path.join(self.build, VAD))
+        self.assertTrue(opts['vad'])
+        self.assertEqual(shipped_files.missing(self.options()), [])
+        self.assertEqual(dg.whispercpp_problems(ConfigManager.get_config_section()), [])
+        self.assertEqual(self.raw(), before, 'the configuration keeps its paths')
+
+    def script(self, sha256=None):
+        """The real build script in a repository of its own, with a build step that only leaves a server
+        and a VAD model that is fetched from a file."""
+        repo, tools = os.path.join(self.tmp, 'repo'), os.path.join(self.tmp, 'bin')
+        for relative in ('tools', 'packaging/linux'):
+            os.makedirs(os.path.join(repo, relative), exist_ok=True)
+        os.makedirs(tools, exist_ok=True)
+        shutil.copy(os.path.join(REPO, 'tools', 'build-whispercpp-fork.sh'), os.path.join(repo, 'tools'))
+        source = os.path.join(self.tmp, os.path.basename(VAD))
+        with open(source, 'wb') as handle:
+            handle.write(b'vad')
+        for path, text in (
+                (os.path.join(tools, 'docker'), '#!/bin/sh\n'),
+                (os.path.join(repo, 'packaging/linux/build.sh'),
+                 '#!/bin/sh\n[ "$1 $2" = "--whispercpp-only --out" ] || exit 9\nmkdir -p "$3/whisper.cpp"\n'
+                 'printf "a\\nb\\npatch: x\\n" > "$3/whisper.cpp/fork.txt"\n'
+                 'cp "$0" "$3/whisper.cpp/whisper-server"\n'),
+                (os.path.join(repo, 'packaging/linux/pins.env'),
+                 f'VAD_MODEL_URL=file://{source}\n'
+                 f'VAD_MODEL_SHA256={sha256 or hashlib.sha256(b"vad").hexdigest()}\n')):
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(text)
+            os.chmod(path, 0o755)
+        return subprocess.run(
+            ['bash', os.path.join(repo, 'tools', 'build-whispercpp-fork.sh')], capture_output=True, text=True,
+            env=dict(os.environ, PATH=tools + os.pathsep + os.environ['PATH']), timeout=60)
+
+    def test_the_build_script_leaves_both_files_where_the_program_looks(self):
+        done = self.script()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(shipped_files.built('server_path'), os.path.join(self.build, LINUX_SERVER))
+        self.assertEqual(shipped_files.built('vad_model_path'), os.path.join(self.build, VAD))
+
+    def test_the_build_script_refuses_another_vad_model(self):
+        done = self.script(sha256='0' * 64)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('pinned SHA-256', done.stderr)
+        self.assertIsNone(shipped_files.built('vad_model_path'))
+
+    def test_a_server_path_that_was_never_set_finds_it_too(self):
+        self.built()
+        self.start()
+        ConfigManager.set_config_value(None, 'model_options', 'whispercpp', 'server_path')
+        ConfigManager.set_config_value(None, 'model_options', 'whispercpp', 'vad_model_path')
+        opts = wcpp.parse_options(self.options())
+        self.assertEqual(opts['server_path'], os.path.join(self.build, LINUX_SERVER))
+        self.assertIsNone(opts['vad_model_path'], 'no VAD model set means no VAD (#59)')
+        self.assertEqual(dg.whispercpp_problems(ConfigManager.get_config_section())[:1],
+                         [dg.tr(dg.VAD_MISSING)])
+
+    def test_a_server_of_ones_own_wins(self):
+        self.built()
+        mine = os.path.join(self.tmp, 'mine', 'whisper-server')
+        self.touch(mine)
+        self.start(server=mine)
+        self.assertEqual(wcpp.parse_options(self.options())['server_path'], mine)
+
+    def test_a_file_that_cannot_be_run_is_no_server(self):
+        self.built()
+        os.chmod(os.path.join(self.build, LINUX_SERVER), 0o644)
+        self.start(server=LINUX_SERVER, vad=VAD)
+        self.assertEqual(shipped_files.missing(self.options()), ['server_path'])
+
+    def test_not_on_windows(self):
+        self.built()
+        with mock.patch.object(sys, 'platform', 'win32'):
+            self.assertIsNone(shipped_files.built('server_path'))
+
+    def test_without_a_build_the_two_ways_are_told(self):
+        from whisperwriter import main
+        for server in (LINUX_SERVER, None):
+            with self.subTest(server=server):
+                self.start(server=LINUX_SERVER, vad=VAD)
+                ConfigManager.set_config_value(server, 'model_options', 'whispercpp', 'server_path')
+                host = SimpleNamespace(notify=mock.Mock(), _shutting_down=False)
+                main._notify_engine_failure(host, OSError('cannot start'))
+                host.notify.assert_called_once()
+                message = host.notify.call_args.args[1]
+                for part in ('AppImage', 'tools/build-whispercpp-fork.sh'):
+                    self.assertIn(part, message)
+                self.assertIn('AppImage', dg.whispercpp_problems(ConfigManager.get_config_section())[0])
+
+    def test_an_installed_program_is_not_told_to_build_anything(self):
+        with mock.patch.object(app_paths, 'is_frozen', return_value=True):
+            self.assertEqual(dg.server_missing(), dg.tr(dg.SERVER_MISSING))
 
 
 class AppImage(Case):

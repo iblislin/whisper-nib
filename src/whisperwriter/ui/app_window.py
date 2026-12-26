@@ -5,7 +5,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 
 - a column of tabs at the left (rc.5 items 16 and 21): the pages that are not settings first,
   with no header over them -- 「狀態」 (the listening key, backend and model, GPU or CPU, live
-  memory, the last transcription), 「修正」, 「逐字稿」, 「詞庫」 (#224), 「診斷」 (where settings got their values, the
+  memory, the last transcription), 「修正」, 「詞庫」 (#224), 「逐字稿」, 「診斷」 (where settings got their values, the
   allow-listed environment, paths, runtime) and 「關於」 (version facts, update check, licence;
   last, rc.8 item 9) -- then a 「設定」 header over the settings tabs, and nothing after them.
   The key listener runs from launch: there is no Start and no pause.
@@ -27,11 +27,13 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter import app_info
+from whisperwriter import app_paths
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter import personal_dictionary
 from whisperwriter import prompt_budget
 from whisperwriter import shipped_files
+from whisperwriter import simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import logo_light
 from whisperwriter.ui.widgets.clipboard_calls import copy_text
@@ -46,11 +48,13 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, px
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
 from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.dictionary_page import DictionaryPage
+from whisperwriter.ui.event_counter_block import EventCounterBlock
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
@@ -67,6 +71,7 @@ VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
 SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
+RECORDING_MARK = QT_TRANSLATE_NOOP('app_window', "A window's sound is being recorded")
 # #68 (maintainer 2026-12-19): the 修正 page's floating-window button says only that; the
 # longer sentence is its tooltip. The note under the row says what a saved correction is for.
 FLOATING_WINDOW = QT_TRANSLATE_NOOP('app_window', 'Floating window')
@@ -78,6 +83,9 @@ LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
     'app_window', 'A correction saved here does not change the current model right away: it is '
                   'kept as a label. Once you have enough of them, the training skill (the buttons '
                   'above) can train a personal model from them.')
+# #322: the switch over the list of the 修正 page, and the count at the right end of its line
+ONLY_UNLABELLED = QT_TRANSLATE_NOOP('app_window', 'Only entries without a label')
+UNLABELLED_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} left')   # shown with the switch off too
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 DICTIONARY_TAB = QT_TRANSLATE_NOOP('app_window', 'Dictionary')
@@ -122,7 +130,7 @@ class LogoBanner(QWidget):
 
     `light=True` (#273, logo_light.FOLLOWS_THE_WINDOW) lights it from a lamp over
     the screen's upper edge, so its shadows turn smoothly as the window moves; the turning nib
-    has the same light.
+    has the same light. Without it the light stays straight above, and the shadows fade all the same.
     """
 
     def __init__(self, parent=None, spin=False, light=False):
@@ -172,7 +180,7 @@ class LogoBanner(QWidget):
         `nib_angle` degrees (the current one by default)."""
         return icons.logo_pixmap(self._side, self.devicePixelRatioF() if dpr is None else dpr,
                                  self._nib_angle if nib_angle is None else nib_angle,
-                                 None if self.light is None else self.light.shown())
+                                 0 if self.light is None else self.light.shown())
 
     def _on_logo(self, pos):
         """Whether `pos` is on the rounded square rather than a transparent corner."""
@@ -297,8 +305,9 @@ class DiagnosticsPage(QWidget):
 
     def __init__(self, parent=None, error_log_source=None, dev_mode=None, cursor_tracer=None):
         """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
-        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode());
-        cursor_tracer: the CursorTracer behind the cursor-trace switch (default: the process's)."""
+        the app's); dev_mode: whether the test-error menu and the repaint counter show (default:
+        simulate.dev_mode()); cursor_tracer: the CursorTracer behind the cursor-trace switch
+        (default: the process's)."""
         super().__init__(parent)
         base = _base(self)
         self._runtime = lambda: {}
@@ -345,6 +354,11 @@ class DiagnosticsPage(QWidget):
         # #120: the mouse-cursor trace switch, always shown (not dev mode only), off by default
         self.cursor_trace = CursorTraceBlock(tracer=cursor_tracer, open_folder=self._logs_clicked)
         layout.addWidget(self.cursor_trace)
+        # #331: how often each widget was painted, in developer mode only
+        self.event_counter = None
+        if simulate.dev_mode() if dev_mode is None else dev_mode:
+            self.event_counter = EventCounterBlock()
+            layout.addWidget(self.event_counter)
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)
@@ -466,7 +480,26 @@ class CorrectionPage(QWidget):
         self.label_stats = LabelStats(state)
         layout.addWidget(self.label_stats)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
+        # #322: a line of its own between the bar of shares and the list: the switch on the
+        # left, what is left to label on the right. Off at every start; not a setting.
+        row = QHBoxLayout()
+        self.unlabelled_toggle = Toggle(tr(ONLY_UNLABELLED))
+        self.unlabelled_toggle.setObjectName('correction_only_unlabelled')
+        self.unlabelled_toggle.toggled.connect(self.panel.set_unlabelled_only)
+        row.addWidget(self.unlabelled_toggle)
+        row.addStretch(1)
+        self.unlabelled_count = _label('', 'count')
+        self.unlabelled_count.setObjectName('correction_unlabelled_count')
+        self.unlabelled_count.setWordWrap(False)
+        row.addWidget(self.unlabelled_count)
+        layout.addLayout(row)
         layout.addWidget(self.panel, 1)
+        self.panel.listed.connect(self._show_unlabelled_count)
+        self._show_unlabelled_count()
+
+    def _show_unlabelled_count(self):
+        self.unlabelled_count.setText(
+            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -502,8 +535,8 @@ class TranscriptsPage(QWidget):
 class ReloadOverlay(QObject):
     """A Fomantic `ui active inverted dimmer` with a `ui text loader` over the window's content
     area while the engine reloads: 「正在重新載入引擎…」, the seconds so far and, when this model's
-    previous load time is known, 「上次約 N 秒」. No percentage: neither whisper-server nor
-    faster-whisper reports load progress.
+    previous load time is known, 「上次約 N 秒」. No percentage: whisper-server
+    reports no load progress.
 
     The tab column stays usable (the dimmer covers the pages only); the pages are disabled so a
     key cannot edit what the dimmer hides, and the bottom action bar is disabled until it is
@@ -663,20 +696,20 @@ class AppWindow(SettingsWindow):
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
-        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, after 「修正」 in the first
-        # group; its content is handed in on the first visit (set_transcripts_view)
-        self.transcripts_page = TranscriptsPage()
-        self.transcripts_index = self.tabs.insertTab(
-            2, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
-        # 「詞庫」 (#224): its words come from 「修正」 and 「逐字稿」, so it follows them; read on a
-        # worker thread when the page is shown. The buttons of the hotwords and the replacements on
+        # 「詞庫」 (#224): next to 「修正」, where most of its words come from (maintainer, 2026-12-24); read
+        # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
         # the settings pages open its tabs.
         self.dictionary_page = DictionaryPage(personal_dictionary.default_dictionary,
                                               self.hotwords_context)
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)
         self.dictionary_index = self.tabs.insertTab(
-            3, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
+            2, _scrolling(self.dictionary_page), tr(DICTIONARY_TAB), tab_icon('book-open-text', base))
+        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, in the first group; its
+        # content is handed in on the first visit (set_transcripts_view)
+        self.transcripts_page = TranscriptsPage()
+        self.transcripts_index = self.tabs.insertTab(
+            3, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
         # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
@@ -704,14 +737,33 @@ class AppWindow(SettingsWindow):
         # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()
 
+    def minimum_room(self):
+        """#374: room for ordinary file names in the list of the 「逐字稿」 page."""
+        return theme.px(theme.MAIN_WINDOW_ROOM_EM, _base(self))
+
     def show_activation_keys(self):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
 
+    def show_update_channel(self):
+        """#314: the tables of 「更新」 and 「關於」 show the channel now in force (an Apply changed it
+        live). Run from source the row says that instead of a channel, and stays."""
+        if not app_paths.is_frozen():
+            return
+        channel = ConfigManager.get_config_value('updates', 'channel') or 'stable'
+        row = app_info.CHANNEL_ROW
+        self.about_page.facts[row] = (self.about_page.facts[row][0], channel)   # 「複製」 too
+        for table in (self.updates_block.table, self.about_page.table):
+            table.set_text(row, 1, channel)
+
     def set_model_review(self, model, count):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
+
+    def set_engine_notice(self, text):
+        """The notice about the new engine (#272), on the 「狀態」 page until it was read."""
+        self.status_page.set_engine_notice(text)
 
     def show_dictionary(self, tab):
         """The 「詞庫」 page on one of its tabs (dictionary_page.TABS)."""
@@ -724,23 +776,26 @@ class AppWindow(SettingsWindow):
         self.token_budget.schedule()
 
     def hotwords_context(self):
-        """Whether the model gets the hotwords and which tokenizer counts them, for the settings as
-        they are saved."""
+        """What decides how many hotwords the model takes and which tokenizer counts them, for the
+        settings as they are saved."""
         value = ConfigManager.get_config_value
-        settings = {name: value(*path.split('.')) for name, path in
-                    prompt_budget.CONTEXT_SETTINGS.items()}
-        if settings['backend'] == 'whispercpp':
-            path, name = settings['whispercpp_model_path'], None
-            folder = os.path.dirname(path) if path else None
-        else:
-            name = settings['model']
-            folder = prompt_budget.ctranslate2_model_dir(settings['model_path'])
-        return {'sent': prompt_budget.hotwords_sent(bool(settings['use_api']), settings['base_url']),
-                'model_dir': folder, 'model_name': name}
+        return prompt_budget.context({name: value(*path.split('.')) for name, path in
+                                      prompt_budget.CONTEXT_SETTINGS.items()})
 
     def set_transcripts_view(self, view):
         """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""
+        if view is self.transcripts_page.view:
+            return
         self.transcripts_page.set_view(view)
+        shown = getattr(view, 'recordingShown', None)
+        if shown is not None:
+            shown.connect(self._mark_recording)
+            self._mark_recording(view.records())
+
+    def _mark_recording(self, on):
+        """#376: a red dot on the tab while a window's sound is recorded, seen from every page."""
+        self.tabs.set_tab_mark(self.transcripts_index, theme.RED if on else None,
+                               tr(RECORDING_MARK) if on else '')
 
     def show_transcripts(self):
         """Bring the window up on the 「逐字稿」 page (the tray's item comes here)."""
@@ -759,6 +814,11 @@ class AppWindow(SettingsWindow):
     def set_token_rate_source(self, source):
         """`source(n)`: the last n output token rates, for the 「狀態」 page's chart (#27)."""
         self.status_page.set_token_rate_source(source)
+
+    def set_unused_models(self, unused):
+        """The line about models nobody uses (#309): on the 「狀態」 page too."""
+        super().set_unused_models(unused)
+        self.status_page.set_unused_models(unused)
 
     def set_resource_sampler(self, sampler):
         """The ResourceSampler (ui.status_page) that measures memory off the GUI thread."""
@@ -799,8 +859,8 @@ class AppWindow(SettingsWindow):
         self.reset_button.setEnabled(True)
         self.refresh_validation()       # Apply and OK as the form's state says
 
-    def refresh_validation(self, *args):
-        super().refresh_validation(*args)
+    def show_form_state(self, invalid):
+        super().show_form_state(invalid)
         overlay = getattr(self, 'reload_overlay', None)
         if overlay is not None and overlay.is_active():
             self.lock_action_bar()      # nothing wakes the bar while the engine reloads

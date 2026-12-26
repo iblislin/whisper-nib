@@ -398,7 +398,8 @@ class Controller(Files):
             upd=kw.pop('upd', None), updates_dir=self.data, installed=OLD,
             prepare_exit=lambda: self.events.append('released'),
             exit_now=lambda code: self.events.append(f'exit {code}'),
-            running=kw.pop('running', None) or self.running(), environ=self.environ, start_args=['--x'])
+            running=kw.pop('running', None) or self.running(), environ=self.environ, start_args=['--x'],
+            **kw)
 
         def popen(argv, **options):
             self.events.append([os.path.basename(argv[0]), *argv[1:]])
@@ -411,6 +412,21 @@ class Controller(Files):
         self.addCleanup(menu.deleteLater)
         self.addCleanup(ctl.deleteLater)
         return ctl
+
+    def test_the_update_settings_apply_at_once(self):
+        # #314: the settings window offers them in the AppImage; no restart is needed
+        upd = FakeUpdater({})
+        upd.channel = 'stable'
+        ctl = self.make(upd=upd, auto_check=False)
+        with mock.patch('whisperwriter.updater.Worker'):
+            ctl.start()
+            self.assertIsNone(ctl.timer)
+            ctl.apply_settings(True, 'beta')
+            self.assertTrue(ctl.timer.isActive() and ctl._first_check.isActive())
+            self.assertEqual(upd.channel, 'beta')
+            ctl.apply_settings(False, 'stable')
+            self.assertFalse(ctl.timer.isActive() or ctl._first_check.isActive())
+            self.assertEqual(upd.channel, 'stable')
 
     def spin(self, done, seconds=30):
         deadline = time.monotonic() + seconds
@@ -459,6 +475,129 @@ class Controller(Files):
         with open(updater.pending_path(self.data), encoding='utf-8') as f:
             self.assertEqual(json.load(f)['failed'], 7)
         self.assertFalse(au.outcome(self.data, OLD, self.image)[0])
+
+    def test_a_new_version_that_cannot_be_started_is_taken_back_and_the_old_one_started(self):
+        """#378: the system refuses to run it, so there is no process whose end could be seen."""
+        starts, real = [], au.start
+
+        def refuses_the_first(image, *args, **kwargs):
+            starts.append(self.read(image))
+            if len(starts) == 1:
+                raise OSError(26, 'Text file busy')
+            return real(image, *args, **kwargs)
+        with mock.patch.object(au, 'start', refuses_the_first):
+            self.run_update('exit 0')
+        self.assertEqual(starts, [program(NEW, 'exit 0'), program(OLD)])
+        self.assertEqual(self.events, ['released', ['WhisperNib.AppImage', '--x'], 'exit 0'])
+        self.assertEqual(self.read(self.image), program(OLD))
+        self.assertFalse(au.outcome(self.data, OLD, self.image)[0], 'the old one tells the user')
+
+    def fail_and_keep(self, body='exit 7', loses=lambda previous: None):
+        """The new version ends at once and the old file cannot be put back (#401); `loses` is done to it
+        right before. Returns the message boxes."""
+        real = os.replace
+
+        def refuses(source, target):
+            if source == self.image + '.previous':
+                loses(source)
+                raise PermissionError(errno.EACCES, 'Permission denied', source)
+            return real(source, target)
+        with mock.patch.object(au.os, 'replace', refuses), \
+                mock.patch.object(ui.Modal, 'message') as message:
+            self.run_update(body)
+        self.assertEqual(self.read(self.image), program(NEW, body), 'control: it was not put back')
+        self.assertEqual(self.events[-1], 'exit 0')
+        return [call.args[2] for call in message.call_args_list]
+
+    def test_an_old_file_that_cannot_be_put_back_is_started_where_it_is(self):
+        self.assertEqual(self.fail_and_keep(), [])
+        self.assertEqual(self.events, ['released', ['WhisperNib.AppImage', '--x'],
+                                       ['WhisperNib.AppImage.previous', '--x'], 'exit 0'])
+        previous = self.image + '.previous'
+        self.assertEqual(self.read(previous), program(OLD))
+        for start in range(2):              # said at each start until the user has done it
+            with self.subTest(start=start):
+                ok, message = au.outcome(self.data, OLD, previous)
+                self.assertFalse(ok)
+                for part in (NEW, OLD, previous, 'WhisperNib.AppImage'):
+                    self.assertIn(part, message)
+                au.finish(self.data, previous)
+                self.assertEqual(self.read(previous), program(OLD), 'it does not delete itself')
+        os.replace(previous, self.image)    # what the message asks for
+        self.assertFalse(au.outcome(self.data, OLD, self.image)[0])
+        au.finish(self.data, self.image)
+        self.assert_untouched()
+        self.assertIsNone(au.outcome(self.data, OLD, self.image))
+
+    def test_an_old_file_that_is_gone_or_cannot_run_is_told_before_the_program_ends(self):
+        for what, loses in (('gone', os.remove), ('not executable', lambda path: os.chmod(path, 0o600))):
+            with self.subTest(what):
+                for name in self.names():
+                    os.remove(os.path.join(self.folder, name))
+                self.write(self.image, program(OLD))
+                os.chmod(self.image, 0o750)
+                message, = self.fail_and_keep(loses=loses)
+                self.assertIn(NEW, message)
+                self.assertIn(self.image, message)
+                self.assertEqual(self.image + '.previous' in message, what != 'gone')
+                self.assertEqual([e for e in self.events if isinstance(e, list)], [['WhisperNib.AppImage', '--x']])
+
+    def runs_as_previous(self, failed=True):
+        """The controller of the old version that runs from its second name; a check would ask `asked`."""
+        previous = self.image + '.previous'
+        os.replace(self.image, previous)
+        self.write(self.image, program(NEW, 'exit 7'))
+        if failed:
+            au._write_pending(self.data, {'version': NEW, 'from_version': OLD, 'image': self.image, 'failed': 7})
+        upd, update = self.offer(program('0.3.5'))
+        self.asked = []
+        upd.check = lambda: (self.asked.append(1) or update, [])
+        ctl = self.make(upd=upd, running=self.running(previous))
+        return ctl, previous
+
+    def test_the_automatic_check_offers_nothing_while_the_old_file_has_its_second_name(self):
+        ctl, previous = self.runs_as_previous()
+        ctl.check(manual=False)
+        self.assertEqual((self.asked, self.notes, ctl.checking, ctl.pending, ctl.state),
+                         ([], [], False, None, 'idle'))
+        os.replace(previous, self.image)        # the user has done it: the open file is followed
+        ctl.check(manual=False)
+        self.spin(lambda: ctl.pending is not None)
+        self.assertEqual(self.asked, [1])
+
+    def test_a_check_by_hand_says_what_the_start_said(self):
+        for failed in (True, False):
+            with self.subTest(failed=failed):
+                ctl, previous = self.runs_as_previous(failed)
+                said = au.outcome(self.data, OLD, previous)
+                ctl.check(manual=True)
+                self.assertEqual((self.asked, ctl.pending, ctl.state), ([], None, 'idle'))
+                message, = self.notes
+                self.assertEqual(ctl.last_check, ('told', message))     # the page shows it
+                self.assertIn(previous, message)
+                if failed:
+                    self.assertEqual(message, said[1])
+                else:
+                    self.assertIsNone(said, 'control: nothing is known of a failed update')
+                os.replace(previous, self.image)
+                updater.drop_pending(self.data)
+
+    def test_one_that_was_put_back_and_does_not_start_is_told_too(self):
+        real = au.start
+
+        def only_the_new_one(image, *args, **kwargs):
+            if self.read(image) == program(OLD):
+                raise OSError(errno.EACCES, 'Permission denied')
+            return real(image, *args, **kwargs)
+        with mock.patch.object(au, 'start', only_the_new_one), mock.patch.object(ui.Modal, 'message') as message:
+            self.run_update('exit 7')
+        self.assertIn(self.image, message.call_args.args[2])
+        self.assertEqual(self.events[-1], 'exit 0')
+
+    def test_a_copy_kept_by_hand_is_not_told_of_somebody_elses_update(self):
+        """The new version is slow, not broken, and the user starts the old file meanwhile."""
+        self.run_update('exit 0')
+        self.assertIsNone(au.outcome(self.data, OLD, self.image + '.previous'))
 
     def test_one_that_found_another_whispernib_running_is_not_a_failure(self):
         self.run_update('exit 0')
@@ -513,6 +652,22 @@ class Controller(Files):
         blockers.clear()
         self.spin(lambda: 'exit 0' in self.events)
         self.assertEqual(self.read(self.image), program(NEW, REPORTS))
+
+    def test_a_press_around_the_replacement_cannot_begin_a_dictation_that_is_cut_off(self):
+        # #355: here the last look is in install(), before the file is replaced
+        upd, update = self.offer(program(NEW))
+        ctl = self.make(upd=upd)
+        ctl.pending = update
+        held = []
+        ctl.hold_dictations = held.append
+        # begun between the look after the download and the last one
+        ctl.find_blockers = lambda: ['dictation'] if held[-1:] == [True] else []
+        ctl.start_update()
+        ctl.confirm()
+        self.spin(lambda: ctl.state == 'waiting' or 'released' in self.events)
+        self.assertEqual((ctl.state, self.events, held[:2]), ('waiting', [], [True, False]))
+        self.assertEqual(self.read(self.image), program(OLD))
+        ctl.cancel()
 
     def test_giving_up_a_waiting_update_removes_the_new_file(self):
         upd, update = self.offer(program(NEW))

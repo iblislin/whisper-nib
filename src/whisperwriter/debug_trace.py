@@ -41,6 +41,7 @@ import traceback
 import types
 
 from whisperwriter import app_paths
+from whisperwriter.rotating_log import RotatingTextLog
 
 TRACE_FLAG = '--debug-trace'
 ENV_VAR = 'WHISPERWRITER_DEBUG_TRACE'
@@ -207,7 +208,7 @@ def say(message):
 #   save_ms           handing the recording to the thread that writes it (misc.save_recordings)
 #   request_ms         whisper.cpp: WAV encoding, request fields and the multipart body
 #   server_ms          whisper.cpp: the HTTP round trip (send, server work, reply)
-#   engine_ms          everything the engine did: request_ms + server_ms, or the API / faster-whisper call
+#   engine_ms          everything the engine did: request_ms + server_ms, or the API call
 #   opencc_ms          the OpenCC step incl. the kept-word handling; opencc_convert_ms is the
 #                      conversions inside it, opencc_build_ms the time spent obtaining converters
 #   replacements_ms, exclamation_ms, collapse_ms, spacing_ms   the other text steps
@@ -540,7 +541,7 @@ class StallDetector:
         `_beat` and `check` with times of their own, to drive the detector without a timer
         or a watchdog thread."""
         os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-        self._file = open(self.path, 'a', encoding='utf-8', buffering=1)
+        self._file = RotatingTextLog(self.path)      # 2 MB and two old ones (#310)
         self._write(f'stall detector started: heartbeat {self.heartbeat_ms} ms, gaps over '
                     f'{self.gap_ms} ms recorded, stacks dumped after {self.threshold_s * 1000:.0f} ms '
                     f'(pid {os.getpid()})')
@@ -789,7 +790,7 @@ class Replay:
         if self.exit_when_done:
             exit_app = getattr(self.host, 'exit_app', None)
             if exit_app is not None:
-                exit_app()
+                exit_app('the replay has finished')
 
     def restore(self):
         global _typing_mode

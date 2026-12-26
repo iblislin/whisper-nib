@@ -60,14 +60,17 @@ R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'           # #42: the name up to 0.2.0
 OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
+OLD_VAD = 'ggml-silero-v6.2.0.bin'      # #306: the VAD file of the legacy release, and of ours up to 0.4
 ADAPTER = b'fake preview adapter'       # #208: its digest is the pinned one in these tests
+VAD_BYTES = b'fake vad'                 # #306: the same
 
 
 def setUpModule():
     pins = {models.NEWEST.key: ('a-tag', hashlib.sha256(ADAPTER).hexdigest())}
-    patcher = mock.patch.dict(ci.ADAPTER_PINS, pins)
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
+    for patcher in (mock.patch.dict(ci.ADAPTER_PINS, pins),
+                    mock.patch.object(ci, 'VAD_PIN', ('vad-tag', hashlib.sha256(VAD_BYTES).hexdigest()))):
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 def write(path, data=b'x'):
@@ -163,9 +166,10 @@ class FetchModels(unittest.TestCase):
         return ''.join(f'{hashlib.sha256(d).hexdigest()}  {n}\n' for n, d in files.items()).encode()
 
     def full_files(self):
-        """What the two releases of a full q8_0 package hold (the runner writes all of them)."""
-        files = {Q8: b'model', models.VAD_FILE: b'vad', ci.bundled_adapter_name(): ADAPTER}
+        """What the three releases of a full q8_0 package hold (the runner writes all of them)."""
+        files = {Q8: b'model', ci.bundled_adapter_name(): ADAPTER}
         files[models.SUMS_FILE] = self.sums(files)
+        files[models.VAD_FILE] = VAD_BYTES          # in no checksums file: only pinned
         return files
 
     def test_it_asks_for_the_constants_files_and_verifies_them(self):
@@ -174,9 +178,12 @@ class FetchModels(unittest.TestCase):
         cmd = self.calls[0]
         self.assertEqual(cmd[:4], ['gh', 'release', 'download', models.MODELS_TAG])
         asked = [cmd[i + 1] for i, a in enumerate(cmd) if a == '-p']
-        self.assertEqual(sorted(asked), sorted([Q8, models.VAD_FILE, models.SUMS_FILE]))
+        self.assertEqual(sorted(asked), sorted([Q8, models.SUMS_FILE]))
+        # #306: then the VAD file, from the release that its pin names
+        self.assertEqual(self.calls[1], ['gh', 'release', 'download', 'vad-tag', '-R', 'x/y', '-D', self.tmp.name,
+                                         '--clobber', '-p', models.VAD_FILE])
         # #208: then the preview adapter, from its own release into a folder of its own
-        adapter = self.calls[1]
+        adapter = self.calls[2]
         self.assertEqual(adapter[:4], ['gh', 'release', 'download', 'a-tag'])
         self.assertEqual(adapter[adapter.index('-D') + 1], os.path.join(self.tmp.name, 'adapter'))
         asked = [adapter[i + 1] for i, a in enumerate(adapter) if a == '-p']
@@ -194,6 +201,20 @@ class FetchModels(unittest.TestCase):
             ci.fetch_models(self.tmp.name, repo='x/y', runner=self.runner(files))
         self.assertIn('pinned', out.getvalue())
 
+    def test_a_vad_file_that_is_missing_or_not_the_pinned_one_fails(self):
+        for change, said in (({models.VAD_FILE: b'another file'}, 'pinned'), (None, 'is missing')):
+            with self.subTest(said):
+                files = dict(self.full_files(), **(change or {}))
+                if change is None:
+                    del files[models.VAD_FILE]
+                    path = os.path.join(self.tmp.name, models.VAD_FILE)
+                    if os.path.exists(path):
+                        os.remove(path)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                    ci.fetch_models(self.tmp.name, repo='x/y', runner=self.runner(files))
+                self.assertIn(said, out.getvalue())
+
     def test_a_newest_round_without_a_pinned_adapter_fails(self):
         with mock.patch.dict(ci.ADAPTER_PINS, clear=True), self.assertRaises(SystemExit):
             quiet(ci.bundled_adapter_name)
@@ -205,18 +226,18 @@ class FetchModels(unittest.TestCase):
 
     def test_the_f16_variant_asks_for_the_f16_model_and_the_vad_and_verifies_them(self):
         # the f16 MSI of the versions below 0.2.1 (tests/test_windows_ci.py::F16Transition)
-        files = {F16: b'f16-model', models.VAD_FILE: b'vad'}
-        files[models.SUMS_FILE] = self.sums(files)
+        files = {F16: b'f16-model', models.VAD_FILE: VAD_BYTES}
+        files[models.SUMS_FILE] = self.sums({F16: files[F16]})
         paths = quiet(ci.fetch_models, self.tmp.name, 'f16', repo='x/y', runner=self.runner(files))
         asked = [self.calls[0][i + 1] for i, a in enumerate(self.calls[0]) if a == '-p']
-        self.assertEqual(sorted(asked), sorted([F16, models.VAD_FILE, models.SUMS_FILE]))
+        self.assertEqual(sorted(asked), sorted([F16, models.SUMS_FILE]))
         self.assertEqual([os.path.basename(p) for p in paths], [F16, models.VAD_FILE])
         files[models.SUMS_FILE] = b'%s  %s\n' % (b'0' * 64, F16.encode())     # and a bad sum fails
         with self.assertRaises(SystemExit):
             quiet(ci.fetch_models, self.tmp.name, 'f16', repo='x/y', runner=self.runner(files))
 
     def test_a_wrong_checksum_fails(self):
-        files = {Q8: b'model', models.VAD_FILE: b'vad', models.SUMS_FILE: b'%s  %s\n' % (b'0' * 64, Q8.encode())}
+        files = {Q8: b'model', models.VAD_FILE: VAD_BYTES, models.SUMS_FILE: b'%s  %s\n' % (b'0' * 64, Q8.encode())}
         with self.assertRaises(SystemExit):
             quiet(ci.fetch_models, self.tmp.name, repo='x/y', runner=self.runner(files))
 
@@ -241,7 +262,7 @@ class LegacyModels(unittest.TestCase):
         self.calls = []
 
     def test_the_recorded_legacy_release_is_what_0_2_0_needs(self):
-        self.assertEqual(sorted(ci.LEGACY_RELEASE), sorted([OLD_Q8, OLD_F16, models.VAD_FILE]))
+        self.assertEqual(sorted(ci.LEGACY_RELEASE), sorted([OLD_Q8, OLD_F16, OLD_VAD]))
         self.assertEqual(ci.LEGACY_RELEASE[OLD_Q8][0], 874188075)
         self.assertEqual(ci.LEGACY_RELEASE[OLD_F16][0], 1624555275)
         for size, digest in ci.LEGACY_RELEASE.values():
@@ -250,7 +271,8 @@ class LegacyModels(unittest.TestCase):
     def test_the_legacy_name_of_each_new_file(self):
         self.assertEqual(ci.legacy_name(R32_Q8), OLD_Q8)
         self.assertEqual(ci.legacy_name(R32_F16), OLD_F16)
-        self.assertEqual(ci.legacy_name(models.VAD_FILE), models.VAD_FILE)
+        self.assertEqual(ci.legacy_name(OLD_VAD), OLD_VAD)
+        self.assertIsNone(ci.legacy_name(models.VAD_FILE))          # #306: another file, never in that release
         # #78, #152, #177: r4, r6 and r7.1 are new models, they never had a legacy name and shares no bytes with one
         self.assertIsNone(ci.legacy_name(Q8))
         self.assertIsNone(ci.legacy_name(F16))
@@ -264,7 +286,7 @@ class LegacyModels(unittest.TestCase):
 
     def test_the_new_release_must_carry_the_legacy_bytes(self):
         same = {R32_Q8: ci.LEGACY_RELEASE[OLD_Q8][1], R32_F16: ci.LEGACY_RELEASE[OLD_F16][1],
-                models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
+                OLD_VAD: ci.LEGACY_RELEASE[OLD_VAD][1]}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             ci.check_same_bytes_as_legacy(self.sums(same))
@@ -276,13 +298,13 @@ class LegacyModels(unittest.TestCase):
     def test_the_newest_rounds_release_has_its_own_bytes_but_the_same_vad(self):
         # r7.1's SHA256SUMS.txt: new digests for the models (no legacy file to match), the VAD
         # unchanged; a changed VAD is still caught
-        newest = {Q8: 'a' * 64, F16: 'b' * 64, models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
+        newest = {Q8: 'a' * 64, F16: 'b' * 64, OLD_VAD: ci.LEGACY_RELEASE[OLD_VAD][1]}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             ci.check_same_bytes_as_legacy(self.sums(newest))
         self.assertEqual(out.getvalue().count('ok: '), 1)           # only the VAD had a legacy file
         with self.assertRaises(SystemExit):
-            quiet(ci.check_same_bytes_as_legacy, self.sums(dict(newest, **{models.VAD_FILE: 'f' * 64})))
+            quiet(ci.check_same_bytes_as_legacy, self.sums(dict(newest, **{OLD_VAD: 'f' * 64})))
 
     def runner(self, assets, sums_text):
         def run(cmd, check=False, capture_output=False, text=False):

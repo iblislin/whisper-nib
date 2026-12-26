@@ -10,6 +10,9 @@ controller and an OpenTelemetry Collector. Names, defaults and refusals follow t
 ([Releases](#releases)); until then install from a checkout. It has been installed on a test
 cluster without a GPU; **it has not run on a GPU cluster**.
 
+The backend decodes with faster-whisper. In 0.5.0 whisper.cpp takes its place. Nothing has to be done
+now; the notes of that release will say what changes for an installed server.
+
 ## What you get
 
 | Object | What it is |
@@ -157,8 +160,8 @@ should count clients and not the controller.
 ### Ending access when somebody leaves the group (optional)
 
 Off by default. What it does, whom to tell, and what to know about the 72 hours is in the
-[Compose README](../compose/README.md#ending-access-when-somebody-leaves-the-group-optional); it has
-**not been tried against a real provider yet**. Add `recheck: true` to the provider in
+[Compose README](../compose/README.md#ending-access-when-somebody-leaves-the-group-optional); it was
+tried with Microsoft Entra ID, not with GitLab. Add `recheck: true` to the provider in
 `providers.yaml`, replace the config Secret, and make the key:
 
 ```bash

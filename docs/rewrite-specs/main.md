@@ -251,13 +251,8 @@ process (`faulthandler.register(signal.SIGUSR1, all_threads=True)`). On other pl
 is registered. (Purpose: diagnosing a hang of a live service; `systemctl --user kill -s USR1
 --kill-whom=main whisperwriter.service`.)
 
-On Windows (`os.name == 'nt'`) the module tries `import ctranslate2` **before any Qt import**
-and ignores `ImportError` (the MSI build ships without that package). Reason: loading the system's
-newer MSVC runtime first makes Qt share it instead of an older bundled copy that crashes the
-CTranslate2 model load. On other platforms `ctranslate2` is not imported by this module.
-
-Neither step may be moved after the Qt imports or made unconditional. The module must not
-import `faster_whisper` (the frozen build has none).
+This may not be moved after the Qt imports or made unconditional. (Until 0.5.0 the module also
+imported `ctranslate2` before Qt on Windows; it went with that engine, #272.)
 
 ## 7. Construction: `WhisperWriterApp(config_seeded=False, guest=False)`
 
@@ -307,7 +302,9 @@ Steps, in this order (the test records the order):
 - `connect_window()`: `settings_window.settings_closed` → `on_window_closed`;
   `settings_applied` → `on_settings_applied`; `restart_requested` → `restart_app`;
   `correctionPopupRequested` → `open_correction_popup_from_tray`. (Connected to the bound
-  methods, looked up when `connect_window` runs.)
+  methods, looked up when `connect_window` runs.) A window that has them also gets (#254)
+  `set_recording_provider(self._dictation_under_way)`, and `watch_place_windows(window)`: its
+  `place_windows_changed` → `name_own_targets`, its `destroyed` → `forget_own_targets` (no names).
 - `attach_window()` hands the window its providers: `set_runtime_provider(self.runtime_facts)`,
   `set_log_folder_opener(self.open_log_folder)`, `set_status_provider(self.status_facts)`,
   `set_resource_sampler(self.resource_sampler)`; `set_model_controller(model_controller)` (the
@@ -333,8 +330,9 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
 - `_ensure_correction_popup()`: returns `correction_popup` when there is one; else makes sure
   the window exists (the popup shares its `correction_state`), builds
   `CorrectionPopup(state=<that state if it is a CorrectionState, else None>)`, connects
-  `paste_requested` to `paste_correction`, sets `last_paste.popup_active = popup.in_use`, and
-  prints `correction popup ready`.
+  `paste_requested` to `paste_correction`, sets `popup.target_for = input_simulator.target_for`
+  (#254: the window it was opened over is noted as a dictation's is) and
+  `last_paste.popup_active = popup.in_use`, and prints `correction popup ready`.
 - `_build_deferred()` (queued by `_schedule_deferred_build()` at the end of `_engine_loaded`,
   once, with `QTimer.singleShot(0, ...)`, when `initialize_components` left
   `_deferred_build_pending` set): the two `_ensure_*` calls, window first. **After the first
@@ -652,16 +650,13 @@ the page asks every second and the answer needs the disk). Derivation of the res
 
 - API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
   `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
-- Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
+- Otherwise: `path` = `engine.opts['model_path']` if the engine has an
   `opts` mapping with a truthy value (`engine.running_model` in its place when that is a string,
   #208: the q8_0 file after an f16 preview did not fit), else `models.resolve_model(models.configured_model_path(
   options)).path`; `model_missing = (path is None)`.
-- Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
 - `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
-  correctly on any platform) if `path` is truthy; else none when `model_missing`, else
-  `local.model`.
-- `device` (non-API) = `engine.device_name` if truthy, else `local.device` unless the backend is
-  `whispercpp` (then none).
+  correctly on any platform); none when `model_missing`.
+- `device` (non-API) = `engine.device_name`, none when the engine has none.
 
 ### 12.2 `runtime_facts()` → dict (for the 「診斷」 page; never contains secrets)
 
@@ -683,6 +678,15 @@ Pauses the engine gate's `dictation` reason for `'recording'` / `'transcribing'`
 for anything else (#14). It starts no stopwatch (#26: until 0.2.3 a `'transcribing'` status
 started `_transcribing_since`, which the result then read; the continuous recorder emits
 `'transcribing'` only once its session has ended, so that clock never timed a segment).
+
+For `'recording'` alone it also calls `settings_window.end_place_editor()` (#254): a dictation has
+priority over the view that places the status label, which ends and keeps in the form what was
+dragged so far. No window is built for it, and a host without `settings_window`, or a window
+without that method, is left alone. `note_status` is connected before the label's `updateStatus`
+(§ `start_result_thread`), so no sample is on the screen when REC shows.
+
+`name_own_targets(ids)` stores `frozenset(ids)` as `input_simulator.own_targets` (nothing without a
+simulator); `_dictation_under_way()` is `_thread_running(result_thread)`.
 
 ### 12.4 `note_transcription_timing(timing)` (#26)
 
@@ -737,7 +741,7 @@ offered to the status page as the fact `last_api_timing`.
   installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
   install_dir=app_paths.install_dir())` (the last one since #130), and since #144
   `show_page=self.open_updates_page, notify_click=self.notify, find_blockers=<a function that
-  returns update_blockers.find(self)>`. `auto_check` is
+  returns update_blockers.find(self)>`, and since #355 `hold_dictations=self.hold_dictations`. `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
   In the Linux AppImage (#33, `app_paths.is_appimage_build()`) the controller is
   `appimage_update_ui.controller(...)` with the same arguments except `before_install` and
@@ -761,9 +765,8 @@ offered to the status page as the fact `last_api_timing`.
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
   self.notify, self.on_model_installed, parent=self, queue=self.download_queue)` — the client
   factory is passed **uncalled**. `download_queue` (#246, one `DownloadQueue`) is shared with the
-  CT2 controller, and `cleanup()` closes it so that nothing more starts on the way out.
-- `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
-  `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
+  preview files, and `cleanup()` closes it so that nothing more starts on the way out.
+- `on_model_installed(path)`: if `use_api` is truthy, do nothing (the file waits in the models folder). Otherwise
   `self.reload_backend()` only when `path` is the model now in use:
   `models.resolve_model(<model_options.whispercpp.model_path>).path` names the same file
   (compared as normcase(abspath)). A model downloaded while another configured model is in use
@@ -776,7 +779,7 @@ offered to the status page as the fact `last_api_timing`.
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.
-  Engines without `set_notifier` (API mode, faster-whisper) → nothing. The signal is connected to
+  Engines without `set_notifier` (API mode) → nothing. The signal is connected to
   `notify` at the first such call only, so a notice is shown once however often the engine was
   rebuilt (every rebuild calls this again, for the new engine). **Changed in #269**: until then every
   call added a connection, a quirk of the original, and a notice came once per rebuild more.
@@ -788,9 +791,12 @@ offered to the status page as the fact `last_api_timing`.
   return; then `QDesktopServices.openUrl(QUrl.fromLocalFile(path))`; a falsy result →
   `notify(tr(OPEN_LOGS_LABEL), <"Cannot open {path}" translated>)`. (Title = the translated tray
   item label "Open log folder".)
-- `open_correction_popup(prev=None)`: `correction_popup.open_popup(prev)` (`prev` = the window the
-  result will be pasted into).
-- `open_correction_popup_from_tray()`: `self.open_correction_popup(<the window of the newest entry>)`: the
+- `open_correction_popup(prev=None, **how)`: `correction_popup.open_popup(prev, **how)` (`prev` = the window
+  the result will be pasted into).
+- `open_correction_popup_from_tray()`:
+  `self.open_correction_popup(<the window of the newest entry>, from_tray=True)` (#296: opened this way, a text
+  that came late goes to the window of its own recording instead, or, when that is not known, to the clipboard
+  only: the target is `input_simulation.NO_WINDOW`). The window of the newest entry is the
   window the last text with words was spoken for, kept as it arrives (§17.5 step 2; a segment's is its
   session's), or `input_simulator.target_window_id` while there was none. Not the active one (the tray click has
   just moved focus), nor that of a recording that is still going on (#287).
@@ -807,6 +813,8 @@ offered to the status page as the fact `last_api_timing`.
   space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
   dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
   worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
+  A submission of the whole session that `_session` still is (#321, the same `session_id`) is handed on with
+  `missing=True`: more is to come, so the user is told that a part is missing.
   At the exit a correction that is still queued is dropped, as a dictation is.
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
@@ -832,7 +840,9 @@ offered to the status page as the fact `last_api_timing`.
   closes that engine if it has a callable `close` — one the worker handed over but the GUI
   thread has not adopted; one still being built is closed by its worker (§9.1). Then
   `_save_open_text(self)` (#281): `transcripts_view.flush_drafts()`, then `transcripts_store.flush()`,
-  each if present, a failure logged and not raised; it writes nothing the second time. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
+  each if present, a failure logged and not raised; it writes nothing the second time. A transcript that
+  cannot be saved then (`transcripts_store.unsaved()`, #351) goes to another place with
+  `save_copies()`, the temporary folder included, and the log says where. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
   `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
@@ -843,8 +853,25 @@ offered to the status page as the fact `last_api_timing`.
   read directly (a missing attribute raises `AttributeError`; `key_listener` and
   `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
   recording thread and does not hide the tray.
-- `exit_app()`: `cleanup()` then `QApplication.quit()` (the class-level call).
-- `restart_app()`: `cleanup()`, `QApplication.quit()`, then
+- After the first engine, the worker that sweeps temporary files also finishes the deletions that an earlier
+  run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
+  only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
+  It leaves the transcripts alone when their store has looked at them already in this run.
+- `exit_app()` and `restart_app()` first ask every question (`_may_end(go_on)`), in this order: `_confirm_transcripts_exit()`,
+  `_confirm_unsaved_exit()` (#351), `_confirm_settings_exit()` (#389). When one says no, the rest is not
+  asked and nothing of the program ends. The second asks nothing when all is saved. Else the text goes
+  to a lasting place (not the temporary folder) and the user is told where; without such a place the
+  user chooses: try again, cancel, or lose the changes. The third asks about settings that are not
+  applied (`settings_window.settle_unapplied(program_ends=True)`), and nothing without a window or edits.
+  **The questions only ask (#400):** after the last yes `_may_end` stops a transcript that is still
+  running or waiting (`_stop_transcripts`), then drops the changes given up in the second question.
+- The program says once why it ends (#362): `Ending at <YYYY-MM-DD HH:MM:SS>: <why>` on stdout, flushed,
+  after the questions and before the clean-up begins; only the first reason is printed, and a failed write
+  is ignored. The reasons: `Exit was chosen in the tray menu`, `a restart was chosen`, `an update is being installed`
+  (`prepare_update_exit()`), `the replay has finished`. SIGTERM and an end from outside keep their own lines.
+- `exit_app(why='Exit was chosen in the tray menu')`: that line, `cleanup()`, then `QApplication.quit()`
+  (the class-level call).
+- `restart_app()`: that line, `cleanup()`, `QApplication.quit()`, then
   `QProcess.startDetached(sys.executable, args)` with `args = sys.argv[1:]` when `sys.frozen` is
   truthy (a frozen executable is its own interpreter), else `['-m', 'whisperwriter']` followed by
   `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
@@ -855,15 +882,23 @@ offered to the status page as the fact `last_api_timing`.
   process.
 - `run()`: `signal_wakeup.install(app, on_signal=sigterm.limit)` (#180: a signal's Python handler, the evdev
   backend's SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in
-  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. After a SIGTERM
-  (`sigterm.received()`) `stop_result_thread()` comes in between, a failure logged: Qt aborts the
-  process when it destroys a thread that still runs.
+  tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. In between (#285), first,
+  when `_shutting_down` (default False) is not set, `_end_paste(self)`: `typist.close()` and
+  `input_simulator.cleanup()`, each if present, as `begin_cleanup()` does, so that a paste under way keeps the
+  time its route gives it; then, however the loop ended, `_end_dictation(result_thread)`: a recorder that still runs gets `cancel()` and at
+  most `DICTATION_EXIT_WAIT_S` (2 s). When it runs on (a transcription), a line is printed, the recordings
+  are finished as in `cleanup()`, and `updater.hard_exit(code)` ends the process: Qt aborts the process
+  (-6) when it destroys a thread that still runs, and systemd takes that for a crash.
 - SIGTERM on Linux (#282, `sigterm.py`): the program's entry calls `sigterm.install()` before it makes
   `WhisperWriterApp`, so before the key listener exists. In the event loop SIGTERM ends it with
   `QCoreApplication.exit(0)` from a zero timer: `aboutToQuit` saves the text, no window is asked, a
   recording is still written. At most `LIMIT_S` (5 s) after the signal `alarm()` ends the process; a thread
   of `signal_wakeup` sets it, because no handler runs while the main thread stands in C code. A second
   SIGTERM, and one before the loop runs, end the process at once.
+  After the loop (#318), when `sigterm.received()` and `_shutting_down` is not set, `_end_after_sigterm(self)`
+  follows `_end_dictation()`: `begin_cleanup()`, the wait for every thread pool, the function that
+  `begin_cleanup()` returned, and `updater.hard_exit(0)`, also when one of them fails. No exit function or
+  destructor of a C library runs.
 - `_about_to_quit()`, the slot of `aboutToQuit` (#281): `_save_open_text(self)`, then a line in the log when
   `_shutting_down` is not set. It is what is left when nobody called `cleanup()`: an installer closes
   the program, or the Windows session ends (`WM_ENDSESSION`, which `_end_window` hears). Windows may
@@ -875,6 +910,10 @@ offered to the status page as the fact `last_api_timing`.
 ## 17. Activation key handling
 
 ### 17.1 `on_activation()` — the activation chord was pressed
+
+Around all of it (#355): `_activating` is true while it runs, for `update_blockers.find`; while
+`_dictations_held` is true (`hold_dictations(held)`, which the updater calls around its last look at the
+blockers) it prints `Activation ignored: WhisperNib is being updated.` and does nothing else.
 
 In this order; the first rule that applies ends the call:
 
@@ -902,7 +941,15 @@ In this order; the first rule that applies ends the call:
 5. **No model**: if `local_model is None` **and** `models.model_missing(<model_options section>)`
    → `notify(TRAY_HINT_TITLE, models.no_model_notice())`, return. With an engine the file check
    is not made at all; in API mode `local_model` is none and `model_missing` answers false.
-6. **A recording is running** (`result_thread` set and `isRunning()`): in `press_to_toggle` and
+6. **A recording is running** (`result_thread` set and `isRunning()`): first
+   `result_thread.press_in_long_wait()` (#357, `_pressed_in_long_wait`). `None`: go on. Else return, after
+   a notice: for the first press, that the text is still being made and that another press within 5 s
+   gives it up; for the second, that it was given up. Every notice, `tell_long_wait`'s too (once, as
+   the wait gets long), also says what becomes of the recording: it stays in the list on the page
+   "Correction", where "Transcribe" gets its text later (#296); with `misc.save_recordings` 0, the first
+   press and `tell_long_wait` say that it is gone then, and the second that the text will not come. The same goes before each `stop_recording()` of the desktop's shortcut
+   and of `--record`; a `stop` within `RECORD_REPEAT_S` of the one before is the held key and is no
+   press. A release (§17.2) is no press either. Then in `press_to_toggle` and
    in `continuous` mode call `result_thread.stop_recording()` (continuous: finish the segment
    being said and transcribe what is queued — not a cancel); in every other mode do nothing.
    Return in all cases: a second recording is never started.
@@ -936,13 +983,15 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
   remembered), the recorder's `mark` becomes `partial(OfSession, buffer)`, so that all it reports names its own
-  buffer (#287; `_session` is only that of the newest session),
+  buffer (#287; `_session` is only that of the newest session), its `note_session_id` becomes
+  `buffer.set_session_id` (#321),
   and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over); then, when `_take` is not None and no session is made, the
   recorder's `mark` becomes `partial(TakeText, target=input_simulator.target_window_id)`, so that the window this
-  recording began in arrives with its text (§17.5); then (#180) when `_take` is not None, `finished` →
+  recording began in arrives with its text (§17.5). Where `mark` is set, `window` is set to the same window
+  (#296: a recording that fails is listed with it). Then (#180) when `_take` is not None, `finished` →
   `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
   unconditional: with the label off the tray icon is the only status feedback.
 - `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the
@@ -995,17 +1044,19 @@ Now the segments pile up (§17.5) and are pasted once, here.
    the next session has begun already, #287, it stays); with none, or a buffer that holds nothing (the session
    heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
    session that ended on a failure still pastes what was heard (the recorder reported the failure).
-2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
-   stitched in order by plain concatenation (each keeps the spacing `post_processing` gave it, so
+2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count,
+   buffer.session_id)`. The text is the segments
+   stitched in order by plain concatenation (`continuous_session.stitch`, which the correction window uses
+   too, #321; each keeps the spacing `post_processing` gave it, so
    this is what the separate pastes added up to; a pair of marks that spans two segments is
    whole, there being one paste).
-3. `_deliver_session(target, text, segments=1)`, on the typing worker: `input_simulator.paste_into(target,
+3. `_deliver_session(target, text, segments=1, session_id=None)`, on the typing worker: `input_simulator.paste_into(target,
    text)` (input_simulation.md §5.3a). When it raises `TargetWindowGone`: open the correction
    window on the GUI thread (`open_correction_popup()`), then let the exception go on to the
    worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
    and the text is on the clipboard; the 診斷 page lists it). Otherwise call
-   `input_simulator.last_paste.note_session_paste(segments)` (#84: only a session of one segment
-   can be replaced by Shift+Enter) and play the chime, on the GUI
+   `input_simulator.last_paste.note_session_paste(segments, session_id)` (#84, #321:
+   Shift+Enter replaces a session of one segment, or this whole session) and play the chime, on the GUI
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
@@ -1154,7 +1205,7 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
 
 ## 23. Not pinned (could not be, or would hang / touch a platform)
 
-- Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
+- Actual Windows behaviour of the Win32 hotkey classes: only
   the call structure is tested, with fakes.
 - That the SIGUSR1 handler really dumps stacks (only the registration call is tested).
 - The wording of the console lines and the banner (see §20).

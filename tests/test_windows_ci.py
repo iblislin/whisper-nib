@@ -17,11 +17,13 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
 import types
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -83,7 +85,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
         write(os.path.join(t, 'wcpp', 'samples', 'jfk.wav'))
         for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin',
-                     'ggml-silero-v6.2.0.bin'):
+                     'ggml-silero-v6.0.0.bin'):
             write(os.path.join(t, 'models', name), name.encode())
         write(os.path.join(t, 'models', 'adapter', ci.bundled_adapter_name()), b'adapter')
 
@@ -304,7 +306,7 @@ class Licences(unittest.TestCase):
             write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
             fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.2.0.bin',
+            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.0.0.bin',
                          os.path.join('adapter', ci.bundled_adapter_name())):
                 write(os.path.join(t, 'models', name))
             write(os.path.join(t, 'NOTICES.txt'), b'third party')
@@ -424,106 +426,6 @@ class UpgradeCode(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
             declared = re.search(r'UpgradeCode="([0-9a-fA-F-]+)"', f.read()).group(1)
         self.assertEqual(ci.UPGRADE_CODE, '{' + declared.upper() + '}')
-
-
-class Notes(unittest.TestCase):
-    """A release page keeps the intro, the general sections and only its own version section
-    (`## X.Y.Z 更新內容`); a 0.0.<run> CI build keeps no version section at all."""
-
-    CHANGELOG = ('完整的歷史更新內容見 [CHANGELOG]'
-                 '(https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md)。')
-    SIZES = {'q8_0': '1 GiB', 'app': '2 GiB', 'f16': '3 GiB', 'portable': '4 GiB', 'portable_q8_0': '5 GiB'}
-    SYNTHETIC = ('intro v@VERSION@\n\n'
-                 '## 0.2.3 更新內容\n\n- old change\n\n'
-                 '## 0.2.4 更新內容：a subtitle\n\n- new change @COMMIT@\n\n'
-                 '## 下載哪一個\n\n| 檔案 | 大小 |\n|---|---|\n| `x.msi` | @SIZE_q8_0@ |\n')
-
-    @staticmethod
-    def version_headings(text):
-        """The X.Y.Z of every version section left in a rendered text."""
-        return re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', text, re.MULTILINE)
-
-    @staticmethod
-    def real_template():
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            return f.read()
-
-    def test_placeholders(self):
-        template = '## 0.1.0 更新內容\n\nv@VERSION@ @COMMIT@ @SIZE_q8_0@\n\n## 下載哪一個\n\n@SIZE_q8_0@\n'
-        text = ci.render_notes(template, '0.1.0', 'abc123', {'q8_0': '0.82 GiB'})
-        self.assertIn('\nv0.1.0 abc123 0.82 GiB\n', text)
-        self.assertIn('\n0.82 GiB\n', text)
-        self.assertNotIn('@', text)
-
-    def test_a_release_keeps_only_its_own_version_section(self):
-        text = ci.render_notes(self.real_template(), '0.2.3', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), ['0.2.3'])
-        self.assertIn('新增免安裝的 zip 版', text)            # the 0.2.3 section itself
-        self.assertIn('## 下載哪一個', text)                  # general sections stay
-        self.assertIn('## 系統需求', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-        self.assertNotIn('@', text)
-
-    def test_a_prerelease_keeps_the_section_of_its_base_version(self):
-        text = ci.render_notes(self.SYNTHETIC, '0.2.4-rc.1', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), ['0.2.4'])
-        self.assertIn('- new change abc', text)
-        self.assertNotIn('- old change', text)
-        self.assertIn('intro v0.2.4-rc.1', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-
-    def test_a_release_without_a_section_is_refused(self):
-        for version in ('0.2.5', '0.2.5-rc.1'):
-            with self.subTest(version=version):
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
-                    ci.render_notes(self.SYNTHETIC, version, 'abc', self.SIZES)
-                self.assertIn('FAIL', out.getvalue())
-                self.assertIn('0.2.5', out.getvalue())
-
-    def test_a_ci_build_keeps_no_version_section_and_is_not_refused(self):
-        text = ci.render_notes(self.real_template(), '0.0.123', 'abc', self.SIZES)
-        self.assertEqual(self.version_headings(text), [])
-        self.assertIn('## 下載哪一個', text)
-        self.assertEqual(text.rstrip('\n').splitlines()[-1], self.CHANGELOG)
-
-    @staticmethod
-    def points_at_another_version(line):
-        """A 見上方／見下方 followed on the same line by a version number: it sends the reader to
-        a version section that a release page may no longer carry."""
-        return re.search(r'見[上下]方[^\n]*?\d+\.\d+\.\d+', line) is not None
-
-    def test_no_rendered_page_points_at_a_version_section(self):
-        template = self.real_template()
-        versions = re.findall(r'^## (\d+\.\d+\.\d+) 更新內容', template, re.MULTILINE) + ['0.0.123', '0.2.3-rc.1']
-        self.assertGreater(len(versions), 5)                  # control: the real version sections
-        # control: the detector flags the old wording and not a pointer to a general section
-        self.assertTrue(self.points_at_another_version('（見上方 0.2.2。）'))
-        self.assertFalse(self.points_at_another_version('（見下方〈下載哪一個〉）'))
-        for version in versions:
-            with self.subTest(version=version):
-                text = ci.render_notes(template, version, 'abc', self.SIZES)
-                for line in text.splitlines():
-                    self.assertFalse(self.points_at_another_version(line), line[:120])
-
-    def test_template_has_no_unknown_placeholders(self):
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            template = f.read()
-        zips = {'portable': '4', 'portable_q8_0': '5'}
-        for version, sizes in (('0.1.4', {'q8_0': '1', 'app': '2', 'f16': '3', **zips}),   # below 0.2.1: f16 too
-                               ('0.2.1', {'q8_0': '1', 'app': '2', **zips})):
-            with self.subTest(version=version):
-                text = ci.render_notes(template, version, 'abc', sizes)
-                self.assertNotIn('@', text, 'every @PLACEHOLDER@ is filled')
-                # the names the release really uploads (ci.release_assets), not the pre-rename ones
-                self.assertIn(f'| `WhisperNib-{version}-q8_0.msi` |', text)
-                self.assertIn(f'| `WhisperNib-{version}-app.msi` |', text)
-                # ... and the app MSI under the old name, which the installed updaters need (Q6)
-                self.assertIn(f'| `WhisperWriter-zhTW-{version}-app.msi` |', text)
-                self.assertNotIn(f'WhisperWriter-zhTW-{version}-q8_0.msi', text,
-                                 'no such file exists since the rename')
-                self.assertEqual(('f16' in sizes), (f'WhisperWriter-zhTW-{version}-f16.msi' in text),
-                                 'the f16 row is the one below 0.2.1 and keeps its old name')
 
 
 class PydanticInTheFrozenApp(unittest.TestCase):
@@ -907,8 +809,6 @@ class F16Transition(unittest.TestCase):
         cls.doc = yaml.safe_load(cls.text)
         cls.steps = windows_workflow.steps(cls.doc)
         cls.names = [s.get('name', '') for s in cls.steps]
-        with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
-            cls.template = f.read()
 
     def step(self, prefix):
         found = [s for s in self.steps if s.get('name', '').startswith(prefix)]
@@ -1027,45 +927,6 @@ class F16Transition(unittest.TestCase):
     def test_no_f16_input_or_hand_switch_is_left(self):
         self.assertNotIn('build_f16', self.text)
         self.assertNotIn('IN_F16', self.text)
-
-    # -- the release notes follow the rule too ----------------------------------------------
-
-    SIZES = {'q8_0': '0.83 GiB', 'app': '0.11 GiB', 'f16': '1.55 GiB',
-             'portable': '0.08 GiB', 'portable_q8_0': '0.85 GiB'}
-
-    def test_the_template_names_the_f16_msi_only_for_versions_that_have_one(self):
-        for version in ('0.2.0-rc.5', '0.2.0'):
-            with self.subTest(version=version):
-                text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-                table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
-                self.assertIn(f'WhisperWriter-zhTW-{version}-f16.msi', table)
-                self.assertIn('1.55 GiB', table)
-        text = ci.render_notes(self.template, '0.2.1', 'abc', {'q8_0': '1 GiB', 'app': '2 GiB',
-                                                               'portable': '3 GiB', 'portable_q8_0': '4 GiB'})
-        table = text.split('## 下載哪一個')[1].split('## 系統需求')[0]
-        self.assertNotIn('-f16.msi', table)
-        self.assertIn('| `WhisperNib-0.2.1-app.msi` |', table)
-        self.assertIn('| `WhisperWriter-zhTW-0.2.1-app.msi` |', table, 'the copy the old updaters need')
-        self.assertNotIn('@', text)
-
-    def test_the_markers_never_reach_the_published_notes(self):
-        for version in ('0.2.0', '0.2.1'):
-            text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-            self.assertNotIn('f16:begin', text)
-            self.assertNotIn('f16:end', text)
-            self.assertNotIn('<!--', text)
-        self.assertEqual(self.template.count('f16:begin'), self.template.count('f16:end'))
-        self.assertGreaterEqual(self.template.count('f16:begin'), 2)
-
-    def test_the_table_stays_a_table_with_and_without_the_f16_row(self):
-        # header, rule, q8_0, app, the app MSI under its old name, the two portable zips (+ f16)
-        for version, rows in (('0.2.0', 8), ('0.2.1', 7)):
-            with self.subTest(version=version):
-                text = ci.render_notes(self.template, version, 'abc', self.SIZES)
-                body = text.split('## 下載哪一個')[1]
-                block = body[body.index('| 檔案'):].split('\n\n')[0].splitlines()
-                self.assertTrue(all(l.startswith('|') for l in block), block)
-                self.assertEqual(len(block), rows)
 
 
 def msi_condition(condition, properties):
@@ -1273,7 +1134,7 @@ class RenameShimSource(unittest.TestCase):
                       self.workflow)
         self.assertIn('ci.py check-shim build/shim/WhisperWriter.exe', self.workflow)
         # q8_0, app, f16, and the update test's newer app MSI (#77)
-        self.assertEqual(self.workflow.count('wix build '), 4)
+        self.assertEqual(self.workflow.count('wix build packaging/windows/WhisperWriter.wxs '), 4)
         self.assertEqual(self.workflow.count('-d "ShimPath=$shim"'), 4)
         self.assertEqual(self.workflow.count('$shim = (Resolve-Path build/shim/WhisperWriter.exe).Path'), 4)
 
@@ -1712,10 +1573,18 @@ class UpdateArm(unittest.TestCase):
         in_use = self.LOG + ('MSI (s) (A0:B0) [12:00:05:260]: RESTART MANAGER: Detected that application '
                              'with id 4242, friendly name \'WhisperNib\', holds file[s] in use.\n')
         reboot = self.LOG.replace('status: 0.', 'status: 3010.')
-        for text, clock in ((self.LOG, later), (in_use, 12 * 3600), (reboot, 12 * 3600),
+        close = 12 * 3600 + 5.25 - 0.29  # it ended before, but not long enough before (#211)
+        for text, clock in ((self.LOG, later), (self.LOG, close), (in_use, 12 * 3600), (reboot, 12 * 3600),
                             ('no actions\n', 12 * 3600)):
             with self.subTest(text=text[-60:], clock=clock), self.assertRaises(SystemExit):
                 self.quiet(lambda: ci.check_update_log(text, clock))
+        self.assertAlmostEqual(self.quiet(lambda: ci.check_update_log(self.LOG, close - 0.02)), 0.31, places=3)
+
+    def test_the_margin_is_printed_with_our_sequences_first_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.update_margin('MSI (s) (A0:B0) [12:00:04:150]: Doing action: INSTALL\n' + self.LOG, 12 * 3600 + 4.25)
+        self.assertIn('ended 1.000 s before InstallValidate (INSTALL 1.100 s before it', out.getvalue())
 
     def test_a_utf16_log_is_decoded(self):
         raw = self.LOG.encode('utf-16')
@@ -1881,7 +1750,7 @@ class AnUpdateThatFails(unittest.TestCase):
         source = inspect.getsource(ci.check_failed_update)
         written, started = source.index("f.write('ci.py update-test"), source.index('run_install_step(')
         self.assertLess(written, started)
-        self.assertIn('\n    app, _, argv = run_install_step(', source, 'inside a `with`, the file is still open')
+        self.assertIn('\n    app, exited, argv = run_install_step(', source, 'inside a `with`, the file is still open')
 
     def test_the_older_version_must_be_back_file_by_file(self):
         before = {'a': '1', 'b': '2'}
@@ -1913,6 +1782,170 @@ class AnUpdateThatFails(unittest.TestCase):
     def test_the_log_lines_of_both_relaunch_actions_are_shown(self):
         text = 'a\nDoing action: RelaunchAfterFailure\nSkipping action: RelaunchApp\nb'
         self.assertEqual(len(ci.relaunch_lines(text)), 2)
+
+
+class MsiexecRefuses(unittest.TestCase):
+    """#211, ci.py update-test: msiexec ends before our package runs. The whole of both checks runs here,
+    with a stand-in for everything of Windows."""
+    HEAD = 'MSI (c) (C4:78) [12:00:00:000]: Resetting cached policy values\r\n'
+    BUSY_LOG = 'MSI (s) (84:4C) [12:00:00:100]: Doing action: INSTALL\r\n'
+    APP, AGAIN = 100, 400
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.updates, self.logs = os.path.join(self.tmp, 'updates'), os.path.join(self.tmp, 'logs')
+        os.makedirs(self.updates)
+        os.makedirs(self.logs)
+        self.app_log = os.path.join(self.tmp, 'app.log')
+        self.msi = os.path.join(self.updates, 'new.msi')
+        write(self.msi, b'msi')
+        self.args = SimpleNamespace(log_dir=self.logs, new_version='1.0.1', new_msi=os.path.join(self.tmp, 'new.msi'))
+        # what the stand-ins do, for a test to change
+        self.busy, self.took, self.code = False, 0.1, 1618
+        self.starts = [ev(EXE, EXE, self.AGAIN, self.APP)]
+        self.said = "updater: previous update result 1618 for '1.0.1'\n"
+        self.error, self.ran = 'cannot open the file (error 1620)', []
+        from whisperwriter import msi_ready, updater
+        real_wait = ci.wait_for
+        for owner, name, stand_in in (
+                (ci.subprocess, 'Popen', self.popen), (ci.subprocess, 'run', self.run_tool),
+                (ci, 'run_install_step', self.install_step), (ci, 'process_creations', lambda _since: self.events),
+                (ci, 'installed_products', lambda: [('{1}', 'WhisperNib')]), (ci, 'install_dir', lambda: self.tmp),
+                (ci, 'bundle_version', lambda _dir: '1.0.0'), (ci, 'app_log_tail', lambda _n: None),
+                (ci, 'print_busy', lambda _when: self.busy), (ci.time, 'sleep', lambda _s: None),
+                (ci, 'wait_for', lambda what, ready, _s, step=0: real_wait(what, ready, 0.2, 0)),
+                (msi_ready, 'installer_busy', lambda: self.busy),
+                (msi_ready, 'package_error', lambda path: 1620 if 'broken' in path else 0),
+                (updater, 'updates_dir', lambda: self.updates),
+                (updater, 'install_never_began', lambda process, _log: process.seen)):
+            patch = mock.patch.object(owner, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def popen(self, cmd):
+        self.ran.append(cmd)
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7)]
+        if cmd[0] == EXE:                       # the install step of a broken file
+            write(cmd[cmd.index('--report') + 1],
+                  json.dumps({'result': 'error', 'error': self.error}).encode())
+            return SimpleNamespace(pid=self.APP, wait=lambda timeout: 2, kill=lambda: None)
+        log = cmd[cmd.index('/l*v') + 1]
+        if ci.BUSY_MSI in cmd[2]:
+            self.busy = True
+            write(log, self.BUSY_LOG.encode())
+            return SimpleNamespace(poll=lambda: None, wait=lambda timeout: 1603, returncode=None)
+        code = 1620 if 'broken' in cmd[2] else self.code
+        write(log, (self.HEAD + f'MainEngineThread is returning {code}\r\n').encode())
+
+        def wait(timeout):
+            if self.took is None:
+                raise subprocess.TimeoutExpired('msiexec', timeout)
+            return code
+        return SimpleNamespace(seen=None if self.took is None else code, wait=wait, kill=lambda: self.ran.append('killed'))
+
+    def run_tool(self, cmd, **_kw):
+        if 'waitfor.exe' in cmd and cmd[0] == 'taskkill':
+            self.busy = False
+        self.ran.append(cmd)
+        return SimpleNamespace(stdout='waitfor.exe  12 Console', returncode=0)
+
+    def install_step(self, exe, msi, _sums, _version, _report):
+        self.ran.append('the program')
+        self.events = [ev(EXE, r'C:\python.exe', self.APP, 7), ev(MSIEXEC, EXE, 200, self.APP), *self.starts]
+        write(self.app_log, self.said.encode())
+        log = os.path.join(self.tmp, 'msiexec-update.log')
+        write(log, b'x')
+        return SimpleNamespace(pid=self.APP), None, ['msiexec.exe', '/i', msi, '/l*v', log, 'WWRELAUNCH=1']
+
+    def check(self, while_busy=True):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                if while_busy:
+                    ci.check_update_while_busy(self.args, EXE, self.msi, 'sums', self.app_log)
+                else:
+                    ci.check_update_no_package(self.args, EXE, self.msi)
+            except SystemExit as error:
+                return f'FAILED {out.getvalue()} {error}'
+        return out.getvalue()
+
+    def test_a_1618_that_the_program_answers(self):
+        said = self.check()
+        self.assertNotIn('FAILED', said)
+        self.assertIn('started itself again, once, and said why once', said)
+        self.assertFalse(self.busy, 'the other installation was ended')
+        self.assertIn(['taskkill', '/T', '/F', '/PID', str(self.AGAIN)], self.ran)
+
+    def test_two_starts_or_msiexecs_or_none_fail(self):
+        for starts in ([], self.starts + [ev(EXE, MSIEXEC, 500, 300)], [ev(EXE, MSIEXEC, 500, 300)],
+                       self.starts + [ev(EXE, EXE, 500, self.APP)]):
+            self.starts = starts
+            self.assertIn('FAILED', self.check(), starts)
+            self.assertFalse(self.busy, 'ended after a failure too')
+
+    def test_a_wrong_or_a_second_report_fails(self):
+        for said in ('', self.said * 2, self.said.replace('1618', '1603'), self.said.replace('1.0.1', '1.0.2')):
+            self.said = said
+            self.assertIn('FAILED', self.check(), said)
+
+    def test_a_refusal_that_takes_too_long_is_printed_and_the_program_is_not_run(self):
+        self.took = None
+        said = self.check()
+        self.assertIn('NOT COVERED', said)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('killed', self.ran)
+        self.assertNotIn('the program', self.ran)
+        self.assertFalse(self.busy)
+
+    def test_another_code_than_1618_fails(self):
+        self.code = 1603
+        self.assertIn('msiexec ended with 1603, not 1618', self.check())
+
+    def test_a_file_that_is_no_package(self):
+        said = self.check(while_busy=False)
+        self.assertNotIn('FAILED', said)
+        self.assertIn('refused before anything was released', said)
+        self.assertEqual(os.listdir(self.updates), ['new.msi'], 'the broken file is gone')
+        self.error = 'something else'
+        self.assertIn('did not refuse the file with 1620', self.check(while_busy=False))
+
+    def test_windows_may_call_a_file_that_is_no_package_1619(self):
+        from whisperwriter import msi_ready
+        self.error = 'cannot open the file (error 1619)'
+        for code, refused in ((1619, True), (1603, False), (0, False)):
+            with mock.patch.object(msi_ready, 'package_error', lambda path: code if 'broken' in path else 0):
+                self.assertEqual('FAILED' not in self.check(while_busy=False), refused, code)
+
+    def test_the_figures_of_a_refusal(self):
+        def wrong(code=1618, took=0.2, seen=1618, asked=0.2, text=self.HEAD):
+            return ci.refusal_problems(code, 1618, took, seen, asked, text)
+        from whisperwriter import updater
+        limit = updater.SEQUENCE_WAIT_S
+        self.assertEqual(wrong(), [])
+        self.assertEqual(wrong(took=3.07, asked=3.07), [], 'a real 1618: it waited for it')
+        self.assertEqual(wrong(took=limit + 3, seen=None, asked=limit + 0.01), [], 'it left at its limit')
+        self.assertEqual(wrong(code=None, took=60, seen=None, asked=limit + 0.01), [])
+        for change in ({'code': 1603, 'seen': 1603}, {'seen': None}, {'asked': limit + 0.6, 'took': limit + 3},
+                       {'text': self.BUSY_LOG}):
+            self.assertEqual(len(wrong(**change)), 1, change)
+
+    def test_who_started_it(self):
+        events = [ev(EXE, r'C:\python.exe', 100, 7), ev(EXE, EXE, 400, 100), ev(EXE, EXE, 401, 400),
+                  ev(EXE, MSIEXEC, 500, 300), ev(MSIEXEC, EXE, 200, 100)]
+        self.assertEqual(ci.starts_of(events, EXE, 100), ([400], [500]))
+
+    def test_the_workflow_builds_the_other_installation_and_hands_it_on(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(f'-o build/update-test/{ci.BUSY_MSI}', text)
+        self.assertIn(f"$env:NEXT_MSI, 'build/update-test/{ci.BUSY_MSI}'", text, 'handoff-check refuses a stranger')
+        import inspect
+        source = inspect.getsource(ci.cmd_update_test)
+        order = [source.index(f'    {name}(args') for name in (
+            'check_update_no_package', 'check_update_while_busy', 'check_failed_update')]
+        self.assertEqual(order, sorted(order))
 
 
 def fake_pe_imports(imports=(), delay_imports=()):
@@ -2021,7 +2054,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-        write(os.path.join(t, 'models', 'ggml-silero-v6.2.0.bin'))
+        write(os.path.join(t, 'models', 'ggml-silero-v6.0.0.bin'))
         ff = fake_ffmpeg_dir(os.path.join(t, 'ffmpeg-out'))
         out = os.path.join(t, 'stage')
         with contextlib.redirect_stdout(io.StringIO()):

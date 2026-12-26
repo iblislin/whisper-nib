@@ -12,15 +12,22 @@ nothing to see. So, for a path that is set and is not there while the shipped fi
   shipped file in an install folder of this program (`in_our_folder`). Any other path may be the
   user's own on a drive or share that is late, so the configuration keeps it.
 
-A path that exists is never changed, and without the shipped file (a development checkout, a
-system whisper-server) nothing is written. Where neither file exists, `notice_due` names the
-setting once per missing path (ui-state.json, like model_notice.py).
+A path that exists is not changed, with one exception: the VAD file that an earlier version shipped,
+still lying beside the present one (a portable zip unpacked over an older one), gives way to it
+(`left_over`, #306). To keep an older VAD model, put it in another folder. Without the shipped file
+(a development checkout, a system whisper-server) nothing is written. Where neither file exists,
+`notice_due` names the setting once per missing path (ui-state.json, like model_notice.py).
+
+A source install on Linux ships nothing. There, what `tools/build-whispercpp-fork.sh` left in its
+default place stands in (`built`, #272), for a server_path that is not set as well; the
+configuration is never changed for it.
 
 A configured path may be on a share that does not answer, so `is_there` never waits long.
 """
 import fnmatch
 import ntpath
 import os
+import sys
 import threading
 
 from whisperwriter import app_paths
@@ -96,14 +103,31 @@ def shipped(key, frozen=None, executable=None):
     return None
 
 
+def built(key, environ=None):
+    """The file of `key` in the default place of tools/build-whispercpp-fork.sh (the same line is
+    in that script), or None. That script is for Linux only."""
+    if not sys.platform.startswith('linux'):
+        return None
+    environ = os.environ if environ is None else environ
+    data = environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    path = os.path.join(data, 'whispernib', 'whisper.cpp-fork', SHIPPED[key][-1])
+    needs = os.X_OK if key == 'server_path' else os.R_OK
+    return path if os.path.isfile(path) and os.access(path, needs) else None
+
+
 def fallback(key, configured, frozen=None, executable=None):
-    """The shipped file (resolved) that stands in for `configured`, or None: only for a path
-    that is set, is not there (or does not answer), and has a shipped file."""
-    if not configured or is_there(
-            app_paths.resolve_install_path(configured, frozen, executable)):
+    """The shipped or built file (resolved) that stands in for `configured`, or None: only for a
+    path that is not there (or does not answer). A path that is not set gets one for the server,
+    without which nothing runs; no VAD model set means no VAD."""
+    if configured:
+        if is_there(app_paths.resolve_install_path(configured, frozen, executable)):
+            return None
+    elif key != 'server_path':
         return None
     relative = shipped(key, frozen, executable)
-    return relative and app_paths.resolve_install_path(relative, frozen, executable)
+    if relative:
+        return app_paths.resolve_install_path(relative, frozen, executable)
+    return built(key)
 
 
 def used(key, configured, frozen=None, executable=None):
@@ -134,6 +158,20 @@ def in_our_folder(key, configured):
             or not any(fnmatch.fnmatchcase(found[-1], name) for name in names):
         return False
     return found[-3] in INSTALL_FOLDER_NAMES or found[:-2] == parts(app_paths.install_dir())
+
+
+def left_over(key, configured):
+    """Whether `configured` names the VAD file of an earlier version in the present install folder,
+    beside the shipped one. In any other folder it is a file that somebody chose."""
+    relative = shipped(key)
+    if key != 'vad_model_path' or relative is None:
+        return False
+    present = app_paths.resolve_install_path(relative)
+
+    def real(path):
+        return os.path.normcase(os.path.abspath(path))
+    return real(app_paths.resolve_install_path(configured)) in {
+        real(os.path.join(os.path.dirname(present), name)) for name in models.EARLIER_VAD_FILES}
 
 
 def offer(key, configured, frozen=None, executable=None):
@@ -175,18 +213,22 @@ def use(key, automatic=False):
 
 def repair():
     """Once, at start-up: a path into an install folder of this program that is certainly gone
-    gets the shipped default. Every other missing path is only stood in for (`used`)."""
+    gets the shipped default, and so does the VAD file an earlier version left here (`left_over`).
+    Every other missing path is only stood in for (`used`)."""
     from whisperwriter.utils import ConfigManager
     section = ConfigManager.get_config_section('model_options', 'whispercpp') or {}
     for key in SHIPPED:
         configured = section.get(key)
         if not configured or shipped(key) is None:
             continue
-        # no answer (None) is not "gone"
-        if is_there(app_paths.resolve_install_path(configured)) is not False:
-            continue
         # the log names the file, not the folder
         name = os.path.basename(configured.replace('\\', '/'))
+        # no answer (None) is not "gone"
+        if is_there(app_paths.resolve_install_path(configured)) is not False:
+            if left_over(key, configured):
+                print(f'whisper.cpp: {key}: {name} is of an earlier version; using the shipped file.')
+                use(key, automatic=True)
+            continue
         print(f'whisper.cpp: {key}: {name} not found; using the shipped file.')
         if in_our_folder(key, configured):
             repaired.add(key)
@@ -195,7 +237,7 @@ def repair():
 
 def missing(model_options):
     """The setting keys whose file the engine needs and cannot have: the configured one is not
-    there and no shipped one stands in."""
+    there (or, for the server, not set) and nothing stands in."""
     options = model_options or {}
     local = options.get('local') or {}
     if options.get('use_api') or local.get('backend') != 'whispercpp':
@@ -204,9 +246,10 @@ def missing(model_options):
     out = []
     for key in SHIPPED:
         configured = section.get(key)
-        if not configured or (key == 'vad_model_path' and not local.get('vad_filter')):
+        if key == 'vad_model_path' and not (configured and local.get('vad_filter')):
             continue
-        if is_there(app_paths.resolve_install_path(configured)) is False and shipped(key) is None:
+        there = is_there(app_paths.resolve_install_path(configured)) if configured else False
+        if there is False and fallback(key, configured) is None:
             out.append(key)
     return out
 

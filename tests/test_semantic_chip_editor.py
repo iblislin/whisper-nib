@@ -24,10 +24,10 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QDropEvent, QFontInfo, QIcon, QPixmap  # noqa: E402
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QDropEvent, QFontInfo, QHoverEvent, QIcon, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -51,6 +51,98 @@ class Base(unittest.TestCase):
         e.show()
         APP.processEvents()
         return e
+
+
+class TheXOfAChip(Base):
+    """#309 (maintainer 2026-12-25): grey at rest, red under the mouse; no key leads to it, so it is red
+    too while its chip has the keyboard, where Delete removes the chip."""
+
+    def setUp(self):
+        self.box = QWidget()
+        self.addCleanup(self.box.deleteLater)
+        self.addCleanup(self.box.hide)
+        layout = QVBoxLayout(self.box)
+        self.other = QLineEdit()
+        self.e = self.editor()
+        self.e.set_text('參數, 介面, 函數')
+        layout.addWidget(self.other)
+        layout.addWidget(self.e)
+        self.box.resize(480, 200)
+        self.box.show()
+        self.box.activateWindow()
+        self.other.setFocus()
+        APP.processEvents()
+
+    def red(self):
+        found = []
+        for i, chip in enumerate(self.e.chips):
+            picture = chip.delete_button.grab().toImage()
+            colours = [picture.pixelColor(x, y) for x in range(picture.width())
+                       for y in range(picture.height())]
+            if any(c.red() - max(c.green(), c.blue()) > 60 for c in colours):
+                found.append(i)
+        return found
+
+    def hover(self, chip, inside):
+        """What Qt does when the mouse comes to the x or leaves it."""
+        button = chip.delete_button
+        button.setAttribute(Qt.WA_UnderMouse, inside)
+        here, away = QPointF(2, 2), QPointF(-1, -1)
+        now, before = (here, away) if inside else (away, here)
+        QApplication.sendEvent(button, QHoverEvent(
+            QEvent.HoverEnter if inside else QEvent.HoverLeave, now, now, before))
+
+    def test_the_mouse(self):
+        self.assertEqual(self.red(), [])
+        self.hover(self.e.chips[1], True)
+        self.assertEqual(self.red(), [1])
+        self.hover(self.e.chips[1], False)
+        self.assertEqual(self.red(), [])
+
+    def test_the_keyboard(self):
+        for chip in self.e.chips:
+            self.assertEqual(chip.delete_button.focusPolicy(), Qt.NoFocus)
+        self.e.chips[2].setFocus(Qt.TabFocusReason)
+        self.assertEqual(self.red(), [2])
+        QTest.keyClick(self.e.chips[2], Qt.Key_Delete)
+        self.assertEqual(self.e.items(), ['參數', '介面'])
+        self.assertEqual(self.red(), [1])               # the next one has the keyboard
+        self.other.setFocus()
+        self.assertEqual(self.red(), [])
+
+    def watch_paints(self):
+        painted = []
+
+        class Watch(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Paint:
+                    painted.append((obj, event.region().boundingRect()))
+                return False
+        watch = Watch()
+        for widget in (self.e.area, *self.e.chips, *(c.delete_button for c in self.e.chips)):
+            widget.installEventFilter(watch)
+            self.addCleanup(widget.removeEventFilter, watch)
+        return painted
+
+    def test_the_x_is_painted_again_when_the_keyboard_comes_and_goes(self):
+        painted, chip = self.watch_paints(), self.e.chips[1]
+        for move in (chip.setFocus, self.other.setFocus):
+            painted.clear()
+            move()
+            APP.processEvents()
+            self.assertIn(chip.delete_button, [obj for obj, _rect in painted])
+            self.assertNotIn(self.e.chips[0].delete_button, [obj for obj, _rect in painted])
+
+    def test_the_mouse_repaints_only_the_x(self):
+        painted, chip = self.watch_paints(), self.e.chips[1]
+        self.hover(chip, True)
+        APP.processEvents()
+        self.assertIn(chip.delete_button, [obj for obj, _rect in painted])      # the control
+        self.assertNotIn(self.e.chips[0], [obj for obj, _rect in painted])
+        x = chip.delete_button.geometry()
+        for obj, rect in painted:                       # what is under it is painted within it
+            if obj is chip:
+                self.assertTrue(x.contains(rect), (x, rect))
 
 
 class RoundTrip(Base):

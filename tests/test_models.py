@@ -41,6 +41,7 @@ SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 R71_Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'       # #177: the newest round
+R71_Q6 = 'ggml-whisper-turbo-zhtw-r7.1-q6_k.bin'       # #272: added to the r7.1 release later
 R71_F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
 R71_TAG = 'models-whisper-turbo-zhtw-r7.1'
 R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'           # #152: the round before it, still listed
@@ -59,6 +60,7 @@ R6_RELEASE = {
 # --json assets`, 2026-12-21)
 R71_RELEASE = {
     R71_Q8: (874188075, 'c4bbc345b1ee1ddbcd8e6697e43ce4afed3f59dc7c87c77e0b4029b98e71a46f'),
+    R71_Q6: (680343215, '927a6dea630bba5104ab953070817fe02f3289afa02314b2d7b21295ad2ec2fc'),
     R71_F16: (1624555275, 'bb0ff89cf84b9e4e22db56c2cb870f48843e696ab2662380895781cefa27b39c'),
 }
 R32_TAG = 'models-whisper-turbo-zhtw-r3.2'
@@ -107,21 +109,43 @@ class SharedConstant(unittest.TestCase):
         self.assertEqual(models.BUNDLED_FILE, 'ggml-whisper-turbo-zhtw.bin')
         self.assertEqual(models.BUNDLED_RELATIVE, 'models/ggml-whisper-turbo-zhtw.bin')
         self.assertEqual([a.key for a in models.MODEL_ASSETS],
-                         ['r7.1-q8_0', 'r7.1-f16', 'r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16',
-                          'q8_0', 'f16'])
+                         ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16', 'r6-q8_0', 'r6-f16', 'r4-q8_0',
+                          'r4-f16', 'q8_0', 'f16'])
         self.assertEqual([a.file for a in models.MODEL_ASSETS],
-                         [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
+                         [R71_Q8, R71_Q6, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
         self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['r7.1-q8_0'])
-        self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.2.0.bin')
+        self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.0.0.bin')       # #306
+        self.assertNotIn(models.VAD_FILE, models.EARLIER_VAD_FILES)
+        for name in (models.VAD_FILE, *models.EARLIER_VAD_FILES):
+            self.assertFalse(models.is_model_name(name))                  # never a speech model
         self.assertEqual(models.SUMS_FILE, 'SHA256SUMS.txt')
 
     def test_ci_takes_its_file_names_from_it(self):
         sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
         import ci
         # the full MSI bundles the NEWEST round: its files by variant
-        self.assertEqual(ci.MODEL_NAME, {'q8_0': R71_Q8, 'f16': R71_F16})
+        self.assertEqual(ci.MODEL_NAME, {'q8_0': R71_Q8, 'q6_k': R71_Q6, 'f16': R71_F16})
         self.assertEqual(ci.VAD_NAME, models.VAD_FILE)
         self.assertEqual(ci.INSTALLED_MODEL_NAME, models.BUNDLED_FILE)
+
+    def test_every_package_carries_the_same_vad_file(self):
+        # #306: one pin (packaging/linux/pins.env) for the AppImage and the Windows packages, the
+        # file that the AppImage check asks for, and the one that the tool makes again
+        for folder in (('packaging', 'windows'), ('packaging', 'linux'), ('tools',)):
+            sys.path.insert(0, os.path.join(REPO, *folder))
+        import check_bundle
+        import ci
+        import make_vad_model
+        tag, digest = ci.VAD_PIN
+        self.assertTrue(tag.startswith('models-'), tag)
+        self.assertRegex(digest, r'^[0-9a-f]{64}$')
+        self.assertIn('models/' + models.VAD_FILE, check_bundle.REQUIRED)
+        made = {f'ggml-silero-v{version}.bin': result
+                for version, _original, result in make_vad_model.VERSIONS.values()}
+        self.assertEqual(made[models.VAD_FILE], digest)
+        # control: the file of before, as the legacy release records it
+        self.assertEqual(made[models.EARLIER_VAD_FILES[0]],
+                         ci.LEGACY_RELEASE[models.EARLIER_VAD_FILES[0]][1])
 
     def test_the_default_config_points_at_the_bundled_name(self):
         sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -260,9 +284,6 @@ class NoModelState(unittest.TestCase):
     def test_api_mode_never_needs_a_model(self):
         self.assertFalse(self.missing(self.options(use_api=True)))
 
-    def test_other_backends_are_not_this_modules_business(self):
-        self.assertFalse(self.missing(self.options(backend='ctranslate2')))
-
     def test_a_model_anywhere_ends_it(self):
         touch(os.path.join(self.lay.dir, Q8))
         self.assertFalse(self.missing(self.options()))
@@ -339,6 +360,53 @@ class Listing(unittest.TestCase):
     def test_each_model_carries_the_sums_of_its_own_release(self):
         rel = self.release(self.asset(1, R71_Q8, 5), self.asset(9, 'SHA256SUMS.txt', 3), tag=R71_TAG)
         self.assertEqual([m.sums['id'] for m in models.list_models(rel).models], [9])
+
+    def test_q6_k_is_listed_between_q8_0_and_f16_and_says_whom_it_is_for(self):
+        # #272
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(2, R71_F16, 1624),
+                           self.asset(3, R71_Q6, 680), self.asset(4, 'SHA256SUMS.txt', 300),
+                           tag=R71_TAG)
+        listing = models.list_models(rel)
+        self.assertEqual([m.key for m in listing.models], ['r7.1-q8_0', 'r7.1-q6_k', 'r7.1-f16'])
+        q6 = listing.models[1]
+        self.assertFalse(q6.recommended)
+        self.assertIn('沒有獨立顯示卡', q6.description)
+        self.assertEqual(models.short_name(q6.spec), 'r7.1 q6_k')
+        self.assertEqual(models.catalogue_key('/m/' + R71_Q6), 'r7.1-q6_k')
+
+    def test_q6_k_is_recommended_only_where_there_is_no_discrete_card(self):
+        # #272
+        self.addCleanup(models.note_server_device, False)
+        cpu, gpu = {'whispercpp': {'device': 'cpu'}}, {'whispercpp': {'device': 'gpu'}}
+        for options in (None, {}, gpu):
+            self.assertEqual(models.recommended_asset(options).key, 'r7.1-q8_0', options)
+        self.assertEqual(models.recommended_asset(cpu).key, 'r7.1-q6_k')
+        models.note_server_device(True)
+        self.assertEqual(models.recommended_asset(gpu).key, 'r7.1-q6_k')
+        models.note_server_device(False)
+        # a release that does not carry it: q8_0 stays
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(4, 'SHA256SUMS.txt', 300),
+                           tag=R71_TAG)
+        self.assertEqual(models.recommended_asset(cpu, models.list_models(rel)).key, 'r7.1-q8_0')
+
+    def test_the_word_recommended_follows_the_device(self):
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(3, R71_Q6, 680),
+                           self.asset(4, 'SHA256SUMS.txt', 300), tag=R71_TAG)
+        q8, q6 = models.list_models(rel).models
+        cpu = {'whispercpp': {'device': 'cpu'}}
+        self.assertEqual(['建議' in m.describe() for m in (q8, q6)], [True, False])
+        self.assertEqual(['建議' in m.describe(cpu) for m in (q8, q6)], [False, True])
+        # what the program knows, no claim about the hardware: a card may be set aside
+        said = q6.describe(cpu)
+        self.assertIn('處理器或內建顯示晶片轉寫', said)
+        self.assertNotIn('沒有', said)
+
+    def test_a_release_without_q6_k_still_lists_the_others(self):
+        # #272: r7.1 before the file is uploaded
+        rel = self.release(self.asset(1, R71_Q8, 874), self.asset(2, R71_F16, 1624),
+                           self.asset(4, 'SHA256SUMS.txt', 300), tag=R71_TAG)
+        listing = models.list_models(rel, models.assets_of('r7.1'))
+        self.assertEqual([m.key for m in listing.models], ['r7.1-q8_0', 'r7.1-f16'])
 
     def test_the_vad_and_the_sums_are_not_offered_as_models(self):
         names = [m.file for m in models.list_models(self.full()).models]
@@ -878,6 +946,42 @@ class VerifyingLocalFiles(unittest.TestCase):
         touch(os.path.join(self.lay.dir, Q8), b'')
         self.assertEqual(self.candidates(), [])
 
+    def test_a_folder_or_an_impossible_name_is_no_model_file(self):
+        os.makedirs(os.path.join(self.lay.dir, Q8))
+        touch(os.path.join(self.lay.dir, Q8, 'inside'), b'x')
+        self.assertEqual(self.candidates(), [])
+        self.assertFalse(models._is_model_file('a\0b'))
+        self.assertFalse(models._is_model_file(os.path.join(self.lay.dir, 'gone')))
+
+    def looks(self, act):
+        """(what `act` returned, {path: how often the disk was asked about it})."""
+        asked, real_stat, real_open = {}, os.stat, open
+
+        def counting(real):
+            def call(path, *args, **kwargs):
+                asked[str(path)] = asked.get(str(path), 0) + 1
+                return real(path, *args, **kwargs)
+            return call
+        with mock.patch.object(os, 'stat', counting(real_stat)), \
+                mock.patch.object(models, 'open', counting(real_open), create=True):
+            found = act()
+        return found, asked
+
+    def test_the_disk_is_asked_once_about_each_name(self):
+        """#337: a virus scanner may look at each question, and the model page asks for every row."""
+        variant = touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        path = touch(os.path.join(self.lay.dir, Q8))
+        found, asked = self.looks(self.candidates)
+        self.assertEqual(found, [path])
+        self.assertEqual(asked[path], 1)
+        self.assertEqual({name: n for name, n in asked.items() if n > 1}, {})
+        self.assertNotIn(variant, asked)        # it says something about a bundled file only
+        touch(self.lay.bundled)
+        r71_q8 = models.RemoteModel(ASSET['r7.1-q8_0'], {'name': R71_Q8}, 5)
+        found, asked = self.looks(lambda: self.candidates(r71_q8))
+        self.assertEqual(found, [self.lay.bundled])
+        self.assertEqual(asked[variant], 1)
+
     def test_sha256_file_and_a_cancel_between_blocks(self):
         path = touch(os.path.join(self.lay.root, 'f.bin'), b'abc' * 100)
         self.assertEqual(models.sha256_file(path), hashlib.sha256(b'abc' * 100).hexdigest())
@@ -993,7 +1097,7 @@ class LegacyNames(unittest.TestCase):
     def test_what_a_new_install_sees_carries_only_the_new_name(self):
         shown = [models.MODELS_TAG, models.BUNDLED_FILE, models.BUNDLED_RELATIVE] + [
             a.file for a in models.MODEL_ASSETS]
-        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 11)     # positive: N = all
+        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 12)     # positive: N = all
         self.assertFalse([s for s in shown if 'breeze' in s])
         self.assertNotEqual(models.MODELS_TAG, models.LEGACY_MODELS_TAG)
 
@@ -1311,7 +1415,7 @@ class Rounds(unittest.TestCase):
         client = self.client()
         listing = models.fetch_listing(client)
         self.assertEqual(client.asked, [R71_TAG, R6_TAG, R4_TAG, R32_TAG,
-                                        R71_TAG + '-blockcausal1', R6_TAG + '-blockcausal1'])
+                                        R71_TAG + '-blockcausal1-v2', R6_TAG + '-blockcausal1'])
         self.assertEqual(listing.adapters, (), 'these releases are not published here')
         self.assertEqual([m.file for m in listing.models],
                          [R71_Q8, R71_F16, R6_Q8, R6_F16, R4_Q8, R4_F16, Q8, F16])
@@ -1325,10 +1429,16 @@ class Rounds(unittest.TestCase):
         self.assertEqual(listing.sums['id'], 71)
 
     def test_the_preview_adapters_are_listed_with_their_own_release_and_sums(self):
-        # #235: names, tags and sizes as published on 2026-12-22
+        # #235: names, tags and sizes as published on 2026-12-22; #308: r7.1's second file, which
+        # lists q6_k too, under a name and a tag of its own, and the first one's published digest
         self.assertEqual([(a.key, a.round, a.tag, a.file, a.size) for a in models.ADAPTER_ASSETS], [
-            (f'{r}-preview', r, f'models-whisper-turbo-zhtw-{r}-blockcausal1',
-             f'whisper-turbo-zhtw-{r}-blockcausal1-adapter.gguf', 47217376) for r in ('r7.1', 'r6')])
+            ('r7.1-preview', 'r7.1', 'models-whisper-turbo-zhtw-r7.1-blockcausal1-v2',
+             'whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf', 47217472),
+            ('r6-preview', 'r6', 'models-whisper-turbo-zhtw-r6-blockcausal1',
+             'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf', 47217376)])
+        self.assertEqual([tuple(o) for a in models.ADAPTER_ASSETS for o in a.older], [
+            ('whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf',
+             '4c9115cfe37f00c6f2d01d93689496b2a8bb708f8c9d8a0a6d916c3bbec81678', ('f16', 'q8_0'))])
         releases = {}
         for n, spec in enumerate(models.ADAPTER_ASSETS):
             releases[spec.tag] = {'tag_name': spec.tag, 'assets': [

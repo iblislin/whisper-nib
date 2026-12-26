@@ -107,6 +107,49 @@ class RoundTripTest(CredentialsCase):
         self.assertIsNone(used.path)
 
 
+class KeyThatCannotBeSentTest(CredentialsCase):
+    """#383: the HTTP library refuses such a header and writes it, with the key, into its exception and
+    its log. So no key leaves this module that a header cannot hold; what stands around one goes."""
+
+    AROUND = (SENTINEL + '\n', SENTINEL + '\r\n', f'  {SENTINEL} ', '\t' + SENTINEL)
+    INSIDE = (SENTINEL + '\nx', SENTINEL + ' x', SENTINEL + '字', SENTINEL + '\x00', SENTINEL + '\u200b')
+
+    def test_what_stands_around_a_key_is_not_stored(self):
+        for key in self.AROUND:
+            credentials.store(SERVER, key)
+            self.assertEqual(list(self.fake.data.values()), [SENTINEL])
+            self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_one_that_no_header_holds_is_refused_and_the_old_one_stays(self):
+        credentials.store(SERVER, SENTINEL_2)
+        for key in (*self.INSIDE, '', ' \n'):
+            with self.assertRaises(credentials.CredentialWriteError) as caught:
+                credentials.store(SERVER, key)
+            self.assertFalse(SENTINEL in str(caught.exception), 'the key is in the message')
+            self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+
+    def test_one_that_an_earlier_version_stored(self):
+        entry = ('WhisperNib', 'api:https://whisper.example.com')
+        for keys, want in ((self.AROUND, SENTINEL), (self.INSIDE, None)):
+            for key in keys:
+                self.fake.data[entry] = key
+                credentials.reset_cache()
+                self.assertEqual(credentials.get(SERVER), want, 'the store')
+                self.assertEqual(credentials.effective_key(SERVER, {})[0], want)
+        self.use_no_keyring()
+        for keys, want in ((self.AROUND, SENTINEL), (self.INSIDE, None)):
+            for key in keys:
+                with open(self.file, 'w', encoding='utf-8') as handle:
+                    json.dump({'entries': {entry[1]: key}}, handle)
+                credentials.reset_cache()
+                self.assertEqual(credentials.get(SERVER), want, 'the file')
+
+    def test_one_of_the_environment(self):
+        for keys, want in ((self.AROUND, (SENTINEL, 'env')), (self.INSIDE, (None, None))):
+            for key in keys:
+                self.assertEqual(credentials.effective_key(OPENAI, {'OPENAI_API_KEY': key}), want)
+
+
 class FileFallbackTest(CredentialsCase):
     def test_no_keyring_stores_in_a_file_that_is_0600_from_the_first_byte(self):
         if os.name == 'nt':
@@ -128,6 +171,22 @@ class FileFallbackTest(CredentialsCase):
         self.assertEqual(modes, [(os.O_EXCL, 0o600)])
         self.assertEqual(self.file_entries(), {'api:https://whisper.example.com': SENTINEL})
         self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_full_disk_leaves_the_old_key_and_no_file_with_the_new_one(self):
+        """#378: the new key would stay readable in a temporary file that nobody looks for."""
+        self.use_no_keyring()
+        credentials.store(SERVER, SENTINEL)
+        folder, new, seen = os.path.dirname(self.file), 'sk-the-new-key', []
+
+        def full(_number):
+            seen.extend(name for name in os.listdir(folder) if name.endswith('.tmp'))
+            raise OSError(28, 'No space left on device')
+        with mock.patch.object(credentials.os, 'fsync', full), \
+                self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, new)
+        self.assertEqual(len(seen), 1, 'control: it was being written')
+        self.assertEqual([name for name in os.listdir(folder) if name.endswith('.tmp')], [])
+        self.assertEqual(list(self.file_entries().values()), [SENTINEL])
 
     def test_the_file_is_replaced_not_rewritten_in_place(self):
         self.use_no_keyring()
@@ -185,6 +244,36 @@ class FileFallbackTest(CredentialsCase):
             self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
             self.assertLess(time.monotonic() - started, 1.5)
 
+    def test_a_key_behind_a_slow_store_is_found_once_the_store_answers(self):
+        # #355: asked again while the slow store is left alone, the program remembered "no key"
+        self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
+        self.fake.read_delay = 3.0
+        with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
+            self.assertIsNone(credentials.get(SERVER))      # the read timed out
+            self.assertIsNone(credentials.get(SERVER))      # the store is left alone
+        self.fake.read_delay = 0
+        with mock.patch.object(credentials, '_blocked_until', 0.0):     # BLOCKED_RETRY_S later
+            self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_removal_while_the_store_is_left_alone_says_so_and_removes_nothing(self):
+        # #355: it said "done", and the key stayed in the store
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(credentials, '_blocked_until', time.monotonic() + 600):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+            self.assertEqual(credentials.peek(SERVER)[0], SENTINEL, 'still known as saved')
+        credentials.delete(SERVER)                      # the store answers again
+        self.assertEqual(self.fake.data, {})
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_removal_that_the_store_refuses_leaves_the_key_known(self):
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(self.fake, 'delete_password',
+                               side_effect=keyring.errors.KeyringLocked('locked')):
+            with self.assertRaises(credentials.CredentialError):
+                credentials.delete(SERVER)
+        self.assertEqual(credentials.peek(SERVER)[0], SENTINEL)
+
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
         self.fake.fail_set = keyring.errors.KeyringLocked('locked')
@@ -205,6 +294,35 @@ class FileFallbackTest(CredentialsCase):
         credentials.store(OTHER_SERVER, SENTINEL_2)
         credentials.delete(SERVER)
         self.assertEqual(self.file_entries(), {'api:http://127.0.0.1:8000': SENTINEL_2})
+
+    def test_a_removal_with_a_file_that_cannot_be_read_says_so_and_removes_nothing(self):
+        # #389: it said "done", and the key was still in the file
+        self.fake.fail_set = keyring.errors.KeyringLocked('locked')
+        credentials.store(SERVER, SENTINEL)
+        self.fake.fail_set = None
+        self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL_2
+        credentials.reset()
+        real = open
+
+        def held(path, *args, **kwargs):
+            if path == self.file:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(credentials, 'open', held, create=True), \
+                self.assertRaises(credentials.CredentialError):
+            credentials.delete(SERVER)
+        self.assertEqual(list(self.fake.data.values()), [SENTINEL_2])
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        credentials.delete(SERVER)                      # the file can be read again
+        self.assertEqual((self.fake.data, os.path.exists(self.file)), ({}, False))
+
+    def test_a_removal_with_a_file_that_cannot_be_written_says_so(self):
+        self.use_no_keyring()
+        credentials.store(SERVER, SENTINEL)
+        with mock.patch.object(credentials.os, 'remove', side_effect=PermissionError(13, 'in use')), \
+                self.assertRaises(credentials.CredentialError):
+            credentials.delete(SERVER)
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
 
     def test_a_corrupt_file_reads_as_no_key_and_is_not_overwritten_blindly(self):
         self.use_no_keyring()
@@ -230,6 +348,98 @@ class ReadBackTest(CredentialsCase):
         self.fake.altered_read = None
         self.fake.data.clear()
         self.assertIsNone(credentials.get(SERVER))
+
+    def garble_the_read_after_the_next_write(self):
+        """The store takes the next value but cannot give it back; what follows works again."""
+        real_set, real_get = self.fake.set_password, self.fake.get_password
+
+        def set_password(service, username, password):
+            real_set(service, username, password)
+            self.fake.set_password = real_set
+            self.fake.get_password = get_password
+
+        def get_password(service, username):
+            self.fake.get_password = real_get
+            return 'garbled'
+
+        self.fake.set_password = set_password
+
+    def test_a_new_key_that_cannot_be_read_back_leaves_the_old_one(self):
+        # #355: a second sign-in; the old key had been written over before the comparison
+        credentials.store(SERVER, SENTINEL)
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL_2)
+        credentials.reset_cache()                       # as after a restart
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_first_key_that_cannot_be_read_back_is_not_left_in_the_store(self):
+        self.garble_the_read_after_the_next_write()
+        with self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL)
+        self.assertEqual(self.fake.data, {})
+
+    def nothing_new(self, old=SENTINEL):
+        """A new key is refused; what a restarted program finds is the old one."""
+        with self.assertRaises(credentials.CredentialWriteError) as caught:
+            credentials.store(SERVER, SENTINEL_2)
+        self.assertNotIn(SENTINEL, str(caught.exception))
+        self.assertNotIn(SENTINEL_2, str(caught.exception))
+        credentials.reset()
+        self.assertEqual(credentials.get(SERVER), old)
+
+    def test_the_old_key_stays_when_the_store_fails_after_the_write_and_the_file_too(self):
+        # #389: the store had the new key by then, and nobody had the old one
+        credentials.store(SERVER, SENTINEL)
+        real_set, real_get = self.fake.set_password, self.fake.get_password
+
+        def set_password(service, username, password):
+            real_set(service, username, password)
+            self.fake.set_password, self.fake.get_password = real_set, get_password
+
+        def get_password(service, username):
+            self.fake.get_password = real_get
+            raise keyring.errors.KeyringLocked('locked')
+        self.fake.set_password = set_password
+        with mock.patch.object(credentials, 'write_private_json', side_effect=PermissionError(13, 'in use')):
+            self.nothing_new()
+
+    def test_the_old_key_stays_when_its_file_entry_cannot_be_removed(self):
+        # #389: the entry of the file wins over the store's, so the new key was "stored" and not used
+        self.fake.fail_set = keyring.errors.KeyringLocked('locked')
+        credentials.store(SERVER, SENTINEL)
+        self.assertEqual(self.file_entries_of(SERVER), SENTINEL, 'control')
+        self.fake.fail_set = None
+        credentials.reset()
+        with mock.patch.object(credentials.os, 'remove', side_effect=PermissionError(13, 'in use')):
+            self.nothing_new()
+        self.assertEqual(self.fake.data, {})
+
+    def test_a_store_that_was_given_up_does_not_take_the_new_key_later(self):
+        # its thread goes on after the timeout, and would write when the failure has been told
+        credentials.store(SERVER, SENTINEL)
+        others = threading.enumerate()          # of a test before, with a slow store
+        go_on, real = threading.Event(), self.fake.get_password
+        self.addCleanup(go_on.set)
+
+        def get_password(service, username):
+            go_on.wait(20)
+            return real(service, username)
+        self.fake.get_password = get_password
+        with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.1), \
+                mock.patch.object(credentials, 'write_private_json', side_effect=PermissionError(13, 'in use')), \
+                self.assertRaises(credentials.CredentialWriteError):
+            credentials.store(SERVER, SENTINEL_2)
+        late = [thread for thread in threading.enumerate()
+                if thread.name == 'credential-store' and thread not in others]
+        self.assertEqual(len(late), 1, 'control')
+        go_on.set()
+        late[0].join(20)
+        self.assertEqual(list(self.fake.data.values()), [SENTINEL])
+
+    def file_entries_of(self, base_url):
+        with open(self.file, encoding='utf-8') as handle:
+            return json.load(handle)['entries'].get('api:' + credentials.origin(base_url))
 
     def test_the_comparison_is_by_sha256_digest(self):
         calls = []

@@ -378,6 +378,18 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             return panel
         self.assertTrue(self.dropped_during_work(build))
 
+    def test_the_message_of_kept_copies_dropped_while_it_looks_is_destroyed_at_once(self):     # #369
+        from whisperwriter.ui import kept_copies
+
+        def build(work):
+            patcher = mock.patch.object(kept_copies.unsaved_copies, 'kept', work)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            message = kept_copies.KeptCopies([], lambda paths: None, lambda path: None)
+            message.refresh()
+            return message
+        self.assertTrue(self.dropped_during_work(build))
+
     def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134
         self.assertTrue(self.dropped_during_work(
             lambda work: audio_export_job.AudioExportJob(work, low_priority=False).start()))
@@ -390,8 +402,9 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             window = Window()
             window.budget = token_budget.TokenBudget(window)
             with mock.patch.object(window.budget, 'snapshot', lambda: {
-                    'texts': {}, 'unsent': set(), 'kept': {}, 'model_dir': None,
-                    'model_name': None}):
+                    'texts': {'a': 'x'}, 'members': {'a': 'prompt'}, 'after': {}, 'features': None,
+                    'model': {'use_api': True, 'base_url': '', 'api_model': '', 'model_path': None},
+                    'leading_space': False, 'model_dir': None, 'model_name': None}):
                 patcher = mock.patch.object(prompt_budget, 'tokenizer_for', work)
                 patcher.start()
                 self.addCleanup(patcher.stop)
@@ -496,6 +509,21 @@ class TheRecorderOutlivesItsCount(unittest.TestCase):
         self.assertEqual([timing['tokens'] for timing, _ in receiver.got], [7])
         self.assertEqual(gone, [1], 'and lets go of it')
 
+    def test_no_recorder_waits_for_the_garbage_collector(self):
+        # #357: the recorder held its Waits, whose callback held the recorder
+        gc.disable()
+        self.addCleanup(gc.enable)
+        with mock.patch.object(result_thread, 'ConfigManager'):
+            for kind in (result_thread.ResultThread, result_thread.ContinuousRecorder):
+                with self.subTest(kind.__name__):
+                    recorder, gone, told = kind(), [], []
+                    recorder.destroyed.connect(lambda *_, gone=gone: gone.append(1), Qt.DirectConnection)
+                    recorder.longWaitSignal.connect(lambda told=told: told.append(1), Qt.DirectConnection)
+                    recorder._waits.tell()
+                    self.assertEqual(told, [1], 'control: a long wait is announced')
+                    del recorder
+                    self.assertEqual(gone, [1])
+
 
 class Crash(unittest.TestCase):
     """#117 (after #116, core 2602666): SIGSEGV in QMetaObject::metacall on the worker thread.
@@ -509,7 +537,7 @@ class Crash(unittest.TestCase):
     after, 0 of 10 of 4000."""
 
     QUICK_SITES = ('token_budget', 'api_account', 'update_check', 'update_download', 'model_list',
-                   'ct2_list', 'audio_export', 'evalset_listen', 'transcript_queue')
+                   'audio_export', 'evalset_listen', 'transcript_queue')
     QUICK_ITERATIONS = 200
 
     def run_probe(self, site, iterations=PROBE_ITERATIONS):

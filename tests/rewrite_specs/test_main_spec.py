@@ -49,6 +49,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from app_timer_support import stop_timers  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
@@ -97,8 +98,11 @@ class Base(unittest.TestCase):
         patches = [
             mock.patch.object(ConfigManager, '_instance', cm),
             mock.patch.object(ConfigManager, 'console_print', lambda m: self.console.append(m)),
-            mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now)),
+            mock.patch.object(main, 'time', SimpleNamespace(monotonic=lambda: self.now,
+                                                            strftime=time.strftime)),
             mock.patch('sys.stdout', self.out),
+            # whisper-server is there, wherever this runs (what is said without it: #252, #272)
+            mock.patch.object(main.shipped_files, 'missing', return_value=[]),
         ]
         for p in patches:
             p.start()
@@ -251,40 +255,6 @@ class ImportTimeSpec(Base):
     def test_no_dump_handler_where_the_platform_has_no_usr1(self):
         register, _ = self.run_top_level(signal_module=SimpleNamespace())
         register.assert_not_called()
-
-    def test_windows_imports_ctranslate2_first_when_it_is_installed(self):
-        fake = SimpleNamespace(marker=True)
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': fake})
-        self.assertIn('WhisperWriterApp', ns)       # the module still finished loading
-
-    def test_windows_without_ctranslate2_loads_fine(self):
-        _, ns = self.run_top_level(os_name='nt', modules={'ctranslate2': None})
-        self.assertIn('WhisperWriterApp', ns)
-
-    def test_windows_import_happens_before_any_qt_import(self):
-        order = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            if name in ('ctranslate2', 'PySide6.QtCore'):
-                order.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='nt', modules={'ctranslate2': SimpleNamespace()})
-        self.assertEqual(order[:2], ['ctranslate2', 'PySide6.QtCore'])
-
-    def test_other_platforms_do_not_import_ctranslate2(self):
-        seen = []
-        real_import = __import__
-
-        def spy(name, *args, **kwargs):
-            seen.append(name)
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch('builtins.__import__', spy):
-            self.run_top_level(os_name='posix', modules={'ctranslate2': SimpleNamespace()})
-        self.assertNotIn('ctranslate2', seen)
 
 
 # --------------------------------------------------------------------------------------------
@@ -560,6 +530,7 @@ class InitializeSpec(Base):
         host = self.host_obj
         # a deferred build still queued when a test ends must not run in the next test (#69)
         self.addCleanup(setattr, host, '_shutting_down', True)
+        self.addCleanup(stop_timers, host)
         self.update_controller = None
         self.sim = mock.MagicMock(name='sim')
         self.listener = mock.MagicMock(name='listener')
@@ -729,6 +700,10 @@ class InitializeSpec(Base):
     def test_popup_in_use_flag_is_handed_to_last_paste(self):
         self.init()
         self.assertIs(self.sim.last_paste.popup_active, self.popup.in_use)
+
+    def test_the_popup_notes_its_target_as_the_simulator_says(self):
+        self.init()
+        self.assertEqual(self.popup.target_for, self.sim.target_for)        # (#254)
 
     def test_the_local_engine_is_built_unless_the_api_is_used(self):
         self.set('model_options.use_api', False)
@@ -1186,7 +1161,7 @@ class SettingsAppliedSpec(Base):
 
     def test_the_reload_level_rebuilds_the_engine(self):
         host = self.make()
-        host.on_settings_applied('reload_backend', ['model_options.local.model'])
+        host.on_settings_applied('reload_backend', ['model_options.whispercpp.model_path'])
         self.reload.assert_called_once_with()
 
     def test_the_level_and_the_paths_act_independently(self):
@@ -1561,31 +1536,15 @@ class StatusFactsSpec(Base):
             facts = self.host(local_model=mock.Mock(opts={'model_path': None})).status_facts()
         self.assertEqual(facts['model'], 'x.bin')
 
-    def test_ctranslate2_shows_the_configured_path_or_model_name_and_device(self):
+    def test_the_device_is_the_engines_device_name(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.model', 'large-v3')
-        self.set('model_options.local.model_path', None)
-        self.set('model_options.local.device', 'cuda')
-        facts = self.host(local_model=object()).status_facts()
-        self.assertEqual((facts['model'], facts['device'], facts['model_missing']),
-                         ('large-v3', 'cuda', False))
-        self.set('model_options.local.model_path', '/models/some/dir/fw-large')
-        self.assertEqual(self.host(local_model=object()).status_facts()['model'], 'fw-large')
-
-    def test_the_engines_device_name_beats_the_configured_device(self):
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cuda')
         facts = self.host(local_model=mock.Mock(device_name='RTX')).status_facts()
         self.assertEqual(facts['device'], 'RTX')
 
     def test_a_missing_local_model_attribute_counts_as_no_engine(self):
         self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
-        self.set('model_options.local.device', 'cpu')
         facts = self.host().status_facts()
-        self.assertEqual(facts['device'], 'cpu')
+        self.assertIsNone(facts['device'])
 
 
 class RuntimeFactsSpec(Base):
@@ -1670,6 +1629,23 @@ class NoteStatusSpec(Base):
             host.note_status(status)
         self.assertFalse(hasattr(host, '_transcribing_since'))
         self.assertFalse(hasattr(host, 'last_transcription_s'))
+
+    def test_recording_ends_the_view_that_places_the_label_and_no_other_status_does(self):
+        # #254: a dictation has priority over the view
+        window = mock.Mock()
+        host = self.host(settings_window=window)
+        for status in ('transcribing', 'idle', 'error', ''):
+            host.note_status(status)
+        window.end_place_editor.assert_not_called()
+        host.note_status('recording')
+        window.end_place_editor.assert_called_once_with()
+
+    def test_no_window_is_built_for_it(self):
+        host = self.host(settings_window=None)
+        build = self.stub(host, '_ensure_settings_window')
+        host.note_status('recording')
+        build.assert_not_called()
+        self.host().note_status('recording')        # nor is one asked of a host without any
 
 
 # --------------------------------------------------------------------------------------------
@@ -1864,6 +1840,7 @@ class UpdaterSpec(Base):
                                     # #144: the page, the clickable notice, what it waits for
                                     show_page=host.open_updates_page, notify_click=host.notify,
                                     find_blockers=mock.ANY,
+                                    hold_dictations=host.hold_dictations,       # #355
                                     installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'),
                                     install_dir=main.app_paths.install_dir(frozen=True))      # #130
         self.assertIs(host.update_controller, cls.return_value)
@@ -1956,14 +1933,10 @@ class ModelDownloadSpec(Base):
             host.on_model_installed(other)
         reload.assert_not_called()
 
-    def test_api_mode_or_another_engine_leaves_the_file_alone(self):
+    def test_api_mode_leaves_the_file_alone(self):
         host = self.host()
         reload = self.stub(host, 'reload_backend')
         self.set('model_options.use_api', True)
-        self.set('model_options.local.backend', 'whispercpp')
-        host.on_model_installed('p')
-        self.set('model_options.use_api', False)
-        self.set('model_options.local.backend', 'ctranslate2')
         host.on_model_installed('p')
         reload.assert_not_called()
 
@@ -2479,7 +2452,7 @@ class CorrectionHelpersSpec(Base):
         host = self.host(input_simulator=SimpleNamespace(target_window_id='0xABC'))
         opened = self.stub(host, 'open_correction_popup')
         host.open_correction_popup_from_tray()
-        opened.assert_called_once_with('0xABC')
+        opened.assert_called_once_with('0xABC', from_tray=True)      # (#296)
 
     def test_paste_correction_delegates_with_the_popups_submission_and_the_trailing_space_setting(self):
         self.set('post_processing.add_trailing_space', False)
@@ -2489,7 +2462,10 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
         paste.assert_called_once_with(sim, 'fixed text', 'TARGET', 'SUB', False,
-                                      host.announce_paste, mock.ANY)
+                                      mock.ANY, mock.ANY)
+        with mock.patch.object(type(host), 'announce_paste') as told:
+            paste.call_args.args[5]('replaced', 'MESSAGE')
+        told.assert_called_once_with('replaced', 'MESSAGE')
         # #84: a refused replace goes to error_log as a paste-stage event
         error = ValueError('why')
         with mock.patch.object(main.error_log, 'report') as report:
@@ -2555,10 +2531,14 @@ class TraySpec(Base):
         self.assertEqual(kw['on_open_logs'], host.open_log_folder)
         self.assertEqual(kw['on_exit'], host.exit_app)
         self.assertEqual(kw['log_dir_text'], '/the/logs')
-        # #14 (plan Task 11): the 「逐字稿」 item is the one addition to the rc.5 menu
+        # two additions to the rc.5 menu: #14 (plan Task 11) the 「逐字稿」 item, #376 the one that stops the
+        # recording of a window's sound, there only while one runs
         self.assertEqual(kw['on_transcripts'], host.open_transcripts_page)
-        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
-                                   'add_update_actions', 'log_dir_text', 'on_transcripts'})
+        host.program_recording = mock.Mock()
+        kw['on_stop_recording']()
+        host.program_recording.stop.assert_called_once_with()
+        self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit', 'add_update_actions',
+                                   'log_dir_text', 'on_transcripts', 'on_stop_recording'})
 
     def test_the_attributes_other_code_reads_are_kept_and_the_tray_is_shown(self):
         host, cls = self.create(None)
@@ -2671,6 +2651,50 @@ class ExitAndRestartSpec(Base):
         with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')):
             host.exit_app()
         self.assertEqual(order, ['cleanup', 'quit'])
+
+    def ending(self, call, confirmed=True, saved=True):
+        """What the log says when `call(host)` ends the program, and what it says before the clean-up."""
+        host, out = self.host(), io.StringIO()
+        before = []
+        host._confirm_transcripts_exit = lambda: confirmed
+        host._confirm_unsaved_exit = lambda _go_on: saved
+        host.cleanup = lambda: before.append(out.getvalue())
+        host.begin_cleanup = lambda: before.append(out.getvalue()) or (lambda: None)
+        with contextlib.redirect_stdout(out), mock.patch.object(main.QApplication, 'quit'), \
+                mock.patch.object(main.QProcess, 'startDetached'), \
+                mock.patch.object(main.time, 'strftime', lambda _format: '2026-12-25 16:00:00'):
+            call(host)
+        self.assertEqual(before[:1], [out.getvalue()] if confirmed and saved else [])
+        return out.getvalue()
+
+    def test_the_log_says_why_and_when_before_the_clean_up(self):
+        # #362: a program that was gone left nothing but "tray: activated (Context)"
+        for call, why in ((lambda host: host.exit_app(), 'Exit was chosen in the tray menu'),
+                          (lambda host: host.exit_app('the replay has finished'), 'the replay has finished'),
+                          (lambda host: host.restart_app(), 'a restart was chosen'),
+                          (lambda host: host.prepare_update_exit(), 'an update is being installed')):
+            with self.subTest(why):
+                self.assertEqual(self.ending(call), f'Ending at 2026-12-25 16:00:00: {why}\n')
+
+    def test_an_update_that_ends_through_exit_app_is_still_an_update(self):
+        def call(host):
+            host.prepare_update_exit()
+            host.exit_app()
+        self.assertEqual(self.ending(call), 'Ending at 2026-12-25 16:00:00: an update is being installed\n')
+
+    def test_an_exit_that_was_taken_back_says_nothing(self):
+        for call in (lambda host: host.exit_app(), lambda host: host.restart_app()):
+            self.assertEqual(self.ending(call, confirmed=False), '')
+            self.assertEqual(self.ending(call, saved=False), '')       # #351: a transcript is not saved
+
+    def test_a_log_that_cannot_be_written_does_not_keep_the_program(self):
+        host = self.host()
+        host.cleanup = mock.Mock()
+        with mock.patch.object(sys, 'stdout', mock.Mock(write=mock.Mock(side_effect=OSError(28, 'full')))), \
+                mock.patch.object(main.QApplication, 'quit') as leave:
+            host.exit_app()
+        host.cleanup.assert_called_once_with()
+        leave.assert_called_once_with()
 
     def restart(self, frozen):
         order = []
@@ -2958,8 +2982,9 @@ class ActivationSpec(Base):
             thread = self.running_thread()
             host = self.make(mode, thread=thread)
             host.on_activation()
+            # press_in_long_wait does nothing while no request waits for a slow server (#357)
             self.assertEqual(thread.method_calls, [call for call in thread.method_calls
-                                                   if call[0] == 'isRunning'], mode)
+                                                   if call[0] in ('isRunning', 'press_in_long_wait')], mode)
             self.start.assert_not_called()
 
     def test_a_finished_thread_does_not_block_a_new_recording(self):
