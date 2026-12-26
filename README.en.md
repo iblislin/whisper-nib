@@ -16,6 +16,14 @@
 WhisperNib is **voice typing for Traditional Chinese (Taiwan)**.
 Press a hotkey and speak. The text goes into the window that you are using.
 
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en-preview-still.webp"><img src="docs/images/en-preview-demo.webp" alt="Animation of the live preview: while somebody speaks, grey words appear under the label and turn black, and at the end the whole sentence stands in the window below" width="800"></picture></p>
+
+<p align="center"><sub>The speech is Chinese: “The new version is on GitHub, please test it this afternoon, and email me if there is a problem.”</sub></p>
+
+<p align="center"><sub>Played at twice the speed</sub></p>
+
+You see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
+
 - It runs on Windows and Linux.
 - You can mix Chinese and English in one sentence.
 - It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文).

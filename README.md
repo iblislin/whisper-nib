@@ -16,6 +16,12 @@
 WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 按一下快捷鍵，對著麥克風說話。文字會貼進你正在使用的視窗。
 
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/zh-TW-preview-still.webp"><img src="docs/images/zh-TW-preview-demo.webp" alt="即時預覽的動畫：說話時，標籤下方出現灰色的字，接著變成黑色，最後整句話出現在下面的視窗裡" width="800"></picture></p>
+
+<p align="center"><sub>2 倍速播放</sub></p>
+
+說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
+
 - 支援 Windows 與 Linux。
 - 一句話裡可以中英夾雜。
 - 直接寫出繁體字，[幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)。
