@@ -1,6 +1,6 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""API test of the /stream routes of the whisper.cpp fork's server (#208, patch 0015), against a real model.
+"""API test of the whisper.cpp fork's server, above all of its /stream routes (#208, patch 0015), against a real model.
 
   wcpp_server_test.py --server BIN --model r6.bin --adapter r6-adapter.gguf --wrong-adapter other.gguf
                       --clip speech.wav [--vad silero.bin] [--alloc-failures] [--only CASE] [--logs DIR] [--extra ...]
@@ -68,11 +68,34 @@ def model_with_the_vocabulary(source, out):
     with open(out, 'wb') as f:
         f.write(data[:start] + block + data[end:])
 
+
+def silent_flac(seconds, channels=1, says=None):
+    """A FLAC file of silence at 16 kHz, a few bytes for each 2 s. `says`: the length in its header, in seconds."""
+    def crc(data, bits, poly):
+        value, top = 0, 1 << (bits - 1)
+        for byte in data:
+            value ^= byte << (bits - 8)
+            for _ in range(8):
+                value = ((value << 1) ^ poly if value & top else value << 1) & ((1 << bits) - 1)
+        return value.to_bytes(bits // 8, 'big')
+    block, total = 32000, seconds * SAMPLE_RATE
+    length = total if says is None else says * SAMPLE_RATE
+    info = struct.pack('>HH', block, block) + bytes(6) \
+        + (SAMPLE_RATE << 44 | (channels - 1) << 41 | 15 << 36 | length).to_bytes(8, 'big') + bytes(16)
+    out = [b'fLaC', bytes([0x80, 0, 0, len(info)]), info]
+    for i in range(0, total, block):
+        # sync, fixed blocks; the size follows in 16 bits, 16 kHz; the channels, 16 bit; the number of the frame
+        head = b'\xff\xf8\x75' + bytes([(channels - 1) << 4 | 8, i // block]) + struct.pack('>H', min(block, total - i) - 1)
+        frame = head + crc(head, 8, 0x07) + b'\0\0\0' * channels        # one constant value each
+        out.append(frame + crc(frame, 16, 0x8005))
+    return b''.join(out)
+
+
 STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'program', 'files', 'fields', 'api','bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -222,6 +245,160 @@ class Suite:
             c(asked > 30, 'prompts were counted by the server', asked)
             c.same(wrong, [], "the server's counts, the program's and the tokenizer's")
 
+    def raw(self, s, data, wait=2):
+        """What the server sends for the bytes `data` on one connection, until it closes it or `wait` seconds are over."""
+        out = b''
+        with socket.create_connection(('127.0.0.1', s.port)) as k:
+            k.settimeout(wait * self.a.slow)
+            k.sendall(data)
+            try:
+                while part := k.recv(65536):
+                    out += part
+            except ConnectionResetError:
+                pass
+            except TimeoutError:
+                out += b'(still open)'
+        return out
+
+    def case_program(self):
+        """The server answers the program on this computer and nobody else (patch 0017)."""
+        c = self.check
+        form, ctype = multipart([('response_format', 'json'), ('language', 'zh')], wav_bytes(self.clip[:SAMPLE_RATE // 10]))
+        routes = [('POST', '/inference', form, {'Content-Type': ctype}), ('GET', '/health', None, {}), ('GET', '/stream/info', None, {}),
+                  *(('POST', f'/stream/{r}', b'\0\0', {}) for r in ('begin', 'reset', 'cancel', 'feed')),
+                  ('OPTIONS', '/inference', None, {}), ('OPTIONS', '/health', None, {}), ('GET', '/', None, {}),
+                  ('POST', '/load', form, {'Content-Type': ctype}), ('GET', '/nothing', None, {}), ('HEAD', '/health', None, {})]
+        with self.server('program') as s:
+            port = s.port
+
+            def ask(method, path, body, headers):
+                conn = s.connect()
+                try:
+                    try:
+                        conn.request(method, path, body=body, headers=headers)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass        # refused before the whole body was sent: the answer is there
+                    r = conn.getresponse()
+                    return r.status, r.read(), {k.lower(): v for k, v in r.getheaders()}
+                finally:
+                    conn.close()
+
+            def seen():
+                return s.log().count(": processing '")
+            for headers, what in [({'Origin': 'http://example.com'}, 'a page of another site'), ({'Origin': 'null'}, 'a page of no site'),
+                                  ({'Origin': f'http://127.0.0.1:{port}'}, 'a page of its own'),
+                                  ({'Sec-Fetch-Site': 'cross-site'}, 'a browser without Origin'),
+                                  *(({'Host': h}, f'Host {h!r}') for h in (
+                                      'example.com', f'example.com:{port}', '127.0.0.1', f'127.0.0.1:{port + 1}', f'127.0.0.1.example.com:{port}',
+                                      f'localhost.example.com:{port}', ''))]:
+                before = seen()
+                for method, path, body, own in routes:
+                    status, text, got = ask(method, path, body, {**own, **headers})
+                    c.same(status, 403, f'{method} {path}: {what}')
+                    c(method == 'HEAD' or json.loads(text)['status'] == 'forbidden', f'{method} {path}: {what}: the answer', text)
+                    c.same(got.get('connection'), 'close', f'{method} {path}: {what}: the connection ends')
+                c.same(seen(), before, f'nothing is decoded: {what}')
+            for host in (f'127.0.0.1:{port}', f'localhost:{port}', f'LOCALHOST:{port}', f'[::1]:{port}'):
+                before = seen()
+                c.same([ask(m, p, b, {**own, 'Host': host})[0] for m, p, b, own in routes[:3]], [200, 200, 503], f'Host {host!r}')
+                c.same(seen(), before + 1, f'Host {host!r} is decoded')
+            for method, path, body, own in routes:
+                status, _, got = ask(method, path, body, own)
+                c.same([k for k in got if k.startswith('access-control')], [], f'{method} {path}: no Access-Control header')
+                if path in ('/', '/load', '/nothing') or method == 'OPTIONS':
+                    c.same(status, 404, f'{method} {path} is not there')
+            # what comes after a refused request on its connection is not read as another one
+            next_one = f'GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n'
+            for line, header, want in [('POST /inference', 'Origin: null', b'403'), ('POST /' + 'x' * 9000, 'Origin: null', b'414'),
+                                       ('POST /inference', 'Range: x', b'416')]:
+                got = self.raw(s, f'{line} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{header}\r\nContent-Length: {len(next_one)}\r\n\r\n{next_one}'.encode())
+                c(got.count(b'HTTP/1.1 ') <= 1 and b'"ok"' not in got and b'(still open)' not in got, f'one answer: {header}, {len(line)}', got[:200])
+                c(got[9:12] in (want, b''), f'the answer: {header}, {len(line)}', got[:60])
+            got = self.raw(s, (next_one * 2).encode(), wait=1)
+            c.same(got.count(b'"ok"'), 2, 'two requests on one connection (control)')
+        with self.server('program-open', extra=['--host', '0.0.0.0']) as s:
+            c.same(s.request('GET', '/health', headers={'Host': 'gateway:80'})[0], 200, 'a server for other computers takes any Host')
+            c.same(s.request('GET', '/health', headers={'Host': 'gateway:80', 'Origin': 'null'})[0], 403, 'and no web page')
+
+    def case_files(self):
+        """A file is as long as the sound in it, whatever its header says (patch 0018)."""
+        c = self.check
+        fields = [*NO_VAD, ('duration', '50')]
+
+        def ask(s, sound):
+            body, ctype = multipart(fields, sound)
+            status, r = s.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+            return (status, round(r['duration'], 2)) if status == 200 else status
+
+        def wav(channels, says):
+            """3 s of silence; the header says `says` seconds."""
+            data, rate = b'\0\0' * channels * 3 * SAMPLE_RATE, 2 * channels * SAMPLE_RATE
+            return b'RIFF' + struct.pack('<I', 36 + says * rate) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, channels, SAMPLE_RATE, rate,
+                                                                                         2 * channels, 16) \
+                + b'data' + struct.pack('<I', says * rate) + data
+        hours = 3 * 3600
+        for name, extra in (('mono', []), ('stereo', ['-di'])):     # -di keeps the two channels
+            with self.server('files-' + name, extra=extra) as s:
+                for channels in (1, 2):
+                    what = f'{name}, WAV with {channels} channels'
+                    c.same(ask(s, wav(channels, 3)), (200, 3.0), f'{what} (control)')
+                    c.same(ask(s, wav(channels, 2)), (200, 2.0), f'{what}: the header says less')
+                    c.same(ask(s, wav(channels, hours)), (200, 3.0), f'{what}: the header says more')
+                    what = f'{name}, FLAC with {channels} channels'
+                    c.same(ask(s, silent_flac(3, channels)), (200, 3.0), f'{what} (control)')
+                    c.same(ask(s, silent_flac(3, channels, 2)), (200, 2.0), f'{what}: the header says less')
+                    c.same(ask(s, silent_flac(3, channels, hours)), (200, 3.0), f'{what}: the header says more')
+                c.same(ask(s, wav(1, 3)[:44]), 400, f'{name}: a file without sound')
+
+    def case_fields(self):
+        """Every number of a request has a range (patches 0019, 0020)."""
+        c = self.check
+        sound, most = self.clip[:3 * SAMPLE_RATE], str(2**31 - 1)
+        finite = (('nan', 'inf', '-inf', '1e50'), ('-3e38', '0', '3e38'))
+        times = (('-1', '60001', 'nan', '1e30'), ('0', '60000'))
+        ranges = {      # refused, taken
+            'offset_t': (('-10', '-5000'), ('0', '1000', most)),
+            'offset_n': (('-1', most), ('0', '1000000000')),
+            'duration': (('-1', '2147483648'), ('0', '1', most)),
+            'max_context': (('-2', '99999999999'), ('-1', '0', '1', '2', '3', '224', most)),
+            'max_len': (('-2',), ('-1', '0', '1', most)),
+            'best_of': (('-2', '9', most), ('-1', '0', '1', '5', '8')),
+            'beam_size': (('-2', '9', most), ('-1', '0', '1', '5', '8')),
+            'audio_ctx': (('-1', '9999', 'nan', 'inf', '1e30'), ('0', '1', '500', '1500')),
+            'word_thold': finite, 'entropy_thold': finite, 'logprob_thold': finite, 'no_speech_thold': finite,
+            'temperature': (('-0.1', '1.1', 'nan', 'inf'), ('-0.00', '0', '1')),
+            'temperature_inc': (('-0.1', '1.1', 'nan', '0.009'), ('0', '0.01', '1')),
+            'vad_threshold': (('-0.1', '1.1', 'nan'), ('0', '1')),
+            'vad_min_speech_duration_ms': times, 'vad_min_silence_duration_ms': times,
+            'vad_speech_pad_ms': (('-1', '60001', most), ('0', '60000')),
+            'vad_max_speech_duration_s': (('-1', 'nan', 'inf'), ('0', '0.001', '1', '3e38')),
+            'vad_samples_overlap': (('-0.1', '1.1', 'nan'), ('0', '1')),
+        }
+
+        def one(s, field, value, response_format='verbose_json'):
+            fields = FIELDS if field.startswith('vad_') and self.a.vad else NO_VAD
+            try:
+                return s.infer(sound, [*dict(fields, **{'response_format': response_format, field: value}).items()], timeout=20 + 60 * self.a.slow)[0]
+            except OSError as e:
+                return type(e).__name__
+        with self.server('fields') as s:
+            want = s.infer(sound, NO_VAD)
+            c.same(want[0], 200, 'the request as the program sends it (control)')
+            for field, (refused, taken) in ranges.items():
+                for value in refused:
+                    before = len(s.log())
+                    c.same(one(s, field, value), 400, f'{field}={value}')
+                    c(f'error: {field} is out of range\n' in s.log()[before:], f'{field}={value}: the log names it')
+                for value in taken:
+                    c.same(one(s, field, value, 'srt' if field == 'offset_n' else 'verbose_json'), 200, f'{field}={value}')
+            for field in ('diarize', 'tinydiarize', 'debug_mode'):
+                c.same([one(s, field, v) for v in ('true', '1', 'false')], [400, 400, 200], field)
+            c.same(one(s, 'temperature', 'x'), 500, 'no number at all, as before')
+            c.same(s.infer(sound, NO_VAD), want, 'the answer after all that')
+        with self.server('fields-parallel', extra=['-p', '2']) as s:
+            for value in ('0', '1000', '60000', '135000', most):
+                c.same(one(s, 'offset_t', value), 200, f'two processors: offset_t={value}')
+
     def case_api(self):
         c = self.check
         with self.server('api', self.a.adapter) as s:
@@ -265,16 +442,6 @@ class Suite:
             self.cancelling(s)
             self.leaving(s)
             self.concurrent(s)
-
-            # /load frees the context the stream lives on
-            body, ctype = multipart([('model', self.a.model)], b'')
-            status, _ = s.request('POST', '/load', body=body, headers={'Content-Type': ctype})
-            c.same(status, 200, '/load')
-            c.same(s.stream_lines(), START + START[2:], 'the stream is made again after /load')
-            c.same(self.feed(s, self.clip[:10])[1]['status'], 'no_take', 'no take after /load')
-            c.same(s.post('/stream/begin')[0], 200, 'begin after /load')
-            c.same(self.play(s, self.clip)[0], steps, 'the same text after /load')
-            c.same(tokens_of(s.infer(self.clip, NO_VAD)[1]), self.want, '/inference after /load')
 
             # stop with a feed running
             s.post('/stream/begin')
@@ -351,7 +518,7 @@ class Suite:
         c = self.check
         s.post('/stream/begin')
         last = self.play(s, self.clip)[1]
-        head = 'POST /stream/feed HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n'
+        head = f'POST /stream/feed HTTP/1.1\r\nHost: 127.0.0.1:{s.port}\r\nContent-Length: %d\r\n\r\n'
         with socket.create_connection(('127.0.0.1', s.port)) as k:  # half a body
             k.sendall((head % 320000).encode() + b'\1' * 100000)
         time.sleep(0.3)
@@ -506,7 +673,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

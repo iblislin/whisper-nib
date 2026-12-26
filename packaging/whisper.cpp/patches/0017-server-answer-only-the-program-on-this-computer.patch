@@ -1,0 +1,325 @@
+From 7af2efd82165ef32712638bf32ad328b6e3ec186 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 02:06:39 +0800
+Subject: [PATCH 17/20] server : answer only the program on this computer
+
+Requests of web pages get 403 on every route, as on /stream/* before, and a
+server that listens on this computer only wants one of its names in the Host
+header. No answer has Access-Control headers any more. The page at / and the
+route /load are gone: the program uses neither. An answer that is given before
+the body was read ends the connection.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/httplib.h       |  12 ++-
+ examples/server/server.cpp      | 169 +++++++-------------------------
+ examples/server/stream-routes.h |  16 +--
+ 3 files changed, 48 insertions(+), 149 deletions(-)
+
+diff --git a/examples/server/httplib.h b/examples/server/httplib.h
+index 200d425..3d55592 100644
+--- a/examples/server/httplib.h
++++ b/examples/server/httplib.h
+@@ -7259,16 +7259,18 @@ Server::process_request(Stream &strm, const std::string &remote_addr,
+   // Request line and headers
+   if (!parse_request_line(line_reader.ptr(), req) ||
+       !detail::read_headers(strm, req.headers)) {
++    connection_closed = true;
+     res.status = StatusCode::BadRequest_400;
+-    return write_response(strm, close_connection, req, res);
++    return write_response(strm, true, req, res);
+   }
+ 
+   // Check if the request URI doesn't exceed the limit
+   if (req.target.size() > CPPHTTPLIB_REQUEST_URI_MAX_LENGTH) {
+     Headers dummy;
+     detail::read_headers(strm, dummy);
++    connection_closed = true;
+     res.status = StatusCode::UriTooLong_414;
+-    return write_response(strm, close_connection, req, res);
++    return write_response(strm, true, req, res);
+   }
+ 
+   if (req.get_header_value("Connection") == "close") {
+@@ -7293,8 +7295,9 @@ Server::process_request(Stream &strm, const std::string &remote_addr,
+   if (req.has_header("Range")) {
+     const auto &range_header_value = req.get_header_value("Range");
+     if (!detail::parse_range_header(range_header_value, req.ranges)) {
++      connection_closed = true;
+       res.status = StatusCode::RangeNotSatisfiable_416;
+-      return write_response(strm, close_connection, req, res);
++      return write_response(strm, true, req, res);
+     }
+   }
+ 
+@@ -7358,6 +7361,9 @@ Server::process_request(Stream &strm, const std::string &remote_addr,
+     }
+   }
+ #endif
++  // a handler that did not read the body ends the connection with this header
++  if (res.get_header_value("Connection") == "close") { connection_closed = true; }
++
+   if (routed) {
+     if (res.status == -1) {
+       res.status = req.ranges.empty() ? StatusCode::OK_200
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index a3ead4f..f98f70e 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -6,6 +6,8 @@
+ #include "json.hpp"
+ #include "stream-routes.h"
+ 
++#include <algorithm>
++#include <cctype>
+ #include <cfloat>
+ #include <chrono>
+ #include <cmath>
+@@ -770,94 +772,44 @@ int main(int argc, char ** argv) {
+     state.store(SERVER_STATE_READY);
+ 
+ 
+-    svr->set_default_headers({{"Server", "whisper.cpp"},
+-                             {"Access-Control-Allow-Origin", "*"},
+-                             {"Access-Control-Allow-Headers", "content-type, authorization"}});
++    svr->set_default_headers({{"Server", "whisper.cpp"}});
+ 
+-    std::string const default_content = R"(
+-    <html>
+-    <head>
+-        <title>Whisper.cpp Server</title>
+-        <meta charset="utf-8">
+-        <meta name="viewport" content="width=device-width">
+-        <style>
+-        body {
+-            font-family: sans-serif;
+-        }
+-        form {
+-            display: flex;
+-            flex-direction: column;
+-            align-items: flex-start;
+-        }
+-        label {
+-            margin-bottom: 0.5rem;
+-        }
+-        input, select {
+-            margin-bottom: 1rem;
++    // a host ending in ".sock" is the path of a unix domain socket
++    constexpr std::string_view sock_ext = ".sock";
++    const bool is_sock = sparams.hostname.size() >= sock_ext.size() &&
++        sparams.hostname.compare(sparams.hostname.size() - sock_ext.size(), sock_ext.size(), sock_ext) == 0;
++
++    // The server answers programs, not web pages. Browsers send Origin with every POST, and Sec-Fetch-Site with every
++    // request to this computer. While it listens on this computer only, it also has to be asked by such a name.
++    const bool local_only = sparams.hostname == "localhost" || sparams.hostname == "::1" || sparams.hostname.compare(0, 4, "127.") == 0;
++    svr->set_pre_routing_handler([&, local_only](const Request &req, Response &res) {
++        const char * reason = nullptr;
++        if (req.has_header("Origin") || req.has_header("Sec-Fetch-Site")) {
++            reason = "web pages are not answered";
++        } else if (local_only) {
++            const std::string port = ":" + std::to_string(sparams.port);
++            std::string host = req.get_header_value("Host");
++            std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return std::tolower(c); });
++            bool known = false;
++            for (const std::string & name : { std::string("127.0.0.1"), std::string("localhost"), std::string("[::1]"), sparams.hostname }) {
++                known = known || host == name + port || (sparams.port == 80 && host == name);
++            }
++            if (!known) {
++                reason = "the Host header does not name this server";
++            }
+         }
+-        button {
+-            margin-top: 1rem;
++        if (reason == nullptr) {
++            return httplib::Server::HandlerResponse::Unhandled;
+         }
+-        </style>
+-    </head>
+-    <body>
+-        <h1>Whisper.cpp Server</h1>
+-
+-        <h2>)" + sparams.request_path + sparams.inference_path + R"(</h2>
+-        <pre>
+-    curl 127.0.0.1:)" + std::to_string(sparams.port) + sparams.request_path + sparams.inference_path + R"( \
+-    -H "Content-Type: multipart/form-data" \
+-    -F file="@&lt;file-path&gt;" \
+-    -F temperature="0.0" \
+-    -F temperature_inc="0.2" \
+-    -F no_speech_thold="0.6" \
+-    -F response_format="json"
+-        </pre>
+-
+-        <h2>/load</h2>
+-        <pre>
+-    curl 127.0.0.1:)" + std::to_string(sparams.port) + R"(/load \
+-    -H "Content-Type: multipart/form-data" \
+-    -F model="&lt;path-to-model-file&gt;"
+-        </pre>
+-
+-        <div>
+-            <h2>Try it out</h2>
+-            <form action=")" + sparams.request_path + sparams.inference_path + R"(" method="POST" enctype="multipart/form-data">
+-                <label for="file">Choose an audio file:</label>
+-                <input type="file" id="file" name="file" accept="audio/*" required><br>
+-
+-                <label for="temperature">Temperature:</label>
+-                <input type="number" id="temperature" name="temperature" value="0.0" step="0.01" placeholder="e.g., 0.0"><br>
+-
+-                <label for="response_format">Response Format:</label>
+-                <select id="response_format" name="response_format">
+-                    <option value="verbose_json">Verbose JSON</option>
+-                    <option value="json">JSON</option>
+-                    <option value="text">Text</option>
+-                    <option value="srt">SRT</option>
+-                    <option value="vtt">VTT</option>
+-                </select><br>
+-
+-                <button type="submit">Submit</button>
+-            </form>
+-        </div>
+-    </body>
+-    </html>
+-    )";
++        res.status = 403;
++        res.set_content(json{{"status", "forbidden"}, {"error", reason}}.dump(), "application/json");
++        res.set_header("Connection", "close"); // the body was not read
++        return httplib::Server::HandlerResponse::Handled;
++    });
+ 
+     // store default params so we can reset after each inference request
+     whisper_params default_params = params;
+ 
+-    // this is only called if no index.html is found in the public --path
+-    svr->Get(sparams.request_path + "/", [&](const Request &, Response &res){
+-        res.set_content(default_content, "text/html");
+-        return false;
+-    });
+-
+-    svr->Options(sparams.request_path + sparams.inference_path, [&](const Request &, Response &){
+-    });
+-
+     svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
+         // acquire whisper model mutex lock
+         std::lock_guard<std::mutex> lock(whisper_mutex);
+@@ -1213,54 +1165,6 @@ int main(int argc, char ** argv) {
+                             "application/json");
+         }
+     });
+-    svr->Post(sparams.request_path + "/load", [&](const Request &req, Response &res){
+-        std::lock_guard<std::mutex> lock(whisper_mutex);
+-        state.store(SERVER_STATE_LOADING_MODEL);
+-        if (!req.has_file("model"))
+-        {
+-            fprintf(stderr, "error: no 'model' field in the request\n");
+-            const std::string error_resp = "{\"error\":\"no 'model' field in the request\"}";
+-            res.status = 400;
+-            res.set_content(error_resp, "application/json");
+-            return;
+-        }
+-        std::string model = req.get_file_value("model").content;
+-        if (!is_file_exist(model.c_str()))
+-        {
+-            fprintf(stderr, "error: 'model': %s not found!\n", model.c_str());
+-            const std::string error_resp = "{\"error\":\"model not found!\"}";
+-            res.status = 400;
+-            res.set_content(error_resp, "application/json");
+-            return;
+-        }
+-
+-        // clean up
+-        stream.stop();
+-        whisper_free(ctx);
+-
+-        // whisper init
+-        ctx = whisper_init_from_file_with_params(model.c_str(), cparams);
+-
+-        // TODO perhaps load prior model here instead of exit
+-        if (ctx == nullptr) {
+-            fprintf(stderr, "error: model init  failed, no model loaded must exit\n");
+-            exit(1);
+-        }
+-
+-        // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+-        whisper_ctx_init_openvino_encoder(ctx, nullptr, params.openvino_encode_device.c_str(), nullptr);
+-
+-        if (!stream.start(ctx)) {
+-            fprintf(stderr, "error: the model cannot transcribe\n");
+-            exit(4);
+-        }
+-
+-        state.store(SERVER_STATE_READY);
+-        const std::string success = "Load was successful!";
+-        res.set_content(success, "application/text");
+-
+-        // check if the model is in the file system
+-    });
+ 
+     stream.add(*svr, sparams.request_path);
+ 
+@@ -1290,7 +1194,7 @@ int main(int argc, char ** argv) {
+     });
+ 
+     svr->set_error_handler([&](const Request &req, Response &res) {
+-        if (stream.answered(req, res)) {
++        if (stream.answered(req, res) || res.status == 403) {
+             return;
+         }
+         if (res.status == 400) {
+@@ -1305,11 +1209,6 @@ int main(int argc, char ** argv) {
+     svr->set_read_timeout(sparams.read_timeout);
+     svr->set_write_timeout(sparams.write_timeout);
+ 
+-    // a host ending in ".sock" is the path of a unix domain socket
+-    constexpr std::string_view sock_ext = ".sock";
+-    const bool is_sock = sparams.hostname.size() >= sock_ext.size() &&
+-        sparams.hostname.compare(sparams.hostname.size() - sock_ext.size(), sock_ext.size(), sock_ext) == 0;
+-
+     bool was_bound = false;
+     if (is_sock) {
+         svr->set_address_family(AF_UNIX);
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+index 01faaba..3d94a3d 100644
+--- a/examples/server/stream-routes.h
++++ b/examples/server/stream-routes.h
+@@ -24,12 +24,11 @@
+ // whisper_stream_status; the take is over), 503 "off" / "failed" / "loading" (no stream).
+ //
+ // Locks:
+-//   whisper_mutex (server.cpp)  the context's own state: held by /inference for the whole request,
+-//                               and by /load. No /stream route takes it, which is why a feed and
++//   whisper_mutex (server.cpp)  the context's own state: held by /inference for the whole request.
++//                               No /stream route takes it, which is why a feed and
+ //                               /inference run at the same time.
+ //   stream_mutex                the stream, its text, the adapter, and `take` when it is written.
+-//                               Held by begin, reset and feed while they work. /load takes it after
+-//                               whisper_mutex (the only place that holds both).
++//                               Held by begin, reset and feed while they work.
+ //   info_mutex                  the answer of /stream/info; held only to copy it.
+ //   take, cancelled             atomics, so that cancel and the decoder's abort callback need no lock.
+ // The model's weights are shared and only read after loading.
+@@ -316,9 +315,8 @@ private:
+         take    = 0;
+     }
+ 
+-    // Loopback clients only, whatever --host is, and no web pages: the server's default headers let
+-    // any page read an answer, and these answers hold what the user is saying. Browsers send Origin
+-    // with every POST and with every GET whose answer a page of another site may read.
++    // Loopback clients only, whatever --host is: these answers hold what the user is saying.
++    // Web pages are refused for all routes, in server.cpp.
+     bool admit(const httplib::Request & req, httplib::Response & res) const {
+         const std::string & a = req.remote_addr;
+         const bool local = a.compare(0, 4, "127.") == 0 || a == "::1" || a.compare(0, 11, "::ffff:127.") == 0 ||
+@@ -327,10 +325,6 @@ private:
+             refuse(res, 403, "forbidden", "the stream routes answer loopback clients only");
+             return false;
+         }
+-        if (req.has_header("Origin")) {
+-            refuse(res, 403, "forbidden", "the stream routes do not answer web pages");
+-            return false;
+-        }
+         return true;
+     }
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,75 @@
+From 93d38833b8fe5defe87a0924a8e47828453e96c1 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 02:06:40 +0800
+Subject: [PATCH 18/20] common : read the sound in pieces
+
+The sound of a file is read in pieces of 30 s until its end. Up to 1 s that is
+missing at the end is filled with silence as before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/common-whisper.cpp | 32 +++++++++++++++++++++++++++-----
+ 1 file changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/examples/common-whisper.cpp b/examples/common-whisper.cpp
+index b12481c..60e42ec 100644
+--- a/examples/common-whisper.cpp
++++ b/examples/common-whisper.cpp
+@@ -31,6 +31,7 @@
+ #include <io.h>
+ #endif
+ 
++#include <algorithm>
+ #include <cstring>
+ #include <fstream>
+ 
+@@ -43,20 +44,41 @@ extern bool ffmpeg_decode_audio(const std::string & ifname, std::vector<uint8_t>
+ static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo) {
+     ma_result result;
+     ma_uint64 frame_count;
+-    ma_uint64 frames_read;
+ 
+     if ((result = ma_decoder_get_length_in_pcm_frames(&decoder, &frame_count)) != MA_SUCCESS) {
+         fprintf(stderr, "error: failed to retrieve the length of the audio data (%s)\n", ma_result_description(result));
+         return false;
+     }
+ 
+-    pcmf32.resize(stereo ? frame_count*2 : frame_count);
+-
+-    if ((result = ma_decoder_read_pcm_frames(&decoder, pcmf32.data(), frame_count, &frames_read)) != MA_SUCCESS) {
+-        fprintf(stderr, "error: failed to read the frames of the audio data (%s)\n", ma_result_description(result));
++    // in pieces of 30 s: the length is what the header says, the frames are what the file has
++    const size_t n_channels = stereo ? 2 : 1;
++    ma_uint64 n_read = 0;
++    while (n_read < frame_count) {
++        const ma_uint64 n_piece = std::min<ma_uint64>(frame_count - n_read, 30*WHISPER_SAMPLE_RATE);
++        ma_uint64 n = 0;
++        pcmf32.resize((n_read + n_piece)*n_channels);
++        result = ma_decoder_read_pcm_frames(&decoder, pcmf32.data() + n_read*n_channels, n_piece, &n);
++        n_read += n;
++        if (result == MA_AT_END || (result == MA_SUCCESS && n == 0)) {
++            break;
++        }
++        if (result != MA_SUCCESS) {
++            fprintf(stderr, "error: failed to read the frames of the audio data (%s)\n", ma_result_description(result));
++            return false;
++        }
++    }
++    if (n_read == 0) {
++        fprintf(stderr, "error: there are no frames in the audio data\n");
+         return false;
+     }
+ 
++    // up to 1 s may be missing, for example what a resampler keeps back: it is silence, as ever
++    if (frame_count - n_read > WHISPER_SAMPLE_RATE) {
++        fprintf(stderr, "warning: the audio data ends before the length that its header says\n");
++        frame_count = n_read;
++    }
++    pcmf32.resize(frame_count*n_channels);
++
+     if (stereo) {
+         std::vector<float> stereo_data = pcmf32;
+         pcmf32.resize(frame_count);
+-- 
+2.56.1
+
