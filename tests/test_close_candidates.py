@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#406: the candidate list offers words whose sound is only close (whisperwriter.close_sounds and
-CandidateEngine): after the first rows of the words that sound the same, one sound of the word changed.
+#406: behind its rows the candidate list offers ONE word whose sound is only close
+(whisperwriter.close_sounds and CandidateEngine), when that is clearly better than the text as it is.
 
 The dictionary is a handful of lines written for these tests, and every sentence is synthetic. Most tests
 bring their own table of exchanges, so that they do not depend on what the count found.
@@ -98,86 +98,87 @@ class Near(unittest.TestCase):
             self.assertLessEqual(price, hc.PRIOR['tw-near'])
 
     def test_the_count_did_not_find_the_exchange_of_the_issue(self):
-        # 1 case in 6,723 for r7.1 and for r8.1, no more than chance: 卡住 is not offered for 卡出
+        # 1 case in 6,723 for r7.1 and for r8.1, no more than chance: only the narrow case offers 卡住 for 卡出
         self.assertNotIn(STOP, cs.PRICES)
 
 
 class List(unittest.TestCase):
     SENTENCE = '門卡出了'
+    CLEAR = 2.0 + hc.CLOSE_MARGIN + 0.1     # above the price of STUCK and the margin
 
-    def setUp(self):
-        self.brakes(0.0, 6)         # none: the tests that are about them set their own
+    def both(self, ranker, start, end, close=STUCK, **more):
+        """(the list without close sounds, with them)."""
+        return [engine(ranker, table, **more).suggest(self.SENTENCE, start, end) for table in ({}, close)]
 
-    def brakes(self, margin, rows):
-        for name, value in (('CLOSE_MARGIN', margin), ('CLOSE_ROWS', rows)):
-            patch = mock.patch.object(hc, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+    def test_the_rows_are_the_same_and_the_close_word_stands_behind_them(self):
+        for start, end, word in ((2, 3, '住'), (2, 2, '住'), (1, 3, '卡住')):
+            with self.subTest(word=word, start=start):
+                before, now = self.both(Likes(卡住=20.0), start, end)
+                self.assertTrue(before)
+                self.assertEqual(now[:-1], before)
+                self.assertEqual((now[-1].text, now[-1].rank, now[-1].sound, now[-1].kind, now[-1].learned),
+                                 (word, hc.CLOSE_RANK, 'close', 'same', False))
+                self.assertEqual(self.SENTENCE[:now[-1].start] + now[-1].text + self.SENTENCE[now[-1].end:],
+                                 '門卡住了')
 
-    def test_a_close_word_goes_only_before_what_lies_clearly_below_it(self):
-        for margin, row in ((0.0, 3), (1.0, 4)):    # 2.6 - 2.0 is above the 0 of the fourth word, 1.0 less is not
-            self.brakes(margin, 6)
-            found = texts(engine(Likes(卡住=2.6)).suggest(self.SENTENCE, 2, 3))
-            self.assertEqual(found.index('住'), row, (margin, found))
+    def test_it_has_the_same_rank_whatever_the_limit_is(self):
+        for limit in (1, 9, 1000):
+            found = engine(Likes(卡住=20.0)).suggest(self.SENTENCE, 2, 3, limit=limit)
+            self.assertEqual((found[-1].text, found[-1].rank), ('住', 10))
+            self.assertEqual(len(found), min(limit, 4) + 1)
 
-    def test_at_most_so_many_close_words_stand_in_the_rows_of_the_window(self):
-        # below the window the score alone decides again
-        for window, most, last in ((5, 1, ['住', '楚', '注']), (5, 2, ['住', '注', '楚']), (4, 1, ['住', '注', '楚'])):
-            self.brakes(0.0, most)
-            with self.subTest(window=window, most=most), mock.patch.object(hc, 'WINDOW_ROWS', window):
-                found = engine(Likes(卡住=9.0, 卡注=8.0, 卡初=3.0, 卡除=2.0, 卡處=1.0)).suggest(self.SENTENCE, 2, 3)
-                self.assertEqual(texts(found), ['初', '除', '處'] + last)
-                self.assertEqual([s.rank for s in found], [1, 2, 3, 4, 5, 6])
+    def test_only_a_word_that_is_clearly_better_than_the_text(self):
+        # its price counts too: 2.0 of the 4.1 nats
+        for nats, there in ((0.0, False), (2.1, False), (self.CLEAR - 0.2, False), (self.CLEAR, True)):
+            before, now = self.both(Likes(卡住=nats), 2, 3)
+            self.assertEqual(len(now) - len(before), there, nats)
 
-    def test_a_whole_word(self):
-        found = engine(Likes(卡住=6.0)).suggest(self.SENTENCE, 1, 3)
-        self.assertIn('卡住', texts(found))
-        one = next(s for s in found if s.text == '卡住')
-        self.assertEqual((one.sound, one.kind, one.learned), ('close', 'same', False))
+    def test_a_text_that_is_right_gets_none(self):
+        # what the sentence likes is the text as it is, and a close word gains nothing over it
+        before, now = self.both(Likes(卡出=9.0, 卡住=9.0), 2, 3)
+        self.assertEqual(now, before)
 
-    def test_control_without_the_second_step_it_is_not_offered(self):
-        found = engine(Likes(卡住=6.0), close={}).suggest(self.SENTENCE, 1, 3, limit=1000)
-        self.assertTrue(found)
-        self.assertNotIn('卡住', texts(found))
+    def test_never_more_than_one(self):
+        found = engine(Likes(卡住=20.0, 卡注=30.0)).suggest(self.SENTENCE, 2, 3)
+        self.assertEqual([s.text for s in found if s.sound == 'close'], ['注'])
 
-    def test_one_character(self):
-        for start, end in ((2, 3), (2, 2)):
-            found = engine(Likes(卡住=6.0)).suggest(self.SENTENCE, start, end)
-            self.assertIn('住', texts(found))
-            self.assertEqual({(s.start, s.end) for s in found}, {(2, 3)})
+    def test_what_the_user_writes_often_counts(self):
+        class Often(lc.Learned):
+            def used(self, text):
+                return 15 if text == '住' else 0
+        likes = Likes(卡住=self.CLEAR - 0.5)
+        self.assertNotIn('住', texts(engine(likes, learned=lambda: lc.Learned()).suggest(self.SENTENCE, 2, 3)))
+        self.assertIn('住', texts(engine(likes, learned=Often).suggest(self.SENTENCE, 2, 3)))
 
-    def test_the_first_rows_stay_those_of_the_same_sound(self):
-        ranker = Likes(卡住=20.0)
-        before = engine(ranker, close={}).suggest(self.SENTENCE, 2, 3)
-        found = engine(ranker).suggest(self.SENTENCE, 2, 3)
-        self.assertGreater(len(before), hc.SAME_SOUND_ROWS)
-        self.assertEqual(found[:hc.SAME_SOUND_ROWS], before[:hc.SAME_SOUND_ROWS])
-        self.assertEqual(found[hc.SAME_SOUND_ROWS].text, '住')
-        self.assertEqual([s.rank for s in found], list(range(1, len(found) + 1)))
+    def test_an_order_that_knows_nothing_of_the_text_has_no_such_row(self):
+        made = hc.CandidateEngine(lexicon, close={('initial', 'z', 'c'): 100.0}, narrow=cs.NARROW)
+        for start, end in ((2, 3), (1, 3)):
+            found = made.suggest(self.SENTENCE, start, end)
+            self.assertTrue(found)
+            self.assertNotIn('close', {s.sound for s in found})
+        self.assertFalse(made.ranker.uses_context, 'control: this is that order')
 
-    def test_after_them_the_sentence_and_the_price_decide(self):
-        # 住 without a word around it that wants it stands behind every word of the same sound
-        found = texts(engine().suggest(self.SENTENCE, 2, 3, limit=1000))
-        self.assertEqual(set(found[-2:]), {'住', '注'})
-        self.assertEqual(texts(engine(Likes(卡住=1.9)).suggest(self.SENTENCE, 2, 3))[-2:], ['住', '注'])
-        self.assertEqual(texts(engine(Likes(卡住=2.6)).suggest(self.SENTENCE, 2, 3))[3], '住')
+    def test_it_can_be_the_only_row(self):
+        likes = Likes(球=20.0)
+        self.assertEqual(engine(likes, {}).suggest('流', 0, 1), [], 'control: nothing sounds like it')
+        found = engine(likes, {('initial', 'q', 'l'): -1.0}).suggest('流', 0, 1)
+        self.assertEqual([(s.text, s.rank) for s in found], [('球', hc.CLOSE_RANK)])
 
     def test_only_one_sound_of_a_word_differs(self):
         table = {('initial', 'n', 'l'): -2.0}
-        both = engine(Likes(), table).suggest('藍籃', 0, 2, limit=1000)
-        self.assertIn('男籃', texts(both))
-        self.assertIn('藍難', texts(both))
-        self.assertNotIn('男難', texts(both))
+        for word, there in (('男籃', True), ('藍難', True), ('男難', False)):
+            found = texts(engine(Likes(**{word: 20.0}), table).suggest('藍籃', 0, 2, limit=1000))
+            self.assertEqual(word in found, there, word)
 
     def test_a_word_of_the_same_sound_is_never_called_close(self):
         # 處 sounds like 出 already; a table that also leads there changes nothing about it
         table = {('initial', 'c', 'c'): -2.0}
-        found = engine(Likes(), table).suggest(self.SENTENCE, 2, 3, limit=1000)
+        found = engine(Likes(卡處=20.0), table).suggest(self.SENTENCE, 2, 3, limit=1000)
         self.assertEqual({s.sound for s in found}, {'homophone'})
 
     def test_a_text_that_both_ways_lead_to_is_offered_once(self):
         # the whole word sounds the same, and its second character alone is close
-        found = engine(Likes(), {('initial', 'n', 'l'): -2.0}).suggest('男藍', 0, 2, limit=1000)
+        found = engine(Likes(男難=20.0), {('initial', 'n', 'l'): -2.0}).suggest('男藍', 0, 2, limit=1000)
         self.assertEqual([s.sound for s in found if s.text == '男難'], ['homophone'])
 
     def test_a_click_selects_what_it_selected_before(self):
@@ -186,67 +187,62 @@ class List(unittest.TestCase):
                      for table in (STUCK, {})}
             self.assertEqual(len(spans), 1, position)
 
-    def learned(self, new, nats):
-        """What the user did before: 出 became `new`."""
-        class Before(lc.Learned):
-            def __init__(self):
-                pass
-
-            def bonuses(self, span, now=None):
-                return {new: nats} if span == '出' else {}
-
-            def used(self, text):
-                return 0
-
-            def only_widened(self, old, new):
-                return False
-        return Before
-
     def test_what_the_user_replaced_before_stays_learned(self):
-        first = engine(learned=self.learned('住', 4.0)).suggest(self.SENTENCE, 2, 3)[0]
-        self.assertEqual((first.text, first.sound, first.learned), ('住', 'learned', True))
+        class Before(lc.Learned):
+            def bonuses(self, span, now=None):
+                return {'住': 4.0} if span == '出' else {}
+        found = engine(Likes(卡住=20.0), learned=Before).suggest(self.SENTENCE, 2, 3)
+        self.assertEqual((found[0].text, found[0].sound, found[0].learned), ('住', 'learned', True))
+        self.assertEqual(texts(found).count('住'), 1)
 
-    def test_no_close_word_goes_before_one_the_user_corrected_to(self):
-        # the learned word is the last of today's list, below the kept rows, and a close word fits far better
-        for new, liked in (('楚', {'卡初': 9.0, '卡除': 8.0, '卡處': 7.0, '卡住': 20.0}),
-                           ('住', {'卡初': 9.0, '卡除': 8.0, '卡處': 7.0, '卡楚': 6.0, '卡注': 20.0})):
-            with self.subTest(new):
-                before, now = (texts(engine(Likes(**liked), table, learned=self.learned(new, 0.2)).suggest(
-                    self.SENTENCE, 2, 3)) for table in ({}, STUCK))
-                place = before.index(new)
-                self.assertGreaterEqual(place, hc.SAME_SOUND_ROWS, 'control: below the kept rows')
-                self.assertEqual(now[:place + 1], before[:place + 1])
-                self.assertEqual(now[place + 1], '注' if new == '住' else '住', 'control: right behind it')
+    def test_a_blocked_word_is_not_offered(self):
+        class Blocked(TermSource):
+            def terms(self):
+                return ()
 
-    def test_the_words_of_the_same_sound_are_never_cut_for_close_ones(self):
-        self.addCleanup(setattr, hc, 'MAX_CANDIDATES', hc.MAX_CANDIDATES)
-        self.addCleanup(setattr, hc, 'MAX_CLOSE', hc.MAX_CLOSE)
+            def blocked(self):
+                return frozenset({'住'})
+        likes = Likes(卡住=20.0)
+        self.assertIn('住', texts(engine(likes).suggest(self.SENTENCE, 2, 3)), 'control')
+        self.assertNotIn('住', texts(engine(likes, own=Blocked()).suggest(self.SENTENCE, 2, 3)))
+
+    def test_the_model_gets_a_bounded_number_and_no_word_of_the_same_sound_is_cut_for_a_close_one(self):
         for same, close in ((4, 1), (2, 1), (400, 1), (4, 0)):
-            hc.MAX_CANDIDATES, hc.MAX_CLOSE = same, close
-            sounds = [s.sound for s in engine().suggest(self.SENTENCE, 2, 3, limit=1000)]
-            self.assertEqual((sounds.count('homophone'), sounds.count('close')), (min(same, 4), close))
+            with self.subTest(same=same, close=close), mock.patch.object(hc, 'MAX_CANDIDATES', same), \
+                    mock.patch.object(hc, 'MAX_CLOSE', close):
+                likes = Likes()
+                sounds = [s.sound for s in engine(likes).suggest(self.SENTENCE, 2, 3, limit=1000)]
+                self.assertEqual(sounds, ['homophone'] * min(same, 4))
+                self.assertEqual(len(likes.calls[-1]), 1 + min(same, 4) + close)
 
-    def test_the_app_offers_the_narrow_case_and_not_the_counted_exchanges(self):
-        # the counted ones wait for a decision (#406): they take right words out of the first five rows
+    def test_the_app_offers_both_kinds(self):
         app = hc.CandidateEngine(lexicon)
-        self.assertEqual((app.close, app.narrow), ({}, cs.NARROW))
-        self.assertTrue(cs.PRICES, 'control: there is a table to switch on')
+        self.assertEqual((app.close, app.narrow), (cs.PRICES, cs.NARROW))
 
 
 class NoWordSelected(unittest.TestCase):
     """The narrow case: what is selected is no word, a word that differs only in aspiration is one."""
 
-    def ask(self, text, start, end, narrow=cs.NARROW, **more):
-        likes = Likes(卡住=30.0, 這字=30.0)
-        return engine(likes, {}, narrow, **more).suggest(text, start, end, limit=1000)
+    def ask(self, text, start, end, narrow=cs.NARROW, close=None, likes=None, **more):
+        likes = likes or Likes(卡住=30.0, 這字=30.0)
+        return engine(likes, close or {}, narrow, **more).suggest(text, start, end, limit=1000)
 
     def test_a_selection_that_is_no_word_finds_the_word(self):
         for text in ('印表機的紙卡出了', '我的車門又卡出了', '拉鍊卡出拉不動'):
             at = text.index('卡出')
             found = self.ask(text, at, at + 2)
-            one = next(s for s in found if s.text == '卡住')
-            self.assertEqual((one.rank, one.sound), (hc.SAME_SOUND_ROWS + 1, 'close'), text)
+            self.assertEqual((found[-1].text, found[-1].rank, found[-1].sound), ('卡住', hc.CLOSE_RANK, 'close'), text)
             self.assertNotIn('卡住', texts(self.ask(text, at, at + 2, {})), 'control: without the narrow case')
+
+    def test_it_goes_before_a_counted_exchange_that_the_sentence_likes_better(self):
+        table = STUCK          # 卡注 is no word, but the text with 出 changed alone
+        likes = Likes(卡住=10.0, 卡注=40.0)
+        self.assertEqual(self.ask('門卡出了', 1, 3, {}, table, likes)[-1].text, '卡注', 'control')
+        self.assertEqual(self.ask('門卡出了', 1, 3, cs.NARROW, table, likes)[-1].text, '卡住')
+
+    def test_a_counted_exchange_has_the_row_when_the_narrow_case_is_not_clear(self):
+        likes = Likes(卡住=1.0, 卡注=40.0)
+        self.assertEqual(self.ask('門卡出了', 1, 3, cs.NARROW, STUCK, likes)[-1].text, '卡注')
 
     def test_silent_when_the_selection_is_a_word(self):
         self.assertNotIn('卡住', texts(self.ask('門卡除了', 1, 3)))
