@@ -2319,6 +2319,14 @@ This cannot be undone.</source>
         <translation>Alt+1-9，非注音輸入時 1-9</translation>
     </message>
     <message>
+        <source>0-9 or Alt+0-9</source>
+        <translation>0-9 或 Alt+0-9</translation>
+    </message>
+    <message>
+        <source>Alt+0-9; 0-9 when not in Zhuyin</source>
+        <translation>Alt+0-9，非注音輸入時 0-9</translation>
+    </message>
+    <message>
         <source>Loading the pronunciation dictionary</source>
         <translation>正在載入讀音字典</translation>
     </message>

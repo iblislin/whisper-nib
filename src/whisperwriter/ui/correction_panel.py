@@ -151,6 +151,9 @@ CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
 # an input method may be on (candidate_keys).
 CANDIDATE_KEYS = QT_TRANSLATE_NOOP('correction_popup', '1-9 or Alt+1-9')
 CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when not in Zhuyin')
+# and while the list has the row of a close sound (#406)
+CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
+CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
@@ -1438,11 +1441,13 @@ def candidates_enabled():
     return simulate.dev_mode()
 
 
-def candidate_keys():
-    """The list's hint for the input method that is on now. Qt tells its language only, and Zhuyin
-    is one of several for Taiwan's."""
+def candidate_keys(close=False):
+    """The list's hint for the input method that is on now, `close`: with the key 0. Qt tells its
+    language only, and Zhuyin is one of several for Taiwan's."""
     from PySide6.QtGui import QGuiApplication
     zhuyin = QGuiApplication.inputMethod().locale().name() == 'zh_TW'
+    if close:
+        return CANDIDATE_KEYS_CLOSE_ZHUYIN if zhuyin else CANDIDATE_KEYS_CLOSE
     return CANDIDATE_KEYS_ZHUYIN if zhuyin else CANDIDATE_KEYS
 
 
@@ -2663,6 +2668,7 @@ class CorrectionPanel(QWidget):
     # included, goes on editing the text, where the selection is replaced as in any editor.
     #
     #   1-9           pick that row (Alt+1-9 too: a Zhuyin input method takes the plain digits)
+    #   0             pick the row of a close sound (Alt+0 too); without one it does nothing
     #   Enter         pick the highlighted row, the first one unless Up / Down moved it
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
@@ -2775,9 +2781,10 @@ class CorrectionPanel(QWidget):
         # and it came with one in seven wrong words.
         if not cursor.hasSelection():       # the menu key at a caret
             self._select(found[0].start, found[0].end)
-        if self._open_candidates([(s.text, tr(
-                CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]):
-            self._suggestions = found[:self.candidate_popup.count()]
+        rows, close = ([s for s in found if (s.sound == 'close') == wanted] for wanted in (False, True))
+        if self._open_candidates(rows, close=close[0] if close else None):
+            popup = self.candidate_popup
+            self._suggestions = rows[:popup.count() - popup.has_apart()] + (close if popup.has_apart() else [])
             self._suggested_by = source
 
     def _wants_a_word(self):
@@ -2789,8 +2796,11 @@ class CorrectionPanel(QWidget):
             text, text_index(text, cursor.selectionStart()),
             text_index(text, cursor.selectionEnd())))
 
-    def _open_candidates(self, rows, message=''):
-        """Show the list (or one line) at the selection, else at the caret. False: no room."""
+    def _open_candidates(self, found, message='', close=None):
+        """Show the list of the Suggestions `found`, `close` as the row apart (or the one line `message`), at
+        the selection, else at the caret. False: no room."""
+        rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
+        apart = (close.text, tr(CANDIDATE_SOUNDS[close.sound]), tr(candidate_keys(close=True))) if close else None
         if self.candidate_popup is None:
             from whisperwriter.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)
@@ -2802,7 +2812,7 @@ class CorrectionPanel(QWidget):
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
         return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
-                                              tr(candidate_keys()))
+                                              tr(candidate_keys()), apart)
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""
@@ -2953,9 +2963,14 @@ class CorrectionPanel(QWidget):
         if modifiers == Qt.NoModifier and key in (Qt.Key_Return, Qt.Key_Enter):
             self.choose_candidate(popup.active())
             return True
-        if modifiers in (Qt.NoModifier, Qt.AltModifier) and Qt.Key_1 <= key < Qt.Key_1 + rows:
-            self.choose_candidate(key - Qt.Key_1)
-            return True
+        if modifiers in (Qt.NoModifier, Qt.AltModifier):
+            if key == Qt.Key_0:     # taken without such a row too: the user looked for one, not for a zero
+                if popup.has_apart():
+                    self.choose_candidate(rows - 1)
+                return True
+            if Qt.Key_1 <= key < Qt.Key_1 + rows - popup.has_apart():
+                self.choose_candidate(key - Qt.Key_1)
+                return True
         return False
 
     def choose_candidate(self, index):

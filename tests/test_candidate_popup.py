@@ -445,6 +445,106 @@ class Recording(Case):
         self.assertNotIn('choices', self.rows()[-1])
 
 
+class CloseSound(Case):
+    """The row apart, the key 0 (#406): one word that sounds different and fits clearly better."""
+    fits = 9.0          # nats of the sentence for it
+
+    def make_engine(self):
+        fits = self.fits
+
+        class Ranker(FakeRanker):
+            def score(self, texts):
+                return [n + fits * ('問低' in t) for n, t in zip(super().score(texts), texts)]
+        lines = CEDICT_LINES + ['低 低 [di1] /low/']
+        return hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(lines)), lambda: Ranker(('問題',)),
+                                  close={('initial', 'd', 't'): -1.0}, narrow={})
+
+    def setUp(self):
+        super().setUp()
+        self.drag(3, 5)
+        self.popup = self.list_open()
+
+    def test_zero_picks_it_with_alt_and_on_the_keypad_too(self):
+        self.assertTrue(self.popup.has_apart())
+        self.assertEqual(self.popup.rows()[-1], ('問低', cpn.tr('near sound')))
+        self.assertEqual(self.popup.rows()[0][0], '問題', 'the other rows are as they were')
+        for modifiers in (Qt.NoModifier, Qt.AltModifier, Qt.KeypadModifier):
+            self.key(Qt.Key_0, modifiers)
+            self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+            self.assertFalse(self.is_open())
+            self.edit.undo()
+            self.drag(3, 5)
+            self.list_open()
+
+    def test_its_place_in_the_list_is_no_digit_of_the_others(self):
+        others = self.popup.count() - 1
+        self.assertLess(others, 9)
+        self.key(Qt.Key_1 + others)
+        self.assertEqual(self.edit.toPlainText(), f'我覺得{others + 1}不好', 'typed, as beyond every list')
+
+    def test_the_arrows_enter_and_a_click_reach_it(self):
+        self.key(Qt.Key_Up)
+        self.assertEqual(self.popup.active(), self.popup.count() - 1)
+        self.key(Qt.Key_Return)
+        self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+        self.edit.undo()
+        self.drag(3, 5)
+        self.list_open()
+        assert_within(self, lambda: self.popup.phase() == 'shown', 'the list has come in')
+        rows = self.popup.widget()
+        QTest.mouseClick(rows, Qt.LeftButton, Qt.NoModifier, rows.row_rect(self.popup.count() - 1).center())
+        self.assertEqual(self.edit.toPlainText(), '我覺得問低不好')
+
+    def test_the_record_says_which_row_it_was_and_how_many_there_were(self):
+        shown = self.popup.count()
+        self.key(Qt.Key_0)
+        self.key(Qt.Key_Return)
+        (choice,) = self.rows()[-1]['choices']
+        self.assertEqual({k: choice[k] for k in ('old', 'new', 'rank', 'shown', 'sound', 'learned')},
+                         {'old': '問提', 'new': '問低', 'rank': 10, 'shown': shown, 'sound': 'close',
+                          'learned': False})
+
+    def test_the_hint_names_the_key(self):
+        self.key(Qt.Key_Escape)
+        for locale, keys in (('en_US', '0-9 or Alt+0-9'), ('zh_TW', 'Alt+0-9; 0-9 when not in Zhuyin')):
+            method = mock.Mock()
+            method.locale.return_value.name.return_value = locale
+            self.select(0, 0)       # a press on the selection would drag the text away
+            with mock.patch('PySide6.QtGui.QGuiApplication.inputMethod', lambda: method):
+                self.drag(3, 5)
+                self.assertEqual(self.list_open().hint(), cpn.tr(keys), locale)
+            self.key(Qt.Key_Escape)
+
+    def test_an_input_methods_zero_goes_its_own_way(self):
+        # as with the other digits: what a Zhuyin input method takes never comes as a key
+        QApplication.sendEvent(self.edit, QInputMethodEvent('ㄢ', []))
+        self.assertFalse(self.is_open())
+
+
+class NoCloseSound(CloseSound):
+    """The same list without a word that is clearly better: the key 0 does nothing at all."""
+    fits = 2.0
+    test_zero_picks_it_with_alt_and_on_the_keypad_too = None
+    test_its_place_in_the_list_is_no_digit_of_the_others = None
+    test_the_arrows_enter_and_a_click_reach_it = None
+    test_the_record_says_which_row_it_was_and_how_many_there_were = None
+    test_the_hint_names_the_key = None
+
+    def test_zero_does_nothing_and_goes_nowhere(self):
+        self.assertFalse(self.popup.has_apart())
+        for modifiers in (Qt.NoModifier, Qt.AltModifier, Qt.KeypadModifier):
+            event = QKeyEvent(QEvent.KeyPress, Qt.Key_0, modifiers, '0')
+            self.assertTrue(self.panel.eventFilter(self.edit, event), 'taken: nobody else gets it')
+            self.assertEqual((self.edit.toPlainText(), self.selected(), self.is_open()), (DRAFT, '問提', True))
+        self.key(Qt.Key_Escape)
+        self.key(Qt.Key_0)
+        self.assertEqual(self.edit.toPlainText(), '我覺得0不好', 'control: without the list it is typed')
+
+    def test_ctrl_0_is_not_the_lists(self):
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_0, Qt.ControlModifier)
+        self.assertFalse(self.panel._candidate_key(event))
+
+
 class LearnsFromTheUser(Case):
     def make_engine(self):
         return engine(liked=(), learned=learned_corrections.LearnedFile(cpn.recordings_dir).get)
@@ -1043,6 +1143,57 @@ class Room(unittest.TestCase):
             hint = popup.widget().hint_rect()
             self.assertFalse(any(hint.intersects(popup.widget().row_rect(r)) for r in range(9)))
             self.assertEqual(hint.top() > popup.widget().row_rect(8).top(), y == 100)
+            popup.close_list()
+
+    APART = ('住', 'near sound', 'all keys')
+
+    def test_the_row_apart_is_the_farthest_and_moves_none_of_the_others(self):
+        _window, popup = self.window()
+        for y in (100, 900):
+            word = QRect(440, y, 34, 24)
+            places = []
+            for apart in (None, self.APART):
+                self.assertTrue(self.open(popup, word, self.SCREEN, hint='keys', apart=apart))
+                self.assert_next_to(popup, word, self.SCREEN, below=y == 100)
+                self.assertEqual((popup.count(), popup.has_apart()), (10, True) if apart else (9, False))
+                self.assertEqual(popup.hint(), 'all keys' if apart else 'keys')
+                places.append([popup.mapToGlobal(popup.row_rect(row).topLeft()).y() for row in range(9)])
+                rows = popup.widget()
+                rects = [rows.row_rect(row) for row in range(popup.count())] + [rows.hint_rect()]
+                self.assertFalse(any(a.intersects(b) for i, a in enumerate(rects) for b in rects[:i]))
+                self.assertTrue(all(rows.rect().contains(rect) for rect in rects))
+                if apart:
+                    ninth, tenth = rects[8], rects[9]
+                    gap = max(tenth.top() - ninth.bottom(), ninth.top() - tenth.bottom()) - 1
+                    self.assertGreater(gap, 0, 'it stands a little apart')
+                    self.assertEqual([rows.number(r) for r in range(10)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
+                    self.assertIn('9 字8, 0 住', popup.accessibleDescription())
+                popup.close_list()
+            self.assertEqual(places[0], places[1])
+
+    def test_with_too_little_room_the_row_apart_goes_first(self):
+        _window, popup = self.window()
+        word = QRect(40, 40, 34, 24)
+        seen = set()
+        for height in range(200, 520, 4):
+            screen = QRect(0, 0, 900, height)
+            if self.open(popup, word, screen, hint='keys', apart=self.APART):
+                self.assert_next_to(popup, word, screen, below=True)
+                if popup.has_apart():
+                    self.assertEqual(popup.count(), 10, height)
+                self.assertEqual(popup.hint(), 'all keys' if popup.has_apart() else 'keys')
+                seen.add((popup.count(), popup.has_apart()))
+            popup.close_list()
+        self.assertTrue({(3, False), (9, False), (10, True)} <= seen, seen)
+
+    def test_the_row_apart_alone(self):
+        _window, popup = self.window()
+        for y in (100, 1000):
+            word = QRect(440, y, 34, 20)
+            self.assertTrue(self.open(popup, word, self.SCREEN, [], apart=self.APART))
+            self.assertEqual((popup.count(), popup.rows(), popup.has_apart()), (1, [self.APART[:2]], True))
+            self.assertEqual(popup.widget().number(0), 0)
+            self.assertEqual(popup.widget().row_rect(0).height(), popup.widget().row_px)
             popup.close_list()
 
     def test_without_a_compositor_it_is_cut_to_its_box_and_does_not_fade(self):
