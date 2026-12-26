@@ -69,6 +69,10 @@ Both were read in the sources of the pinned versions (v0.8.3, v5.2.0); LocalAI's
 measured. A reverse proxy in front must close its own connection to the gateway when its client
 goes, or the gateway cannot know.
 
+The same reading says what a timeout means: after `REQUEST_TIMEOUT_S` (5 minutes) the place is free,
+but speaches goes on with the old recording, and a second decode can run beside it. Nothing tells the
+gateway when that one ends (#370).
+
 **A reverse proxy must wait as long as the gateway (#357).** The app waits up to 5 minutes for a
 server that answers `/health`, but a request sends no byte while it waits or is decoded, and nginx
 ends it after 60 s (504): set nginx's
@@ -186,7 +190,8 @@ one. To end those, revoke them. The setting does not touch app keys (`APP_KEY_DA
 below suspends and revokes a key without an end like any other.
 
 **The end of a key in a calendar** (#342, `accounts/key_calendar.py`). "Add to calendar" beside a key
-downloads an iCalendar file (`GET /keys/<id>/calendar`, the owner only). No mail is sent. The file has
+downloads an iCalendar file (`GET /keys/<id>/calendar?zone=<zone>`, the owner only). No mail is sent.
+The zone is the one the page shows its dates in, and the file names it. The file has
 all-day events 30 and 14 days before the last day and on it, each with an alarm at 9 o'clock the day
 before. They are separate events because Outlook takes only the first alarm of one. A reminder whose
 day is past is left out. The file holds the key's name, its last day and the service's address, never
@@ -227,7 +232,8 @@ until somebody revokes it.
 **Never give a provider `id` to another sign-in service.** Keys, admin rights and suspensions belong
 to the pair (`id`, `sub`), and another service's `sub` values are other people, or the same values
 for other people. Give a new service a new `id`. The key database remembers the `issuer_url` of each
-`id` (from the first start with this check) and the account service refuses to start when it differs.
+`id` (from the first start with this check that went well) and the account service refuses to start
+when it differs. It cannot know the address of an `id` that you removed before that first start.
 If the same service only moved to a new address, with the same ids, add
 `previous_issuer_url: <the old issuer_url>` to the provider and start it.
 

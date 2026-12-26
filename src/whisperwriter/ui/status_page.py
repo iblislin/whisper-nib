@@ -362,6 +362,8 @@ class StatusPage(QWidget):
     # itself switches to the model settings (also the no-model notice's button, #65)
     redownloadModelRequested = Signal()
     openSettingsRequested = Signal()
+    # #307: a button of the question about the integrated graphics; what device_advice.answer() gets
+    deviceAnswered = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -407,6 +409,10 @@ class StatusPage(QWidget):
         self.engine_message.add_action(self.engine_read_button)
         self.engine_message.hide()
         layout.addWidget(self.engine_message)
+        # #307: the processor is faster than the integrated graphics; built when it is first asked
+        self.device_message = None
+        self._device_question = None
+        self._device_place = layout.count()
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
@@ -495,6 +501,34 @@ class StatusPage(QWidget):
         from whisperwriter import engine_notice
         engine_notice.dismiss()
         self.engine_message.hide()
+
+    def set_device_question(self, question):
+        """device_advice.question(): the text and two buttons, or None (#307)."""
+        if question == self._device_question:
+            return
+        self._device_question = question
+        if question is None:
+            self.device_message.hide()
+            return
+        text, answers = question
+        if self.device_message is None:
+            self.device_message = Message(None, '', variant='info')
+            self.device_message.setObjectName('status_device_question')
+            self.device_buttons = [Button('', 'primary'), Button('')]
+            for button, press in zip(self.device_buttons, (self._change_device, self._leave_device)):
+                button.clicked.connect(press)
+                self.device_message.add_action(button)
+            self.layout().insertWidget(self._device_place, self.device_message)
+        self.device_message.setText(text)
+        for button, (label, _what) in zip(self.device_buttons, answers):
+            button.setText(label)
+        self.device_message.show()
+
+    def _change_device(self):
+        self.deviceAnswered.emit(self._device_question[1][0][1])
+
+    def _leave_device(self):
+        self.deviceAnswered.emit(self._device_question[1][1][1])
 
     # -- wiring ------------------------------------------------------------------------------
     def set_facts_provider(self, provider):
@@ -667,6 +701,7 @@ class StatusPage(QWidget):
         self.preview_message.setVisible(bool(preview))
         self.set_engine_failure(facts.get('engine_failure'))
         self._set('device', facts.get('device') or DASH)
+        self.set_device_question(facts.get('device_question'))
         timing = (facts.get('last_transcription_s'), facts.get('last_audio_s'),
                   facts.get('last_output_tokens'))
         self._tips['last'] = last_transcription_tooltip(*timing, api=facts.get('last_api_timing'))

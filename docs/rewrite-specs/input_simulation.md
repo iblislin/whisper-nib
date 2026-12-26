@@ -267,11 +267,26 @@ is `OWN_TARGET` (`'own-target'`) instead: the view is gone by the time the text 
 `target_for(window)` is that rule (`OWN_TARGET` for one of `own_targets`, else `window` itself); the
 correction window notes the window it is opened over through it as well.
 
-### 5.3 `typewrite(text, replace=None, target=REMEMBERED) -> PasteResult`
+### 5.2a The windows of the entries (#289, #296)
+
+- `window_of_this_take()`: `EntryWindow(target_window_id, window_identity(target_window_id))`.
+- `window_identity(window)`: `(process, class)`, or `None` when there is no such window or nobody can tell;
+  never raises. X11: the process the server knows for the client (XRes), and `WM_CLASS`; Windows:
+  `GetWindowThreadProcessId` and the class name. Left open: the same process makes a new window of the same
+  class with the old number.
+- `entry_windows` (`entry_windows.py`, in memory only, never logged): file name -> `EntryWindow`, and which
+  one the newest text is of. A recording whose recognition failed is known too, but is not the newest.
+
+### 5.3 `typewrite(text, replace=None, target=REMEMBERED, only_there=None) -> PasteResult`
 
 `target` is the window this text is for (the clipboard method, §6 step 3): that of its own recording, or the
 correction's; `None` is the window in front. Without it, `target_window_id`. `NO_WINDOW` (#296): nobody knows
 the window, so before anything below the text goes to the clipboard and `PasteNotSent('window-unknown')` is raised.
+
+`only_there` (#289, a correction): the `EntryWindow` that `target` is of. After step 1b, when
+`window_identity(target)` is not the one it had then, the text goes to the clipboard and `TargetWindowGone` is
+raised. The look whether `target` is in front (step 2a, and for `clipboard` right before the paste key) is made
+in a Wayland session too.
 
 The single entry point for inserting text. Callers: `main.py` (`on_transcription_complete`, return
 value ignored) and `correction_paste.py` (uses the result and passes `ReplaceRequest`).

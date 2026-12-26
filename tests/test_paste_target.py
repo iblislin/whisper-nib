@@ -69,6 +69,7 @@ class Case(unittest.TestCase):
                 (input_simulation, '_xdotool', lambda *arguments: ''),
                 (input_simulation, 'window_class', lambda window: ''),
                 (input_simulation, 'window_exists', lambda window: True),
+                (input_simulation, 'window_identity', lambda window: ('made of', window) if window else None),
                 (input_simulation, 'blocked_reason', lambda: None),
                 (input_simulation, 'wait_for_modifiers_released', lambda: self.before_the_paste() or True),
                 (input_simulation.wayland_session, 'is_wayland', lambda: self.route is WaylandRoute),

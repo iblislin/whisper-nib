@@ -672,7 +672,7 @@ class Replay:
 
     # -- suppression ------------------------------------------------------------------------
 
-    def typewrite(self, text, replace=None, target=None):
+    def typewrite(self, text, replace=None, target=None, only_there=None):
         """Stands in for `InputSimulator.typewrite`: counts the result, types nothing."""
         self.suppressed += 1
         say(f'replay: result {self.suppressed} not typed ({len(text or "")} characters)')

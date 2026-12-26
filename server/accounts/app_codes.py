@@ -154,11 +154,14 @@ class AppCodes:
             return Refusal(reason='redirect_mismatch')
         return Grant((provider, subject), device, digest)
 
-    def attach_key(self, code_hash, key_id):
+    def attach_key(self, code_hash, key_id, db=None):
         """Record that the redemption of `code_hash` produced key `key_id`. False, and the caller
         must not hand the key out, when the code is gone (the owner's access was cut while it was
         being redeemed: ending it deletes their codes) or was presented a second time
-        meanwhile."""
+        meanwhile. `db`: an open connection whose transaction this belongs to (KeyStore.issue)."""
+        if db is not None:
+            return db.execute('UPDATE app_codes SET key_id = ? WHERE hash = ? AND used = 1',
+                              (int(key_id), code_hash)).rowcount == 1
         with closing(self._connect()) as db, db:
             return db.execute('UPDATE app_codes SET key_id = ? WHERE hash = ? AND used = 1',
                               (int(key_id), code_hash)).rowcount == 1

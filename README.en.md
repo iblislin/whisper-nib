@@ -16,6 +16,14 @@
 WhisperNib is **voice typing for Traditional Chinese (Taiwan)**.
 Press a hotkey and speak. The text goes into the window that you are using.
 
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en-preview-still.webp"><img src="docs/images/en-preview-demo.webp" alt="Animation of the live preview: while somebody speaks, grey words appear under the label and turn black, and at the end the whole sentence stands in the window below" width="800"></picture></p>
+
+<p align="center"><sub>The speech is Chinese: “The new version is on GitHub, please test it this afternoon, and email me if there is a problem.”</sub></p>
+
+<p align="center"><sub>The voice in this demo is made by AI (BlueMagpie-TTS V2). The delays in the picture were measured on an RTX 5060 Ti.</sub></p>
+
+You see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
+
 - It runs on Windows and Linux.
 - You can mix Chinese and English in one sentence.
 - It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文).
@@ -39,7 +47,7 @@ The picture shows the style "Ring spectrum". The default style is "Bar". You can
 You need Windows 10 or 11 (64-bit) and a microphone.
 We recommend a discrete graphics card. Without one, a sentence can take from a few seconds to tens of seconds.
 
-1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-q8_0.msi). It includes a model, the file that turns speech into text.
+1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.1/WhisperNib-0.4.1-q8_0.msi). It includes a model, the file that turns speech into text.
 2. Double-click the file.
 3. If Windows says "Windows protected your PC", choose "More info", then "Run anyway". Windows asks because the installer has no digital signature.
 4. Press 「安裝」 (Install). The installer is in Chinese. You do not need administrator rights.
@@ -51,7 +59,7 @@ All other files are on the [page of the newest release](https://github.com/iblis
 
 You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer version.
 
-1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-x86_64.AppImage).
+1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.1/WhisperNib-0.4.1-x86_64.AppImage).
 2. Put the file in a folder that you can write to, for example `~/Applications`.
 3. Make the file executable in the Properties of your file manager.
 4. Double-click the file.

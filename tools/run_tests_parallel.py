@@ -66,7 +66,10 @@ On GitHub Actions the suite runs as a matrix of jobs (#239, .github/workflows/te
 `--shard i/n` splits the modules WITHOUT the timing ones into n lists by the durations recorded in
 `tools/test-durations.json` (committed, so every job computes the same split; `--shard-durations`
 names another file; a sharded run never writes it) and runs list i with the usual `--jobs`
-processes on this machine. `--shard timing` runs the timing modules, one at a time. Every
+processes on this machine. `--shard timing` runs the timing modules, one at a time, and before them
+the modules that declare `NEEDS_LFS_PICTURES = True`: they read the files of docs/images, which are in
+Git LFS, and only that job fetches them (each fetch counts against the account's monthly traffic,
+#408). A run without --shard needs them in the checkout. Every
 module is in exactly one of the n + 1 selections. `--verify DIR` reads the `shard-*.json` of every
 job (one sub-directory per job) and fails unless the modules they ran are exactly the module
 list, each once, with nothing failed and every shard complete; `--write-durations FILE` writes
@@ -156,14 +159,33 @@ def module_path(name, tests_dir=TESTS_DIR):
 PARALLEL_SAFE_MARKER = re.compile(r'^PARALLEL_SAFE\s*=\s*False\b', re.MULTILINE)
 
 
-def timing_modules(modules, tests_dir=TESTS_DIR):
-    """The modules among `modules` whose source declares `PARALLEL_SAFE = False`."""
+# A module that reads the pictures of docs/images (Git LFS) declares `NEEDS_LFS_PICTURES = True` (#408).
+# On GitHub it runs in the one job that fetches them.
+LFS_PICTURES_MARKER = re.compile(r'^NEEDS_LFS_PICTURES\s*=\s*True\b', re.MULTILINE)
+
+
+def _marked(marker, modules, tests_dir):
     found = []
     for name in modules:
         with open(module_path(name, tests_dir), encoding='utf-8') as handle:
-            if PARALLEL_SAFE_MARKER.search(handle.read()):
+            if marker.search(handle.read()):
                 found.append(name)
     return found
+
+
+def timing_modules(modules, tests_dir=TESTS_DIR):
+    """The modules among `modules` whose source declares `PARALLEL_SAFE = False`."""
+    return _marked(PARALLEL_SAFE_MARKER, modules, tests_dir)
+
+
+def picture_modules(modules, tests_dir=TESTS_DIR):
+    """The modules among `modules` whose source declares `NEEDS_LFS_PICTURES = True`."""
+    return _marked(LFS_PICTURES_MARKER, modules, tests_dir)
+
+
+def timing_job_modules(modules, tests_dir=TESTS_DIR):
+    """What `--shard timing` runs: the timing modules and the ones that need the LFS pictures."""
+    return sorted({*timing_modules(modules, tests_dir), *picture_modules(modules, tests_dir)})
 
 
 # ---------------------------------------------------------------- balancing
@@ -238,8 +260,8 @@ def parse_shard(spec):
 
 def select_shard(modules, timing, weight, index, count):
     """The modules of matrix job `index` of `count` (`index` is TIMING_SHARD for the job that runs
-    the timing modules). `timing` are the modules that must run alone; every module of `modules`
-    is selected by exactly one of the count + 1 jobs."""
+    the timing modules). `timing` are the modules of that job (timing_job_modules); every module of
+    `modules` is selected by exactly one of the count + 1 jobs."""
     if index == TIMING_SHARD:
         return sorted(set(timing) & set(modules))
     rest = [m for m in modules if m not in set(timing)]
@@ -976,7 +998,7 @@ def main(argv=None):
             parser.error(str(problem))
         durations_path, save = args.shard_durations, False
         sizes = {m: os.path.getsize(module_path(m, tests_dir)) for m in modules}
-        modules = select_shard(modules, timing_modules(modules, tests_dir),
+        modules = select_shard(modules, timing_job_modules(modules, tests_dir),
                                weights(modules, load_durations(durations_path), sizes),
                                index, count)
         print(f'--shard {args.shard}: {len(modules)} modules', flush=True)

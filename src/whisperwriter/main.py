@@ -1236,7 +1236,51 @@ def _tell_window_the_engine_changed(host):
     unused = getattr(host, 'unused_models', None)
     if unused is not None:
         unused.outdate()            # #309: the model that runs now is in use
+    _run_logged('the advice about the device', lambda: _look_at_the_device(host))
     _waiting_may_differ(host)
+
+
+DEVICE = 'model_options.whispercpp.device'
+
+
+def _look_at_the_device(host):
+    """#307: device_advice exists only where the engine computes on an integrated GPU, or on the
+    processor because the user followed that advice."""
+    engine, advice = getattr(host, 'local_model', None), getattr(host, 'device_advice', None)
+    if advice is None:
+        opts = getattr(engine, 'opts', None)
+        on_cpu = isinstance(opts, dict) and opts.get('use_gpu') is False
+        if getattr(engine, 'integrated', False) is not True and not on_cpu:
+            return
+        from whisperwriter import device_advice
+        if not device_advice.concerns(engine):
+            return
+        advice = host.device_advice = device_advice.DeviceAdvice(
+            lambda: getattr(host, 'local_model', None), lambda: _nothing_to_do(host),
+            lambda: bool(ConfigManager.profile_setting(DEVICE.split('.'))),
+            lambda message: host.notify(TRAY_HINT_TITLE, message,
+                                        lambda: host._ensure_settings_window().open_status()),
+            parent=host if isinstance(host, QObject) else None)
+        advice.changed.connect(lambda: _refresh_status_page(host))
+    advice.engine_changed()
+
+
+def _refresh_status_page(host):
+    window = getattr(host, 'settings_window', None)
+    if window is not None:
+        window.refresh_status()
+
+
+def _nothing_to_do(host):
+    """Whether nothing is recorded, transcribed, loaded or waiting."""
+    from whisperwriter import engine_gate
+    gate, queue = engine_gate.GATE.state(), getattr(host, 'transcripts_queue', None)
+    recording = getattr(host, 'program_recording', None)
+    return not (gate['holder'] or gate['waiting_dictation'] or gate['paused_reasons']
+                or (queue is not None and queue.active())
+                or (recording is not None and recording.recording())
+                or _thread_running(getattr(host, 'result_thread', None))
+                or getattr(host, '_engine_loading', False) or getattr(host, '_backend_reloading', False))
 
 
 def _remind_key_expiry():
@@ -1437,6 +1481,9 @@ class WhisperWriterApp(QObject):
         redownload = getattr(window, 'redownloadModelRequested', None)
         if redownload is not None:
             redownload.connect(self.redownload_failed_model)
+        device_answered = getattr(window, 'deviceAnswered', None)
+        if device_answered is not None:
+            device_answered.connect(self.on_device_answered)
         # #254: the view that places the label does not open during a dictation, and names its
         # windows while it is open
         ask_recording = getattr(window, 'set_recording_provider', None)
@@ -1444,6 +1491,12 @@ class WhisperWriterApp(QObject):
             ask_recording(self._dictation_under_way)
         if getattr(window, 'place_windows_changed', None) is not None:
             self.watch_place_windows(window)
+
+    def on_device_answered(self, what):
+        """#307: a button of the question on the 「狀態」 page. It writes the setting as the form does."""
+        device = self.device_advice.answer(what)
+        if device is not None and not self.settings_window.change_one(DEVICE, device):
+            self.device_advice.not_changed(what)
 
     def _ensure_settings_window(self):
         """The settings window, built now when it does not exist yet (#69: it is built after the
@@ -2142,6 +2195,7 @@ class WhisperWriterApp(QObject):
             missing = path is None
             model = None if missing else re.split(r'[/\\]', path)[-1]
             device = getattr(engine, 'device_name', None)
+        advice = None if options.get('use_api') else getattr(self, 'device_advice', None)
         # While the first engine loads: the stage and, in the read stage, its percent (#51).
         loading = bool(getattr(self, '_engine_loading', False))
         return {
@@ -2155,7 +2209,8 @@ class WhisperWriterApp(QObject):
             # 0.2.1 #59: whisper-server / VAD model missing -> the Status page's hint line
             'path_problems': diagnostics.whispercpp_problems({'model_options': options}),
             'preview_problem': _preview_sentence(self, options, engine),       # #208
-            'device': device,
+            'device': device if advice is None else advice.row(device),
+            'device_question': None if advice is None else advice.question(),       # #307
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
             'last_output_tokens': getattr(self, 'last_output_tokens', None),     # #26
@@ -2208,6 +2263,9 @@ class WhisperWriterApp(QObject):
         rates = getattr(self, 'token_rates', None)
         if rates is not None:
             rates.record_timing_async(timing)
+        advice = getattr(self, 'device_advice', None)
+        if advice is not None:      # #307
+            advice.dictated()
 
     def note_status(self, status):
         # A transcript sentence starts no new request while a dictation records or transcribes;
@@ -2488,7 +2546,7 @@ class WhisperWriterApp(QObject):
     def open_correction_popup_from_tray(self):
         # The tray click has just moved the focus, so the target is the window of the newest entry, which the
         # popup selects. Not target_window_id: that is a recording's that may still be going on (#287).
-        # A text that came late has a window of its own (#296).
+        # Another entry goes into the window it was dictated in (correction_paste._window_for, #289).
         self.open_correction_popup(getattr(self, '_entry_window', self.input_simulator.target_window_id),
                                    from_tray=True)
 
@@ -2908,6 +2966,9 @@ class WhisperWriterApp(QObject):
             _recognitions_are_cut_off()
             _end_late_transcription(self, 0)
             arriving, self._arriving_engine = getattr(self, '_arriving_engine', None), None
+        advice = getattr(self, 'device_advice', None)
+        if advice is not None:      # #307: the servers it measures with
+            advice.stop()
         # before anything else can fail (an update exits through here too, without the question of
         # exit_app)
         keeper = getattr(self, 'transcripts_keeper', None)
@@ -3192,7 +3253,6 @@ class WhisperWriterApp(QObject):
             # another window, before the report arrives (#287). `_session` is only the newest one.
             thread.mark = functools.partial(OfSession, self._session)
             thread.note_session_id = self._session.set_session_id
-            thread.window = self._session.target
             indicator = self.rec_indicator
             if indicator:
                 # Queued before thread.start(), so it reaches the label before the session's
@@ -3248,8 +3308,10 @@ class WhisperWriterApp(QObject):
             if self._session is None:
                 # The window that was in front NOW travels with the text (a session's is in its buffer):
                 # when the text arrives, the next recording may have begun in another window.
-                thread.window = self.input_simulator.target_window_id
-                thread.mark = functools.partial(TakeText, target=thread.window)
+                thread.mark = functools.partial(TakeText, target=self.input_simulator.target_window_id)
+            # #289: and with the file, for a correction later, also of an older text
+            thread.on_saved = functools.partial(self.input_simulator.entry_windows.note,
+                                                window=self.input_simulator.window_of_this_take())
             thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
         late = getattr(self, 'late_transcriber', None)

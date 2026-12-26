@@ -196,9 +196,11 @@ PCM_RATE = 16000
 # Shift+Enter, `row` the selected row, `original` the selected entry's text as listed.
 # A whole continuous recording (#321) has a `session_id`; `row` is then the row of its newest
 # segment, `original` the text as it was pasted, spaces included, `segments` how many there are and
-# `missing` whether a part of it is known not to be among them.
-Submission = namedtuple('Submission', 'verified row original session_id segments missing',
-                        defaults=(None, 1, False))
+# `missing` whether a part of it is known not to be among them. `wav`: the file name of the entry in
+# `row`, by which its window is known (#289, entry_windows.py); `unrelated`: the window that the popup was
+# opened for was not chosen for this entry (only the popup says so).
+Submission = namedtuple('Submission', 'verified row original session_id segments missing wav unrelated',
+                        defaults=(None, 1, False, None, False))
 
 
 def panel_font():
@@ -1194,23 +1196,20 @@ class CorrectionState(CorrectionSource):
         # without a text, and what the button does with them. In memory: no reload looks for them.
         self.waiting = {}
         self.waiting_states = {}        # wav -> waiting_note.RUNNING, FAILED or SILENT
-        # wav -> its place, for those that got their text in this run. They stay in the list until the program
-        # ends, however old they are: nothing else shows that text, and a row must not go while somebody reads
-        # or edits it.
-        self.late = {}
+        # The wavs that got their text in this run. They stay in the list until the program ends, however old
+        # they are: nothing else shows that text, and a row must not go while somebody reads or edits it.
+        self.late = set()
         self.transcriber = None         # callable(wav): starts it; None: nothing can yet
         self.transcriber_refusal = lambda: ''       # why it cannot now, in the interface language
 
     def update_waiting(self, waiting):
         """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run
-        (unfinished.look), or a dictation whose recognition has just failed. Only the first failure tells the
-        'window' (unfinished.mark_failed), so it is kept."""
+        (unfinished.look), or a dictation whose recognition has just failed."""
         for wav, place in waiting.items():
             if place is None:
                 self._waits_no_more(wav)
             else:
-                known = self.waiting.get(wav, {})
-                self.waiting[wav] = dict(place, window=known['window']) if 'window' in known else place
+                self.waiting[wav] = place
         self.dictated()
         self.waitingChanged.emit()
 
@@ -1246,20 +1245,13 @@ class CorrectionState(CorrectionSource):
         """The answer of the transcriber (late_transcription)."""
         self.waiting_states.pop(key, None)
         if outcome == late_transcription.DONE and self.is_waiting(key):
-            self.late[key] = self.waiting[key]
+            self.late.add(key)
         if outcome in (late_transcription.DONE, late_transcription.GONE) or not self.is_waiting(key):
             self.update_waiting({key: None})
         else:
             self.set_waiting_state(key, {late_transcription.SILENT: waiting_note.SILENT,
                                          late_transcription.FAILED: waiting_note.FAILED,
                                          late_transcription.LEFT: waiting_note.NOT_YET}[outcome])
-
-    def late_place(self, key, session_id=None):
-        """The place of `key` when its text came late, or of such a segment of the continuous recording
-        `session_id`; else None."""
-        if session_id is not None:
-            return next((place for place in self.late.values() if place.get('session') == session_id), None)
-        return self.late.get(key)
 
     def _add_waiting(self):
         """Put the recordings without a text among the others, each at its time, also those that are older
@@ -1353,7 +1345,7 @@ class CorrectionState(CorrectionSource):
             self.drafts_before_mark.pop(key, None)
             self.picks.pop(key, None)
             self._waits_no_more(key)
-            self.late.pop(key, None)
+            self.late.discard(key)
         finally:
             self.reload()
 
@@ -3084,7 +3076,7 @@ class CorrectionPanel(QWidget):
         rows = [index for index, (key, _text) in enumerate(state.entries) if key in texts]
         self.submitted.emit(stitch(pieces), Submission(
             verified, min(rows), stitch(indexed for _key, indexed in session.segments),
-            session.session_id, len(session.segments), session.missing))
+            session.session_id, len(session.segments), session.missing, state.entries[min(rows)][0]))
         return True
 
     def _show_label(self, wav, action, new):
@@ -3138,7 +3130,7 @@ class CorrectionPanel(QWidget):
             # A label that could not be saved must not also lose the paste.
             print(f'correction popup: could not record the label: {e}')
         if self.pastes:
-            self.submitted.emit(new, Submission(verified, row, original))
+            self.submitted.emit(new, Submission(verified, row, original, wav=wav))
 
     def keyPressEvent(self, event):
         key = event.key()

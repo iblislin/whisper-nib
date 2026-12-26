@@ -263,9 +263,10 @@ def _set_back(store, user, previous):
 
 # --- the file fallback -------------------------------------------------------------------------
 
-def _read_file():
+def _read_file(unreadable_raises=False):
     """The entries of credentials.json: {} when there is no file; None when it cannot be read as
-    one (it is then left alone, never rewritten blindly)."""
+    one (it is then left alone, never rewritten blindly). `unreadable_raises`: CredentialWriteError
+    instead of None for a file that is there and cannot be read now, because it may hold an entry."""
     path = file_path()
     try:
         with open(path, encoding='utf-8') as handle:
@@ -274,6 +275,8 @@ def _read_file():
         return {}
     except (OSError, ValueError) as exc:
         _log.warning('credentials file unreadable (%s)', type(exc).__name__)
+        if unreadable_raises and isinstance(exc, OSError):
+            raise CredentialWriteError('the credentials file exists but cannot be read') from None
         return None
     entries = data.get('entries') if isinstance(data, dict) else None
     if not isinstance(entries, dict):
@@ -320,7 +323,7 @@ def write_private_json(path, data):
 
 def _drop_file_entry(user):
     with _lock:
-        entries = _read_file()
+        entries = _read_file(unreadable_raises=True)        # it may come back and win (#393)
         if entries and user in entries:
             del entries[user]
             _write_file(entries)
@@ -408,6 +411,9 @@ def store(base_url, key):
                 _set_back(store_, user, previous)
                 raise CredentialWriteError(
                     f'cannot write the credentials file ({type(exc).__name__})') from None
+            except CredentialWriteError:    # the same for a file that cannot be read (#393)
+                _set_back(store_, user, previous)
+                raise
             with _lock:
                 _cache[origin_] = (key, Backend(kind, None))
             return Backend(kind, None)
@@ -622,8 +628,9 @@ def _remove_key_line(path):
     from dotenv import unset_key
     unset_key(path, ENV_VAR, quote_mode='never')
     with open(path, encoding='utf-8') as handle:
-        if not handle.read().strip():
-            os.remove(path)
+        emptied = not handle.read().strip()
+    if emptied:                 # closed first: Windows does not remove an open file (#393)
+        os.remove(path)
 
 
 def migrate_dotenv(candidates, base_url, config_key=None):

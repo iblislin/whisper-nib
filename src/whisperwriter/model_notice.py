@@ -12,12 +12,13 @@ update_ui.ask_new_model and the wiring main._offer_new_model.
   engine with a model of an older round in use (the model in use is what
   `models.resolve_model` picks: the configured file, else the newest of the models folder);
   never for API mode, the CTranslate2 backend, a file the user named themselves, a user already
-  on the newest round, a user with no model at all, or one who already has the newest round's
-  recommended file on this computer (they know it exists);
+  on the newest round or on one that is offered beside it (`models.BESIDE`, #293), a user with no
+  model at all, or one who already has the newest round's recommended file on this computer (they
+  know it exists);
 - once per round: `dismiss(round_key)` is called when the notice is SHOWN, so 「稍後」, 「下載」,
   Esc and closing the window all end it, and it never comes back for that round. A later round
   is a new notice. The state is a list of round keys under STATE_KEY in the per-user
-  ui-state.json (`app_paths.ui_state_path`), next to the other remembered window choices:
+  ui-state.json (ui_state.py), next to the other remembered window choices:
   UI state, not a setting (no schema, not exported, no upgrade step). A file that cannot be read
   means "not dismissed"; a file that cannot be written is printed and ignored, so the notice
   may then come again rather than the app breaking.
@@ -25,13 +26,10 @@ update_ui.ask_new_model and the wiring main._offer_new_model.
 Nothing here writes the configuration or switches the model: the user switches with 「使用」 in
 the model list (ui/model_list.py).
 
-Importing needs the standard library, app_paths and models.
+Importing needs the standard library, models and ui_state.
 """
-import json
-import os
-
-from whisperwriter import app_paths
 from whisperwriter import models
+from whisperwriter import ui_state
 
 STATE_KEY = 'model_notice_dismissed'
 
@@ -40,11 +38,7 @@ def load_state(environ=None, state_key=STATE_KEY):
     """The round keys already dismissed (a list of str); [] when there is no usable record: no
     file, unreadable, not a JSON object, or a value that is not a list. `state_key`: the list of
     another one-time notice (wayland_notice.py)."""
-    try:
-        with open(app_paths.ui_state_path(environ), encoding='utf-8') as f:
-            value = json.load(f)[state_key]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
+    value = ui_state.read(environ).get(state_key)
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
 
@@ -55,25 +49,16 @@ def is_dismissed(round_key, state):
 def dismiss(round_key, environ=None, state_key=STATE_KEY):
     """Record that the notice of `round_key` was shown, keeping the other keys of the file.
     Best effort: failing to write is printed, never raised."""
-    path = app_paths.ui_state_path(environ)
-    try:
-        try:
-            with open(path, encoding='utf-8') as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            state = {}
-        if not isinstance(state, dict):
-            state = {}
+    def add(state):
         keys = state.get(state_key)
         keys = [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
         if round_key not in keys:
             keys.append(round_key)
         state[state_key] = keys
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(state, f)
-    except OSError as e:
-        print(f'model notice: could not remember that it was shown: {e}')
+
+    error = ui_state.change(add, environ)
+    if error is not None:
+        print(f'model notice: could not remember that it was shown: {error}')
 
 
 def recommended_asset(model_options=None, listing=None):
@@ -107,7 +92,7 @@ def newer_round(model_options, environ=None, frozen=None, executable=None):
         return None
     key = models.catalogue_key(choice.path, frozen, executable)
     in_use = next((a for a in models.MODEL_ASSETS if a.key == key), None)
-    if in_use is None or models.is_newest(in_use):
+    if in_use is None or models.is_newest(in_use) or models.is_beside(in_use):
         return None
     # the usual file or the one for this computer: somebody who has either knows of the round
     usual = next(a for a in models.assets_of(newest.key) if a.recommended)

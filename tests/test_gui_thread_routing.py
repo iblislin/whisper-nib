@@ -35,6 +35,7 @@ from whisperwriter import main  # noqa: E402
 from whisperwriter import tray as tray_module  # noqa: E402
 from app_timer_support import stop_timers  # noqa: E402
 from gui_thread_support import GuiThreadGuard  # noqa: E402
+from widget_support import close_and_delete  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 
 GUI = threading.main_thread().name
@@ -206,6 +207,8 @@ class Base(unittest.TestCase):
         self.assertTrue(pump(lambda: getattr(host, 'correction_popup', None) is not None))
         self.addCleanup(setattr, host, '_shutting_down', True)
         self.addCleanup(stop_timers, host)
+        # a failure's toast is a window: left open, it is counted by the next module (test_event_counter)
+        self.addCleanup(lambda: close_and_delete(*filter(None, [getattr(host, 'error_toaster', None)])))
         # Everything the guard watches is on the host from here on; the host has its own
         # tray and REC label, which are the entry points that must be reached on the GUI thread.
         host.tray = FakeTray()

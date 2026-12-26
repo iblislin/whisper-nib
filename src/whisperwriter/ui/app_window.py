@@ -665,6 +665,8 @@ class AppWindow(SettingsWindow):
     modelReviewRequested = Signal()
     # the 「狀態」 page's 「重新下載這個模型」 (#62): main.py downloads the failed model again
     redownloadModelRequested = Signal()
+    # the 「狀態」 page's question about the integrated graphics (#307)
+    deviceAnswered = Signal(str)
     # the 「逐字稿」 page is shown and has no content yet: main.py builds the queue and the view
     transcriptsRequested = Signal()
     # the dev-only menu of the 「診斷」 page armed a simulated failure (0.3.0 #69): main.py reloads
@@ -685,6 +687,7 @@ class AppWindow(SettingsWindow):
         self.status_page.modelReviewRequested.connect(self.modelReviewRequested)
         self.status_page.redownloadModelRequested.connect(self.redownloadModelRequested)
         self.status_page.openSettingsRequested.connect(self.show_model_settings)
+        self.status_page.deviceAnswered.connect(self.deviceAnswered)
         self.status_page.set_listening_keys(
             ConfigManager.get_config_value('recording_options', 'activation_key'))
         self.status_index = self.tabs.insertTab(
@@ -908,6 +911,11 @@ class AppWindow(SettingsWindow):
         check already running is only shown; `open_updates` (the tray's way) starts none."""
         self.show_updates()
         self.updates_block.check_now()
+
+    def open_status(self):
+        """Bring the window up on the 「狀態」 page (a click on the notice of #307)."""
+        self.bring_to_front()
+        self.tabs.setCurrentIndex(self.status_index)
 
     def open_updates(self):
         """Bring the window up on the Updates page, at its top, with the focus on what the page

@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import datetime
+import html
 import re
 import unittest
 
@@ -137,6 +138,33 @@ class FileTest(CalendarCase):
         self.assertIn('data-label="Expires">2027-06-30<', self.alice.get('/keys').text)
         self.assertEqual(self.events(key_id)[-1]['DTSTART;VALUE=DATE'], '20270630')
 
+    def test_the_day_of_the_page_in_a_browser_that_has_not_sent_its_zone(self):
+        made = self.issue(self.alice, 'k', end='date', end_date='2027-06-30',
+                          zone='America/Los_Angeles')
+        self.assertIn('Its last day is 2027-06-30.', made.text)
+        link = html.unescape(re.search(r'href="(/keys/\d+/calendar[^"]*)"', made.text).group(1))
+        self.alice.cookies.delete(accounts_app.ZONE_COOKIE)          # not stored, or not sent
+        event = read_ics(self.alice.get(link).content)[-1]
+        self.assertEqual(event['DTSTART;VALUE=DATE'], '20270630')
+        self.assertIn('until 2027-06-30 (UTC-07:00 Los Angeles).', text(event['DESCRIPTION']))
+
+    def test_an_address_without_a_usable_zone_counts_as_the_page_does_and_says_so(self):
+        key_id, _ = self.make(end='date', end_date='2027-06-30', zone='America/Los_Angeles')
+        self.alice.cookies.delete(accounts_app.ZONE_COOKIE)
+        for query, language, day, said in (
+                ('', 'en', '2027-07-01', 'UTC'),                    # the page's default
+                ('?zone=Mars%2FBase', 'en', '2027-07-01', 'UTC'),
+                ('', 'zh-TW', '2027-07-01', 'UTC+08:00 台北')):
+            with self.subTest(query=query, language=language):
+                headers = {'accept-language': language}
+                page = self.alice.get('/keys', headers=headers).text
+                self.assertIn('data-label="%s">%s<' % (
+                    'Expires' if language == 'en' else '到期時間', day), page)
+                answer = self.alice.get('/keys/%d/calendar%s' % (key_id, query), headers=headers)
+                event = read_ics(answer.content)[-1]
+                self.assertEqual(event['DTSTART;VALUE=DATE'], day.replace('-', ''))
+                self.assertIn(said, text(event['DESCRIPTION']))
+
     def test_the_file_is_in_the_language_of_the_page(self):
         key_id, _ = self.make(end='90')
         events = self.events(key_id, headers={'accept-language': 'zh-TW'})
@@ -205,16 +233,16 @@ class AccessTest(CalendarCase):
     def test_the_button_is_there_exactly_for_a_key_that_works_and_ends(self):
         self.alice = self.sign_in('entra', 'alice', self.browser(max_key_days=0))
         ends, response = self.make('ends', end='90')
-        link = '<a class="ui button" href="/keys/%d/calendar" download>Add to calendar</a>'
+        link = '<a class="ui button" href="/keys/%d/calendar?zone=UTC" download>Add to calendar</a>'
         self.assertIn(link % ends, response.text)                   # beside the new key
         endless, response = self.make('endless', end='never')
-        self.assertNotIn(link % endless, response.text)
+        self.assertNotIn('/keys/%d/calendar' % endless, response.text)
         revoked = self.make('revoked', end='90')[0]
         self.store.revoke(revoked)
         self.store.issue(ALICE, 'over', expires=self.clock() + 60)
         self.clock.now += 61
         page = self.alice.get('/keys').text
-        self.assertEqual(re.findall(r'href="/keys/(\d+)/calendar"', page), [str(ends)])
+        self.assertEqual(re.findall(r'href="/keys/(\d+)/calendar\?zone=UTC"', page), [str(ends)])
         for key_id in (endless, revoked, revoked + 1):
             self.assertEqual(self.load(key_id).status_code, 404)
         note = 'delete its events from your calendar yourself'

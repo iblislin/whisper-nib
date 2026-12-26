@@ -16,6 +16,12 @@
 WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 按一下快捷鍵，對著麥克風說話。文字會貼進你正在使用的視窗。
 
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/zh-TW-preview-still.webp"><img src="docs/images/zh-TW-preview-demo.webp" alt="即時預覽的動畫：說話時，標籤下方出現灰色的字，接著變成黑色，最後整句話出現在下面的視窗裡" width="800"></picture></p>
+
+<p align="center"><sub>示範的語音由 AI 合成（BlueMagpie-TTS V2）。畫面上的延遲是在 RTX 5060 Ti 上實測的。</sub></p>
+
+說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
+
 - 支援 Windows 與 Linux。
 - 一句話裡可以中英夾雜。
 - 直接寫出繁體字，[幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)。
@@ -39,7 +45,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 你需要 Windows 10 或 11（64 位元）和麥克風。
 建議有獨立顯示卡。沒有也能用，但一句話可能要等數秒到數十秒。
 
-1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
+1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.1/WhisperNib-0.4.1-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
 2. 按兩下這個檔案。
 3. 看到「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。安裝檔沒有數位簽章，所以 Windows 會問。
 4. 按「安裝」。不需要系統管理員權限。
@@ -51,7 +57,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 你需要 x86_64 的電腦。系統是 Ubuntu 22.04、Debian 12、Fedora 或更新的版本。
 
-1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.0/WhisperNib-0.4.0-x86_64.AppImage)。
+1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.1/WhisperNib-0.4.1-x86_64.AppImage)。
 2. 把檔案放進你可以寫入的資料夾，例如 `~/Applications`。
 3. 在檔案管理員的「內容」勾選可執行。
 4. 按兩下打開它。

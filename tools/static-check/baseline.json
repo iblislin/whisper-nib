@@ -8,7 +8,6 @@
 "reportAttributeAccessIssue | src/whisperwriter/resources.py | NvmlGpuMemory.collect | nvml.nvmlDeviceGetGraphicsRunningProcesses): | Cannot access attribute \"nvmlDeviceGetGraphicsRunningProcesses\" for class \"_Missing\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/ui/app_window.py | CorrectionPage.__init__ | self.actions = TrainingSkillRow(self.popup_button) | Cannot assign to attribute \"actions\" for class \"CorrectionPage\"": 1,
 "reportAttributeAccessIssue | src/whisperwriter/ui/widgets/message.py | Message.__init__ | self.actions_widget, self.actions, self._variant = row, actions, variant | Cannot assign to attribute \"actions\" for class \"Message\"": 1,
-"reportAttributeAccessIssue | tools/preview_replay.py | Replay.frame | settled = [i < box._final_len for i in range(len(text))] | Cannot access attribute \"_final_len\" for class \"TranscriptBox\"": 1,
 "reportAttributeAccessIssue | tools/readme_screenshots.py | Shooter.transcripts_page | queue.current = running.id | Cannot assign to attribute \"current\" for class \"Queue\"": 1,
 "reportIncompatibleMethodOverride | src/whisperwriter/ui/export_toolbox.py | ExportToolbox.style | def style(self): | Method \"style\" overrides class \"QWidget\" in an incompatible manner": 1,
 "reportIncompatibleMethodOverride | src/whisperwriter/ui/export_toolbox.py | StylePreview.style | def style(self): | Method \"style\" overrides class \"QWidget\" in an incompatible manner": 1,

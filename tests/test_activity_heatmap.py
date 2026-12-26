@@ -54,7 +54,7 @@ def counters(words=0, utterances=0, tokens=0):
             'total_chars': words, 'whisper_tokens': tokens}
 
 
-REAL_UI_STATE_PATH = ah.app_paths.ui_state_path
+REAL_UI_STATE_PATH = ah.ui_state.app_paths.ui_state_path
 
 
 def isolate_state(testcase):
@@ -62,7 +62,7 @@ def isolate_state(testcase):
     folder = tempfile.mkdtemp(prefix='wwheatmap')
     testcase.addCleanup(shutil.rmtree, folder, True)
     path = os.path.join(folder, 'ui-state.json')
-    patch = mock.patch.object(ah.app_paths, 'ui_state_path', return_value=path)
+    patch = mock.patch.object(ah.ui_state.app_paths, 'ui_state_path', return_value=path)
     patch.start()
     testcase.addCleanup(patch.stop)
     return path
@@ -525,7 +525,7 @@ class Remembered(unittest.TestCase):
         blocked = os.path.join(os.path.dirname(self.state_path), 'file')
         with open(blocked, 'w', encoding='utf-8') as f:
             f.write('x')
-        with mock.patch.object(ah.app_paths, 'ui_state_path',
+        with mock.patch.object(ah.ui_state.app_paths, 'ui_state_path',
                                return_value=os.path.join(blocked, 'ui-state.json')):
             heatmap = self.build()
             heatmap.metric_group.set_value('tokens')              # the write fails quietly

@@ -43,7 +43,8 @@ BUDGETS = {
     # server and its VAD model are always there
     'open 診斷': {'file_calls': 19,'layouts': 4, 'painted_px': 8779895, 'paints': 196, 'refreshes': 2},
     'open 關於': {'layouts': 6, 'painted_px': 9330395, 'paints': 207},
-    'open 模型': {'field_heights': 18, 'file_calls': 25, 'layouts': 15, 'painted_px': 10988302,
+    # 28 file calls since #293: one look for each of r8.1's three files, as for every model of the list
+    'open 模型': {'field_heights': 18, 'file_calls': 28, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
     'open 錄音': {'field_heights': 14, 'layouts': 7, 'painted_px': 9431082, 'paints': 271},
     'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},

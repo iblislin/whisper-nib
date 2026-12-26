@@ -95,7 +95,7 @@ PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no k
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
-WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a text that came late is for (#399)
+WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a correction is for (#399, #289)
 INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
 CLIPBOARD_NOT_KEPT = 'clipboard-not-kept'  # pasted, but the old clipboard is gone (#257)
@@ -116,7 +116,8 @@ TRANSCRIPT_NOT_SAVED = 'transcript-not-saved'       # it is in memory, and is tr
 SERVER_TOO_SLOW = 'server-too-slow'     # within api_watch.FAR_S
 SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request first (a proxy's limit)
 RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upload or after it (#383)
-CODES = (RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+ENGINE_STOOD_STILL = 'engine-stood-still'   # our whisper-server at its start, twice (#340)
+CODES = (ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
@@ -170,6 +171,7 @@ _TITLES = {
     CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'GPU unavailable'),
     CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'The GPU failed'),
     'model-load': QT_TRANSLATE_NOOP('error_log', 'The model did not load'),
+    ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Transcription failed'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'The CPU failed too'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
@@ -215,6 +217,8 @@ _SUMMARIES = {
         'error_log', 'The GPU cannot be used: the driver does not match, or the card is gone'),
     CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'The GPU reported an error'),
     'model-load': QT_TRANSLATE_NOOP('error_log', 'The model could not be loaded'),
+    ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP(
+        'error_log', 'The transcription engine stood still while it started, twice, and was stopped'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'The recording could not be transcribed'),
     CPU_FAILED: QT_TRANSLATE_NOOP(
         'error_log', 'The recording failed on the GPU and again on the CPU'),
@@ -299,6 +303,8 @@ _ADVICE = {
     CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Reload the model, or restart the computer'),
     'model-load': QT_TRANSLATE_NOOP(
         'error_log', 'Check the model in the settings, or download it again'),
+    ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP(
+        'error_log', 'Restart WhisperNib. If it happens again, restart the computer'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Try again; the details are below'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Restart the computer, then try again'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method in the settings'),
@@ -407,6 +413,7 @@ _HINTS = {
     CUDA_DEVICE: QT_TRANSLATE_NOOP('error_log', 'Please restart the computer'),
     CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Reload the model'),
     'model-load': QT_TRANSLATE_NOOP('error_log', 'Check the model in the settings'),
+    ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP('error_log', 'Restart WhisperNib'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Please try again'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Please restart the computer'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method'),
@@ -590,6 +597,8 @@ def classify(exc, stage=None):
         return TRANSCRIBE, SERVER_CUT_OFF
     if any(getattr(error, 'recording_too_long', False) for error in chain):
         return TRANSCRIBE, RECORDING_TOO_LONG   # #383
+    if any(getattr(error, 'stood_still', False) for error in chain):
+        return MODEL_LOAD, ENGINE_STOOD_STILL   # #340: the model is not to blame
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

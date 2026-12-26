@@ -178,7 +178,8 @@ class FromTheTray(Case):
     def test_one_of_an_earlier_run_goes_nowhere(self):
         self.dictated('one', A)
         wav = self.fail_in(B)
-        self.state.waiting.clear()          # as unfinished.look finds it at the next start
+        self.sim._entry_windows = None      # as after a new start: only the file is left
+        self.state.waiting.clear()
         self.state.update_waiting({wav: unfinished.read(self.dir, wav)})
         self.from_the_tray()
         self.late_text(wav, 'two')
@@ -186,7 +187,7 @@ class FromTheTray(Case):
 
     def test_nothing_was_ever_pasted(self):
         wav = self.fail_in(B)
-        self.sim.target_window_id = None    # a new start: nothing was dictated yet
+        self.sim.target_window_id = self.sim._entry_windows = None      # a new start: nothing was dictated yet
         self.state.waiting.clear()
         self.state.update_waiting({wav: {}})
         self.from_the_tray()
@@ -227,6 +228,15 @@ class ByTheHotkey(Case):
         self.app.toggle_correction_popup()
         self.late_text(wav, 'two')
         self.assertEqual(self.enter(), [(C, 'two')])
+
+    def test_one_that_is_not_the_newest_goes_where_it_was_dictated(self):
+        # #289: the window in front is meant for the entry on top
+        wav = self.fail_in(B)
+        self.dictated('three', A)
+        self.front = C
+        self.app.toggle_correction_popup()
+        self.late_text(wav, 'two')
+        self.assertEqual(self.enter(), [(B, 'two')])
 
     def test_pressed_while_the_one_from_the_tray_is_open(self):
         self.dictated('one', A)

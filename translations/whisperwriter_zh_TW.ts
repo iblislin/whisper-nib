@@ -2470,6 +2470,61 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>device_advice</name>
+    <message>
+        <source>This computer transcribes faster on the CPU, at about {speed} times the speed. Click here to see it.</source>
+        <translation>這台電腦用 CPU 轉寫比較快，速度約是 {speed} 倍。按這裡看看。</translation>
+    </message>
+    <message>
+        <source>This computer transcribes faster on the CPU, at about {speed} times the speed of the integrated graphics.</source>
+        <translation>這台電腦用 CPU 轉寫比較快，速度約是內建顯示晶片的 {speed} 倍。</translation>
+    </message>
+    <message>
+        <source>On the CPU there is no live preview while you record.</source>
+        <translation>改用 CPU 之後，錄音時不會有即時預覽。</translation>
+    </message>
+    <message>
+        <source>In real use the CPU is not faster.</source>
+        <translation>實際用起來，CPU 沒有比較快。</translation>
+    </message>
+    <message>
+        <source>{name} (integrated graphics)</source>
+        <translation>{name}（內建顯示晶片）</translation>
+    </message>
+    <message>
+        <source>{device}. Measured: the CPU would not be clearly faster.</source>
+        <translation>{device}。量過了，改用 CPU 不會明顯變快。</translation>
+    </message>
+    <message>
+        <source>{device}. The CPU has about {speed} times the speed, you chose the GPU.</source>
+        <translation>{device}。CPU 的速度約是 {speed} 倍，你選了 GPU。</translation>
+    </message>
+    <message>
+        <source>CPU. Measured: about {speed} times the speed of the integrated graphics.</source>
+        <translation>CPU。量過了，速度約是內建顯示晶片的 {speed} 倍。</translation>
+    </message>
+    <message>
+        <source>CPU. In real use it is not faster.</source>
+        <translation>CPU。實際用起來沒有比較快。</translation>
+    </message>
+    <message>
+        <source>Change to the CPU</source>
+        <translation>改用 CPU</translation>
+    </message>
+    <message>
+        <source>Keep the GPU</source>
+        <translation>維持 GPU</translation>
+    </message>
+    <message>
+        <source>Change back to the GPU</source>
+        <translation>改回 GPU</translation>
+    </message>
+    <message>
+        <source>Keep the CPU</source>
+        <translation>維持 CPU</translation>
+    </message>
+</context>
+<context>
     <name>diagnostics</name>
     <message>
         <source>Where settings come from</source>
@@ -3456,6 +3511,14 @@ This cannot be undone.</source>
         <translation>文字還沒有貼上</translation>
     </message>
     <message>
+        <source>The engine did not start</source>
+        <translation>轉寫引擎沒有啟動</translation>
+    </message>
+    <message>
+        <source>The transcription engine stood still while it started, twice, and was stopped</source>
+        <translation>轉寫引擎啟動時停住了，試了兩次都一樣，已經結束它</translation>
+    </message>
+    <message>
         <source>The desktop does not answer, so the text is not pasted yet. It may still be pasted</source>
         <translation>桌面環境沒有回應，所以文字還沒有貼上。它等一下還可能會貼上</translation>
     </message>
@@ -3558,6 +3621,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the model in the settings, or download it again</source>
         <translation>請檢查設定中的模型，或重新下載</translation>
+    </message>
+    <message>
+        <source>Restart WhisperNib. If it happens again, restart the computer</source>
+        <translation>請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
     </message>
     <message>
         <source>Try again; the details are below</source>
@@ -3694,6 +3761,10 @@ This cannot be undone.</source>
     <message>
         <source>Check the model in the settings</source>
         <translation>請檢查設定中的模型</translation>
+    </message>
+    <message>
+        <source>Restart WhisperNib</source>
+        <translation>請重新啟動 WhisperNib</translation>
     </message>
     <message>
         <source>Please try again</source>
@@ -4439,6 +4510,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>最新</translation>
     </message>
     <message>
+        <source>Another choice</source>
+        <translation>另一種選擇</translation>
+    </message>
+    <message>
         <source>Older</source>
         <translation>舊版</translation>
     </message>
@@ -4522,6 +4597,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
         <translation>請先下載模型，或在設定改用 API 模式</translation>
+    </message>
+    <message>
+        <source>For people who keep a word list: finds the listed names more often, but may write a listed word that only sounds the same. Without a word list, stay with {newest}</source>
+        <translation>適合有自己詞庫的人：詞庫裡的詞更常寫對，但也可能寫成只是同音的那個詞。沒有詞庫請用 {newest}</translation>
     </message>
     <message>
         <source>An older round; {newest} is the newer one</source>
@@ -7622,6 +7701,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Transcription failed</source>
         <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>whisper-server stood still while it started, twice, and was stopped. Please restart WhisperNib. If it happens again, restart the computer</source>
+        <translation>whisper-server 啟動時停住了，試了兩次都一樣，已經結束它。請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
     </message>
     <message>
         <source>The GPU failed; switched to the CPU (slower). Please send {logs} to the developer</source>
