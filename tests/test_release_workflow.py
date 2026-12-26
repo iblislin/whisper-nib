@@ -649,5 +649,26 @@ class ReleaseAssetsTests(Base):
         self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
 
 
+class DownloadsTryAgain(unittest.TestCase):
+    """The server build of 0.4.2-rc.1 was red because one download got a 503, once."""
+
+    RETRY = '--retry 5 --retry-all-errors --retry-delay 5'
+    # curl that follows redirects fetches something from outside; the calls to our own servers do not
+    DOWNLOAD = re.compile(r'\bcurl (?:-\w+ )*-\w*L.*')
+
+    def test_every_curl_from_outside(self):
+        found = []
+        for folder, _dirs, files in os.walk(os.path.join(REPO, '.github')):
+            for name in files:
+                if name.endswith(('.yml', '.yaml', '.sh')):
+                    text = read(os.path.join(folder, name)).replace('\\\n', ' ')
+                    found += [(name, line) for line in self.DOWNLOAD.findall(text)]
+                    for line in re.findall(r'\bcurl .*https://(?:github|raw)\S*', text):
+                        self.assertRegex(line, self.DOWNLOAD, name)
+        self.assertGreaterEqual(len(found), 4)      # control: oasdiff, the test audio twice, the AppImage's model
+        for name, line in found:
+            self.assertIn(self.RETRY, line, name)
+
+
 if __name__ == '__main__':
     unittest.main()

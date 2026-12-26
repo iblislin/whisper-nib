@@ -167,7 +167,7 @@ jobs:
           set -euo pipefail
           . packaging/linux/pins.env
           mkdir -p appimage-cache/downloads
-          curl -sSfL --retry 5 --retry-all-errors -o appimage-cache/downloads/ggml-base.bin "$SMOKE_MODEL_URL"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o appimage-cache/downloads/ggml-base.bin "$SMOKE_MODEL_URL"
           echo "$SMOKE_MODEL_SHA256  appimage-cache/downloads/ggml-base.bin" | sha256sum -c -
 
       - name: Save the smoke test's model
