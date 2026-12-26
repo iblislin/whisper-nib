@@ -544,6 +544,10 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                         try:
                             with trace.stage('decode'):     # current: the backend call carries it
                                 raw = await backend.transcribe(audio, filename, fields)
+                        except asyncio.CancelledError as gone:
+                            # it hung up while the gateway still connected: nothing was sent (#370)
+                            forwarded = getattr(gone, 'processed', True)
+                            raise
                         finally:
                             usage.decode_s = time.monotonic() - decode_started
             except limits.ClientGone:

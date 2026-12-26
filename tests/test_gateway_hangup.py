@@ -45,6 +45,7 @@ for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
 
 MISSING = None
 try:
+    import httpcore
     import uvicorn
 
     from gateway import app as gateway_app
@@ -480,6 +481,52 @@ class RealBackendsTest(HangUpCase):
         client.hang_up()
         self.assertTrue(self.hung_up.wait(WAIT), 'LocalAI was left decoding for nobody')
         self.until_queue(0, 0)
+
+    def refunds(self):
+        """The seconds that are given back to a daily quota from now on."""
+        found, real = [], limits.Quota.refund
+
+        def refund(quota, key, seconds, day=None):
+            found.append(seconds)
+            return real(quota, key, seconds, day)
+        patch = mock.patch.object(limits.Quota, 'refund', refund)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return found
+
+    def test_a_hang_up_during_the_connection_uses_up_no_quota(self):
+        # #370: nothing has been sent, so nothing is decoded
+        connecting = threading.Event()
+
+        class NoAnswer(httpcore.AsyncNetworkBackend):
+            """A host that does not answer: the connection is never made."""
+
+            async def connect_tcp(self, *args, **kwargs):
+                connecting.set()
+                await asyncio.sleep(WAIT * 6)
+
+        class Backend(backends.LocalAIBackend):
+            def _client(self, timeout=None):
+                client = super()._client(timeout)
+                client._transport._pool._network_backend = NoAnswer()
+                return client
+        found = self.refunds()
+        self.serve(Backend('http://127.0.0.1:9', default_model='m'), daily_audio_seconds=60)
+        client = self.client()
+        self.assertTrue(connecting.wait(WAIT))
+        client.hang_up()
+        self.until_queue(0, 0)
+        self.until(lambda: found == [limits.audio_seconds(silence())], 'the seconds to be given back')
+
+    def test_a_hang_up_after_the_sending_is_charged(self):
+        found = self.refunds()
+        self.serve(backends.LocalAIBackend(self.upstream(), default_model='m'), daily_audio_seconds=60)
+        client = self.client()
+        self.assertTrue(self.asked.wait(WAIT))
+        client.hang_up()
+        self.assertTrue(self.hung_up.wait(WAIT))
+        self.until_queue(0, 0)
+        self.assertEqual(found, [])
 
     def test_speaches_is_waited_for(self):
         self.serve(backends.SpeachesBackend(self.upstream(), default_model='m'))
