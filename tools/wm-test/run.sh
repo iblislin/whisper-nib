@@ -53,7 +53,8 @@ import sys
 import tomllib
 wanted = {'pyside6-essentials', 'shiboken6', 'fomantic-qt', 'numpy', 'pydantic', 'pydantic-core',
           'annotated-types', 'typing-extensions', 'typing-inspection', 'pyyaml', 'pynput', 'six',
-          'python-xlib', 'pyperclip', 'soundfile', 'cffi', 'pycparser'}
+          'python-xlib', 'pyperclip', 'soundfile', 'cffi', 'pycparser',
+          'httpx', 'httpcore', 'h11', 'anyio', 'certifi', 'idna'}
 with open(sys.argv[1], 'rb') as f:
     packages = tomllib.load(f)['package']
 seen = set()
