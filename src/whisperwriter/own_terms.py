@@ -50,6 +50,9 @@ class OwnTerms:
                 self._index[word_key(reading.syllables)].append((term.text, reading))
         self._lengths = {len(key) for key in self._index}
 
+    def __contains__(self, text):
+        return text.casefold() in self._weights
+
     def weight(self, text):
         """The term's weight in nats, 0 for what is no term."""
         return self._weights.get(text.casefold(), 0.0)

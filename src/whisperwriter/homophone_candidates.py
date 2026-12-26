@@ -52,7 +52,7 @@ from whisperwriter.lexicon import (  # noqa: F401  (some only for the tools and 
     load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
 from whisperwriter.own_terms import OwnTerms
 from whisperwriter.word_cutting import (  # noqa: F401
-    CONTEXT_REACH, LATIN, dictionary_word, is_han, segment, unit_at)
+    CONTEXT_REACH, LATIN, MEASURED, dictionary_word, is_han, segment, unit_at)
 
 # -- spans --------------------------------------------------------------------------------------
 
@@ -192,6 +192,14 @@ LIST_BUDGET_MS = 100    # everything between the selection and its list, on an o
 # The first rows are those of the list without the close sounds, so that it is no worse where it was right.
 # Not "all words of the same sound first": one syllable often has more of them than the window has rows.
 SAME_SOUND_ROWS = 3
+# Two brakes for the close words behind them, so that the right words of the other rows are not pushed out: a
+# close word goes only before what is CLOSE_MARGIN nats below it, and at most CLOSE_ROWS of them stand in the
+# WINDOW_ROWS rows that the window shows. Chosen among twelve pairs on the `dev` part of tools/candidate_measure.py
+# by a rule written before (2026-12-26): without them 72 of 766 right words of rows 4 to 9 were pushed out, with
+# them 6.
+CLOSE_MARGIN = 2.0
+CLOSE_ROWS = 2
+WINDOW_ROWS = 9
 
 
 class Ranker:
@@ -370,15 +378,17 @@ class CandidateEngine:
     `learned()` the current learned_corrections.Learned (None: nothing to learn from).
     `own` is a terms.TermSource (None: none): its terms are candidates by their sound, its weights
     count, and its blocked words are never offered.
-    `close`: the exchanges of sounds that also give candidates ({}: none).
+    `close`: the exchanges of sounds that also give candidates ({}: none); `narrow`: the ones that do so only
+    when the text to replace is no word (`_narrow_options`).
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
 
     RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
-                 can_warm=lambda: True, own=None, close=close_sounds.PRICES):
-        self.close = close
+                 can_warm=lambda: True, own=None, close=close_sounds.PRICES,
+                 narrow=close_sounds.NARROW):
+        self.close, self.narrow = close, narrow
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
         self._learned = learned
@@ -464,6 +474,38 @@ class CandidateEngine:
             out.append(Option(new, nats + said, candidate, new in bonuses))
         return out
 
+    def _narrow_options(self, text, start, end):
+        """The Options of the narrow case (close_sounds.NARROW) for text[start:end], all of what the list
+        replaces: only when that is two or more Han characters and no word, neither of the dictionary nor of
+        the user. A candidate is a word of the same length. Parts of the text are not looked at: nearly every
+        two characters side by side are no word."""
+        span = text[start:end]
+        if not (2 <= len(span) <= Lexicon.MAX_LENGTH and all(is_han(c) for c in span)) \
+                or span in self.lexicon or MEASURED.fullmatch(span) or (self._own and span in self._own):
+            return []
+        return [Option(new, price, candidate, False) for new, (candidate, price)
+                in close_candidates(self.lexicon, text, start, end, self.narrow).items()
+                if new.casefold() not in self._never]
+
+    @staticmethod
+    def _in_rows(ranked):
+        """`ranked`, the (gain, Option)s, best first, with the close words where they may stand."""
+        first = [x for x in ranked if x[1].candidate.sound != 'close']
+        # A word that the user corrected to before keeps its place too: no close one goes in front of it
+        kept = max([SAME_SOUND_ROWS] + [row for row, x in enumerate(first, 1) if x[1].learned])
+        window, later, close = first[:kept], [], 0
+        taken = {id(x) for x in window}
+        for x in ranked:
+            if id(x) in taken:
+                continue
+            is_close = x[1].candidate.sound == 'close'
+            if len(window) >= WINDOW_ROWS or is_close and close >= CLOSE_ROWS:
+                later.append(x)
+            else:
+                window.append(x)
+                close += is_close
+        return window + later
+
     def _gains(self, text, start, end, options, earlier='', close=()):
         """[(nats over the text as it is, Option)]: each Option's text put in place of
         text[start:end]. `close`: the Options of a close sound, at most MAX_CLOSE."""
@@ -548,19 +590,17 @@ class CandidateEngine:
         if len(close) > MAX_CLOSE:
             close = sorted(close, key=lambda o: (
                 -o.nats - (self.lexicon.frequency(o.candidate.text) or 0.0), o.text))[:MAX_CLOSE]
+        known = {o.text for o in options + close}
+        close += [o for o in self._narrow_options(text, start, end) if o.text not in known]
+        close = [o._replace(nats=o.nats - CLOSE_MARGIN) for o in close]
         if not options and not close:
             return []
         ranked = sorted(self._gains(text, start, end, options, earlier, close),
                         key=lambda x: (-x[0], -self.lexicon.lines(x[1].candidate.text),
                                        x[1].text))
-        first = [x for x in ranked if x[1].candidate.sound != 'close']
-        # A word that the user corrected to before keeps its place too: no close one goes in front of it
-        kept = max([SAME_SOUND_ROWS] + [row for row, x in enumerate(first, 1) if x[1].learned])
-        first = first[:kept]
-        ranked = first + [x for x in ranked if not any(x is y for y in first)]
         return [Suggestion(start, end, o.text, rank, o.candidate.sound, o.candidate.kind,
                            round(gain, 3), o.learned)
-                for rank, (gain, o) in enumerate(ranked[:limit], 1)]
+                for rank, (gain, o) in enumerate(self._in_rows(ranked)[:limit], 1)]
 
 
 def timed_suggest(engine, text, start, end, limit=9, now=None, earlier=''):

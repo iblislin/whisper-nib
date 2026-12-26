@@ -6,7 +6,7 @@ Sounds that are close, not the same (#406): spoken 輕 (qing), written 新 (xin)
 A syllable, as the merged key of `lexicon.accent_key`, has three parts: the initial, the medial (i, u, or v
 for ü) and the rime. A close sound differs in ONE of them.
 
-Which exchanges are close was counted, not guessed: tools/sound_exchanges.py compares what r7.1 and r8.1
+Which exchanges are close was counted, not guessed (but for `NARROW`): tools/sound_exchanges.py compares what r7.1 and r8.1
 wrote with what was read in public Taiwanese speech, and its docstring has the rule.
 """
 import functools
@@ -25,6 +25,13 @@ PRICES = {
     ('rime', 'an', 'en'): -2.36,
     ('initial', 's', 'c'): -2.65,
 }
+
+# The NARROW case (the maintainer, 2026-12-26): what is selected is no word (卡出), and a word that differs only in
+# aspiration is one (卡住). Its reason is a report from daily use, NOT the count, which found these pairs no more
+# often than chance or too seldom. So they count only there (`CandidateEngine._narrow_options`), both ways, at the
+# highest price of the counted ones. z and c are also zh and ch.
+NARROW = {('initial', said, written): min(PRICES.values())
+          for pair in ('zc', 'jq', 'bp', 'dt', 'gk') for said, written in (pair, pair[::-1])}
 
 
 @functools.lru_cache(maxsize=None)
