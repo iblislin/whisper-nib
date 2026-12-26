@@ -212,6 +212,16 @@ class Takes(FakeServerCase):
         backend.transcribe_segments(SECOND)     # (a file's sentence)
         self.assertEqual(len(backend.takes), 1)
 
+    def test_a_dictation_during_which_the_server_started_again_does_not_count(self):
+        backend = self.backend(**INTEGRATED)
+        backend.transcribe(SECOND)
+        backend.transcribe(SECOND)
+        self.assertEqual(len(backend.takes), 1)
+        backend.server.proc.kill()
+        backend.server.proc.wait(20)
+        backend.transcribe(SECOND)
+        self.assertEqual(len(backend.takes), 1)
+
     def test_a_card_and_the_processor_are_not_integrated(self):
         self.assertFalse(self.backend(**CARD).integrated)
         self.assertFalse(self.backend(whispercpp={'device': 'cpu'}, **INTEGRATED).integrated)
