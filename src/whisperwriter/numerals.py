@@ -15,6 +15,11 @@ The rules are the maintainer's of 2026-12-18 (issue #5, docs/rewrite-specs/trans
 7. Digits read one by one, three or more, become digits (六三七 -> 637).
 8. 百分之 X becomes X% (百分之五 -> 5%).
 
+Added for #319:
+9. A number that stands alone becomes digits when it has two digits that are not zero (二十九 -> 29,
+   三百零五 -> 305); round ones stay (三十, 一百), and what _standing_hold() names.
+   A version with dots becomes digits beside 版本, 版, rc, r or v (版本三點二 -> 版本3.2).
+
 Written as our own whitelist, not with cn2an: a numeral changes only in a context a rule names.
 The words and characters the rules look for are data here, which is why this module holds Han
 literals (tests/test_i18n_coverage.py skips it as data, like ui/status_phrases.py).
@@ -289,13 +294,93 @@ NUMERAL_FIXED_WORDS = ('五四三', '七七八八', '四周', '十字', '這兩�
 _FIXED_WORD = re.compile('|'.join(sorted(NUMERAL_FIXED_WORDS, key=len, reverse=True)))
 
 
+# Rule 9 (#319): a number that stands alone, without a measure word, a date or a place. It becomes
+# digits only when it has two digits that are not zero (二十九, 三百零五): a round one is where the
+# figures of speech are (三十而立, 一百). Set words that hold such a number keep it; each says where it
+# comes from. The words are asked by rule 9 alone.
+_SET_PHRASE = 'a set phrase or a title, written in Chinese'
+_PDIS = 'a name or a phrase met in the public transcripts counted for #319'
+STANDING_WORDS = {
+    **dict.fromkeys((
+        '十八般', '十八羅漢', '十八銅人', '十八相送', '十八王公', '十二生肖', '十二指腸', '十二金釵',
+        '十二時辰', '十二使徒', '十二分', '十二萬分', '十三經', '十一奉獻', '二十四孝', '二十四史',
+        '三十六計', '七十二變', '七十二烈士', '一百零八好漢', '一千零一夜', '十萬八千里', '九彎十八拐',
+        '十四字真言', '十六字箴言', '一國十三制', '北美十三州'), _SET_PHRASE),
+    **dict.fromkeys(('十二寮', '十二夜', '十五連庄', '十五連莊'), _PDIS),
+}
+_STANDING_WORD = re.compile('|'.join(sorted(STANDING_WORDS, key=len, reverse=True)))
+# Right after the number these make it a name: a relative or a nickname, a group of villages, a road
+_NAMED_BY = frozenset('姨郎哥叔爺娘嬸姑妹莊庄路街')
+
+
+def _standing_hold(text, start, end, value, standing):
+    """Why rule 9 leaves the number text[start:end], beside which no other rule found anything, or
+    None when it writes it in digits. standing: the mask of STANDING_WORDS."""
+    if end - start < 2:
+        return 'ten by itself'
+    if len(str(value).rstrip('0')) < 2:
+        return 'round'
+    if text[end - 1] in _DIGIT_VALUE and text[end - 2] in '百千萬億':
+        return 'a spoken shortening'            # 一百二, 兩千五
+    if '億' in text[start:end] and value % 10 ** 8:
+        return '億 with a rest'                  # 一億兩千萬 is not written 12000萬
+    after = text[end:end + 1]
+    if after in ('點', '月', '之') or (after == '世' and text[end + 1:end + 2] != '紀'):
+        return 'what follows'
+    if after in _NAMED_BY:
+        return 'a name'                         # 十三姨, 十一郎, 十五庄, 二十一路
+    if (text[start - 1:start] in ('初', '《', '〈', '之')
+            or text.endswith(('正月', '臘月'), 0, start)):
+        return 'what stands before'             # a lunar day, a title, 之
+    if any(standing[start:end]):
+        return 'a set word'
+    return None
+
+
+# A version (#319): 版本三點二, r八點一, 零點五點零 rc. At most three dots of four characters: it is
+# looked for from every numeral, so it must not read a long chain each time.
+_VERSION_PARTS = re.compile(f'(?:點[{_NUMERAL_CHARS}]{{1,4}}){{1,3}}')
+_VERSION_BEFORE = re.compile(r'(?:版本?|(?<![A-Za-z])(?:rc|RC|[rRvV])) ?$')
+_VERSION_AFTER = re.compile(r' ?(?:版|(?:rc|RC)(?![A-Za-z]))')
+# after the last part these make it no version: 三點一起, a time (三點二十分), a longer numeral
+_NO_VERSION_AFTER = _NUMERAL_SET | frozenset('起次下些定直樣般分鐘點')
+
+
+def _version_part(run):
+    """The digits of one part of a version: read one by one (一四 -> 14) or as a number."""
+    if set(run) <= _SPOKEN_DIGITS:
+        return ''.join(str(_DIGIT_VALUE[ch]) for ch in run)
+    value = parse_chinese_numeral(run)
+    return None if value is None else str(value)
+
+
+def _version_change(text, start, end):
+    """The change for a version that starts with the numeral text[start:end], or None."""
+    parts = _VERSION_PARTS.match(text, end)
+    if not parts or text[parts.end():parts.end() + 1] in _NO_VERSION_AFTER:
+        return None
+    if not (_VERSION_BEFORE.search(text, max(0, start - 4), start)
+            or _VERSION_AFTER.match(text, parts.end())):
+        return None
+    digits = [_version_part(run) for run in [text[start:end], *parts.group(0).split('點')[1:]]]
+    if None in digits:
+        return None
+    return (start, parts.end(), '.'.join(digits), 'version')
+
+
+def _mask(words, text):
+    """A bytearray as long as text: 1 at every character inside a match of the pattern `words`."""
+    mask = bytearray(len(text))
+    for match in words.finditer(text):
+        mask[match.start():match.end()] = b'\x01' * (match.end() - match.start())
+    return mask
+
+
 def _fixed_mask(text, keep_words=()):
     """A bytearray as long as text: 1 at every character inside a fixed word or one of
     keep_words. One pass over the text per keep word that has a numeral in it (the others cannot
     matter), so a stranger's text and list cost the gateway linear time."""
-    mask = bytearray(len(text))
-    for match in _FIXED_WORD.finditer(text):
-        mask[match.start():match.end()] = b'\x01' * (match.end() - match.start())
+    mask = _mask(_FIXED_WORD, text)
     for word in keep_words:
         if not _NUMERAL_SET.intersection(word):
             continue
@@ -328,9 +413,15 @@ def numeral_changes(text, keep_words=()):
     changes = []
     claimed = 0         # the minutes of a time are taken with their hour
     fixed = _fixed_mask(text, keep_words)
+    standing = _mask(_STANDING_WORD, text)
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
         if start < claimed or any(fixed[start:end]):
+            continue
+        version = _version_change(text, start, end)
+        if version and not any(fixed[start:version[1]]):
+            changes.append(version)
+            claimed = version[1]
             continue
         if run == '百':
             percent = _percent_change(text, start)
@@ -378,6 +469,8 @@ def numeral_changes(text, keep_words=()):
             changes.append((start, end, _numeral_digits(run, value), 'rule3'))
         elif kind == 'unit' and 2 <= value <= 9:
             changes.append((start, end, str(value), 'rule2'))
+        elif not kind and value >= 10 and _standing_hold(text, start, end, value, standing) is None:
+            changes.append((start, end, _numeral_digits(run, value), 'rule9'))
     return changes
 
 

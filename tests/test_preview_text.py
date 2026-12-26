@@ -113,6 +113,23 @@ class B_WhatWaitsInGrey(Case):
             before = shown[0]
         self.assertEqual(before, '要三天到五天。好')
 
+    def test_a_numeral_that_stands_alone_waits_for_what_may_hold_it(self):
+        # #319: rule 9 writes 29 for a numeral alone; a set word or a mark of time after it holds it
+        for whole, shown in (('二十九你可以測。', '29你可以測。'), ('十二生肖裡面有。', '十二生肖裡面有。'),
+                             ('他們十二點就走。', '他們十二點就走。'), ('用版本三點二跑。', '用版本3.2跑。'),
+                             ('三點二版出來了。', '3.2版出來了。')):
+            preview, before = self.preview(opencc_config='off', cjk_latin_spacing=False), ''
+            for end in range(1, len(whole) + 1):
+                made = preview.update(whole[:end], '')
+                if made:
+                    self.assertTrue(made[0].startswith(before), (whole, before, made))
+                    self.assertEqual(''.join(made), self.pasted(whole[:end], opencc_config='off',
+                                                                cjk_latin_spacing=False))
+                    before = made[0]
+            self.assertEqual(''.join(made), self.pasted(whole, opencc_config='off',
+                                                        cjk_latin_spacing=False))
+            self.assertIn(shown.rstrip('。'), ''.join(made))
+
     def test_a_replacement_cut_by_the_border(self):
         settled = self.assertSettles([
             ('用 cloud', ' co'), ('用 cloud co', 'de 寫'), ('用 cloud code 寫', '程式'),

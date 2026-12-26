@@ -8,14 +8,17 @@ numerals as Arabic digits where the maintainer's rules say so (#5 layer 3, the r
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_numerals
 
 tests/numerals_cases.json holds the cases as {name, input, expected}; every sentence in it is
-made up. A name starts with the rule it pins (rule1 ... rule8), `fixed_` for a word that must
-never change, or `guard_` for a context that keeps a numeral that would otherwise convert.
+made up. A name starts with the rule it pins (rule1 ... rule9, `version_`), `fixed_` for a word
+that must never change, or `guard_` for a context that keeps a numeral that would otherwise
+convert.
 """
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
+import subprocess
+import tempfile
 import time
 import unittest
 
@@ -70,6 +73,41 @@ class FixedWords(unittest.TestCase):
         self.assertEqual(postprocess.numerals_to_digits('十九床一下'), '19床一下')
 
 
+class StandingWords(unittest.TestCase):
+    """Rule 9's list (#319): each word says where it comes from, and keeps its numeral."""
+
+    def test_each_word_stays_and_the_list_says_where_it_comes_from(self):
+        self.assertGreater(len(numerals.STANDING_WORDS), 10)
+        for word, source in numerals.STANDING_WORDS.items():
+            with self.subTest(word):
+                self.assertTrue(source)
+                text = f'他說{word}很有名'
+                self.assertEqual(postprocess.numerals_to_digits(text), text)
+
+    def test_control_the_same_sentence_with_a_number_changes(self):
+        self.assertEqual(postprocess.numerals_to_digits('他說二十九很有名'), '他說29很有名')
+
+
+class CountingTool(unittest.TestCase):
+    """tools/count_numerals.py runs on texts that nobody else may read: numbers only."""
+
+    def test_it_prints_numbers_and_no_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, 'transcript.json'), 'w', encoding='utf-8') as f:
+                json.dump({'cues': [{'text': '二十九你可以測', 'edited': None},
+                                    {'text': '秘密', 'edited': '萬一有三十天和十四個人'}]}, f)
+            with open(os.path.join(folder, '秘密.jsonl'), 'w', encoding='utf-8') as f:
+                f.write('not json\n')
+            done = subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'count_numerals.py'), folder],
+                                  capture_output=True, encoding='utf-8')
+        self.assertEqual(done.returncode, 1, done.stderr)       # one file is not readable
+        self.assertIn('files read 1, not readable 1, texts 2,', done.stdout)
+        self.assertRegex(done.stdout, r'1 +changed: rule9')
+        self.assertRegex(done.stdout, r'2 +changed: rule3')
+        for private in ('秘密', '可以測', '二十九', '三十', '十四', 'transcript'):
+            self.assertNotIn(private, done.stdout + done.stderr)
+
+
 class Parser(unittest.TestCase):
     def test_well_formed_numbers(self):
         for text, value in (('十', 10), ('十九', 19), ('二十', 20), ('一十', 10), ('九十九', 99),
@@ -120,6 +158,12 @@ class LinearTime(unittest.TestCase):
         # numeral after it: about 1.5 s here; the copying version took 3.3 s at half this length,
         # so about 13 s here
         self.assert_fast('下午三點' + '一，' * 400000)
+
+    def test_many_versions(self):
+        # a version looks ahead over its dots: bounded, or each numeral would read the whole chain
+        self.assertEqual(self.assert_fast('版本三點二，' * 60000), '版本3.2，' * 60000)    # control
+        self.assert_fast('一點' * 400000)
+        self.assert_fast('版' + '一點' * 400000)
 
     def test_a_long_keep_list(self):
         keep = [f'{n}號三天' for n in range(500)]
