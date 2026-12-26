@@ -121,8 +121,17 @@
 
     <!-- Cabinets are embedded; a file larger than the media size (the model) gets a cabinet
          of its own, and no single cabinet or file here comes near the 2 GB CAB limit.
-         mszip: model weights barely compress, and LZX would only cost build time. -->
-    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="high" />
+         #429: WiX 5.0.2's "high" is LZX with a 2 MB window (dutil cabcutil.cpp), "mszip" is
+         MSZIP; Windows Installer unpacks both. The app MSI, which everybody downloads and
+         updates with, takes LZX (measured: 123.0 -> 96.4 MB, build 60 -> 78 s). The MSIs with a
+         model stay MSZIP: LZX saved 48 MB of 990 MB on q8_0 but its build took 320 s instead of
+         72 s. -->
+    <?if $(var.Variant) = "app" ?>
+      <?define CabinetLevel = "high" ?>
+    <?else?>
+      <?define CabinetLevel = "mszip" ?>
+    <?endif?>
+    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="512" CompressionLevel="$(var.CabinetLevel)" />
 
     <!-- #77: the in-app update starts msiexec itself and ends (src/whisperwriter/updater.py
          install_and_exit), passing WWRELAUNCH=1; nothing else sets it. After a SUCCESSFUL install
