@@ -5,11 +5,14 @@
 the files, or at the player, calls this first. So does its clean-up, before the folder goes: a label that
 comes late would make it again.
 """
+import os
+import sys
 import time
 
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter.ui import correction_panel
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+from whisperwriter.ui import correction_panel  # noqa: E402
 
 LIMIT_S = 20
 
