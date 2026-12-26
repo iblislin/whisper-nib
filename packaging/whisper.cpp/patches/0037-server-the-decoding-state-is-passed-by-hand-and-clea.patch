@@ -1,0 +1,423 @@
+From a45dc4f7e93539d0fe156e8cd72235635d62277d Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 21:58:49 +0800
+Subject: [PATCH 37/40] server : the decoding state is passed by hand, and
+ cleaned after each request
+
+The server used the state that belongs to the context, through functions
+that do not say so. Now the context has no state of its own: the server
+makes one, gives it to each function that needs it, and cleans it when a
+request is over, also after an error. This is the ground for more than one
+state.
+
+The answers stay the same, but for one that held something of the request
+before: a silent or very short recording gave the language of the recording
+before, and language probabilities that were computed from its sound.
+
+At the end the server only prints the time of loading: the other times
+belong to a state.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp      | 132 ++++++++++++++++++--------------
+ examples/server/stream-routes.h |  12 +--
+ 2 files changed, 80 insertions(+), 64 deletions(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 4715033..743ea2a 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -396,11 +396,11 @@ void whisper_print_progress_callback(struct whisper_context * /*ctx*/, struct wh
+     }
+ }
+ 
+-void whisper_print_segment_callback(struct whisper_context * ctx, struct whisper_state * /*state*/, int n_new, void * user_data) {
++void whisper_print_segment_callback(struct whisper_context * ctx, struct whisper_state * ws, int n_new, void * user_data) {
+     const auto & params  = *((whisper_print_user_data *) user_data)->params;
+     const auto & pcmf32s = *((whisper_print_user_data *) user_data)->pcmf32s;
+ 
+-    const int n_segments = whisper_full_n_segments(ctx);
++    const int n_segments = whisper_full_n_segments_from_state(ws);
+ 
+     std::string speaker = "";
+ 
+@@ -416,8 +416,8 @@ void whisper_print_segment_callback(struct whisper_context * ctx, struct whisper
+ 
+     for (int i = s0; i < n_segments; i++) {
+         if (!params.no_timestamps || params.diarize) {
+-            t0 = whisper_full_get_segment_t0(ctx, i);
+-            t1 = whisper_full_get_segment_t1(ctx, i);
++            t0 = whisper_full_get_segment_t0_from_state(ws, i);
++            t1 = whisper_full_get_segment_t1_from_state(ws, i);
+         }
+ 
+         if (!params.no_timestamps) {
+@@ -429,29 +429,29 @@ void whisper_print_segment_callback(struct whisper_context * ctx, struct whisper
+         }
+ 
+         if (params.print_colors) {
+-            for (int j = 0; j < whisper_full_n_tokens(ctx, i); ++j) {
++            for (int j = 0; j < whisper_full_n_tokens_from_state(ws, i); ++j) {
+                 if (params.print_special == false) {
+-                    const whisper_token id = whisper_full_get_token_id(ctx, i, j);
++                    const whisper_token id = whisper_full_get_token_id_from_state(ws, i, j);
+                     if (id >= whisper_token_eot(ctx)) {
+                         continue;
+                     }
+                 }
+ 
+-                const char * text = whisper_full_get_token_text(ctx, i, j);
+-                const float  p    = whisper_full_get_token_p   (ctx, i, j);
++                const char * text = whisper_full_get_token_text_from_state(ctx, ws, i, j);
++                const float  p    = whisper_full_get_token_p_from_state   (ws, i, j);
+ 
+                 const int col = std::max(0, std::min((int) k_colors.size() - 1, (int) (std::pow(p, 3)*float(k_colors.size()))));
+ 
+                 printf("%s%s%s%s", speaker.c_str(), k_colors[col].c_str(), text, "\033[0m");
+             }
+         } else {
+-            const char * text = whisper_full_get_segment_text(ctx, i);
++            const char * text = whisper_full_get_segment_text_from_state(ws, i);
+ 
+             printf("%s%s", speaker.c_str(), text);
+         }
+ 
+         if (params.tinydiarize) {
+-            if (whisper_full_get_segment_speaker_turn_next(ctx, i)) {
++            if (whisper_full_get_segment_speaker_turn_next_from_state(ws, i)) {
+                 printf("%s", params.tdrz_speaker_turn.c_str());
+             }
+         }
+@@ -469,21 +469,21 @@ static const char * whisper_lang_str_or_unknown(int lang_id) {
+     return language != nullptr ? language : "unknown";
+ }
+ 
+-std::string output_str(struct whisper_context * ctx, const whisper_params & params, const std::vector<std::vector<float>> & pcmf32s) {
++std::string output_str(struct whisper_state * ws, const whisper_params & params, const std::vector<std::vector<float>> & pcmf32s) {
+     std::stringstream result;
+-    const int n_segments = whisper_full_n_segments(ctx);
++    const int n_segments = whisper_full_n_segments_from_state(ws);
+     for (int i = 0; i < n_segments; ++i) {
+-        const char * text = whisper_full_get_segment_text(ctx, i);
++        const char * text = whisper_full_get_segment_text_from_state(ws, i);
+         std::string speaker = "";
+ 
+         if (params.diarize && pcmf32s.size() == 2)
+         {
+-            const int64_t t0 = whisper_full_get_segment_t0(ctx, i);
+-            const int64_t t1 = whisper_full_get_segment_t1(ctx, i);
++            const int64_t t0 = whisper_full_get_segment_t0_from_state(ws, i);
++            const int64_t t1 = whisper_full_get_segment_t1_from_state(ws, i);
+             speaker = estimate_diarization_speaker(pcmf32s, t0, t1);
+         }
+ 
+-        result << speaker << text << "\n";
++        result <<speaker << text << "\n";
+     }
+     return result.str();
+ }
+@@ -753,9 +753,25 @@ int main(int argc, char ** argv) {
+         stream_routes::log_step("allocating", "model");
+     }
+ 
+-    struct whisper_context * ctx = whisper_init_from_file_with_params(params.model.c_str(), cparams);
++    struct whisper_context * ctx = nullptr;
++    struct whisper_state   * ws  = nullptr;
+ 
+-    if (ctx == nullptr) {
++    // The model, and the state that decodes for /inference apart from it. The context has none of its own: a
++    // function that is not given the state then fails at the first call, and does not mix two requests.
++    const auto load_model = [&](const std::string & path) -> bool {
++        ctx = whisper_init_from_file_with_params_no_state(path.c_str(), cparams);
++        ws  = ctx ? whisper_init_state(ctx) : nullptr;
++        if (ws == nullptr) {
++            whisper_free(ctx);
++            ctx = nullptr;
++            return false;
++        }
++        // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
++        whisper_ctx_init_openvino_encoder_with_state(ctx, ws, nullptr, params.openvino_encode_device.c_str(), nullptr);
++        return true;
++    };
++
++    if (!load_model(params.model)) {
+         if (stream.enabled()) {
+             stream_routes::log_failed(WHISPER_STREAM_ERR_MODEL, "model", "the model could not be loaded");
+         }
+@@ -763,14 +779,12 @@ int main(int argc, char ** argv) {
+         return 3;
+     }
+ 
+-    // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+-    whisper_ctx_init_openvino_encoder(ctx, nullptr, params.openvino_encode_device.c_str(), nullptr);
+-
+     if (stream.enabled()) {
+         stream_routes::log_step("allocated", "model");
+     }
+-    if (!stream.start(ctx)) {
++    if (!stream.start(ctx, ws)) {
+         fprintf(stderr, "error: the model cannot transcribe\n");
++        whisper_free_state(ws);
+         whisper_free(ctx);
+         return 4;
+     }
+@@ -854,7 +868,7 @@ int main(int argc, char ** argv) {
+     )";
+ 
+     // all that computes for /inference and /load goes through here, whichever thread took the request
+-    compute_pool compute(1); // whisper_context has one state
++    compute_pool compute(1); // there is one state
+ 
+     // store default params so we can reset after each inference request
+     whisper_params default_params = params;
+@@ -1060,7 +1074,7 @@ int main(int argc, char ** argv) {
+             };
+             wparams.abort_callback_user_data = (void*)&req;
+ 
+-            if (whisper_full_parallel(ctx, wparams, pcmf32.data(), pcmf32.size(), params.n_processors) != 0) {
++            if (whisper_full_parallel_with_state(ctx, ws, wparams, pcmf32.data(), pcmf32.size(), params.n_processors) != 0) {
+                 // handle failure or early abort
+                 if (req.is_connection_closed()) {
+                     // log client disconnect
+@@ -1080,17 +1094,17 @@ int main(int argc, char ** argv) {
+         // return results to user
+         if (params.response_format == text_format)
+         {
+-            std::string results = output_str(ctx, params, pcmf32s);
++            std::string results = output_str(ws, params, pcmf32s);
+             res.set_content(results.c_str(), "text/html; charset=utf-8");
+         }
+         else if (params.response_format == srt_format)
+         {
+             std::stringstream ss;
+-            const int n_segments = whisper_full_n_segments(ctx);
++            const int n_segments = whisper_full_n_segments_from_state(ws);
+             for (int i = 0; i < n_segments; ++i) {
+-                const char * text = whisper_full_get_segment_text(ctx, i);
+-                const int64_t t0 = whisper_full_get_segment_t0(ctx, i);
+-                const int64_t t1 = whisper_full_get_segment_t1(ctx, i);
++                const char * text = whisper_full_get_segment_text_from_state(ws, i);
++                const int64_t t0 = whisper_full_get_segment_t0_from_state(ws, i);
++                const int64_t t1 = whisper_full_get_segment_t1_from_state(ws, i);
+                 std::string speaker = "";
+ 
+                 if (params.diarize && pcmf32s.size() == 2)
+@@ -1108,11 +1122,11 @@ int main(int argc, char ** argv) {
+ 
+             ss << "WEBVTT\n\n";
+ 
+-            const int n_segments = whisper_full_n_segments(ctx);
++            const int n_segments = whisper_full_n_segments_from_state(ws);
+             for (int i = 0; i < n_segments; ++i) {
+-                const char * text = whisper_full_get_segment_text(ctx, i);
+-                const int64_t t0 = whisper_full_get_segment_t0(ctx, i);
+-                const int64_t t1 = whisper_full_get_segment_t1(ctx, i);
++                const char * text = whisper_full_get_segment_text_from_state(ws, i);
++                const int64_t t0 = whisper_full_get_segment_t0_from_state(ws, i);
++                const int64_t t1 = whisper_full_get_segment_t1_from_state(ws, i);
+                 std::string speaker = "";
+ 
+                 if (params.diarize && pcmf32s.size() == 2)
+@@ -1128,8 +1142,8 @@ int main(int argc, char ** argv) {
+             res.set_content(ss.str(), "text/vtt");
+         } else if (params.response_format == vjson_format) {
+             /* try to match openai/whisper's Python format */
+-            std::string results = output_str(ctx, params, pcmf32s);
+-            const char * language = whisper_lang_str_or_unknown(whisper_full_lang_id(ctx));
++            std::string results = output_str(ws, params, pcmf32s);
++            const char * language = whisper_lang_str_or_unknown(whisper_full_lang_id_from_state(ws));
+             json jres = json{
+                 {"task", params.translate ? "translate" : "transcribe"},
+                 {"language", language},
+@@ -1140,7 +1154,7 @@ int main(int argc, char ** argv) {
+             // Only compute language probabilities if requested (expensive operation)
+             if (!params.no_language_probabilities) {
+                 std::vector<float> lang_probs(whisper_lang_max_id() + 1, 0.0f);
+-                const auto detected_lang_id = whisper_lang_auto_detect(ctx, 0, params.n_threads, lang_probs.data());
++                const auto detected_lang_id = whisper_lang_auto_detect_with_state(ctx, ws, 0, params.n_threads, lang_probs.data());
+                 if (detected_lang_id < 0 || detected_lang_id > whisper_lang_max_id()) {
+                     jres["detected_language"]             = "unknown";
+                     jres["detected_language_probability"] = 0.0f;
+@@ -1156,41 +1170,41 @@ int main(int argc, char ** argv) {
+                     }
+                 }
+             }
+-            const int n_segments = whisper_full_n_segments(ctx);
++            const int n_segments = whisper_full_n_segments_from_state(ws);
+             for (int i = 0; i < n_segments; ++i)
+             {
+                 json segment = json{
+                     {"id", i},
+-                    {"text", whisper_full_get_segment_text(ctx, i)},
++                    {"text", whisper_full_get_segment_text_from_state(ws, i)},
+                 };
+ 
+                 if (!params.no_timestamps) {
+-                    segment["start"] = whisper_full_get_segment_t0(ctx, i) * 0.01;
+-                    segment["end"] = whisper_full_get_segment_t1(ctx, i) * 0.01;
++                    segment["start"] = whisper_full_get_segment_t0_from_state(ws, i) * 0.01;
++                    segment["end"] = whisper_full_get_segment_t1_from_state(ws, i) * 0.01;
+                 }
+ 
+                 if (params.diarize && pcmf32s.size() == 2) {
+                     segment["speaker"] = estimate_diarization_speaker(
+                         pcmf32s,
+-                        whisper_full_get_segment_t0(ctx, i),
+-                        whisper_full_get_segment_t1(ctx, i),
++                        whisper_full_get_segment_t0_from_state(ws, i),
++                        whisper_full_get_segment_t1_from_state(ws, i),
+                         true);
+                 }
+ 
+                 float total_logprob = 0;
+-                const int n_tokens = whisper_full_n_tokens(ctx, i);
++                const int n_tokens = whisper_full_n_tokens_from_state(ws, i);
+                 for (int j = 0; j < n_tokens; ++j) {
+-                    whisper_token_data token = whisper_full_get_token_data(ctx, i, j);
++                    whisper_token_data token = whisper_full_get_token_data_from_state(ws, i, j);
+                     if (token.id >= whisper_token_eot(ctx)) {
+                         continue;
+                     }
+ 
+                     segment["tokens"].push_back(token.id);
+-                    std::string word_text = whisper_full_get_token_text(ctx, i, j);
++                    std::string word_text = whisper_full_get_token_text_from_state(ctx, ws, i, j);
+                     int64_t word_t1 = token.t1;
+ 
+                     while (j + 1 < n_tokens && utf8_trailing_bytes_needed(word_text) > 0) {
+-                        const whisper_token_data next_token = whisper_full_get_token_data(ctx, i, j + 1);
++                        const whisper_token_data next_token = whisper_full_get_token_data_from_state(ws, i, j + 1);
+                         // Keep verbose_json tokens free of EOT ids, matching the pre-merge server behavior.
+                         if (next_token.id >= whisper_token_eot(ctx)) {
+                             break;
+@@ -1198,7 +1212,7 @@ int main(int argc, char ** argv) {
+ 
+                         ++j;
+                         segment["tokens"].push_back(next_token.id);
+-                        word_text += whisper_full_get_token_text(ctx, i, j);
++                        word_text += whisper_full_get_token_text_from_state(ctx, ws, i, j);
+                         if (next_token.t1 > -1) {
+                             word_t1 = next_token.t1;
+                         }
+@@ -1221,7 +1235,7 @@ int main(int argc, char ** argv) {
+ 
+                 // TODO compression_ratio and no_speech_prob are not implemented yet
+                 // segment["compression_ratio"] = 0;
+-                segment["no_speech_prob"] = whisper_full_get_segment_no_speech_prob(ctx, i);
++                segment["no_speech_prob"] = whisper_full_get_segment_no_speech_prob_from_state(ws, i);
+ 
+                 jres["segments"].push_back(segment);
+             }
+@@ -1231,12 +1245,12 @@ int main(int argc, char ** argv) {
+         // TODO add more output formats
+         else
+         {
+-            std::string results = output_str(ctx, params, pcmf32s);
++            std::string results = output_str(ws, params, pcmf32s);
+             json jres = json{
+                 {"text", results}
+             };
+             if (params.detect_language) {
+-                jres["language"] = whisper_lang_str_or_unknown(whisper_full_lang_id(ctx));
++                jres["language"] = whisper_lang_str_or_unknown(whisper_full_lang_id_from_state(ws));
+             }
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+@@ -1245,7 +1259,11 @@ int main(int argc, char ** argv) {
+     svr->Post(sparams.request_path + sparams.inference_path, [&](const Request &req, Response &res){
+         inference_input in;
+         if (read_input(req, res, in)) {
+-            compute.run([&] { inference(req, res, in); });
++            compute.run([&] {
++                // also after an error: nobody's text and sound stay for the next request
++                std::unique_ptr<whisper_state, decltype(&whisper_clear_state)> used(ws, whisper_clear_state);
++                inference(req, res, in);
++            });
+         }
+     });
+     const auto load = [&](const Request &req, Response &res){
+@@ -1270,21 +1288,16 @@ int main(int argc, char ** argv) {
+ 
+         // clean up
+         stream.stop();
++        whisper_free_state(ws);
+         whisper_free(ctx);
+ 
+-        // whisper init
+-        ctx = whisper_init_from_file_with_params(model.c_str(), cparams);
+-
+         // TODO perhaps load prior model here instead of exit
+-        if (ctx == nullptr) {
++        if (!load_model(model)) {
+             fprintf(stderr, "error: model init  failed, no model loaded must exit\n");
+             exit(1);
+         }
+ 
+-        // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+-        whisper_ctx_init_openvino_encoder(ctx, nullptr, params.openvino_encode_device.c_str(), nullptr);
+-
+-        if (!stream.start(ctx)) {
++        if (!stream.start(ctx, ws)) {
+             fprintf(stderr, "error: the model cannot transcribe\n");
+             exit(4);
+         }
+@@ -1404,6 +1417,7 @@ int main(int argc, char ** argv) {
+     auto clean_up = [&]() {
+         whisper_print_timings(ctx);
+         stream.stop();
++        whisper_free_state(ws);
+         whisper_free(ctx);
+     };
+ 
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+index d307abb..5f01839 100644
+--- a/examples/server/stream-routes.h
++++ b/examples/server/stream-routes.h
+@@ -2,7 +2,7 @@
+ 
+ // Streaming preview routes of whisper-server (--stream-adapter FILE), on whisper-stream.h.
+ //
+-// One model serves two things at once: /inference (whisper_full on the context's own state, never
++// One model serves two things at once: /inference (whisper_full on a whisper_state, never
+ // touched by the adapter) and a block-causal stream with a LoRA adapter on the encoder, which has
+ // caches, backends and compute buffers of its own. Without --stream-adapter nothing here allocates
+ // anything and every /stream route answers 503 {"status":"off"}.
+@@ -86,13 +86,14 @@ struct stream_routes {
+     // Allocates everything the stream needs on ctx and runs one step. False only if the context
+     // itself cannot transcribe: the server is of no use then. A stream that cannot be made is not
+     // an error of the server (/stream/info has the reason).
+-    bool start(struct whisper_context * ctx) {
++    // ws: the state that decodes for /inference; the stream does not use it
++    bool start(struct whisper_context * ctx, struct whisper_state * ws) {
+         if (!enabled()) {
+             return true;
+         }
+         // whisper_full makes its self-attention cache larger at the first request with a beam. Do it
+         // now, before the stream takes memory: a failure then shows at the start, not in the first take.
+-        if (!start_inference(ctx)) {
++        if (!start_inference(ctx, ws)) {
+             return false;
+         }
+ 
+@@ -233,7 +234,7 @@ private:
+         return self->is_cancelled(self->take.load()) || (self->feeding && self->feeding->is_connection_closed());
+     }
+ 
+-    static bool start_inference(struct whisper_context * ctx) {
++    static bool start_inference(struct whisper_context * ctx, struct whisper_state * ws) {
+         log_step("allocating", "inference");
+         const std::vector<float> silence(WHISPER_SAMPLE_RATE, 0.0f);
+         whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+@@ -244,7 +245,8 @@ private:
+         wp.temperature_inc       = 0.0f;
+         int rc = -1;
+         try {
+-            rc = whisper_full(ctx, wp, silence.data(), (int) silence.size());
++            rc = whisper_full_vad_with_state(ctx, ws, wp, silence.data(), (int) silence.size());
++            whisper_clear_state(ws);
+         } catch (...) {
+         }
+         if (rc != 0) {
+-- 
+2.56.1
+
