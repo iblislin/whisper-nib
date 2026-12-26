@@ -319,6 +319,14 @@ def ffmpeg_entry(folder):
     return Entry(FFMPEG_ENTRY, version, 'LGPL-2.1-or-later', texts, source)
 
 
+DICTIONARY_CHANGES = (
+    'Changed: only words of 1 to 4 Han characters, their readings and their number of lines are kept, without '
+    'the English, in a binary form. Added: how common each word is, counted in Chinese Wikipedia (dump of '
+    '2026-12-01, (c) its contributors, CC BY-SA 4.0, https://zh.wikipedia.org) and in sentences of Common Voice '
+    'zh-TW (CC0 1.0, https://commonvoice.mozilla.org). The file is under CC BY-SA 4.0, not under the licence '
+    'of the program.')
+
+
 def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, ffmpeg_dir=None):
     """What pip does not install. Texts come from files; None means the file was not found."""
     import platform
@@ -378,6 +386,13 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
                    os.path.join(repo, 'server', 'accounts', 'static', 'fomantic',
                                 'LICENSE-Lato-OFL.txt')),
               'https://www.latofonts.com/'),
+        # #373: a file of its own under its own licence. What was changed and the two texts that the word
+        # frequencies come from stand in the entry too, as CC BY-SA 4.0 section 3(a) asks.
+        Entry('Pronunciation dictionary (lexicon-1.bin, made from CC-CEDICT)', '2026-12-21',
+              'CC-BY-SA-4.0 (CC-CEDICT, (c) its contributors, published by MDBG)',
+              text('LICENSE.txt', os.path.join(LICENCES_DIR, 'CC-BY-SA-4.0.txt'))
+              + [('changes', DICTIONARY_CHANGES)],
+              'https://cc-cedict.org/'),
         Entry('Model: whisper-large-v3-turbo (base of the bundled fine-tuned model)', '',
               'MIT (Copyright (c) 2022 OpenAI; see ' + MODEL_CARD_PATH + ')', openai_mit,
               'https://huggingface.co/openai/whisper-large-v3-turbo'),
@@ -420,7 +435,8 @@ def hand_problems(entries):
                 'Semantic UI (semantic-ui-css)', 'Fomantic-UI (fomantic-ui-css)')
     # Every shipped model and the tokenizer vocabulary too: MIT needs its text with every copy;
     # the label font (#71): the OFL must travel with every copy of the font.
-    required_prefixes = ('Model: ', 'Whisper tokenizer', 'WhisperNib Label font', 'Lato (')
+    # CC BY-SA 4.0 must be named with every copy of the dictionary.
+    required_prefixes = ('Model: ', 'Pronunciation dictionary', 'Whisper tokenizer', 'WhisperNib Label font', 'Lato (')
     problems = [f'{e.name}: licence text not found' for e in entries
                 if (e.name in required or e.name.startswith(required_prefixes))
                 and not any(n.startswith(('LICENSE', 'OFL')) for n, _t in e.texts)]

@@ -656,17 +656,29 @@ def ensure_cedict(directory=None, url=CEDICT_URL, timeout=30):
 LEXICON_FILE = 'lexicon-1.bin'          # lexicon.VERSION: a new version is a new file
 
 
+def shipped_lexicon_path():
+    """The file that comes with the program (lexicon.SHIPPED)."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), LEXICON_FILE)
+
+
 def lexicon_path():
-    """Where the compact dictionary lies: the one place that says so. Today it is made on this
-    computer (`load_lexicon`); a file that comes with the program would be named here."""
-    return os.path.join(dictionary_dir(), LEXICON_FILE)
+    """Where the compact dictionary lies: the one place that says so. It comes with the program; without
+    it, the one that `load_lexicon` made on this computer."""
+    shipped = shipped_lexicon_path()
+    return shipped if os.path.exists(shipped) else os.path.join(dictionary_dir(), LEXICON_FILE)
 
 
 def load_lexicon(path=None, cedict=ensure_cedict):
-    """The CompactLexicon at `path` (None: `lexicon_path`). One that is missing or cannot be read is
-    made first, from the file that `cedict()` names, which may be downloaded. When the made file
-    cannot be written, this run uses it from memory."""
-    path = path or lexicon_path()
+    """The CompactLexicon at `path`; None: the one that comes with the program, and the user's own folder
+    when that is missing or damaged. A file there that is missing or cannot be read is made first, from the
+    one that `cedict()` names, which may be downloaded. When the made file cannot be written, this run uses
+    it from memory."""
+    if path is None:
+        try:
+            return CompactLexicon(shipped_lexicon_path())
+        except OSError as error:
+            print(f'candidates: the dictionary of the program cannot be read ({error})')
+        path = os.path.join(dictionary_dir(), LEXICON_FILE)
     try:
         return CompactLexicon(path)
     except FileNotFoundError:

@@ -26,7 +26,9 @@ the kind that people say can so stand beside a large one that they only write.
 
 `check` asks the file and CC-CEDICT itself about every word, reading and sound, and ends with status 1
 when one answer differs. It also says how long both take. The file is a derivative of CC-CEDICT (and of
-the counted text): CC BY-SA 4.0. It is not in the repository.
+the counted text): CC BY-SA 4.0. The one that ships is src/whisperwriter/lexicon-1.bin; `build` made it from
+the CC-CEDICT of lexicon.SHIPPED and the counts that its head names. After a new one: the line SHIPPED,
+`check`, NOTICE, LICENSING.md and packaging/windows/notices.py.
 """
 import argparse
 import collections

@@ -6,7 +6,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 
 | Kind of file | Place | Not here |
 |---|---|---|
-| The program's source | `src/whisperwriter/` (the package, #18; run as `python -m whisperwriter` with `src/` on the path). Data the program reads at run time sits next to the module that reads it (`model_recommendations.yaml`, `evalset/read_script.txt`, `evalset/terms.txt`). Only the user's git-ignored `src/config.yaml` stays directly in `src/` | the repository root |
+| The program's source | `src/whisperwriter/` (the package, #18; run as `python -m whisperwriter` with `src/` on the path). Data the program reads at run time sits next to the module that reads it (`model_recommendations.yaml`, `evalset/read_script.txt`, `evalset/terms.txt`, `lexicon-1.bin`: a data file under CC BY-SA 4.0, #373). Only the user's git-ignored `src/config.yaml` stays directly in `src/` | the repository root |
 | A command a USER runs (directly, from systemd, from a shortcut) | `bin/` — executable, no extension, a short name (`whisperwriter`, `whisper-profile`) | `tools/`, the root |
 | A helper executable a `bin/` launcher puts on PATH, never run by a person (`fake-ibus/ibus-daemon`, the placeholder Qt's ibus plugin looks for) | `libexec/` | `bin/` (it is not a command), `tools/` (the user's launcher needs it, not a developer) |
 | A script a DEVELOPER runs (build, release, translation, logo, statistics, probes, replay) | `tools/` (`tools/gpu-train/` for the remote GPU box) | `bin/`, the root |

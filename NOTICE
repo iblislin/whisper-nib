@@ -46,6 +46,14 @@ OpenCC tables. src/whisperwriter/opencc_tables.json is made by tools/opencc_tabl
 dictionaries of OpenCC (Apache-2.0, https://github.com/BYVoid/OpenCC): two sets of characters and
 the entries that write for Taiwan, in another file format.
 
+Pronunciation dictionary. src/whisperwriter/lexicon-1.bin is made by tools/build_lexicon.py from
+CC-CEDICT of 2026-12-21 ((c) its contributors, published by MDBG, https://cc-cedict.org), with
+word frequencies counted in Chinese Wikipedia (dump of 2026-12-01, (c) its contributors,
+https://zh.wikipedia.org) and in sentences of Common Voice zh-TW (CC0 1.0). It is a data file of
+its own under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), not under the Apache
+License. Changed: only words of 1 to 4 Han characters, their readings and their number of lines are
+kept, without the English; the frequencies are added.
+
 Project-drawn icons. assets/icons/ holds the Santa-hat icon (santa-hat.svg, santa-hat-thin.svg),
 drawn by this project (Apache-2.0, Copyright 2026 Iblis Lin; licence text in assets/icons/LICENSE).
 It is not a Phosphor icon: it follows Phosphor's grid and stroke widths only, and sits beside

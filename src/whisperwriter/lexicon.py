@@ -307,6 +307,13 @@ NOTICE = ('Made from CC-CEDICT, (c) its contributors, published by MDBG, https:/
           'without the English. This file has the same licence.')
 
 
+# The file that comes with the program, lexicon-1.bin beside this module (#373), and the dictionary it was made
+# from: tools/build_lexicon.py makes the same bytes from that CC-CEDICT and the counts that the head names. A
+# new file is a new line here (tests/test_lexicon_file.py).
+SHIPPED = {'sha256': '10217568303ede674955d8bbd147e19f51358405d0c6c1cc94eb26a2dc94be73',
+           'cedict': '9a7e32a38cfcaab5fd0314980eaada0914fea00f088c18f30efecd331e3184e3', 'date': '2026-12-21'}
+
+
 class LexiconError(OSError):
     """The file is no dictionary that this version can read."""
 
