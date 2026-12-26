@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
@@ -294,6 +294,20 @@ class KeysBesideTheBox(Base):
         window, m, _phase = self.ask()
         QApplication.sendEvent(window, QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.NoModifier, '', True))
         self.assertEqual((window.keys, m.phase()), ([], 'shown'))
+
+    def test_a_shortcut_of_the_window_waits_too(self):
+        """Qt looks for a shortcut before it sends the key press (the correction window has Ctrl+0)."""
+        for click in (None, 'title'):       # None: the focus is still on a button of the box
+            with self.subTest(click=click):
+                window, m, _phase = self.ask(click=click)
+                fired = []
+                shortcut = QShortcut(QKeySequence('Ctrl+0'), window)
+                shortcut.activated.connect(lambda fired=fired: fired.append(1))
+                QTest.keyClick(window.windowHandle(), Qt.Key_0, Qt.ControlModifier)
+                self.assertEqual((fired, m.phase()), ([], 'shown'))
+                m.reject()
+                QTest.keyClick(window.windowHandle(), Qt.Key_0, Qt.ControlModifier)
+                self.assertEqual(fired, [1])        # (control: it works when nothing waits)
 
     def test_the_window_has_its_keys_again_when_the_question_is_answered(self):
         window, m, _phase = self.ask(Qt.Key_Escape)
