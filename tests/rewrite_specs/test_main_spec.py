@@ -1761,7 +1761,7 @@ class CorrectionHotkeySpec(Base):
         notify.assert_called_once_with(
             'Correction popup hotkey: <ctrl+alt+q>',
             'Win+Q belongs to Explorer. See why, or make it available, in '
-            'Settings → Correction popup.')
+            'Settings › Correction.')
 
     def test_no_hotkey_at_all_is_announced(self):
         host, controller, notify = self.setup_hotkey(registered=None, as_configured=False)

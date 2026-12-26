@@ -466,8 +466,8 @@ NEEDS = {
         'model can.'),
     OTHER_LANGUAGE: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
-        'The live preview only works for Chinese, and Language on the Model page is set to '
-        'another one.'),
+        'The live preview only works for Chinese, and Language on the Model options page is '
+        'set to another one.'),
     NO_MODEL: QT_TRANSLATE_NOOP(
         'whispercpp_preview', 'There is no speech model on this computer yet.'),
     NO_ADAPTER_FOR_MODEL: QT_TRANSLATE_NOOP(

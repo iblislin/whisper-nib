@@ -270,6 +270,7 @@ class AContinuousRecording(Filtered):
         panel.state.set_no_speech(wav_name(4), '句子4', True)
         self.assertEqual(self.headers(panel), [])
         panel.state.set_no_speech(wav_name(4), '句子4', False)
+        workers_done()
         self.assertEqual(self.headers(panel), [self.header(3, 2)])
         self.assertEqual(self.keys(panel), list(range(9, -1, -1)))
         self.assertEqual(self.chosen(panel), 5)                  # the selection does not jump back

@@ -39,7 +39,7 @@ import time
 import traceback
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.notice import PRESS_CTRL_V, TEXT_IN_THE_WINDOW
+from whisperwriter.notice import PART_TYPED, PRESS_CTRL_V, TEXT_IN_THE_WINDOW
 
 LIMIT = 50                     # failures kept
 MERGE_WINDOW_S = 60            # the same category within this is one toast (x N)
@@ -98,6 +98,7 @@ PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no k
 PASTE_NOT_READ = 'paste-not-read'   # X11, Windows: no program read the text after the key (#263, #256)
 PASTE_OVERTAKEN = 'paste-overtaken'     # X11: something else came onto the clipboard before that (#301)
 ANOTHER_WINDOW = 'another-window'   # another window than the one meant is in front (#343, #353)
+TYPING_STOPPED = 'typing-stopped'   # the same in the middle of a text that is typed key by key (#448)
 WINDOW_UNKNOWN = 'window-unknown'   # nobody knows which window a correction is for (#399, #289)
 INTERRUPTED = 'interrupted'     # a click or a key of the user while old text was being deleted (#353)
 PROGRAM_BUSY = 'program-busy'   # X11: the program in front has not taken the text before yet (#353)
@@ -123,7 +124,7 @@ RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upl
 ENGINE_STOOD_STILL = 'engine-stood-still'   # our whisper-server at its start, twice (#340)
 CODES = (ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MARK_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
+         NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, TYPING_STOPPED, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # A transcript that failed (#271, `report_transcript`). Not in CODES: it has no sentences in the
 # tables below, its words are those of ui.failure_words for the text that the entry keeps.
@@ -192,6 +193,7 @@ _TITLES = {
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'Another window was in front'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The replacement was interrupted'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'The program was still busy'),
@@ -254,6 +256,8 @@ _SUMMARIES = {
         'was not pasted'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'Another window came to the front just before the paste, so the text was not pasted'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another window came to the front, so only a part of the text was typed'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib does not know which window this recording was for, so the text was not pasted'),
     INTERRUPTED: QT_TRANSLATE_NOOP(
@@ -342,8 +346,8 @@ _ADVICE = {
         'you want it'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
-        'you want it. To have WhisperNib paste from now on, press "Set up" in Settings > '
-        'Recording options > Wayland and allow it in the window GNOME opens'),
+        'you want it. To have WhisperNib paste from now on, press "Set up" in Settings › '
+        'Recording options › Wayland and allow it in the window GNOME opens'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window. Click where you '
         'want it, check that it is not there already, and press Ctrl+V'),
@@ -353,6 +357,9 @@ _ADVICE = {
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP(
+        'error_log', 'Delete the part that was typed, then paste: the whole text is on the clipboard and in '
+        'the correction window'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
@@ -400,15 +407,15 @@ _ADVICE = {
         'error_log', 'The disk may be slow or full, or another program has the file open. Wait a moment, '
         'then try again'),
     NO_KEY: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
-        'your own'),
+        'error_log', 'Enter your API key in Settings › Model options (Recognition: API), or point the '
+        'Base URL at a server of your own'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter the key this server gave you in Settings > API (or sign in, if the '
-        'server has sign-in), then try again'),
+        'error_log', 'Enter the key this server gave you in Settings › Model options (Recognition: '
+        'API), or sign in if the server has sign-in, then try again'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
         'error_log', 'OPENAI_API_KEY from the environment is only sent to api.openai.com, never '
-        'to another server. Enter the key this server gave you in Settings > API (or sign in, if '
-        'the server has sign-in), then try again'),
+        'to another server. Enter the key this server gave you in Settings › Model options '
+        '(Recognition: API), or sign in if the server has sign-in, then try again'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP(
         'error_log', 'Try again later. If it happens again, tell the person who runs the server'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP(
@@ -416,7 +423,7 @@ _ADVICE = {
         'server: a proxy in front of it probably has a time limit that is too short'),
     RECORDING_TOO_LONG: QT_TRANSLATE_NOOP(
         'error_log', 'Make shorter recordings, or use the continuous mode. If the program keeps your '
-        'recordings, this one is on the Corrections page, where you can send it all the same'),
+        'recordings, this one is on the Correction page, where you can send it all the same'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -439,11 +446,12 @@ _HINTS = {
     PASTE_KEY_LATE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard and may still be pasted'),
     NOT_TYPED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
-        'error_log', 'The text is on the clipboard; press "Set up" in Settings > Recording '
-        'options > Wayland'),
+        'error_log', 'The text is on the clipboard; press "Set up" in Settings › Recording '
+        'options › Wayland'),
     PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PASTE_OVERTAKEN: QT_TRANSLATE_NOOP('error_log', 'The text is in the correction window'),
     ANOTHER_WINDOW: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    TYPING_STOPPED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     WINDOW_UNKNOWN: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     INTERRUPTED: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     PROGRAM_BUSY: QT_TRANSLATE_NOOP('error_log', 'Check the text; it is on the clipboard'),
@@ -464,7 +472,8 @@ _HINTS = {
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
-        'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
+        'error_log', 'Enter its key in Settings › Model options (Recognition: API); OPENAI_API_KEY '
+        'is only sent to OpenAI'),
     SERVER_TOO_SLOW: QT_TRANSLATE_NOOP('error_log', 'Try again later'),
     SERVER_CUT_OFF: QT_TRANSLATE_NOOP('error_log', 'Try a shorter recording'),
     RECORDING_TOO_LONG: QT_TRANSLATE_NOOP('error_log', 'Make shorter recordings'),
@@ -491,20 +500,34 @@ def category_label(category):
     return tr(_LABELS[category])
 
 
-# Pastes that may have arrived all the same: Ctrl+V could bring the text a second time, so the label says the
-# toast's hint. And those after which nobody knows that the text is on the clipboard.
-_PERHAPS_PASTED = (PASTE_KEY_LATE, PROGRAM_BUSY)
-_NOT_ON_THE_CLIPBOARD = (PASTE_OVERTAKEN, 'paste')
+# What the label says of each failed paste: (context, sentence). "Press Ctrl+V" is only for a text that is on
+# the clipboard and of which nothing can stand there yet, or it would be there twice. A new code needs a
+# decision here (tests/test_failed_paste_label.py asks for it).
+_PRESS_CTRL_V, _IN_THE_WINDOW = ('correction_paste', PRESS_CTRL_V), ('correction_paste', TEXT_IN_THE_WINDOW)
+_PASTE_LABELS = {
+    TARGET_GONE: _PRESS_CTRL_V,
+    SCREEN_LOCKED: _PRESS_CTRL_V,
+    OWN_WINDOW: _PRESS_CTRL_V,
+    NO_PASTE_KEY: _PRESS_CTRL_V,
+    PASTE_NOT_SET_UP: _PRESS_CTRL_V,
+    PASTE_NOT_READ: _PRESS_CTRL_V,
+    ANOTHER_WINDOW: _PRESS_CTRL_V,
+    WINDOW_UNKNOWN: _PRESS_CTRL_V,
+    INTERRUPTED: _PRESS_CTRL_V,
+    TYPING_STOPPED: ('correction_paste', PART_TYPED),
+    NOT_TYPED: ('error_log', _HINTS[PROGRAM_BUSY]),         # ("or not all of it": the user has to look)
+    PROGRAM_BUSY: ('error_log', _HINTS[PROGRAM_BUSY]),
+    PASTE_KEY_LATE: ('error_log', _HINTS[PASTE_KEY_LATE]),
+    PASTE_OVERTAKEN: _IN_THE_WINDOW,                        # something else is on the clipboard
+    'paste': _IN_THE_WINDOW,                                # nobody knows what is there
+}
 
 
 def entry_label(entry):
     """What the floating label says of a failure: the short reason, and of a failed paste what to do (#434)."""
     if entry['category'] != PASTE:
         return category_label(entry['category'])
-    if entry['code'] in _PERHAPS_PASTED:
-        return code_hint(entry['code'])
-    return translate('correction_paste',
-                     TEXT_IN_THE_WINDOW if entry['code'] in _NOT_ON_THE_CLIPBOARD else PRESS_CTRL_V)
+    return translate(*_PASTE_LABELS.get(entry['code'], _IN_THE_WINDOW))     # (that is true of every text)
 
 
 def category_name(category):
@@ -607,7 +630,7 @@ def classify(exc, stage=None):
     for error in chain:
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY, PASTE_KEY_LATE,
                                                      NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN,
-                                                     ANOTHER_WINDOW, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY):
+                                                     ANOTHER_WINDOW, TYPING_STOPPED, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY):
             return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'clipboard_not_kept', False) for error in chain):
         return PASTE, CLIPBOARD_NOT_KEPT    # #257

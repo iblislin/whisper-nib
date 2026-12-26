@@ -21,7 +21,7 @@ The link in the README downloads the first file. All files are on the [page of t
 
 | File | Contents | For whom |
 |---|---|---|
-| `WhisperNib-<version>-q8_0.msi` | The program and a model (about 0.84 GiB) | For a first installation. It is ready to use |
+| `WhisperNib-<version>-q8_0.msi` | The program and a model (the model is about 874 MB) | For a first installation. It is ready to use |
 | `WhisperNib-<version>-app.msi` | The program only | You want to choose the model, or you use only the API mode |
 | `WhisperNib-<version>-q8_0-portable.zip` | The program and a model, without an installer | You do not want to install the program |
 | `WhisperNib-<version>-portable.zip` | The program only, without an installer | The same, and you want to choose the model |
@@ -29,7 +29,7 @@ The link in the README downloads the first file. All files are on the [page of t
 - Install one of the two MSI files. The second one replaces the first one and keeps your settings.
 - Without a model, download one in Settings › Model options. The API mode needs no model.
 - The portable versions cannot update themselves.
-- `WhisperWriter-zhTW-<version>-app.msi` is a copy of `WhisperNib-<version>-app.msi`. Only the updater of old versions needs it.
+- `WhisperWriter-zhTW-<version>-app.msi` is a copy of `WhisperNib-<version>-app.msi`. Only the updater of old versions needs it. Do not choose it.
 - Some older releases also have `WhisperWriter-zhTW-<version>-f16.msi`. Now you download the [f16 model](guide-models.md) in the program.
 
 A version with `-rc.N` is a test version. The download page marks it as "Pre-release".
@@ -73,7 +73,7 @@ The program uses a graphics card with a Vulkan driver. Without one, it uses the 
 
 - To make the file executable in a terminal, run `chmod +x WhisperNib-*.AppImage`.
 - On a system without FUSE, start it with `./WhisperNib-<version>-x86_64.AppImage --appimage-extract-and-run`.
-- To check the file, put `SHA256SUMS-linux.txt` next to it. Then run `sha256sum -c SHA256SUMS-linux.txt`.
+- To check the file, get `SHA256SUMS-linux.txt` from the [page of the newest release](https://github.com/iblislin/whisper-nib/releases/latest). Put it next to the AppImage. Then run `sha256sum -c SHA256SUMS-linux.txt`.
 - The API mode needs no model.
 
 To remove the program, delete these files:
@@ -151,7 +151,9 @@ All test results are in [`linux-appimage.md`](../linux-appimage.md#wayland-什�
 
 ## Update
 
-The Windows installation and the AppImage can update themselves:
+The Windows installation and the AppImage can update themselves. A portable version and an installation from source cannot. Download the new version yourself then.
+
+To update:
 
 1. Open Settings › Updates.
 2. Press "Check for updates".
@@ -167,7 +169,7 @@ You can work during the download. Then the program closes, installs the new vers
 - The AppImage replaces its own file and keeps the file name. If the new version does not start, the old one comes back.
 - The AppImage cannot update itself in a folder that you cannot write to. It then shows a link to the download page.
 
-The program checks for a new version once a day. It only tells you. **It downloads nothing before you confirm.**
+The program checks for a new version shortly after it starts, then once a day. It only tells you. **It downloads nothing before you confirm.**
 
 "Auto check" turns this off. "Channel" sets which versions you get:
 
@@ -184,7 +186,7 @@ Your settings, recordings and logs stay on your computer. The program does not u
 
 | System | Settings, recordings, logs | Models |
 |---|---|---|
-| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` (0.8 to 1.5 GB) |
+| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` (0.7 to 1.6 GB) |
 | AppImage | `~/.config/WhisperNib-AppImage` | `models` in the same folder |
 
 The page "Diagnostics" shows the folders in use. "Open log folder" in the tray menu opens `logs`.
@@ -193,6 +195,7 @@ The page "Diagnostics" shows the folders in use. "Open log folder" in the tray m
 |---|---|---|
 | `config.yaml` | Your settings | Your dictionary |
 | `recordings` | The newest recordings, their text, and your labels | **Yes** |
+| `personal-dictionary.json` | The words that you added or excluded by hand | **Yes**. It is private, like `config.yaml` |
 | `whisperwriter.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
 | `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps six files of about 2 MB | No |
 | `logs\updater.log`, `logs\msiexec-update.log` | The steps of an update | No |
@@ -211,6 +214,7 @@ The AppImage writes the same lines to the terminal or to the log of the session 
 You find these settings in Settings › Correction:
 
 - **Save recordings**: how many of the newest recordings stay. The installed program keeps 500. With 0 it keeps none, and the page "Correction" is empty.
+  - Above this number, the program deletes only the sound. The text stays in the list.
 - **Keep all**: the program deletes no recording.
 - **Recording quality**: "Original quality" (default) needs about 145 to 190 MB per hour. "Small files" needs about 115 MB.
 - **Recordings folder**: where the recordings go.
@@ -219,7 +223,10 @@ Both qualities give the same accuracy. A change does not convert old recordings.
 
 Labelled recordings are also in `recordings\labeled`. The limit does not delete them.
 
-"Log folder" is in Settings › Misc. A new folder needs a restart. Move old recordings to it yourself.
+"Log folder" is in Settings › Misc.
+
+After you change the recordings folder or the log folder, restart the program.
+The program does not move old recordings. Move them to the new recordings folder yourself.
 
 ## The old name
 

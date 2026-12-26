@@ -41,9 +41,11 @@ class OwnTerms:
     def __init__(self, lexicon, terms):
         self.terms = terms
         self._weights = {}
+        self._used = {}
         self._index = defaultdict(list)
         for term in with_rests(terms):
             self._weights[term.text.casefold()] = term.weight
+            self._used[term.text.casefold()] = term.used
             readings = [r for r in map(typed_reading, term.readings) if r is not None]
             if 2 <= len(term.text) <= MOST_CHARACTERS and all(map(is_han, term.text)):
                 readings += lexicon.span_readings(term.text)
@@ -57,6 +59,10 @@ class OwnTerms:
     def weight(self, text):
         """The term's weight in nats, 0 for what is no term."""
         return self._weights.get(text.casefold(), 0.0)
+
+    def used(self, text):
+        """When the term was last used (terms.Term); None also for what is no term."""
+        return self._used.get(text.casefold())
 
     def sounding_like(self, lexicon, span):
         """The `Own`s for a row of Han characters, without the span itself."""

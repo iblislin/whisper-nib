@@ -31,7 +31,7 @@ Where it is shown
 
 The options the program chose (the defaults of fomantic-qt are Fomantic's)
 - `closable=False`: a click beside the box does nothing, as the program's dimmer always did. Esc
-  closes.
+  closes, also after such a click: while a blocking modal waits, its window gets no key (`eventFilter`).
 - `blocking=True` (the default) for what blocked before; `blocking=False` for the two notices
   that never blocked (the restart warning and the Wayland notice).
 - `duration` stays 500 ms, the dimmer's fade time of the program and Fomantic's; with the system's
@@ -202,6 +202,25 @@ class Modal(fomantic_modal.Modal):
             self._box_picture = box
             if self not in Modal._running:      # (else when `exec` has returned)
                 self._picture_soon()
+
+    # keys that come to the window behind it ------------------------------------------------
+    def eventFilter(self, obj, event):  # noqa: N802
+        """fomantic-qt makes the modal an event filter of its window. A click on the title or on the
+        dimmed page leaves no widget with the focus, and Qt then gives the keys to the window: its Esc
+        and its Enter are not for a question that waits in front of it. Nor are its shortcuts: Qt asks
+        with a ShortcutOverride first, and who accepts that gets a key press in place of the shortcut."""
+        if event.type() in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride) and self._blocks \
+                and self.phase() in ('in', 'shown') and obj is self.parentWidget():
+            if event.type() == QEvent.Type.ShortcutOverride:
+                event.accept()
+                return True
+            key = event.key()
+            if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self.focusNextPrevChild(key == Qt.Key.Key_Tab)
+            elif key == Qt.Key.Key_Escape and self.phase() == 'shown' and not event.isAutoRepeat():
+                self.reject()
+            return True
+        return super().eventFilter(obj, event)
 
     # scaling and fading (#345) -------------------------------------------------------------
     def _picture_of_the_box(self):

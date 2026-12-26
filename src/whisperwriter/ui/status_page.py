@@ -75,7 +75,7 @@ LOADING = QT_TRANSLATE_NOOP('status_page', 'Loading the model…')
 NO_MODEL = QT_TRANSLATE_NOOP('status_page', 'No model downloaded yet')
 # 0.2.1 #65: the download is the Model tab's list; the notice says where it is and goes there
 NO_MODEL_HINT = QT_TRANSLATE_NOOP(
-    'status_page', 'No model downloaded yet. Download one in Settings → Model download')
+    'status_page', 'No model downloaded yet. Download one in Settings › Model options')
 OPEN_MODEL_DOWNLOAD = QT_TRANSLATE_NOOP('status_page', 'Go to model download')
 # 0.2.1 #13 (design section 7.4): a model's recommendations, never a modal and never at 0 rows
 MODEL_REVIEW_OPEN = QT_TRANSLATE_NOOP('status_page', 'Review')

@@ -145,7 +145,7 @@ def _proxy_options(base_url):
 # treats it as one.
 NO_KEY_PLACEHOLDER = 'no-key-needed'
 API_KEY_MISSING = ('An API key is needed for api.openai.com, and none is set. '
-                   'Enter one in Settings > API.')
+                   'Enter one in Settings › Model options (Recognition: API).')
 
 
 class ApiKeyMissing(Exception):
@@ -1510,7 +1510,7 @@ def _insert_line(path, line, session=None):
             at = mine[-1] + 1 if mine else at
         return lines[:at] + [new] + lines[at:], 1
     if os.path.exists(path):
-        record_delete._rewrite(path, transform)
+        record_delete._rewrite(path, transform, patient=True)
     else:
         line_files.append(path, line + '\n')
 

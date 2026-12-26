@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -290,6 +291,123 @@ class Reloading(Base):
         with mock.patch.object(main, 'ContinuousRecorder', return_value=thread):
             self.host.start_result_thread()
         thread.finished.connect.assert_called_once_with(self.host.reload_backend_if_pending)
+
+
+class TheHotkeyAtTheSameMoment(Base):
+    """#448: a press of the hotkey (the key listener's thread) and a rebuild (this one, the GUI's) meet.
+    Each side is held at the point where the other one comes; neither may wait for the other."""
+
+    class Recorder:
+        made = []
+
+        def __init__(self, model):
+            self.model, self.running = model, False
+            for name in ('statusSignal', 'resultSignal', 'finished', 'timingSignal', 'sessionEndedSignal'):
+                setattr(self, name, mock.MagicMock())
+            self.made.append(self)
+
+        def isRunning(self):
+            return self.running
+
+        def start(self):
+            self.running = True
+
+        def stop_recording(self):
+            pass
+
+    def setUp(self):
+        super().setUp()
+        self.Recorder.made = []
+        for name in ('ContinuousRecorder', 'ResultThread'):
+            patch = mock.patch.object(main, name, self.Recorder)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.host._last_activation, self.jobs = float('-inf'), []
+        self.host.guiJob = mock.Mock(emit=self.jobs.append)
+        self.host.end_take = mock.Mock()
+        self.at_the_window, self.go_on = threading.Event(), threading.Event()
+        self.addCleanup(self.go_on.set)
+        self.host.input_simulator = mock.Mock(target_window_id='111')
+        self.host.input_simulator.remember_target_window.side_effect = self.which_window
+
+    def which_window(self):
+        """The listener asks which window is in front, and that takes a moment."""
+        self.at_the_window.set()
+        self.go_on.wait(30)
+        return 1
+
+    def press(self):
+        thread = threading.Thread(target=lambda: main.WhisperWriterApp.on_activation(self.host))
+        thread.start()
+        self.addCleanup(thread.join, 30)
+        return thread
+
+    def run_jobs(self):
+        while self.jobs:
+            self.jobs.pop(0)()
+
+    def test_a_rebuild_while_the_recording_starts_waits_for_its_end(self):
+        press = self.press()
+        self.assertTrue(self.at_the_window.wait(30))
+        self.host.reload_backend()              # returns, although the listener is held
+        self.create.assert_not_called()
+        self.host.old_model.close.assert_not_called()
+        self.go_on.set()
+        press.join(30)
+        recorder, = self.Recorder.made
+        self.assertIs(recorder.model, self.host.old_model)
+        self.run_jobs()
+        self.create.assert_not_called()         # it records
+        recorder.running = False
+        self.host.reload_backend_if_pending()   # what `finished` is connected to
+        self.create.assert_called_once_with()
+        self.assertIs(self.host.local_model, self.new_model)
+
+    def test_a_recording_that_does_not_start_does_not_keep_it_waiting(self):
+        self.host.start_result_thread = mock.Mock(side_effect=OSError('no microphone'))
+        with mock.patch.object(threading, 'excepthook', lambda args: None):
+            press = self.press()
+            self.assertTrue(self.at_the_window.wait(30))
+            self.host.reload_backend()
+            self.go_on.set()
+            press.join(30)
+        self.create.assert_not_called()
+        self.run_jobs()
+        self.create.assert_called_once_with()
+
+    def test_a_recording_that_began_since_the_rebuild_was_decided_keeps_its_engine(self):
+        self.go_on.set()
+        rebuild = self.host.rebuild_backend
+
+        def after_a_press():
+            self.press().join(30)
+            rebuild()
+        self.host.rebuild_backend = after_a_press
+        self.host.reload_backend()
+        self.create.assert_not_called()
+        self.assertIs(self.Recorder.made[0].model, self.host.old_model)
+        self.assertIs(self.host.local_model, self.host.old_model)
+        self.assertTrue(self.host._backend_reload_pending)
+
+    def test_a_press_that_comes_during_the_rebuild_is_told(self):
+        self.go_on.set()
+
+        def begun_meanwhile(_options):
+            """The rebuild begins behind the listener's first look."""
+            self.host._backend_reloading = True
+            return False
+        self.host.local_model = None
+        with mock.patch.object(main.models, 'model_missing', begun_meanwhile):
+            self.press().join(30)
+        self.assertEqual(self.Recorder.made, [])
+        self.run_jobs()
+        self.assertIn('引擎', self.host.notify.call_args.args[1])
+
+    def test_control_a_press_alone_records(self):
+        self.go_on.set()
+        self.press().join(30)
+        self.assertIs(self.Recorder.made[0].model, self.host.old_model)
+        self.assertEqual(self.jobs, [])
 
 
 if __name__ == '__main__':

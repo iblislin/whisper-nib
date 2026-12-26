@@ -7,7 +7,7 @@ and the real transcript box on an invented screen of 1920 x 1080. It records not
 
     ~/venv/whisper-nib-314/bin/python tools/message_label_pictures.py --out build/message-pictures
 
-writes nine sheets, bar and round: the look, each place, near an edge, with the small label of a window's
+writes ten sheets, bar and round: the look, each place, near an edge, with the small label of a window's
 recording, a take that begins and ends during a message, the short sentence of a long message, and a failed
 paste. It stops
 when a message covers another label or leaves the screen.
@@ -209,18 +209,25 @@ def failed_paste(out, app):
     from whisperwriter import correction_paste as paste
     from whisperwriter import error_log, i18n
     from whisperwriter.ui import tokens
-    cells = []
-    for language, spoken in (('zh_TW', '中文'), ('en', 'English')):
-        i18n.install(language, app, [os.path.join(REPO, 'translations')])
-        own = error_log.entry_label({'category': error_log.PASTE, 'code': error_log.OWN_WINDOW})
-        for what, text in (('口述', own), ('修正', paste.notice(paste.DELETED, count=12))):
-            for take in (True, False):
-                for style, called in STYLES:
-                    scene = Scene(style=style, box=False, dictate=take)
-                    scene.status.show_notice(text, tokens.RED, 60000, 'warning-circle')
-                    cells.append((f'{spoken}，{what}，{called}，' + ('錄音時' if take else '沒有人說話'), scene,
-                                  (320, 0)))
-    sheet(os.path.join(out, '9-failed-paste.png'), 2, (W - 320, 160), .6, cells)
+
+    def of(code):
+        return lambda: error_log.entry_label({'category': error_log.PASTE, 'code': code})
+    for name, texts in (
+            ('9-failed-paste', (('口述', of(error_log.OWN_WINDOW)),
+                                ('修正', lambda: paste.notice(paste.DELETED, count=12)))),
+            ('10-failed-paste-other-places', (('文字不在剪貼簿', of(error_log.PASTE_OVERTAKEN)),
+                                              ('只打了一部分', of(error_log.TYPING_STOPPED))))):
+        cells = []
+        for language, spoken in (('zh_TW', '中文'), ('en', 'English')):
+            i18n.install(language, app, [os.path.join(REPO, 'translations')])
+            for what, text in texts:
+                for take in (True, False):
+                    for style, called in STYLES:
+                        scene = Scene(style=style, box=False, dictate=take)
+                        scene.status.show_notice(text(), tokens.RED, 60000, 'warning-circle')
+                        cells.append((f'{spoken}，{what}，{called}，' + ('錄音時' if take else '沒有人說話'), scene,
+                                      (320, 0)))
+        sheet(os.path.join(out, name + '.png'), 2, (W - 320, 160), .6, cells)
 
 
 def main(argv=None):

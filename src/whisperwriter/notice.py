@@ -8,6 +8,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP
 PRESS_CTRL_V = QT_TRANSLATE_NOOP('correction_paste', 'the paste failed; press Ctrl+V')
 TEXT_IN_THE_WINDOW = QT_TRANSLATE_NOOP(
     'correction_paste', 'the paste failed; the text is in the correction window')
+PART_TYPED = QT_TRANSLATE_NOOP('correction_paste', 'only a part was typed; delete it, then press Ctrl+V')
 
 
 class Notice(str):

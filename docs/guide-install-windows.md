@@ -21,7 +21,7 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 
 | 檔案 | 內容 | 適合誰 |
 |---|---|---|
-| `WhisperNib-<版本>-q8_0.msi` | 程式加上辨識模型（模型約 0.84 GiB） | 第一次安裝的人。裝好就能用 |
+| `WhisperNib-<版本>-q8_0.msi` | 程式加上辨識模型（模型約 874 MB） | 第一次安裝的人。裝好就能用 |
 | `WhisperNib-<版本>-app.msi` | 只有程式 | 想自己選模型，或只用 API 模式的人 |
 | `WhisperNib-<版本>-q8_0-portable.zip` | 免安裝版，附模型 | 不想安裝的人 |
 | `WhisperNib-<版本>-portable.zip` | 免安裝版，不附模型 | 不想安裝，而且想自己選模型的人 |
@@ -64,6 +64,6 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 | 留下的檔案 | 位置 |
 |---|---|
 | 設定、錄音、記錄檔 | `%APPDATA%\WhisperNib` |
-| 模型（0.8 到 1.5 GB） | `%LOCALAPPDATA%\WhisperNib\models` |
+| 模型（0.7 到 1.6 GB） | `%LOCALAPPDATA%\WhisperNib\models` |
 
 用過舊名 WhisperWriter zh-TW 的電腦，資料夾的名稱不同，見[檔案的位置](guide-files.md#資料夾的名稱)。

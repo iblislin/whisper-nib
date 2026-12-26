@@ -463,7 +463,7 @@ class PersonalDictionary(TermSource):
                 if files:
                     texts += self._transcripts.texts(files)
                 self._entries = build(texts, vocabulary, hands, cutter=self._cutter)
-                self._terms = tuple(Term(e.text, e.weight, e.readings, e.origins[0])
+                self._terms = tuple(Term(e.text, e.weight, e.readings, e.origins[0], e.last_use)
                                     for e in self._entries if not e.blocked)
                 self._blocked = frozenset(key_of(e.text) for e in self._entries if e.blocked)
                 self._stamp = stamp

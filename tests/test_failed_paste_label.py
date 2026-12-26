@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ast
 import itertools
 import unittest
 from types import SimpleNamespace
@@ -32,6 +33,8 @@ from whisperwriter.ui.label_style import STYLES  # noqa: E402
 CTRL_V = {'zh_TW': '貼上失敗，請按 Ctrl+V', 'en': 'the paste failed; press Ctrl+V'}
 IN_THE_WINDOW = {'zh_TW': '貼上失敗，文字在「修正」視窗裡',
                  'en': 'the paste failed; the text is in the correction window'}
+PART_TYPED = {'zh_TW': '只打了一部分，請刪掉後按 Ctrl+V',
+              'en': 'only a part was typed; delete it, then press Ctrl+V'}
 DELETED = {'zh_TW': '已刪除 3 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V',
            'en': 'deleted 3 chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V'}
 
@@ -139,22 +142,53 @@ class ADictation(Case):
                 self.assertEqual(self.label.text(), 'REC' if take else CTRL_V[self.language])
 
     def test_what_each_failure_says(self):
-        """Ctrl+V only where the text is on the clipboard and has not been pasted perhaps."""
-        codes = [code for code in error_log.CODES
-                 if code == 'paste' or getattr(sim_mod, code.replace('-', '_').upper(), None) == code]
-        self.assertGreater(len(codes), 10, 'control')
-        for code in [*codes, error_log.TARGET_GONE]:
-            text = error_log.entry_label({'category': error_log.PASTE, 'code': code})
+        """Ctrl+V only where the text is on the clipboard and no part of it can stand there yet."""
+        look = error_log.code_hint(error_log.PROGRAM_BUSY)
+        others = {error_log.PASTE_KEY_LATE: error_log.code_hint(error_log.PASTE_KEY_LATE),
+                  error_log.PROGRAM_BUSY: look, error_log.NOT_TYPED: look,
+                  error_log.TYPING_STOPPED: PART_TYPED[self.language],
+                  error_log.PASTE_OVERTAKEN: IN_THE_WINDOW[self.language], 'paste': IN_THE_WINDOW[self.language]}
+        for code in error_log._PASTE_LABELS:
             with self.subTest(code):
-                if code in (error_log.PASTE_KEY_LATE, error_log.PROGRAM_BUSY):
-                    self.assertEqual(text, error_log.code_hint(code))
-                    self.assertNotIn('Ctrl+V', text)
-                elif code in (error_log.PASTE_OVERTAKEN, 'paste'):
-                    self.assertEqual(text, IN_THE_WINDOW[self.language])
-                    self.assertNotIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
-                else:
-                    self.assertEqual(text, CTRL_V[self.language])
-                    self.assertIn('剪貼簿' if self.language == 'zh_TW' else 'clipboard', error_log.code_hint(code))
+                text = error_log.entry_label({'category': error_log.PASTE, 'code': code})
+                self.assertEqual(text, others.get(code, CTRL_V[self.language]))
+                there = code in update_blockers.LEFT_ON_THE_CLIPBOARD or code == error_log.PASTE_NOT_READ
+                self.assertEqual(text == IN_THE_WINDOW[self.language], not there)
+        self.assertNotIn('Ctrl+V', look + others[error_log.PASTE_KEY_LATE])
+
+    def test_somebody_has_decided_what_each_code_says(self):
+        """A new code of a failed paste gets no sentence by itself: "press Ctrl+V" can be wrong for it (#448)."""
+        decided = set(error_log._PASTE_LABELS)
+        by_code = {code for code in error_log.CODES
+                   if error_log.classify(sim_mod.PasteNotSent(code), 'paste') == (error_log.PASTE, code)}
+        # the reasons that the simulator raises, also one that error_log does not know yet
+        with open(sim_mod.__file__, encoding='utf-8') as source:
+            raised = {getattr(sim_mod, call.args[0].id) for call in ast.walk(ast.parse(source.read()))
+                      if isinstance(call, ast.Call) and getattr(call.func, 'id', '') == 'PasteNotSent'
+                      and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id.isupper()}
+        self.assertGreater(len(by_code), 12, 'control')
+        self.assertIn(error_log.TYPING_STOPPED, raised, 'control')
+        self.assertEqual((by_code - decided, raised - decided), (set(), set()))
+        # the category of every code, however it is raised: the ones that never reach the label are named
+        others = {error_log.classify(error, 'paste')[1] for error in (
+            sim_mod.TargetWindowGone('1'), sim_mod.PasteNotRead(), sim_mod.PasteOvertaken(), OSError('x'))}
+        self.assertEqual(others - decided, set())
+        self.assertEqual({error_log.REPLACE_REFUSED, error_log.CLIPBOARD_NOT_KEPT} & decided, set())
+        self.assertEqual(decided, by_code | others)
+
+    def test_typing_that_was_stopped(self):
+        """`input_method: pynput`: the user went to another window, and a part is there (#448)."""
+        error = sim_mod.PasteNotSent(sim_mod.TYPING_STOPPED)
+        for take in (False, True):
+            with self.subTest(take=take):
+                self.log.clear()
+                self.app = self.make_app()
+                if take:
+                    self.take()
+                with mock.patch.object(self.sim, 'typewrite', side_effect=error):
+                    self.dictate()
+                self.assertEqual(self.shown, [(PART_TYPED[self.language], 'warning-circle', tokens.RED)])
+                self.assertEqual(self.told(), 'typing-stopped')
 
     def test_other_failures_say_what_they_said(self):
         for category in error_log.CATEGORIES:

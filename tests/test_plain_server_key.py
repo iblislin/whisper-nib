@@ -369,7 +369,7 @@ class AServerThatAnswers401WithoutAKey(Case):
                       error_log.code_hint('server-needs-key-env')):
             self.assertIn('OPENAI_API_KEY', words)
             self.assertIn('金鑰', words)
-        self.assertIn('Settings > API', error_log._ADVICE['server-needs-key-env'])
+        self.assertIn('Settings › Model options (Recognition: API)', error_log._ADVICE['server-needs-key-env'])
         self.assertIn('只會送給', error_log.code_advice('server-needs-key-env'))
         for text in (error_log.code_summary('server-needs-key-env'),
                      error_log.code_advice('server-needs-key-env'),

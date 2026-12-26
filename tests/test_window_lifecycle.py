@@ -26,7 +26,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QScrollArea, QSystemTrayIcon)
@@ -47,6 +47,7 @@ def dispose(widget):
 from app_timer_support import running_timers, stop_timers  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter.ui.widgets.inputs import TextInput  # noqa: E402
+from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -477,6 +478,68 @@ class SettingsClose(unittest.TestCase):
         self.assertFalse(self.w.has_unsaved_changes())
         self.w.close()
         self.question.assert_not_called()
+
+
+class KeysBehindAQuestion(unittest.TestCase):
+    """A click beside the buttons of a question, then a key: the settings window behind it applied its
+    settings (Enter) or went away under the question (Esc)."""
+    REAL_MODALS = True          # tests/modal_guard.py
+
+    def setUp(self):
+        self.cm = patched_config(self)
+        self.w = sw.SettingsWindow()
+        self.addCleanup(dispose, self.w)
+        patch = mock.patch.object(self.w, 'apply_settings', return_value='live')
+        self.apply = patch.start()
+        self.addCleanup(patch.stop)
+        self.w.show()
+        self.w.activateWindow()
+
+    def ask(self, question, key):
+        """The state just after `key`, sent to the window while `question()` waits: Qt chooses who
+        gets it. Then the question is answered with "no"."""
+        seen = {}
+
+        def press():
+            modal = Modal.running()
+            if modal is None or modal.phase() != 'shown':
+                QTimer.singleShot(20, press)
+                return
+            title = QPoint(modal.box_geometry().toRect().center().x(), modal.box_geometry().toRect().top() + 12)
+            QTest.mouseClick(self.w.windowHandle(), Qt.LeftButton, Qt.NoModifier, modal.mapTo(self.w, title))
+            seen['focus'] = QApplication.focusWidget()
+            QTest.keyClick(self.w.windowHandle(), key)
+            seen['waits'] = modal.phase() == 'shown'
+            seen['window'] = self.w.isVisible()
+            if seen['waits']:
+                modal.finish_with(REJECT)
+        QTimer.singleShot(0, press)
+        question()
+        self.assertIsNone(seen.pop('focus'))        # (control: the click took the focus from the buttons)
+        return {**seen, 'applied': self.apply.call_count}
+
+    def delete(self):
+        Modal.confirm(self.w, '刪除？', '確定要刪除嗎？')
+
+    def close_with_edits(self):
+        box = self.w.findChild(Toggle, 'model_options_local_vad_filter_input')
+        box.setChecked(not box.isChecked())
+        self.w.close()
+
+    ANSWERED = {'waits': False, 'window': True, 'applied': 0}
+    NOTHING = {'waits': True, 'window': True, 'applied': 0}
+
+    def test_escape_answers_the_question_before_a_delete(self):
+        self.assertEqual(self.ask(self.delete, Qt.Key_Escape), self.ANSWERED)
+
+    def test_escape_answers_the_question_about_the_edits(self):
+        self.assertEqual(self.ask(self.close_with_edits, Qt.Key_Escape), self.ANSWERED)
+
+    def test_enter_before_a_delete_does_not_apply_the_settings(self):
+        self.assertEqual(self.ask(self.delete, Qt.Key_Return), self.NOTHING)
+
+    def test_enter_at_the_question_about_the_edits_does_not_apply_them(self):
+        self.assertEqual(self.ask(self.close_with_edits, Qt.Key_Return), self.NOTHING)
 
 
 class FirstRun(unittest.TestCase):

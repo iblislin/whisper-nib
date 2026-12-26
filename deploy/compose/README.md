@@ -257,7 +257,7 @@ the proxy would route to it while it lives.)
    and sets there how long new keys may last.
 
 People then either use the app, or the web page. **In the app** (0.3.0 and later), they enter the
-server's address in Settings › API and press 「登入」 ("Sign in"): the browser opens
+server's address in Settings › Model options (Recognition: API) and press 「登入」 ("Sign in"): the browser opens
 `PUBLIC_URL`, they sign in and press Allow, and the key goes straight into the operating system's
 credential store without being shown or copied (signing out in the app revokes it here). **On the
 web page**, they open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it
@@ -360,7 +360,7 @@ curl -fsS https://whisper.example.com/health            # through the proxy, if 
 `/health` is public and reports `ready: false` while the backend is still loading.
 
 Point WhisperNib's API mode at `https://whisper.example.com/v1` (or `http://127.0.0.1:18180/v1`
-without the proxy) with a key (Settings → API, then 「測試連線」).
+without the proxy) with a key (Settings › Model options (Recognition: API), then 「測試連線」).
 
 ### The idle model
 

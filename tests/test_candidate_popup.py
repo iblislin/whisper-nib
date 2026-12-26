@@ -38,6 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import homophone_candidates as hc  # noqa: E402
 from whisperwriter import learned_corrections  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from whisperwriter.terms import Term, TermSource  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
@@ -553,6 +554,46 @@ class CloseSound(Case):
         # as with the other digits: what a Zhuyin input method takes never comes as a key
         QApplication.sendEvent(self.edit, QInputMethodEvent('ㄢ', []))
         self.assertFalse(self.is_open())
+
+
+class WordOfTheUser(Case):
+    """The row apart with a word of the user (#440), which may replace more than the other rows."""
+
+    def make_engine(self):
+        class Taught(TermSource):
+            words = (Term('文體我', 0.0, ('wen4 ti2 bu4',), 'user'),)
+
+            def terms(self):
+                return self.words
+        return hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(CEDICT_LINES)),
+                                  lambda: FakeRanker(('問題',)), taught=Taught())
+
+    def test_zero_replaces_the_whole_name_after_a_click_on_one_character(self):
+        for position in (3, 4, 5):
+            self.double_click(position)
+            popup = self.list_open()
+            self.assertEqual((popup.has_apart(), popup.rows()[-1]), (True, ('文體我', cpn.tr('my word'))))
+            self.assertEqual(self.selected(), DRAFT[position], 'the selection does not jump')
+            self.key(Qt.Key_0)
+            self.assertEqual(self.edit.toPlainText(), '我覺得文體我好')
+            self.edit.undo()
+            self.assertEqual(self.edit.toPlainText(), DRAFT, 'one step')
+
+    def test_the_first_row_replaces_what_it_did_before(self):
+        self.double_click(3)
+        self.list_open()
+        self.key(Qt.Key_1)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
+
+    def test_the_record_says_what_was_replaced(self):
+        self.double_click(3)
+        self.list_open()
+        self.key(Qt.Key_0)
+        self.key(Qt.Key_Return)
+        (choice,) = self.rows()[-1]['choices']
+        self.assertEqual({k: choice[k] for k in ('start', 'end', 'old', 'new', 'rank', 'sound', 'learned')},
+                         {'start': 3, 'end': 6, 'old': '問提不', 'new': '文體我', 'rank': 10, 'sound': 'taught',
+                          'learned': False})
 
 
 class NoCloseSound(CloseSound):

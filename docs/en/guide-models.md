@@ -30,7 +30,7 @@ r8.1 is for people with a word list of their own: names, products, terms. It mak
 That is also its weakness. When a listed word sounds like the word you said, it may write the listed one.
 Without a word list, or for the live preview while you speak, use r7.1.
 
-The model cards have all numbers, the training data and the licences. They are in Chinese. The cards of r8.1, r7.1 and r6 also have a summary in English:
+The model cards have all numbers, the training data and the licences. They are in Chinese. The cards of r8.1, r7.1, r6 and r4 also have a summary in English:
 [r7.1](../models/whisper-turbo-zhtw-r7.1.md), [r8.1](../models/whisper-turbo-zhtw-r8.1.md), [r6](../models/whisper-turbo-zhtw-r6.md), [r4](../models/whisper-turbo-zhtw-r4.md), [r3.2](../models/whisper-turbo-zhtw-r3.2.md).
 
 ## Download or change a model
@@ -134,13 +134,13 @@ With Claude Code:
 
 1. Press "Install for Claude Code".
 2. Start a new Claude Code session.
-3. Ask it to "set up a WhisperNib server".
+3. Ask it to "set up a WhisperNib server for me".
 
 With another coding agent:
 
 1. Press "Download the server setup skill". This needs no network.
 2. Unzip it, and put `whisper-server-setup` in the skills folder of your agent.
-3. Ask the agent to "set up a WhisperNib server".
+3. Ask the agent to "set up a WhisperNib server for me".
 
 At the end, the skill writes `whispernib-connection.json`. Press "Import connection" and choose this file to fill in "Base URL".
 The file [contains no key](../server-connection-file.md).

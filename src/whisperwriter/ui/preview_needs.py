@@ -52,7 +52,7 @@ DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('preview_needs', 'Download {model}')
 DOWNLOAD_MODEL_SIZE = QT_TRANSLATE_NOOP('preview_needs', 'Download {model} ({size})')
 USE_MODEL = QT_TRANSLATE_NOOP('preview_needs', 'Switch to {model}')
 USE_MODEL_TIP = QT_TRANSLATE_NOOP(
-    'preview_needs', 'Put this model into Model path on the Model page; it is used once you apply '
+    'preview_needs', 'Put this model into Model path on the Model options page; it is used once you apply '
                      'the settings')
 SHOW_LABEL = QT_TRANSLATE_NOOP('preview_needs', 'Show the status window')
 SHOW_LABEL_TIP = QT_TRANSLATE_NOOP(

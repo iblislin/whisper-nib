@@ -120,6 +120,20 @@ def wait_out_timers(testcase, delay_ms, what='the pending timers'):
     assert_within(testcase, lambda: fired, f'a {delay_ms} ms timer to fire behind {what}')
 
 
+def picture_at_rest(testcase, widget, looks=20):
+    """The QImage of `widget` when nothing in it fades or moves any more: the same at `looks` looks in a row,
+    0.2 s with STEP_MS (a Fomantic button fades for 0.1 s when it is greyed). Show one window at a time: of
+    two, only one is the active one, and that is seen in the picture."""
+    seen = [None, 0]
+
+    def still():
+        now = widget.grab().toImage()
+        seen[:] = now, seen[1] + 1 if now == seen[0] else 0
+        return seen[1] >= looks
+    assert_within(testcase, still, 'a picture that does not change')
+    return seen[0]
+
+
 def assert_within(testcase, condition, what, timeout_s=LIMIT_S, step_ms=STEP_MS, pump=None):
     """Fail `testcase` with a message that says what was waited for and for how long, counted and in
     real time, when `condition()` is not true within `timeout_s` seconds as `wait_for` counts them."""

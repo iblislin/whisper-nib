@@ -739,6 +739,16 @@ class TheUserIsTold(PasteCase):
             self.assertIn('clipboard', error_log.code_hint(code))
             self.assertIn('not be typed' if code == 'not-typed' else 'not pasted', error_log.code_summary(code))
 
+    def test_the_words_when_a_part_was_typed(self):
+        # #448: "not pasted" would be wrong, and the user has to look what is there
+        code = 'typing-stopped'
+        self.assertIn(code, error_log.CODES)
+        self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
+        self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
+        self.assertNotIn(code, error_log.QUIET_CODES)
+        self.assertIn('clipboard', error_log.code_hint(code))
+        self.assertIn('only a part', error_log.code_summary(code))
+
     def test_the_words_when_something_else_is_on_the_clipboard(self):
         # #301: they do not send the user to a clipboard that has not got the text
         code = 'paste-overtaken'
@@ -751,7 +761,7 @@ class TheUserIsTold(PasteCase):
 
     def test_not_set_up_says_where_to_set_it_up(self):
         # #180: the toast's next step is the button that ends it
-        self.assertIn('Settings > Recording options > Wayland', error_log.code_hint('paste-not-set-up'))
+        self.assertIn('Settings › Recording options › Wayland', error_log.code_hint('paste-not-set-up'))
         self.assertIn('"Set up"', error_log.code_hint('paste-not-set-up'))
 
     def test_the_dev_switch_takes_the_same_path(self):

@@ -226,7 +226,7 @@ spec (entry script `src/whisperwriter/__main__.py`); `bin/whisper-correct` (the 
   "Cannot create {path}: {error}", "Cannot open {path}", "The correction popup has no hotkey",
   "No hotkey could be registered; open the correction popup from the tray icon menu.",
   "Correction popup hotkey: {hotkey}", "{explanation}. See why, or make it available, in
-  Settings → Correction popup.". Placeholders are filled with `str.format` keywords.
+  Settings › Correction.". Placeholders are filled with `str.format` keywords.
 - `tr(text)` translates `text` in context `main`. The definitions use the `QT_TRANSLATE_NOOP`
   marker so the lupdate tool finds them.
 - Static scans (`tests/test_i18n_coverage.py`) read the source of this file: every user-visible
@@ -339,7 +339,12 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
   `idle_queue.IdleQueue` makes the window (`_settings_window_in_pieces()`: `AppWindow(at_once=False)`,
   then `build_piece()` until it says False), builds the correction popup, and lays out the window and
   its slow pages (`AppWindow.quiet_jobs`), all in short pieces and only while `update_blockers.find`
-  names nothing. The last job hands the reading of the candidates' dictionary to its worker
+  names nothing. Then it makes the 「逐字稿」 page without its rows (`_transcripts_page_in_pieces()`):
+  its store, queue, keeper and view wait in `_transcripts_parts`, no file is changed and no transcript
+  read, and `transcripts_view`, `transcripts_store` and the others do not exist before
+  `_ensure_transcripts_view()` takes them at the first opening. That makes what is missing, repairs the
+  recordings of the last run, lets the view read the list (`begin()`) and then hands the finished
+  recordings to the keeper. The last job hands the reading of the candidates' dictionary to its worker
   (`correction_panel.prepare_candidates`, #373). The window begins at once (`first_at_once`); what comes after it also needs 2 s
   without a key or the mouse in our windows. While the window is being made
   `settings_window` stays None; `_ensure_settings_window()` ends the one that was begun. **After the first
@@ -581,6 +586,9 @@ one exists → `hide()`, `deleteLater()`, attribute set to `None`. Neither → n
 
 ### 11.4 `rebuild_backend()`
 
+0. (#448) Steps 1 and 2 are done with the module's lock `_ENGINE_TURN` held. Under it, first: a recorder
+   that is just being started (`_recorder_starting`, missing → false, §17.1 step 7) or that runs by now puts the
+   rebuild off as §11.3 does, and nothing below is done.
 1. `_backend_reload_pending = False`, `_backend_reloading = True`.
 2. The old engine is detached: `local_model = None` (so until the rebuild is done there is **no
    engine**, and an activation is refused, §17.1).
@@ -973,6 +981,10 @@ In this order; the first rule that applies ends the call:
 7. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
    the recording starts, so the paste target is the window that had focus), its answer (the take's
    number, #180) kept as `_take` (None without a simulator), then `self.start_result_thread()`.
+   (#448) Before that, under `_ENGINE_TURN`: a rebuild that has begun since step 3 → as step 3; another press
+   that is as far as this → return; else `_recorder_starting = True`, so that the engine stays until the recorder
+   has it. Afterwards, also after an exception, it is false again, and a rebuild that was put off meanwhile is asked
+   for on the GUI thread. The lock is held for these assignments only: neither thread waits for the other's work.
 
 ### 17.2 `on_deactivation()` — the chord was released
 

@@ -1907,6 +1907,16 @@ class Misc(Section):
             'One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.\n\n'
             'Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly '
             'full. The next recording uses the new choice.'))
+    # #439. Shown on the page 「詞庫」 and not in the form (`hidden`). MACHINE: an imported configuration must
+    # not switch the reading on here. A file without it gets the default (no schema step).
+    input_method_words: bool = Field(
+        False, title='Also offer the words I taught Chewing',
+        json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True),
+        description=(
+            'When a name is written wrong, the candidate list can offer a word that you taught the input '
+            'method Chewing, with the key 0.\n\n'
+            "While this is on, WhisperNib reads Chewing's dictionary on this computer. It changes nothing "
+            'there, and the words are sent nowhere. While it is off, that file is not opened.'))
 
 
 class CorrectionPopup(Section):

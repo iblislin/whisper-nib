@@ -15,7 +15,7 @@ The program listens for the hotkey as soon as it starts. There is no Start or Pa
 | Correction | The recent dictations, and the place to [correct them](guide-correction.md) |
 | Dictionary | [Your words and replacements](#dictionary) |
 | Transcripts | [Subtitles](guide-transcripts.md) from video and sound files |
-| Diagnostics | Where each setting comes from, the folders, and the recent errors. In developer mode also a [counter of repaints](../debug-trace.md#計算重繪次數) |
+| Diagnostics | Where each setting comes from, the folders, and the recent errors. In developer mode also a [counter of repaints](../debug-trace.md#計算重繪次數) (in Chinese) |
 | About | The version and the licences |
 
 The settings are below the heading "Settings".
@@ -48,9 +48,9 @@ To change the hotkey:
 3. Press the key or the keys that you want, then let go.
 4. Press "Apply".
 
-You can have more than one hotkey. A single key works too, for example the right Ctrl key or F13 of a foot pedal.
+You can have more than one hotkey. A single key works too, for example the right Ctrl key or F13 of a foot pedal. GNOME and KDE on Linux [cannot use F13](guide-install.md#other-desktops).
 
-"Sound device" sets the microphone. The program finds a USB microphone again after you unplug it. If it is missing, the program uses the system default.
+"Sound device" sets the microphone. The program finds a USB microphone again after you unplug it and plug it in again. If it is missing, the program uses the system default.
 
 ### Recording modes
 
@@ -80,7 +80,33 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 | Round ripples | A ripple at each stressed syllable |
 | Wavy ripples | Ripples that get wavier when you speak louder |
 
+"Status window position" moves the label to another edge of the screen.
+
+### A place of your own
+
+1. Set "Status window position" to "Custom".
+2. Press "Adjust the position". The settings window goes away, and a sample label shows.
+3. Drag the label to the place that you want.
+4. Press "Done".
+5. Press "Apply".
+
+The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
+
+| Key | What it does |
+|---|---|
+| Arrow keys | Move by 1 px |
+| Shift and arrow keys | Move by 10 px |
+| Ctrl and Left or Right | Make the text box narrower or wider by 1% |
+| Enter | Done |
+| Esc | Cancel |
+
+All screens use the same place. A Wayland desktop without XWayland cannot use "Custom".
+
+### The text box
+
 In the mode "Continuous", a box next to the label shows what you said so far. A small turning nib means that the program still transcribes.
+
+If the box is too wide, change "Preview box width". It is 20% to 100% of the screen width, 100% by default.
 
 ![The status window and the text box in the mode "Continuous"](../images/en-continuous.png)
 
@@ -93,9 +119,14 @@ The preview needs:
 
 - A graphics card.
 - The q8_0 or q6_k model of r7.1, or the q8_0 model of r6.
+- If you downloaded only the f16 model, set "Model precision with the live preview" to f16.
 - A preview file of 47.2 MB. The installer with the q8_0 model includes it.
 
-If something is missing, a message below the switch tells you what to do. Dictation works without the preview.
+If something is missing, a message below the switch tells you what to do. If the preview file is missing, press "Download the preview file".
+
+The q6_k model needs the newer preview file. If you have only the old one, press the same button.
+
+Dictation works without the preview.
 
 ## Dictionary
 
@@ -115,7 +146,7 @@ To tell the model a word:
 3. Turn on the "Model" switch of the word.
 
 - Words that you use often come into the list by themselves.
-- The bar at the top shows how much room the words take. The model takes at most 223 tokens.
+- The bar at the top shows how much room the words take. The model takes at most 223 tokens. With the local model, the words and the initial prompt share them, and the words go first.
 - One Chinese character needs 1 to 2 tokens. One English word needs 1 to 4.
 - If there is no more room, turn off words that you seldom use.
 
@@ -126,6 +157,24 @@ To replace a word, open "Replacements". Fill in the columns "Wrong" and "Right".
 - "Loose match" ignores capitals and spaces. It does not work for Chinese.
 
 All rules are in [`replacements-dsl.md`](../replacements-dsl.md).
+
+### Words from Chewing
+
+Do you use the input method Chewing? The words that you taught it can be in the
+[candidate list](guide-correction.md) too.
+
+1. Open the page "Dictionary", then "My words".
+2. Turn on "Also offer the words I taught Chewing".
+
+The line under the switch says how many words can be offered.
+
+- They are only for the candidate list. The model is not told these words.
+- A word must have two to four Chinese characters.
+- WhisperNib only reads Chewing's dictionary. It changes nothing there.
+- The words are sent nowhere. They are not in the log or in an exported settings file.
+- While the switch is off, that dictionary is not opened. It is off at first.
+- Without a dictionary of Chewing on the computer, the switch is not there.
+- Chewing must be version 0.8.5 or later.
 
 ## Post processing
 
@@ -154,6 +203,9 @@ Settings › Post processing changes the text before the paste.
 | `s2twp` | To Traditional, also with Taiwan wording: `程序` becomes `程式` |
 | `tw2s`, `tw2sp` | To Simplified |
 | `off` | No conversion |
+
+`s2twp` also changes words such as 「文件」. To keep a word, add it to "OpenCC keep".
+The installed program already keeps six: 文件, 參數, 函數, 權限, 類型 and 設備.
 
 "OpenCC keep" lists words that must not change. Both settings work only for Chinese, Cantonese and auto-detect.
 

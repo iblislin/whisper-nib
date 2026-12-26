@@ -482,7 +482,7 @@ class TheShortSentences(Case):
         for source in correction_paste.MESSAGES:
             yield source, correction_paste.notice(source, count=1000, reason='not-newest-row (only the newest)')
         for code in (error_log.OWN_WINDOW, error_log.PASTE_OVERTAKEN, error_log.PASTE_KEY_LATE,
-                     error_log.PROGRAM_BUSY):
+                     error_log.PROGRAM_BUSY, error_log.TYPING_STOPPED):
             yield code, error_log.entry_label({'category': error_log.PASTE, 'code': code})
         yield 'loading', translate('main', main.ENGINE_LOADING)
         yield 'older', translate('server_version', server_version.OLDER_SERVER)
@@ -494,7 +494,7 @@ class TheShortSentences(Case):
                 messages = list(self.said())
             finally:
                 i18n_support.use_language('zh_TW')
-            self.assertEqual(len(messages), 18)
+            self.assertEqual(len(messages), 19)
             for source, text in messages:
                 with self.subTest(language=language, playful=self.playful, source=source):
                     self.take()

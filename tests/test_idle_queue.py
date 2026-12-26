@@ -239,7 +239,8 @@ class InTheProgram(unittest.TestCase):
         self.assertEqual(queue._timer.interval(), idle_queue.GAP_MS)        # the window does not wait
         self.assertIsNone(queue._jobs[1][1]())
         host._ensure_correction_popup.assert_called_once_with()
-        self.assertEqual([name for name, _job in queue._jobs][2:], ['page', 'dictionary of the candidates'])
+        self.assertEqual([name for name, _job in queue._jobs][2:],
+                         ['page', 'transcripts', 'dictionary of the candidates'])
 
     def test_the_candidates_are_read_last_and_on_their_own_worker(self):
         """#373: the job itself only hands the reading over, so it is one short piece."""

@@ -53,7 +53,8 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `record-delete` (#354): the same for a dictation (record_delete.delete_record).
 - `copy-delete` (#369): the same for the kept copies of transcripts (TranscriptStore.delete_copies).
 - `label-save` (#373): the next label of a dictation (correction_panel.write_labels) fails as a full disk
-  does; its row in the list is marked, and the text stays there.
+  does; its row in the list is marked, and the text stays there. Or the next mark of the right-click menu
+  (write_mark); its row is as before.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its

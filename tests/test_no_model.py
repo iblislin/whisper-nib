@@ -289,7 +289,7 @@ class StatusPage(unittest.TestCase):
     def test_it_says_there_is_no_model_and_where_to_download_one(self):
         page = self.build()
         self.assertFalse(page.no_model_message.isHidden())
-        self.assertEqual(page.no_model_message.text(), '尚未下載模型，請到設定 → 模型下載')
+        self.assertEqual(page.no_model_message.text(), '尚未下載模型，請到「設定 › 模型」下載')
         self.assertEqual(page.no_model_button.text(), '前往模型下載')
         self.assertEqual(page.table.cell(2, 1), '尚未下載模型', 'the model row says so too')
 

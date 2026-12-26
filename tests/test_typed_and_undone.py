@@ -56,7 +56,7 @@ class TypedAndUndone(Case):
 
     def mark(self, on=True):
         self.state.set_no_speech(ROW, RECOGNISED, on)
-        APP.processEvents()
+        workers_done()
 
     def type_and_undo(self, view, how):
         before = view.edit.toPlainText()
