@@ -292,7 +292,10 @@ personal dictionary.
   Another form gives no words, and the page says so. The older `chewing.sqlite3` is not read and counts as "no dictionary".
 - **Chewing must be able to save meanwhile.** On Windows it could not while a file was open the way Python opens it, and the word that had just been taught was lost (measured with two
   versions). So the file is opened with `FILE_SHARE_DELETE`, and a test holds it there.
-- **The file is read again only when it has changed,** on the worker of the list, with rests.
+- **The file is read again only when it has changed,** on the worker of the list, with rests. With 10,000 words on a fast computer: a look at an unchanged file 0.01 ms, a full
+  reading about 20 ms, the index by sound 150 ms. With 100 words: 0.01, 0.4 and 2 ms.
+- **No fault of the file gets out.** Broken, locked, half-written, changed while it was read, over 20 MB or over 100,000 words: no words, no error for the person, and one line in the log
+  with the class of the error. `ChewingWords.terms()` and `state()` never raise. A reading that failed is tried again at the next call.
 - **Not measured with the words of real people.** The numbers above are for invented words. A person may have taught many more than 100.
 
 ### (d) The table of confusion costs

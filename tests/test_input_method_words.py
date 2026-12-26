@@ -17,7 +17,9 @@ import base64
 import contextlib
 import io
 import ntpath
+import random
 import shutil
+import struct
 import tempfile
 import types
 import unittest
@@ -240,6 +242,97 @@ class Source(Folder):
         before, source = seen(), self.source()
         source.terms(), source.state()
         self.assertEqual(seen(), before)
+
+
+class NoFaultGetsOut(Folder):
+    """Whatever is wrong with the file: no words, no exception, and nothing of the file in the log (#439)."""
+
+    def broken(self, source, kind):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            self.assertEqual((source.terms(), source.state()), ((), imw.State(kind)))
+        for text in ('杉', self.tmp):
+            self.assertNotIn(text, said.getvalue())
+        return said.getvalue()
+
+    def test_any_bytes_give_words_or_a_form_that_is_not_known(self):
+        rng, seen = random.Random(439), set()
+        for data, read in ((REAL, imw.words_of_dat), (CSV_LINES.encode(), imw.words_of_csv)):
+            for _ in range(3000):
+                some = bytearray(data[:rng.randrange(1, len(data) + 1)] if rng.random() < 0.3 else data)
+                for _ in range(rng.randrange(1, 6)):
+                    some[rng.randrange(len(some))] = rng.randrange(256)
+                try:
+                    read(bytes(some))
+                    seen.add('words')
+                except (imw.UnknownForm, UnicodeDecodeError):
+                    seen.add('refused')
+        self.assertEqual(seen, {'words', 'refused'}, 'control: both happen')
+
+    def test_an_error_that_nobody_thought_of(self):
+        self.write('chewing.dat', chewing_dat('雲杉筆'))
+        for error in (IndexError('雲杉筆'), struct.error('雲杉筆'), MemoryError(), RecursionError('雲杉筆')):
+            source = self.source()
+            with self.subTest(type(error).__name__), mock.patch.object(imw, 'words_of_dat', side_effect=error):
+                self.assertIn(type(error).__name__, self.broken(source, 'unreadable'))
+            self.assertEqual([t.text for t in source.terms()], ['雲杉筆'], 'and it is tried again')
+
+    def test_a_fault_is_said_once_until_it_is_gone(self):
+        self.write('chewing.dat', chewing_dat('雲杉筆'))
+        source = self.source()
+        with mock.patch.object(imw, 'open_shared', side_effect=PermissionError()):
+            self.assertTrue(self.broken(source, 'unreadable'))
+            self.assertEqual(self.broken(source, 'unreadable'), '')
+        self.assertEqual(len(source.terms()), 1)
+        with mock.patch.object(imw, 'open_shared', side_effect=PermissionError()):
+            self.write('chewing.dat', chewing_dat('雲杉筆', '湛予禾'))
+            self.assertTrue(self.broken(source, 'unreadable'))
+
+    def test_a_setting_that_cannot_be_asked(self):
+        source = imw.ChewingWords(mock.Mock(side_effect=RuntimeError('雲杉筆')), lambda: [])
+        self.broken(source, 'unreadable')
+
+    def test_half_written(self):
+        good = chewing_dat('雲杉筆', '湛予禾')
+        for size in (1, 10, len(good) // 2, len(good) - 1):
+            self.write('chewing.dat', good[:size])
+            with self.subTest(size):
+                self.broken(self.source(), 'unknown')
+
+    def test_a_file_that_changes_while_it_is_read_is_read_again_at_the_next_call(self):
+        path = self.write('v4/user_dict.csv', '雲杉筆,x,0\n')
+        source, real = self.source(), imw.open_shared
+
+        def slowly(name):
+            f = real(name)
+            with open(path, 'ab') as more:
+                more.write('湛予禾,x,0\n'.encode())
+            return f
+        with mock.patch.object(imw, 'open_shared', slowly):
+            self.broken(source, 'unreadable')
+        self.assertEqual([t.text for t in source.terms()][:2], ['雲杉筆', '湛予禾'])
+
+    def test_more_words_than_anybody_teaches(self):
+        self.write('chewing.dat', chewing_dat('雲杉筆', '湛予禾', '沐嵐坊'))
+        with mock.patch.object(imw, 'MAX_WORDS', 2):
+            self.broken(self.source(), 'unknown')
+        self.write('v4/user_dict.csv', '雲杉筆,x,0\n' * 3)
+        with mock.patch.object(imw, 'MAX_WORDS', 2):
+            self.broken(self.source(), 'unknown')
+        with mock.patch.object(imw, 'MAX_WORDS', 3):
+            self.assertEqual(len(self.source().terms()), 1, 'control')
+
+    def test_a_very_large_file_is_not_opened(self):
+        path = self.write('chewing.dat', b'')
+        os.truncate(path, imw.MAX_BYTES + 1)
+        with mock.patch.object(imw, 'open_shared', side_effect=AssertionError('opened')):
+            self.broken(self.source(), 'unknown')
+
+    def test_what_is_no_file_is_passed_over(self):
+        os.makedirs(os.path.join(self.tmp, 'v4', 'user_dict.csv'))
+        if hasattr(os, 'mkfifo'):
+            os.mkfifo(os.path.join(self.tmp, 'chewing.dat'))        # opening it would wait for ever
+        self.broken(self.source(), 'none')
 
 
 class InTheProgram(unittest.TestCase):

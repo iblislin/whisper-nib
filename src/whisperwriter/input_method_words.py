@@ -24,6 +24,7 @@ Two forms, both read from the source of libchewing (codeberg.org/chewing) and fr
 After the change to 0.14 the old file stays where it was and gets old, so the new form goes first.
 """
 import os
+import stat
 import sys
 import threading
 from collections import namedtuple
@@ -34,6 +35,7 @@ from whisperwriter.word_cutting import is_han
 
 LENGTHS = 2, 3, 4               # Han characters: what the row can offer (homophone_candidates.TAUGHT_LENGTHS)
 MAX_BYTES = 20_000_000          # 5,000 words are 0.2 MB
+MAX_WORDS = 100_000             # a file with more is no dictionary that somebody taught
 BANNED = -100
 
 CSV, DAT = os.path.join('v4', 'user_dict.csv'), 'chewing.dat'
@@ -45,6 +47,10 @@ State = namedtuple('State', 'kind count', defaults=(0,))
 
 class UnknownForm(ValueError):
     """The file is not in one of the forms known here. The text names no content."""
+
+
+class ChangedMeanwhile(Exception):
+    """The file was written or replaced while it was read."""
 
 
 # -- where the file is ------------------------------------------------------------------------
@@ -131,6 +137,8 @@ def words_of_dat(data):
         tag, word, _ = _der(phrase, 0)
         if tag != 0x0c:
             raise UnknownForm('a word of another kind')
+        if len(out) >= MAX_WORDS:
+            raise UnknownForm('too many words')
         out.append(word.decode('utf-8'))
     return out
 
@@ -148,6 +156,8 @@ def words_of_csv(data):
             number = int(parts[2]) if len(parts) > 2 else 0
         except ValueError:
             number = 0          # as the library reads it
+        if len(out) >= MAX_WORDS:
+            raise UnknownForm('too many words')
         if number > BANNED:
             out.append(parts[0])
     return out
@@ -160,6 +170,8 @@ def usable(words):
 
 def read_words(path):
     """The words of the file at `path`. Raises OSError or UnknownForm."""
+    if os.stat(path).st_size > MAX_BYTES:
+        raise UnknownForm('too long')
     with open_shared(path) as f:
         data = f.read(MAX_BYTES + 1)        # in one go: Chewing saves while the person types
     if len(data) > MAX_BYTES:
@@ -173,13 +185,18 @@ def read_words(path):
 # -- the source ----------------------------------------------------------------------------------
 
 class ChewingWords(TermSource):
-    """`enabled()`: the setting, asked each time. `places()`: the paths to look at. For a worker thread; a lock
-    keeps two of them apart."""
+    """`enabled()`: the setting, asked each time. `places()`: the paths to look at. For worker threads; a lock
+    keeps two of them apart. Whoever asks gets the words as they are now; while the file is the same, that costs a
+    look at its time and size.
+
+    **`terms()` and `state()` never raise** (#439: no fault of an input method may stop a recording). Whatever is
+    wrong with the file: no words, a `State` that says so, and one line in the log with the class of the error."""
 
     def __init__(self, enabled, places=places):
         self._enabled, self._places = enabled, places
         self._lock = threading.Lock()
         self._stamp, self._terms, self._state = None, (), State('none')
+        self._said = None           # the fault that is in the log already
 
     def _find(self):
         """(the path, its stamp) of the file that is in use, or (None, None). Opens nothing."""
@@ -188,29 +205,40 @@ class ChewingWords(TermSource):
                 info = os.stat(path)
             except OSError:
                 continue
-            return path, (path, info.st_mtime_ns, info.st_size, info.st_ino)
+            if stat.S_ISREG(info.st_mode):      # opening a pipe would wait for ever
+                return path, (path, info.st_mtime_ns, info.st_size, info.st_ino)
         return None, None
 
     def _look(self):
+        try:
+            self._read()
+        except Exception as error:      # any: a damaged file can lead anywhere
+            fault = type(error).__name__        # never its text, which can hold a word or a path
+            if fault != self._said:
+                print(f"the input method's words were not read ({fault})")
+            self._said = fault
+            self._stamp, self._terms, self._state = None, (), State('unreadable')      # and tried again
+        else:
+            self._said = None
+
+    def _read(self):
         if not self._enabled():
             self._stamp, self._terms = None, ()         # and what was read before is forgotten
             self._state = State('found' if self._find()[0] else 'none')
             return
-        path, stamp = self._find()      # before the reading: a change in between is seen by the next call
+        path, stamp = self._find()
         if path is None:
             self._stamp, self._terms, self._state = None, (), State('none')
         elif stamp != self._stamp:
             try:
                 words = read_words(path)
+                state = State('read', len(words))
             except UnknownForm:
-                words, self._state = (), State('unknown')
-            except OSError as error:
-                print(f"the input method's words were not read ({type(error).__name__})")
-                self._stamp, self._terms, self._state = None, (), State('unreadable')      # and tried again
-                return
-            else:
-                self._state = State('read', len(words))
-            self._stamp, self._terms = stamp, tuple(Term(w, 0.0, (), 'input method') for w in words)
+                words, state = (), State('unknown')
+            if self._find()[1] != stamp:
+                raise ChangedMeanwhile          # half of the old and half of the new, perhaps
+            self._stamp, self._state = stamp, state
+            self._terms = tuple(Term(w, 0.0, (), 'input method') for w in words)
 
     def terms(self):
         with self._lock:
