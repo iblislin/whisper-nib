@@ -137,7 +137,7 @@ def ui(**meta):
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
-                     下載／取消／使用, whose 「使用」 fills this path setting like a browse
+                     下載／取消／使用, whose 「使用」 (the `check` button) fills this path setting like a browse
                      does -- nothing is stored before 套用; 'api_account' (#48,
                      ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
                      the API key)

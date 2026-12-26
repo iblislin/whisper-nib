@@ -697,8 +697,53 @@ class States(ListCase):
         self.list.refresh()
         self.assertEqual(self.state('f16'), 'downloaded')
         self.assertEqual(self.list.status_text('f16'), '已下載')
-        self.assertEqual(self.list.button('f16').text(), '使用')
-        self.assertEqual(self.list.button('f16').accessibleName(), '使用')
+        button = self.list.button('f16')
+        # without a word on the button the tooltip alone says that 套用 comes after
+        self.assert_icon_alone(button, 'check', '使用這個模型\n\n按「套用」後才會使用。',
+                               f"使用模型 {self.name_of('f16')}")
+        self.assertEqual(button.accessibleDescription(), '按「套用」後才會使用。')
+        self.assertTrue(button.isEnabled())
+        spec = next(s for s in self.list.specs if s.key == 'f16')
+        self.list._show_button(spec, 'mismatch', True)
+        self.assertEqual(button.accessibleDescription(), '')
+
+    def name_of(self, key):
+        """The model's name as the trash button says it."""
+        return self.list.delete_button(key).accessibleName().removeprefix('刪除 ')
+
+    def assert_icon_alone(self, button, icon, tip, name):
+        """`ui icon button` (#450, the maintainer 2026-12-27: no word on 「使用」)."""
+        self.assertEqual((button.text(), button.icon_name()), ('', icon))
+        self.assertEqual((button.toolTip(), button.accessibleName()), (tip, name))
+
+    def test_use_is_disabled_and_says_why_while_the_file_is_checked(self):
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'f' * 10)
+        self.list.refresh()
+        spec = next(s for s in self.list.specs if s.key == 'f16')
+        for state in ('verifying', 'queued'):
+            with self.subTest(state):
+                self.list._show_button(spec, state, True)
+                button = self.list.button('f16')
+                self.assert_icon_alone(button, 'check', '使用這個模型\n\n要等檔案檢查完。',
+                                       f"使用模型 {self.name_of('f16')}")
+                self.assertEqual(button.accessibleDescription(), '要等檔案檢查完。')
+                self.assertFalse(button.isEnabled())
+
+    def test_every_state_of_the_row_is_one_square_button_and_the_row_does_not_jump(self):
+        self.show_list()
+        spec = next(s for s in self.list.specs if s.key == 'f16')
+        button = self.list.button('f16')
+        sizes = {}
+        for state in ('absent', 'downloading', 'waiting', 'downloaded', 'verifying', 'queued',
+                      'mismatch', 'failed', 'outdated'):
+            self.list._show_button(spec, state, True)
+            sizes[state] = button.sizeHint()
+            self.assertEqual(button.text(), '', state)
+            self.assertIsNotNone(button.icon_name(), state)
+            self.assertTrue(button.accessibleName(), state)
+        self.assertEqual(len({(s.width(), s.height()) for s in sizes.values()}), 1, sizes)
+        self.assertEqual(sizes['downloaded'], self.list.delete_button('f16').sizeHint())
 
     def test_a_file_that_is_not_the_release_says_checksum_mismatch_and_downloads_again(self):
         self.put(Q8, b'not the release')
@@ -715,9 +760,10 @@ class States(ListCase):
         self.show_list()
         self.list.button('q8_0').click()
         self.assertEqual(self.state('q8_0'), 'downloading')
-        self.assertEqual(self.list.button('q8_0').text(), '取消')
-        # #158: what a screen reader says matches what the button shows
-        self.assertEqual(self.list.button('q8_0').accessibleName(), '取消')
+        # #158: what a screen reader says is about this state, not the download before it
+        button = self.list.button('q8_0')
+        self.assertEqual((button.text(), button.icon_name(), button.toolTip()), ('', 'x', '取消下載'))
+        self.assertTrue(button.accessibleName().startswith('取消下載 '), button.accessibleName())
         self.ctl.on_download_progress('q8_0', 42, 100)
         row = self.list.download_row('q8_0')
         self.assertFalse(row.isHidden())
@@ -759,7 +805,7 @@ class States(ListCase):
         self.list.button('q8_0').click()
         self.assertTrue(pump(lambda: self.installed))
         self.assertEqual(self.state('q8_0'), 'downloaded')
-        self.assertEqual(self.list.button('q8_0').text(), '使用')
+        self.assertEqual(self.list.button('q8_0').icon_name(), 'check')
 
     def test_a_failed_download_says_so_on_the_row(self):
         self.ctl._errors['q8_0'] = 'SHA-256 不符'
@@ -955,9 +1001,8 @@ class FoldedOlder(ControllerCase):
         self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 14)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
-        # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
-        # than the download icon of the rows above, and the action column still lines up (one
-        # table: the same columns), and opening the group changes no column
+        # the newest model is in use and an older one is downloaded: the action column of both
+        # lines up (one table: the same columns), and opening the group changes no column
         self.put(self.NEWEST, b'newest')
         self.put(self.OLDER, b'older')
         os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
@@ -965,7 +1010,7 @@ class FoldedOlder(ControllerCase):
         panel.show()
         closed = list(panel.table.layout().col_w)
         panel.table.open_group(panel.fold_row, animate=False)
-        self.assertEqual(panel.button('r4-q8_0').text(), '使用')
+        self.assertEqual(panel.button('r4-q8_0').icon_name(), 'check')
         self.assertEqual(panel.button('r7.1-f16').text(), '')
         for _ in range(5):
             APP.processEvents()

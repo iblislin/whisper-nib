@@ -36,11 +36,13 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import tab_switch_probe as probe  # noqa: E402  (the window with every page full)
+from button_form import has_square, wrong_forms  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QWidget  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
@@ -177,6 +179,18 @@ class EveryPageEnglish(unittest.TestCase):
             area = self.show_page(index)
             with self.subTest(page=names[index]):
                 self.assert_fits(area, f'{self.language}/{names[index]}')
+        # #450: an icon and a text make a labeled icon button, about 20 px wider than the plain
+        # form was; none is squeezed for it, so no text loses its end
+        self.assertEqual([why for _button, why in wrong_forms(self.window)], [])
+        labeled = []
+        for index in range(count):
+            area = self.show_page(index)
+            for button in area.widget().findChildren(Button):
+                if button.isVisible() and has_square(button):
+                    labeled.append(button)
+                    self.assertGreaterEqual(button.width(), button.sizeHint().width(),
+                                            f'{self.language}/{names[index]}: {button.text()!r}')
+        self.assertGreaterEqual(len(labeled), 6, 'control: buttons with a square were looked at')
         report = probe.full_data_report(self.window)
         self.assertEqual([name for name, held in report.items() if not held], [], report)
 
