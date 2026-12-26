@@ -18,7 +18,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/zh-TW-preview-still.webp"><img src="docs/images/zh-TW-preview-demo.webp" alt="即時預覽的動畫：說話時，標籤下方出現灰色的字，接著變成黑色，最後整句話出現在下面的視窗裡" width="800"></picture></p>
 
-<p align="center"><sub>示範的語音由 AI 合成（BlueMagpie-TTS V2）。畫面上的延遲是在 RTX 5060 Ti 上實測的。</sub></p>
+<p align="center"><sub>2 倍速播放</sub></p>
 
 說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
 

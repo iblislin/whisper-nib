@@ -61,7 +61,8 @@ class CommittedFiles(unittest.TestCase):
                 grid = set(demo.frame_ends(round(times[-1] * demo.FPS / 1000)))
                 # (a frame that would equal the one before it is not in the file: that one stands longer)
                 self.assertEqual([t for t in times if t not in grid], [])
-                self.assertIn(times[-1], range(8000, 14001))
+                spoken = preview_replay.load(demo.TIMELINE)['seconds'] * 1000 / demo.SPEED
+                self.assertTrue(spoken + 2000 < times[-1] < spoken + 4000, times[-1])
 
     def test_the_still_picture_has_the_same_size_and_does_not_move(self):
         for language in demo.LANGUAGES:
@@ -88,6 +89,17 @@ class Readmes(unittest.TestCase):
                 self.assertRegex(text, r'<picture><source media="\(prefers-reduced-motion: reduce\)" '
                                        + f'srcset="{re.escape(still)}">'
                                        + f'<img src="{re.escape(moving)}" alt="[^"]{{20,}}"')
+
+    def test_each_readme_says_that_the_picture_is_faster_than_the_program(self):
+        """Without it the picture would be taken for the real delay."""
+        notes = {1: None, 2: {'zh_TW': '2 倍速播放', 'en': 'Played at twice the speed'}}
+        self.assertIn(demo.SPEED, notes, 'another speed needs its words here and in both READMEs')
+        for language, readme in README.items():
+            with self.subTest(readme), open(os.path.join(REPO, readme), encoding='utf-8') as f:
+                below = f.read().split(demo.file_names(language)[0], 1)[1].split('\n- ', 1)[0]
+                for speed, words in notes.items():
+                    if words is not None:
+                        self.assertEqual(f'<sub>{words[language]}</sub>' in below, speed == demo.SPEED)
 
 
 class TheScene(unittest.TestCase):
@@ -120,11 +132,24 @@ class TheScene(unittest.TestCase):
                 # the loop: label and box are away at both ends, with nothing but the window
                 for now, text, _settled, label, _v in (seen[0], seen[-1]):
                     self.assertEqual((text, label), ('', False), now)
-                # the waveform: one new bar at every second frame, while somebody speaks
+                # the take goes on by the same step from frame to frame, SPEED times as fast; the empty
+                # window and the finished text do not, and the text stands long enough to be read
+                times = [now for now, *_ in seen]
+                shown = [i for i, (_n, text, _s, label, _v) in enumerate(seen) if text or label]
+                take = times[shown[0]:shown[-1] + 1]
+                for gap in (b - a for a, b in itertools.pairwise(take)):
+                    self.assertAlmostEqual(gap, demo.SPEED * 1000 / demo.FPS, places=3)
+                rest = times[shown[-1] + 1:]
+                for gap in (b - a for a, b in itertools.pairwise(rest)):
+                    self.assertAlmostEqual(gap, 1000 / demo.FPS, places=3)
+                readable = len(rest) * 1000 / demo.FPS - demo.FADE_MS
+                self.assertTrue(1500 <= readable <= 2100, readable)
+                # the waveform: the bars go on evenly while somebody speaks
                 spoken = [levels for now, _t, _s, _l, levels in seen
                           if 0 <= now < scene.timeline['seconds'] * 1000 - 50]
-                self.assertTrue(all(a == b for a, b in zip(spoken[0::2], spoken[1::2])))
-                self.assertGreater(len(set(spoken)), 0.9 * len(spoken) / 2)
+                each = demo.FPS // (demo.LEVELS_PER_SECOND * demo.SPEED)
+                self.assertGreaterEqual(each, 1)
+                self.assertGreater(len(set(spoken)), 0.9 * len(spoken) / each)
                 self.assertEqual(pictures[0].width(), demo.SIZE[0] * demo.SCALE)
 
     def test_the_timeline_has_a_level_for_every_bar(self):
