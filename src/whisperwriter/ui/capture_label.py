@@ -27,6 +27,9 @@ With several screens it goes with the eyes: a dictation that begins on another s
 appears beside the status label, without a way across the desktop, and stays on that screen afterwards. The
 pointer alone does not move it, nor does a recording that begins while somebody dictates elsewhere.
 
+A message that shows beside the status label (#434, message_label.py) stands beyond this one. This one goes
+back only when that message has gone.
+
 It is a window that never takes the focus, as the toast of an error is (error_toast.py), but it takes the
 click. A widget of its own and no RecIndicator, because that one has a repaint timer 30 times a second
 for the voice and the pointer. This one is painted when its text changes, once a second.
@@ -34,34 +37,27 @@ for the voice and the pointer. This one is painted when its text changes, once a
 from collections import namedtuple
 
 import shiboken6
-from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QCursor, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QCursor, QFontInfo, QFontMetrics, QGuiApplication, QPainter
+from PySide6.QtWidgets import QApplication
 
-from whisperwriter import icons
+from whisperwriter import icons  # noqa: F401 (the tests count what is read through it)
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.ui import motion, tokens
+from whisperwriter.ui import tokens
 from whisperwriter.ui.capture_block import SILENT_AFTER_S, clock_text, silent_for
-from whisperwriter.ui.joined_shape import rounded_path, rounded_region
-from whisperwriter.ui.label_place import place_for, read_place, small_label_below, spot
-from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.rec_indicator import (
-    RecIndicator, needs_mask, plain_label_font, playful_label_font, x11_compositor_running,
+from whisperwriter.ui.label_place import beside, place_for, read_place, spot
+from whisperwriter.ui.rec_indicator import RecIndicator, needs_mask, x11_compositor_running
+from whisperwriter.ui.small_label import (  # noqa: F401 (GLIDE_MS, SIZE: re-exported)
+    GLIDE_MS, SIZE, Line, SmallLabel, icon_and_text, measures,
 )
 from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.widgets.live_animation import live_animation, while_alive
 
-SIZE = 0.75             # of the status label; smaller, and the thin strokes of its font fade
 NAME_EM = 12            # a longer name is cut; the page has it whole
-GLIDE_MS = tokens.DURATION_FAST_MS
 RETURN_MS = tokens.DURATION_SLOW_MS
 GAP = '  '              # between the name and the time
 
 NO_SOUND = QT_TRANSLATE_NOOP('transcripts', 'no sound')
 
-# A text laid out: `cells` are (x, text) with the clock's digits in places of one width, so that the label
-# does not change its size every second.
-Line = namedtuple('Line', 'size font em cells icon_x')
 # What it makes room for: the room of the status label, all that it has taken since it appeared, its middle,
 # and whether this label goes above it (at the left and the right). `place`: the status label's.
 Aside = namedtuple('Aside', 'place room middle above')
@@ -72,10 +68,10 @@ def _slot(metrics):
 
 
 def lay_out(name, told, font, height, room=None):
-    """The Line of `name` and `told`, `height` px high; with `room` the name is cut until it fits."""
+    """The Line of `name` and `told`, `height` px high; with `room` the name is cut until it fits. The clock's
+    digits have places of one width, so that the label does not change its size every second."""
     em, metrics = QFontInfo(font).pixelSize(), QFontMetrics(font)
-    pad = round(tokens.LABEL_PADDING_EM[1] * em)
-    before = pad + em + round(tokens.LABEL_ICON_GAP_EM * em)
+    pad, before = icon_and_text(em)
     slot = _slot(metrics)
     widths = [slot if c.isdigit() else metrics.horizontalAdvance(c) for c in told]
     rest = metrics.horizontalAdvance(GAP) + sum(widths) + pad
@@ -88,7 +84,7 @@ def lay_out(name, told, font, height, room=None):
     return Line(QSize(x + pad, height), font, em, cells, pad)
 
 
-class CaptureLabel(QWidget):
+class CaptureLabel(SmallLabel):
     """`recording`: the program_recording.ProgramRecording it shows for as long as one runs. The sources are
     those of RecIndicator: what the settings say now."""
 
@@ -97,15 +93,8 @@ class CaptureLabel(QWidget):
     def __init__(self, recording, status_label=None, *, platform_name=None,
                  compositor_probe=x11_compositor_running, position_source=None, playful_source=None,
                  opacity_source=None, cursor_source=None, place_source=None):
-        super().__init__(None)
         platform = platform_name or QGuiApplication.platformName()
-        self.masked = needs_mask(platform, compositor_probe() if platform == 'xcb' else True)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-                            | Qt.WindowType.X11BypassWindowManagerHint
-                            | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.Tool)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, not self.masked)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        super().__init__(needs_mask(platform, compositor_probe() if platform == 'xcb' else True))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._position_source = position_source or RecIndicator._configured_position
         self._place_source = place_source or RecIndicator._configured_place
@@ -115,26 +104,15 @@ class CaptureLabel(QWidget):
         self._recording = recording
         self._status_label = None
         self._said = None               # (name, the time or that there is none, silent)
-        self._line = None
         self._aside = None
-        self._goal = None               # the QRect it stands at, or glides to
-        self._from = QPoint()
         self._screen = None
         self._dictated_on = None        # the screen of the status label while it shows
         self._dictates = False
         self._pressed = False
-        self._scale = 1.0
-        self._sign = None               # (key, pixmap)
         self._return = QTimer(self)
         self._return.setSingleShot(True)
         self._return.setInterval(RETURN_MS)
         self._return.timeout.connect(self._go_back)
-        self.glide = live_animation(self)
-        self.glide.setStartValue(0.0)
-        self.glide.setEndValue(1.0)
-        self.glide.setDuration(GLIDE_MS)
-        self.glide.setEasingCurve(motion.cubic_bezier_curve(*tokens.EASE_IN_OUT))
-        self.glide.valueChanged.connect(while_alive(self, self._glided))
         recording.changed.connect(self._follow)
         self.set_status_label(status_label)
         self._follow()
@@ -168,11 +146,12 @@ class CaptureLabel(QWidget):
 
     def hideEvent(self, event):  # noqa: N802
         super().hideEvent(event)
-        if '_from' not in self.__dict__:
+        if '_return' not in self.__dict__:
             return
         self.glide.stop()
         self._return.stop()
         self._said = self._line = self._aside = self._goal = self._screen = None
+        self.placed.emit()
 
     # -- the status label --------------------------------------------------------------------------
 
@@ -184,7 +163,7 @@ class CaptureLabel(QWidget):
             old.set_company(None)
         if label is not None and old is not label:
             label.placed.connect(self._make_room)
-            label.set_company(self._recording.recording)
+            label.set_company(self._recording.recording, self)
         self._make_room()
 
     def _make_room(self):
@@ -234,8 +213,9 @@ class CaptureLabel(QWidget):
 
     def _go_back(self):
         label = self._status_label
-        if label is not None and shiboken6.isValid(label) and label.transcript_box().isVisible():
-            self._return.start()        # the last words of the dictation still stand there
+        if label is not None and shiboken6.isValid(label) and (
+                label.transcript_box().isVisible() or label.message_shows()):
+            self._return.start()        # the last words of the dictation still stand there, or a message
             return
         self._aside = None
         self._place(glide=True)
@@ -256,106 +236,34 @@ class CaptureLabel(QWidget):
 
     def _place(self, glide=False):
         """Lay the text out and stand where the label belongs now; `glide`: on the way there."""
-        chosen = self._its_screen()
-        screen, full = chosen.availableGeometry(), label_scale(chosen.geometry())
-        margin = round(tokens.BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * full)
-        scale = max(tokens.LABEL_SCALE_MIN, full * SIZE)
-        plain = plain_label_font(scale)
-        font = playful_label_font(scale) if self._playful_source() else plain
-        pad = round(tokens.LABEL_PADDING_EM[0] * QFontInfo(font).pixelSize())
-        height = 2 * pad + QFontMetrics(plain).height()     # one height for both fonts, as the status label
+        area, margin, self._scale, font, height = measures(self._its_screen(), self._playful_source())
 
         def line(room=None):
             return lay_out(*self._said[:2], font, height, room)
-        self._scale = scale
         if self._aside is None:
             self._line = line()
-            corner = spot(screen, margin, self.place(), self._line.size)
+            corner = spot(area, margin, self.place(), self._line.size)
         else:
-            self._line, corner = self._beside(line, screen, margin)
+            self._line, corner = beside(area, margin, *self._aside, line)
         self._go(QRect(corner, self._line.size), glide)
 
-    def _beside(self, line, screen, margin):
-        """(Line, corner) next to the status label."""
-        place, room, middle, above = self._aside
-        left, right = screen.left() + margin, screen.right() + 1 - margin
-        found = line()
-        width, height = found.size.width(), found.size.height()
-        if small_label_below(place):
-            x = min(max(middle.x() - width // 2, left), right - width)
-            y = room.top() - margin - height if above else room.bottom() + 1 + margin
-            return found, QPoint(x, y)
-        y = middle.y() - height // 2
-        # a custom place (#254) can be near a corner: never past the screen's edge
-        y = min(max(y, screen.top() + margin), screen.bottom() + 1 - margin - height)
-        x, end = room.right() + 1 + margin, room.left() - margin
-        if x + width > right:
-            if end - width >= left:
-                x = end - width
-            elif right - x >= end - left:       # no side has room for all of the name: the wider one
-                found = line(right - x)
-            else:
-                found = line(end - left)
-                x = end - found.size.width()
-        return found, QPoint(x, y)
-
-    def _go(self, goal, glide):
-        if goal == self._goal:
-            return              # it stands there, or is on its way
-        running = self.glide.state() == QAbstractAnimation.State.Running
-        self._goal = goal
-        if glide and self.isVisible() and not motion.motion_reduced():
-            self.resize(goal.size())
-            self._from = self.pos()
-            self.glide.stop()
-            self.glide.start()
-        elif running:           # a new text on the way: the way goes on, to the new place
-            self.resize(goal.size())
-        else:
-            self.setGeometry(goal)
-
-    def _glided(self, part):
-        if self._goal is not None:
-            way = self._goal.topLeft() - self._from
-            self.move(self._from + QPoint(round(way.x() * part), round(way.y() * part)))
-
     # -- the look ----------------------------------------------------------------------------------
-
-    def corner_radius(self):
-        base = QFontInfo(plain_label_font()).pixelSize() / 2 * self._scale      # (it is twice the base font)
-        return tokens.ABSOLUTE_RADIUS_PX * base / tokens.SEMANTIC_REM_PX
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
         if self.__dict__.get('_line') is not None and self.masked:
-            self.setMask(rounded_region(self.rect(), self.corner_radius()))
+            self.setMask(self.outline())
 
     def paintEvent(self, _event):  # noqa: N802
         if self._line is None:
             return
-        line, silent = self._line, self._said[2]
+        silent = self._said[2]
         fill = qcolor(tokens.ORANGE if silent else tokens.LABEL_BACKGROUND)
         ink = qcolor(tokens.BUTTON_TEXT_INVERTED if silent else tokens.LABEL_TEXT)
         if not self.masked:
             fill.setAlphaF(fill.alphaF() * self._opacity())
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius()))
-        ratio = self.devicePixelRatioF()
-        key = ('warning-circle' if silent else 'record', line.em, ink.rgba(), ratio)
-        if self._sign is None or self._sign[0] != key:      # (it is read from a file)
-            self._sign = (key, icons.pixmap(key[0], line.em, ink, ratio))
-        sign = self._sign[1]
-        painter.drawPixmap(QRectF(line.icon_x, (self.height() - line.em) / 2, line.em, line.em), sign,
-                           QRectF(sign.rect()))
-        metrics = QFontMetricsF(line.font)
-        baseline = round(((self.height() - metrics.height()) / 2 + metrics.ascent()) * ratio) / ratio
-        painter.setFont(line.font)
-        painter.setPen(ink)
-        for x, text in line.cells:
-            painter.drawText(QPointF(x, baseline), text)
+        self._draw(painter, fill, ink, 'warning-circle' if silent else 'record', ink)
         painter.end()
 
     def _opacity(self):

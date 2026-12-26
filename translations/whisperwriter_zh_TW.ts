@@ -2173,7 +2173,7 @@ A new version is only announced (a notification and a tray menu item); nothing i
     </message>
     <message>
         <source>deleted {count} chars but the paste failed; something else is on the clipboard, the corrected text is in the correction window</source>
-        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「更正」視窗裡</translation>
+        <translation>已刪除 {count} 個字元，但貼上失敗；剪貼簿裡是別的內容，修正後的文字在「修正」視窗裡</translation>
     </message>
     <message>
         <source>check the text: nobody can tell whether it was replaced. The corrected text is on the clipboard</source>
@@ -2198,6 +2198,30 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>deleted {count} chars but the paste failed; the corrected text is on the clipboard, press Ctrl+V</source>
         <translation>已刪除 {count} 個字元，但貼上失敗；修正後的文字在剪貼簿裡，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; the corrected text is in the correction window</source>
+        <translation>貼上失敗，修正後的文字在「修正」視窗裡</translation>
+    </message>
+    <message>
+        <source>not replaced; delete the old text by hand</source>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
+        <source>check the text; the corrected one is on the clipboard</source>
+        <translation>請檢查那段文字，修正後的文字在剪貼簿裡</translation>
+    </message>
+    <message>
+        <source>stopped while deleting; check the text, then press Ctrl+V</source>
+        <translation>刪除時中斷了，請先看還剩多少，再按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>the paste failed; press Ctrl+V</source>
+        <translation>貼上失敗，請按 Ctrl+V</translation>
+    </message>
+    <message>
+        <source>not replaced, only pasted</source>
+        <translation>沒有取代，只貼上修正後的文字</translation>
     </message>
     <message>
         <source>replace was not attempted</source>

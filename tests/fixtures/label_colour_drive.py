@@ -209,7 +209,7 @@ def tell(status):
 
 
 def notice():
-    label.show_notice('文字', '#21BA45', hide_ms=6000)      # (now, or when the take is over, #433)
+    label.show_notice('文字', '#21BA45', hide_ms=6000)      # (during a take beside the label, #434)
 
 
 def note_the_notice():

@@ -69,6 +69,13 @@ NOTICE_SOURCES = (
     ('correction_paste', 'replace was not attempted'),
     ('correction_paste', 'nothing was pasted (the paste keystroke failed)'),
     ('correction_paste', 'plain paste (reason: {reason})'),
+    # the short sentences during a take (#434)
+    ('correction_paste', 'the paste failed; the corrected text is in the correction window'),
+    ('correction_paste', 'not replaced; delete the old text by hand'),
+    ('correction_paste', 'check the text; the corrected one is on the clipboard'),
+    ('correction_paste', 'stopped while deleting; check the text, then press Ctrl+V'),
+    ('correction_paste', 'the paste failed; press Ctrl+V'),
+    ('correction_paste', 'not replaced, only pasted'),
 )
 
 

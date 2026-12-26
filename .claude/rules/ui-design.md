@@ -687,6 +687,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     status label never waits for it, and nothing changes its side during a dictation. A dictation that
     begins on another screen brings it there: it appears beside it, without a glide, and stays there. A
     click opens the page and stops nothing. Guarded by `tests/test_capture_label.py`.
+  - **A message during a dictation stands beside the status label** (#434, maintainer 2026-12-26;
+    `ui/message_label.py`), as large as that small label and beyond it. In the row at the top and the
+    bottom; at the left and the right on the side where the transcript box is not. It covers and moves
+    nothing, goes by itself, and a newer one takes its place. Beside a bar it has the colour of the
+    message, beside a round label only its icon has. A message wider than one side of the bar (755 px
+    at 1920) has a short sentence of its own that still says what to do (`correction_paste.MESSAGES`).
+    The rule of the place is `label_place.beside()`, for both labels. Guarded by
+    `tests/test_message_label.py`; `tools/message_label_pictures.py` draws every state.
   - `tools/appaudio_sketches.py` and `tools/capture_label_sketches.py` draw every state. Guarded by
     `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).

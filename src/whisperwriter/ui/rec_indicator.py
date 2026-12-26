@@ -282,7 +282,6 @@ SPECTRUM_RISE, SPECTRUM_FALL = 0.7, 0.8
 SPECTRUM_BAR_SHARE = 0.6
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
-NOTICE_WAITS_S = 30    # a notice that waited longer for the end of a take says nothing useful any more
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
 # animation, so WhisperWriter's own step), eased in and out: the default EASE_IN_OUT.
 MORPH_EASING = motion.cubic_bezier_curve(*EASE_IN_OUT)
@@ -388,6 +387,7 @@ def _delete_later(widget):
 
 class RecIndicator(QWidget):
     placed = Signal()       # it has appeared, taken another place or size, or gone (#376)
+    company_placed = Signal()       # the same of the small label of a window's recording (set_company)
 
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
@@ -445,7 +445,7 @@ class RecIndicator(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
         self._of_take = False                       # the label belongs to a take (#433, show_notice)
-        self._waiting = None                        # (clock seconds it came, show_notice's arguments)
+        self._message = None                        # the label of the messages during a take (#434)
         self._held_check = QTimer(self)             # see set_preview (#234)
         self._held_check.setSingleShot(True)
         self._held_check.timeout.connect(self._check_held)
@@ -469,6 +469,7 @@ class RecIndicator(QWidget):
         self._morph_progress = 0.0
         self._place_now = DEFAULT_PLACE              # where the label shown sits (label_place.Place)
         self._company = None                         # says whether another label stands below (set_company)
+        self._company_label = None                   # a weak reference to that label
         self._box_up = False                         # the box opens above although the label is at a side
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
         self._screen_rect = None                     # its available area, kept for the transcript box
@@ -563,6 +564,7 @@ class RecIndicator(QWidget):
 
     def updateStatus(self, status):
         gui_thread.assert_gui_thread('RecIndicator.updateStatus')
+        gives_way = None if self._of_take or status == 'error' else self._message_shown()
         self._hide_timer.stop()
         self._end_closing()
         if status not in STYLES:
@@ -581,6 +583,8 @@ class RecIndicator(QWidget):
         recording = status == 'recording'
         if status != 'error':       # (an error is of whatever the label showed: the take, or nothing)
             self._of_take = True
+        elif not self._of_take:
+            self._end_message()     # one message at a time
         if recording:
             if self._take_icon is None:     # a take starts: draw once, keep it until it ends (#82)
                 self._take_icon = seasonal.take_icon(self._today_source(), self._random_source)
@@ -609,6 +613,8 @@ class RecIndicator(QWidget):
             self.pulse.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
+        if gives_way is not None:   # the take has the label already
+            self._messages().say(*gives_way, comes_out=True)
 
     def set_error_reason(self, reason):
         """What the error label says instead of the word 'Error' (#69): a few words naming the
@@ -656,42 +662,55 @@ class RecIndicator(QWidget):
         self._last_phrase = self._phrase
         return self._phrase
 
-    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None, waits=True):
+    def show_notice(self, text, color, hide_ms=NOTICE_HIDE_MS, icon=None):
         """Flash a one-off message in the badge (what a correction paste just did).
 
         Drawn as a solid coloured label (`ui <color> label`): `color` background, white text.
 
         What the microphone does goes first (#433): from 'recording' until 'idle', or until the error
-        of the take has had its time, the label is the take's, and a message changes nothing on it. With
-        `waits` it is shown when the take is over, only the newest one and none older than
-        NOTICE_WAITS_S; without, it is dropped.
+        of the take has had its time, the label is the take's, and a message changes nothing on it. It
+        stands beside it then (#434, message_label.py), with its short sentence if it has one (a
+        notice.Notice).
         """
         gui_thread.assert_gui_thread('RecIndicator.show_notice')
         if self._of_take:
-            if waits:
-                self._waiting = (self._clock(), (text, color, hide_ms, icon))
+            self._messages().say(text, color, icon, hide_ms)
             return
-        if waits:       # (it takes the place of an older one that still waits)
-            self._waiting = None
+        self._end_message()         # one message at a time
         self._hide_timer.stop()
         self._end_closing()
         self._status = None
         self._present(text, icon, WHITE, WHITE, color)
         self._hide_timer.start(hide_ms)
 
-    def _show_waiting(self):
-        """Show the notice that waited for the end of a take (#433), once the label is off the screen
-        and the text of the take has settled in its box, which a notice would cut short."""
-        if self._waiting is None or self.isVisible() or self._box.isVisible():
-            return
-        (came, notice), self._waiting = self._waiting, None
-        if self._clock() - came <= NOTICE_WAITS_S:
-            self.show_notice(*notice)
+    def _message_shown(self):
+        """What MessageLabel.say() needs of the message on this label now: a notice, or a failure that is
+        not of a take. None when there is none, or its time is over."""
+        rest = self._hide_timer.remainingTime()
+        if not self.isVisible() or self._status not in (None, 'error') or self._closing or rest <= 0:
+            return None
+        return self._text, self._accent or self._background, self._icon_name, rest
 
-    def _look_at_waiting(self):
-        """The label or its box may have gone: look once the caller is through (a hide event shows nothing)."""
-        if self._waiting is not None:
-            QTimer.singleShot(0, self, self._show_waiting)
+    def _messages(self):
+        """The label of the messages, made with the first one."""
+        if self._message is None:
+            from whisperwriter.ui.message_label import MessageLabel     # (it imports this module)
+            self._message = MessageLabel(self)
+            message = weakref.ref(self._message)        # it goes with this label, as the box does
+            self.destroyed.connect(lambda *_: _delete_later(message()))
+        return self._message
+
+    def _end_message(self):
+        if self._message is not None:
+            self._message.hide()
+
+    def message_label(self):
+        """The label of the messages during a take (#434); None before the first one."""
+        return self._message
+
+    def message_shows(self):
+        """Whether a message stands beside this label, or where it was."""
+        return self._message is not None and self._message.isVisible()
 
     # -- live waveform -------------------------------------------------------------------
 
@@ -925,11 +944,28 @@ class RecIndicator(QWidget):
                         least=self._rec_width)
         self._refresh_shape()
 
-    def set_company(self, source):
+    def set_company(self, source, label=None):
         """`source()` says whether the small label of a window's recording shows (#376); None: there is
         none. Where it stands below this label (label_place.small_label_below), the transcript box opens
-        above this one. Asked when a dictation begins, so the box keeps its side until it is over."""
+        above this one. Asked when a dictation begins, so the box keeps its side until it is over.
+        `label` is that small label: a message stands beyond it (#434)."""
+        old = self.company()
+        if old is not None and old is not label:
+            old.placed.disconnect(self.company_placed)
+        if label is not None and old is not label:
+            label.placed.connect(self.company_placed)
         self._company = source
+        self._company_label = None if label is None else weakref.ref(label)
+
+    def company(self):
+        """The small label of a window's recording, or None."""
+        label = None if self._company_label is None else self._company_label()
+        return label if label is not None and shiboken6.isValid(label) else None
+
+    def company_stands(self):
+        """The QRect that label stands at or is on its way to; None while it does not show."""
+        label = self.company()
+        return None if label is None else label.stands()
 
     def box_width_percent(self):
         """How wide the transcript box may get, in percent of the screen's width, 20 to 100: the
@@ -969,6 +1005,19 @@ class RecIndicator(QWidget):
         canvas.setTop(min(canvas.top(), window.top()))
         canvas.setBottom(max(canvas.bottom(), window.bottom()))
         return canvas
+
+    def room_ahead(self):
+        """All that the label takes, with the words of an error beside a round one, and what a bar will
+        take at the end of the change of width that it is in."""
+        room = self.room_taken().united(self.geometry())
+        if not self._style.round and self.morph.state() != QAbstractAnimation.Stopped:
+            size = self.sizeHint()
+            room = room.united(QRect(spot(self._screen_rect, self._edge_margin(), self._place_now, size), size))
+        return room
+
+    def playful(self):
+        """Whether the texts are set in the playful font (`misc.playful_status_text`)."""
+        return bool(self._playful_source())
 
     def held_previews(self):
         """The previews of cut segments still shown while their text is awaited (#234)."""
@@ -1729,7 +1778,6 @@ class RecIndicator(QWidget):
         elif self._water_origin is None:
             self._water_origin = self._clock()
         self.update()
-        self._look_at_waiting()     # (every change of the box comes here)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1761,7 +1809,6 @@ class RecIndicator(QWidget):
         self._face.ripples = []
         self._screen = None     # the next dictation picks its screen again (#72)
         self._of_take = False   # also after the error of a take, which no 'idle' follows (#433)
-        self._look_at_waiting()
         super().hideEvent(event)
         self.placed.emit()
 

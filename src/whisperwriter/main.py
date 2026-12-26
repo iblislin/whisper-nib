@@ -1745,9 +1745,9 @@ class WhisperWriterApp(QObject):
 
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
-        engine load has no such status, so the label is shown here, unless a recording is on:
-        then the REC label is not taken away, and the toast says it. A take retried on the CPU
-        went through: a toast, no error label."""
+        engine load has no such status, so the label is shown here. While a recording is on, the
+        REC label is not taken away: the reason stands beside it, in red (#434). A take retried on
+        the CPU went through: a toast, no error label."""
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
@@ -1768,6 +1768,8 @@ class WhisperWriterApp(QObject):
         elif not _thread_running(getattr(self, 'result_thread', None)):
             indicator.set_error_reason(reason)
             indicator.updateStatus('error')
+        else:
+            indicator.show_notice(reason, theme.RED, icon='warning-circle')
 
     def show_error_details(self):
         """The toast's 「詳細」: the 診斷 page, where the failure is listed."""
@@ -2685,8 +2687,7 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             if kind == 'replaced':
-                # (nothing to tell after a take: the user sees the text)
-                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise', waits=False)
+                indicator.show_notice(message, theme.GREEN, icon='arrows-clockwise')
             else:
                 indicator.show_notice(message, theme.ORANGE, icon='copy')
 
