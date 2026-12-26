@@ -570,6 +570,15 @@ nav button { padding:6px 12px; border:1px solid var(--line); border-radius:6px;
              background:var(--card); color:var(--fg); cursor:pointer; font:inherit; }
 #status { margin-left:auto; }
 #done-msg { color:var(--done); font-weight:600; min-height:1.6em; margin-top:10px; }
+#paused { display:none; background:var(--card); border:2px dashed var(--line); border-radius:10px;
+          padding:28px 14px; text-align:center; font-size:18px; }
+body.is-paused #paused { display:block; }
+body.is-paused .pair, body.is-paused .same, body.is-paused .target { display:none; }
+@media (max-width: 600px) {
+  main { padding:10px 12px 40px; }
+  .pair { grid-template-columns:1fr; }
+  .side { font-size:18px; min-height:0; }
+}
 </style>
 </head>
 <body>
@@ -589,10 +598,13 @@ nav button { padding:6px 12px; border:1px solid var(--line); border-radius:6px;
     <li>鍵盤：<kbd>←</kbd> 或 <kbd>1</kbd> 選左邊，<kbd>→</kbd> 或 <kbd>2</kbd> 選右邊，
       <kbd>↓</kbd> 或 <kbd>0</kbd> 差不多。選完自動到下一組。</li>
     <li><kbd>p</kbd> 上一組，<kbd>n</kbd> 下一組，<kbd>f</kbd> 第一個還沒選的組。</li>
-    <li>分兩段，每段大約 15 分鐘。第一段評完先按「下載 JSON」交回。</li>
+    <li>隨時可以暫停：按 <kbd>空白鍵</kbd> 或「暫停」。暫停時不算時間。</li>
+    <li>每次評大約 10 分鐘就好。畫面會提醒你。</li>
     <li>每次選擇都自動存在這個瀏覽器。關掉再開，會從原處繼續。</li>
+    <li>共分兩段。第一段評完，先按「下載 JSON」交回。</li>
   </ul>
 </details>
+<div id="paused">已暫停。按 <kbd>空白鍵</kbd> 或「繼續」接著評。</div>
 <div class="target" id="target"></div>
 <div class="pair">
   <div class="side" id="left"><span class="tag">左（← 或 1）</span><span id="left-text"></span></div>
@@ -604,6 +616,7 @@ nav button { padding:6px 12px; border:1px solid var(--line); border-radius:6px;
   <button id="prev">← 上一組 (p)</button>
   <button id="next">下一組 (n) →</button>
   <button id="first-open">第一個沒選的 (f)</button>
+  <button id="pause">暫停 (空白鍵)</button>
   <button id="download">下載 JSON</button>
   <button id="reset">全部清除</button>
   <span class="muted" id="status"></span>
@@ -618,6 +631,8 @@ const fresh = () => ({ choices: {}, ms: {}, started: new Date().toISOString(), p
 let state;
 try { state = JSON.parse(localStorage.getItem(STORE)) || fresh(); } catch (e) { state = fresh(); }
 let gi = Math.min(state.pos || 0, PAIRS.length - 1), shownAt = Date.now();
+let paused = false, sitMs = 0;          // sitMs: rating time of this visit, pauses not counted
+const SIT_HINT_MS = 10 * 60000;
 const sessionEnd = PAIRS.findIndex(p => p.session === 2);
 
 function save() {
@@ -626,8 +641,27 @@ function save() {
 }
 function flushTime() {
   const g = PAIRS[gi], now = Date.now();
-  state.ms[g.gid] = (state.ms[g.gid] || 0) + (now - shownAt);
+  if (!paused) {
+    state.ms[g.gid] = (state.ms[g.gid] || 0) + (now - shownAt);
+    sitMs += now - shownAt;
+  }
   shownAt = now;
+}
+function setPaused(p) {
+  flushTime(); paused = p;
+  document.body.classList.toggle("is-paused", p);
+  document.getElementById("pause").textContent = p ? "繼續 (空白鍵)" : "暫停 (空白鍵)";
+  save(); render();
+}
+function sitHint() {
+  return sitMs >= SIT_HINT_MS ? "這次已評 10 分鐘。可以休息：按空白鍵暫停，或直接關掉，下次從這裡繼續。" : "";
+}
+function updateClock() {
+  flushTime();
+  document.getElementById("clock").textContent =
+    `用時：第一段 ${minutes(1)} 分，第二段 ${minutes(2)} 分，這次 ${(sitMs / 60000).toFixed(1)} 分`;
+  const m = document.getElementById("done-msg");
+  if (!m.dataset.fixed) m.textContent = sitHint();
 }
 function minutes(session) {
   let t = 0;
@@ -650,15 +684,17 @@ function render() {
   const s1done = s1.every(p => state.choices[p.gid]);
   document.getElementById("progress").textContent =
     `第 ${g.session} 段 · 第 ${gi + 1} / ${PAIRS.length} 組 · 已選 ${done} 組`;
-  document.getElementById("clock").textContent =
-    `用時：第一段 ${minutes(1)} 分，第二段 ${minutes(2)} 分`;
   let msg = "";
   if (done === PAIRS.length) msg = "全部選完了，請按「下載 JSON」。";
   else if (s1done && g.session === 1) msg = "第一段選完了。請按「下載 JSON」交回，休息一下。";
-  document.getElementById("done-msg").textContent = msg;
+  const m = document.getElementById("done-msg");
+  if (msg) m.dataset.fixed = "1"; else delete m.dataset.fixed;
+  m.textContent = msg;
   state.pos = gi; save();
+  updateClock();
 }
 function choose(v) {
+  if (paused) return;
   const g = PAIRS[gi];
   state.choices[g.gid] = v;
   state.updated = new Date().toISOString();
@@ -682,6 +718,8 @@ function download() {
 }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " " || e.key === "Escape") { setPaused(e.key === " " ? !paused : true); e.preventDefault(); return; }
+  if (paused) return;
   if (e.key === "ArrowLeft" || e.key === "1") choose("left");
   else if (e.key === "ArrowRight" || e.key === "2") choose("right");
   else if (e.key === "ArrowDown" || e.key === "0") choose("same");
@@ -698,6 +736,8 @@ document.getElementById("prev").onclick = () => go(gi - 1);
 document.getElementById("next").onclick = () => go(gi + 1);
 document.getElementById("first-open").onclick = firstOpen;
 document.getElementById("download").onclick = download;
+document.getElementById("pause").onclick = () => setPaused(!paused);
+setInterval(updateClock, 15000);
 document.getElementById("reset").onclick = () => {
   if (confirm("確定清除所有選擇？（建議先下載 JSON）")) { state = fresh(); gi = 0; save(); render(); }
 };
