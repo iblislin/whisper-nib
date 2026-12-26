@@ -192,6 +192,8 @@
   {"name": "keep_version_and_a_count", "input": "新版三點三個人來測", "expected": "新版三點三個人來測"},
   {"name": "keep_a_range_of_points", "input": "從一分到一百分都有", "expected": "從一分到一百分都有"},
   {"name": "rule8_one_percent_and_a_noun", "input": "百分之一部分", "expected": "1%部分"},
+  {"name": "keep_the_number_of_a_heading", "input": "十一、交通", "expected": "十一、交通"},
+  {"name": "rule3_millions_of_years", "input": "這座島有四百萬歲", "expected": "這座島有400萬歲"},
   {"name": "keep_frozen_shoulder", "input": "五十肩很痛", "expected": "五十肩很痛"},
   {"name": "keep_forty_and_no_doubts", "input": "四十而不惑", "expected": "四十而不惑"},
   {"name": "keep_fifty_and_heaven", "input": "五十而知天命", "expected": "五十而知天命"},

@@ -132,7 +132,7 @@ _WORDS_FROM_A_DIGIT = (
     '四字成語', '五金', '五官', '五分熟', '五項全能', '六神', '六字真言', '七夕', '七分熟', '七和弦', '七項全能', '八卦',
     '八國聯軍', '八分熟', '八分音符', '八字沒', '八字還', '八字鬍', '八字眉', '八字腳', '八字命', '九宮',
     '十有', '十項全能', '百分之', '百分比', '百分百', '百分點', '百分制', '百分率', '百分數', '百分位', '百分號', '百會', '百看',
-    '百裡', '百貨', '百科', '千了', '千分之', '千字文', '千斤頂', '萬分', '萬有', '萬歲')
+    '百裡', '百貨', '百科', '千了', '千分之', '千字文', '千斤頂', '萬分', '萬有')
 
 
 def _cuts_a_word(text, end):
@@ -505,6 +505,8 @@ def _standing_hold(text, start, end, value, standing):
     if (text[start - 1:start] in ('初', '《', '〈')
             or text.endswith(('正月', '臘月'), 0, start)):
         return 'a lunar day or a title'
+    if after == '、' and not announced and (start == 0 or text[start - 1] in _OPENS):
+        return 'the number of a heading or a list'      # 十一、就業
     # nobody calls a ticket a fool, but PR 十萬火急 stays
     if any(standing[start:end]) and not (announced and text[start:end] in ('二百五', '兩百五')):
         return 'a set word'
@@ -710,7 +712,7 @@ def numeral_changes(text, keep_words=()):
                 changes.append((start, end, _numeral_digits(run, value), 'rule4'))
         elif kind and (_short_form(text, start, end) and not text.startswith(('台幣', '臺幣'), end)
                        or _cuts_a_word(text, end)):
-            continue                            # 十萬一個月, 一百三個, 萬歲
+            continue                            # 十萬一個月, 一百三個
         elif kind and _counted_enumeration(text, start, end, word):
             continue
         elif kind and value >= 10:
