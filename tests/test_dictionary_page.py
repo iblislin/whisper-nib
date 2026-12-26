@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import gc
+import io
 import json
 import math
 import threading
@@ -38,11 +39,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from wait_support import assert_within, picture_at_rest  # noqa: E402
+from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
-from whispernib.ui import app_window, dictionary_page as dp  # noqa: E402
+from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
 TRANSLATIONS = [os.path.join(REPO, 'translations')]
@@ -1613,6 +1615,194 @@ class WordsOfTheInputMethod(Case):
         self.assertEqual(page.strip.text(), dp.tr(dp.CONFIG_IO))
 
 
+class ExportedWords(Case):
+    """The block for the file that Microsoft Bopomofo exported (#439). Invented words."""
+
+    LINE = '湛予禾  ㄓ\u3000ㄢˋ \u3000ㄩ\u3000ˇ ㄏ\u3000ㄜˊ   \r\n'
+    ODD = '雲杉筆\r\n'
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.path('words.txt')
+        patch = mock.patch.object(be, 'offered_here', return_value=True)     # as on Windows
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.now = 0.0
+        self.exported = be.BopomofoWords(be.chosen_file, clock=lambda: self.now)
+        self.addCleanup(self.join)
+
+    def join(self):
+        for thread in threading.enumerate():
+            if thread.name == be.THREAD:
+                thread.join(20)
+
+    def put(self, *lines, cut=0):
+        data = b'\xff\xfe' + ''.join(lines).encode('utf-16-le')
+        with open(self.file, 'wb') as f:
+            f.write(data[:len(data) - cut])
+
+    def block(self, chosen=True):
+        page = self.page({'misc': {'bopomofo_export': self.file if chosen else None}}, exported=self.exported)
+        return page, page.bopomofo
+
+    def says(self, block, text):
+        assert_within(self, lambda: block.line.text() == text, text)
+
+    def pick(self, block, path):
+        block.field._picker = lambda *_: path
+        block.field.browse_button.click()
+
+    def test_no_file_chosen(self):
+        page, block = self.block(chosen=False)
+        with mock.patch.object(be.os, 'stat', wraps=os.stat) as asked:
+            block.look()
+        self.assertNotIn(mock.call(self.file), asked.mock_calls)
+        display = block.field.display
+        self.assertEqual((display.text(), display.placeholderText()), ('', '還沒有選檔案'))
+        self.assertEqual(display.field.accessibleName(), '候選字也用我教過微軟注音的詞：還沒有選檔案')
+        self.assertIn('在微軟注音的設定匯出一次，再選那個檔案。', block.line.text())
+        self.assertIn('>怎麼匯出</a>', block.line.text())
+        self.assertFalse(block._timer.isActive())
+
+    def test_the_link_leads_to_a_heading_of_the_guide(self):
+        from urllib.parse import unquote
+        self.addCleanup(i18n.install, 'zh_TW', APP, TRANSLATIONS)
+        for language, name in (('zh_TW', 'guide-dictionary.md'), ('en', 'en/guide-dictation.md')):
+            i18n.install(language, APP, TRANSLATIONS)
+            page, anchor = unquote(bopomofo_block.guide_url()).removeprefix(bopomofo_block.GUIDE).split('#')
+            self.assertEqual(page, name)
+            with open(os.path.join(REPO, 'docs', page), encoding='utf-8') as f:
+                headings = [line.lstrip('#').strip().lower().replace(' ', '-') for line in f if line.startswith('#')]
+            self.assertIn(anchor, headings, language)
+
+    def test_a_file_is_chosen_stored_and_read_and_then_cleared(self):
+        self.put(self.LINE)
+        page, block = self.block(chosen=False)
+        changed = []
+        page.listsChanged.connect(lambda: changed.append(1))
+        self.pick(block, self.file)
+        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.assertEqual(at(self.saved(), be.SETTING), self.file)
+        display = block.field.display
+        self.assertEqual((display.text(), display.placeholderText(), display.field.accessibleName()),
+                         (self.file, '', '候選字也用我教過微軟注音的詞'))
+        shown = ' '.join(label.text() for label in page.findChildren(QLabel)) + ' '.join(self.words(page))
+        self.assertNotIn('湛予禾', shown, 'how many, never which')
+        self.assertEqual([t.text for t in self.exported.terms()], ['湛予禾'])
+        block.field.clear_button.click()
+        self.assertIsNone(at(self.saved(), be.SETTING))
+        self.assertEqual((display.text(), self.exported.terms()), ('', ()))
+        self.assertIn('怎麼匯出', block.line.text())
+        self.assertEqual(changed, [], 'the lists of the settings pages did not change')
+
+    def test_what_the_line_says(self):
+        State = be.State
+        for state, text in (
+                (State('reading'), '正在讀這個檔案…'),
+                (State('read', 128), '已讀取這個檔案，有 128 個詞可以提供。'),
+                (State('read', 128, 3), '已讀取這個檔案，有 128 個詞可以提供。有 3 行看不懂，沒有使用。'),
+                (State('read'), '這個檔案裡沒有可以提供的詞。'),
+                (State('cut'), '這個檔案還沒有寫完，等一下會再讀。'),
+                (State('cut', 5), '這個檔案還沒有寫完，等一下會再讀。先用上次讀到的 5 個詞。'),
+                (State('gone', 5), '找不到這個檔案。先用上次讀到的 5 個詞。'),
+                (State('unreadable', 5), '剛才讀不到這個檔案。先用上次讀到的 5 個詞。'),
+                (State('unknown'), '這個檔案不像微軟注音匯出的檔案，沒有使用。')):
+            self.assertEqual(bopomofo_block.line_of(state), text)
+        with mock.patch.object(i18n, 'current_language', return_value='en'), \
+                mock.patch.object(bopomofo_block, 'translate', side_effect=lambda _c, text: text):
+            self.assertEqual(bopomofo_block.line_of(State('read', 128, 3)),
+                             'Read from this file: 128 words that can be offered. '
+                             '3 lines were not understood and are not used.')
+
+    def test_half_a_file_is_read_again_by_itself(self):
+        self.put(self.LINE, cut=4)
+        page, block = self.block()
+        with mock.patch.object(bopomofo_block, 'LATER_MS', 20):
+            block.look()
+            self.says(block, '這個檔案還沒有寫完，等一下會再讀。')
+            self.put(self.LINE, self.LINE, self.ODD)
+            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。有 1 行看不懂，沒有使用。')
+        self.assertFalse(block._timer.isActive(), 'and then it rests')
+
+    def test_a_new_export_shows_when_the_person_comes_back_to_the_window(self):
+        self.put(self.ODD)
+        page, block = self.block()
+        self.says(block, '這個檔案不像微軟注音匯出的檔案，沒有使用。')
+        self.put(self.LINE)
+        APP.sendEvent(page, QEvent(QEvent.WindowActivate))
+        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+
+    def test_a_path_that_hangs_does_not_hold_up_the_window(self):
+        release, waits = threading.Event(), []
+        self.addCleanup(release.set)        # before `join`
+        self.put(self.LINE)
+        real_open, real_wait, gui = be.open_shared, threading.Event.wait, threading.current_thread()
+
+        def hangs(path):
+            release.wait(120)
+            return real_open(path)
+
+        def wait(event, timeout=None):
+            if threading.current_thread() is gui:
+                waits.append(event)
+            return real_wait(event, timeout)
+        with mock.patch.object(be, 'open_shared', hangs):
+            with mock.patch.object(threading.Event, 'wait', wait):
+                page, block = self.block()
+                self.says(block, '正在讀這個檔案…')
+                APP.sendEvent(page, QEvent(QEvent.WindowActivate))
+                self.assertTrue(self.exported.busy(), 'control: it still hangs')
+                look = self.exported._file._ended
+                self.assertNotIn(look, waits, 'the window does not wait for the look at all')
+                self.exported._file._late = False
+                self.exported.terms()
+                self.assertIn(look, waits, 'control: a wait would be seen')
+            self.assertEqual(self.words(page), ['Kafka'], 'the other words are there')
+            release.set()
+            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+
+    def test_a_hidden_page_does_not_go_on_asking(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(be, 'open_shared', side_effect=lambda _path: release.wait(120) and io.BytesIO()), \
+                mock.patch.object(bopomofo_block, 'SOON_MS', 1), mock.patch.object(bopomofo_block, 'LATER_MS', 1):
+            self.put(self.LINE)
+            page, block = self.block()
+            assert_within(self, lambda: block._asked > bopomofo_block.SOON + 3, 'control: it goes on asking')
+            page.hide()
+            assert_within(self, lambda: not block._timer.isActive(), 'the end of the questions')
+
+    def test_a_profile_and_a_file_that_cannot_be_written_leave_it_as_it_was(self):
+        page, block = self.block(chosen=False)
+        with mock.patch.object(ConfigManager, 'save_config', side_effect=PermissionError()):
+            self.pick(block, self.file)
+        self.assertEqual((block.field.value(), page.strip.text()), (None, dp.tr(dp.CONFIG_IO)))
+        with mock.patch.object(ConfigManager, 'profile_setting', return_value='work'):
+            self.pick(block, self.file)
+        self.assertIsNone(block.field.value())
+        self.assertIn('work', page.strip.text())
+
+    def test_without_the_source_there_is_no_block(self):
+        self.assertIsNone(self.page().bopomofo)
+
+    def test_a_page_that_is_dropped_while_the_file_hangs_dies(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.put(self.LINE)
+        self.start({'misc': {'bopomofo_export': self.file}})
+        with mock.patch.object(be, 'open_shared', side_effect=lambda _path: release.wait(120) and io.BytesIO()):
+            page = dp.DictionaryPage(self.dictionary, lambda: self.context, exported=self.exported)
+            self.addCleanup(page._executor.shutdown, wait=True)
+            page.show()
+            assert_within(self, self.exported.busy, 'the look')
+            gone = []
+            page.destroyed.connect(lambda *_: gone.append(1))
+            del page
+            gc.collect()
+            self.assertEqual(gone, [1])
+            self.assertTrue(self.exported.busy(), 'control')
+
+
 class TheWorker(Case):
     def test_the_page_dropped_during_a_read_dies_at_once(self):
         self.start()
@@ -1670,6 +1860,15 @@ class InTheWindow(Case):
             self.addCleanup(window.deleteLater)
             self.assertIs(window.dictionary_page._taught, imw.default_words() if there else None)
 
+    def test_the_block_for_bopomofo_is_there_on_windows_with_the_candidate_list(self):
+        self.start()
+        for candidates, windows in ((True, True), (True, False), (False, True)):
+            with mock.patch.object(app_window, 'candidates_enabled', return_value=candidates), \
+                    mock.patch.object(be, 'offered_here', return_value=windows):
+                window = app_window.AppWindow()
+            self.addCleanup(window.deleteLater)
+            self.assertIs(window.dictionary_page.bopomofo is not None, candidates and windows)
+
     def test_the_links_open_their_tabs_and_count(self):
         self.start()
         window, page = self.window()
@@ -1710,9 +1909,13 @@ class InTheWindow(Case):
         self.RULES = tuple(f'wrong{n}=>right{n}' for n in range(35))
         self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用OpenTelemetry寫'), times=3)
         self.dictionary.hands.change('Claude', 'added')
+        for patch in (mock.patch.object(app_window, 'candidates_enabled', return_value=True),
+                      mock.patch.object(be, 'offered_here', return_value=True)):     # the block of #439 too
+            patch.start()
+            self.addCleanup(patch.stop)
         for language in ('en', 'zh_TW'):
             i18n.install(language, APP, TRANSLATIONS)
-            self.start()
+            self.start({'misc': {'bopomofo_export': '/no/such/folder/' + 'long-name-' * 12 + '.txt'}})
             window, page = self.window()
             window.resize(1200, 700)
             APP.processEvents()

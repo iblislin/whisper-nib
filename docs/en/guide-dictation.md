@@ -176,6 +176,48 @@ The line under the switch says how many words can be offered.
 - Without a dictionary of Chewing on the computer, the switch is not there.
 - Chewing must be version 0.8.5 or later.
 
+### Words from Microsoft Bopomofo
+
+Do you use Microsoft Bopomofo (微軟注音)? The words that you taught it can be in the
+[candidate list](guide-correction.md) too.
+
+This is for Windows only. First you export the words to a file.
+
+Export them from Microsoft Bopomofo:
+
+1. Press `Win`+`R`.
+2. Type `ms-settings:regionlanguage-bpmfime` and press Enter.
+3. Make sure that the title is Microsoft Bopomofo (微軟注音).
+4. Open the page for learning (學習).
+5. Open the tool for user phrases (開啟使用者造詞工具).
+6. In the menu of the new window, click File (檔案), then Export (匯出).
+7. Choose the folder Documents, type a name, and save the file.
+
+Then choose the file in WhisperNib:
+
+1. Open the page "Dictionary", then "My words".
+2. Under "Also offer the words I taught Microsoft Bopomofo", click "Browse".
+3. Choose the file that you exported.
+
+The line under the field says how many words can be offered.
+
+- After you teach new words, export again. Use the same file name, and WhisperNib updates the words by itself.
+- "Clear" stops the use of the file.
+- They are only for the candidate list. The model is not told these words.
+- A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
+- The sound of a word is the one in the file.
+- WhisperNib only reads the file that you choose. It does not change it.
+- The words are sent nowhere. They are not in the log or in an exported settings file.
+
+The export was tried on Windows Server 2022, in Chinese. **We have not tried Windows 10 and 11.**
+
+- The tool for user phrases can be missing there.
+- The form of the file can be different. The page then says that it does not know the file, or some lines.
+- Words that were learned only by typing are possibly not exported.
+
+If you see this, [tell us](https://github.com/iblislin/whisper-nib/issues) what is on the screen.
+Do not attach the exported file. It has your words in it.
+
 ## Post processing
 
 Settings › Post processing changes the text before the paste.

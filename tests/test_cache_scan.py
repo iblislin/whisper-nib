@@ -53,6 +53,7 @@ NO_LIMIT_NEEDED = {
             'icons.py:_logo_layer_cache': 'one value',
             'icons.py:_glyph_parts_cache': 'one value',
             'input_method_words.py:_DEFAULT': 'one object',
+            'bopomofo_export.py:_DEFAULT': 'one object',
             'input_simulation.py:_tools': 'the input tools of the system, looked up once',
             'key_health.py:_inflight': 'the addresses being asked now',
             'key_health.py:_last_check': 'one for each server address',

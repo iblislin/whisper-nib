@@ -338,7 +338,7 @@ class NoFaultGetsOut(Folder):
 class InTheProgram(unittest.TestCase):
     def test_the_engine_asks_it_for_the_row_and_for_nothing_else(self):
         engine = hc.default_engine()
-        self.assertIs(engine._taught_source, imw.default_words())
+        self.assertIn(imw.default_words(), engine._taught_source.sources)
         self.assertIsNot(engine._source, imw.default_words())
 
     def test_the_setting(self):
