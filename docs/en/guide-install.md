@@ -29,10 +29,18 @@ The link in the README downloads the first file. All files are on the [page of t
 - Install one of the two MSI files. The second one replaces the first one and keeps your settings.
 - Without a model, download one in Settings › Model options. The API mode needs no model.
 - The portable versions cannot update themselves.
-- `WhisperWriter-zhTW-<version>-app.msi` is a copy of `WhisperNib-<version>-app.msi`. Only the updater of old versions needs it. Do not choose it.
 - Some older releases also have `WhisperWriter-zhTW-<version>-f16.msi`. Now you download the [f16 model](guide-models.md) in the program.
 
 A version with `-rc.N` is a test version. The download page marks it as "Pre-release".
+
+### Update from a very old version
+
+Version 0.3.0-rc.2 and older versions update in two steps.
+
+1. Open the [download page of 0.4.3](https://github.com/iblislin/whisper-nib/releases/tag/v0.4.3).
+2. Download `WhisperNib-0.4.3-q8_0.msi` or `WhisperNib-0.4.3-app.msi`.
+3. Run the installer.
+4. In the program, open Settings › Updates and check for updates.
 
 ### Check a file
 

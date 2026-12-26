@@ -82,7 +82,6 @@ Subcommands:
                                      relaunches the program, the outcome is reported, no
                                      PowerShell (Security event 4688)
     release-assets                   print the files a release uploads (before SHA256SUMS.txt)
-    legacy-app-copy                  copy the app MSI to its old asset name, same bytes (#44 Q6)
     check-shim PATH                  the built rename shim is a small Windows executable
     model-file --variant V           print the file name a full MSI's model gets in the models folder
     model-file --staged              print the name the staged package keeps its model under
@@ -2621,8 +2620,8 @@ def cmd_models_dir_test(args):
 
 
 def legacy_msi_name(version, variant=FULL_VARIANT):
-    """The asset name of an older release's MSI (src/whispernib/updater.py msi_asset_name);
-    also the name 0.1.3-0.2.1 updaters look for, hence the copy of the app MSI (#44 Q6)."""
+    """The asset name under the old name (src/whispernib/updater.py msi_asset_name): the MSIs of
+    older releases, and the f16 MSI of versions below 0.2.1."""
     return f'WhisperWriter-zhTW-{version}-{variant}.msi'
 
 
@@ -2634,15 +2633,12 @@ def msi_name(version, variant):
 def release_assets(version, f16, out='out'):
     """
     Every file the release uploads, SHA256SUMS.txt excluded (it is written over these, last):
-    the MSIs under the new name, the app MSI ALSO under the old name (#44 Q6: the 0.1.3-0.2.1
-    updaters find a release only by `WhisperWriter-zhTW-<version>-app.msi`, so the same bytes go
-    up under both names), the f16 MSI below 0.2.1 under the old name only (it exists for
+    the MSIs under the new name, the f16 MSI below 0.2.1 under the old name only (it exists for
     rc.4-and-earlier updaters, which know only that name), the two portable zips (#2) and the
-    source zip.
+    source zip. The copy of the app MSI under the old name (#44 Q6) ended with 0.4.3 (#470).
     """
     # '/' on every platform: the workflow compares these with paths it spells with '/'
-    names = [msi_name(version, FULL_VARIANT), msi_name(version, APP_VARIANT),
-             legacy_msi_name(version, APP_VARIANT)]
+    names = [msi_name(version, FULL_VARIANT), msi_name(version, APP_VARIANT)]
     if f16:
         names.append(legacy_msi_name(version, 'f16'))
     # the portable zips (#2): the program alone, and with the q8_0 model
@@ -2653,21 +2649,6 @@ def release_assets(version, f16, out='out'):
 
 def cmd_release_assets(args):
     print('\n'.join(release_assets(args.version, args.f16 == 'true', args.out)))
-
-
-def legacy_app_copy(version, out='out'):
-    """Copy the app MSI to its old asset name (#44 Q6) and prove the bytes are the same."""
-    src = os.path.join(out, msi_name(version, APP_VARIANT))
-    dst = os.path.join(out, legacy_msi_name(version, APP_VARIANT))
-    shutil.copyfile(src, dst)
-    if sha256(src) != sha256(dst):
-        fail(f'{dst} differs from {src}')
-    ok(f'{os.path.basename(dst)} = {os.path.basename(src)} (sha256 {sha256(dst)})')
-    return dst
-
-
-def cmd_legacy_app_copy(args):
-    legacy_app_copy(args.version, args.out)
 
 
 def ico_sizes(data):
@@ -4319,11 +4300,6 @@ def main(argv=None):
     p.add_argument('--f16', required=True, choices=('true', 'false'))
     p.add_argument('--out', default='out')
     p.set_defaults(func=cmd_release_assets)
-
-    p = sub.add_parser('legacy-app-copy')
-    p.add_argument('--version', required=True)
-    p.add_argument('--out', default='out')
-    p.set_defaults(func=cmd_legacy_app_copy)
 
     p = sub.add_parser('check-shim')
     p.add_argument('path')

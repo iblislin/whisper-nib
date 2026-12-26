@@ -45,7 +45,7 @@ ALLOWED_LITERALS = {
     ('legacy_install.py', 'WhisperWriter.exe'): 'the old exe path, where the shim stands (Q3)',
     ('main.py', 'WhisperWriterApp.'): 'the class name in a thread-assertion label (internal)',
     ('updater.py', 'WhisperWriter-zhTW-'):
-        'the asset name the installed 0.1.3-0.2.1 updaters look for (A9, Q6)',
+        'the old asset name, still read; releases had it up to 0.4.3 (A9, Q6, #470)',
 }
 
 
