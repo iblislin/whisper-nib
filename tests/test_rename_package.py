@@ -140,6 +140,17 @@ class TheRename(Repository):
         ast.parse(self.text('src/whisperwriter.py'))
         self.assertEqual(len(self.git('log', '--follow', '--format=%h', 'src/whispernib/ui/theme.py').split()), 2)
 
+    def test_the_old_command_starts_the_program(self):
+        """Also where the old folder is still there, because it holds files that git does not track."""
+        self.run_it()
+        self.put({'src/whispernib/main.py': 'import sys\nprint(__name__, sys.argv[1:], sorted(m for m in sys.modules'
+                                            " if m.startswith('whisper')))\n",
+                  'src/whisperwriter/model.ngram': ''})
+        said = [subprocess.run([sys.executable, '-m', name, '--flag'], capture_output=True, encoding='utf-8',
+                               env={**os.environ, 'PYTHONPATH': os.path.join(self.root, 'src')})
+                for name in ('whisperwriter', 'whispernib.main')]
+        self.assertEqual([done.stdout for done in said], ["__main__ ['--flag'] ['whispernib']\n"] * 2, said)
+
     def test_a_second_run_changes_nothing(self):
         self.run_it()
         before = self.git('rev-parse', 'HEAD')
