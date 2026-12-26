@@ -24,7 +24,10 @@ import rename_package  # noqa: E402
 
 LIST = '''\
 renamed = false
-sentence = [{path = "docs/names.md", old = "- the package `whisperwriter`", new = "- the command `bin/whisperwriter`"}]
+sentence = [
+    {path = "docs/names.md", old = "- the package `whisperwriter`", new = "- the command `bin/whisperwriter`"},
+    {path = "docs/names.md", old = "- the package keeps its name", new = "- the command keeps its name"},
+]
 leads_nowhere = []
 untouched = [{path = "CHANGELOG.md", why = "history"}, {path = "tools/old_names.toml", why = "this list"}]
 [[stays]]
@@ -60,7 +63,7 @@ FILES = {
     'src/whisperwriter/ui/theme.py': 'B = 2\n',
     'translations/whisperwriter_en.ts': '<TS>whisperwriter.log</TS>\n',
     'tests/test_a.py': "patch('whisperwriter.utils.A')\r\n",
-    'docs/names.md': '- the package `whisperwriter`\n- see src/whisperwriter/main.py\n',
+    'docs/names.md': '- the package `whisperwriter`\n- see src/whisperwriter/main.py\n- the package keeps its name\n',
     'CHANGELOG.md': 'the package whisperwriter\n',
     'bin/whispernib': 'python -m whisperwriter "$@"\n',
 }
@@ -127,7 +130,8 @@ class TheRename(Repository):
         self.assertEqual(self.text('src/whispernib/main.py'), MAIN.replace('from whisperwriter', 'from whispernib')
                          .replace("'src', 'whisperwriter'", "'src', 'whispernib'"))
         self.assertEqual(self.text('tests/test_a.py'), "patch('whispernib.utils.A')\r\n")
-        self.assertEqual(self.text('docs/names.md'), '- the command `bin/whisperwriter`\n- see src/whispernib/main.py\n')
+        self.assertEqual(self.text('docs/names.md'), '- the command `bin/whisperwriter`\n- see src/whispernib/main.py\n'
+                                                      '- the command keeps its name\n')
         self.assertEqual(self.text('CHANGELOG.md'), FILES['CHANGELOG.md'])
         self.assertEqual(self.text('translations/whispernib_en.ts'), FILES['translations/whisperwriter_en.ts'])
         self.assertEqual(os.readlink(os.path.join(self.root, 'bin', 'whisperwriter')), 'whispernib')

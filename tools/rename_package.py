@@ -127,7 +127,7 @@ def rewrite(repo, write=True):
             continue
         lines = text.split('\n')
         for i, line in enumerate(lines):
-            if OLD not in line:
+            if OLD not in line and line.removesuffix('\r') not in names.sentences.get(path, ()):
                 continue
             missing.get(path, set()).discard(line.removesuffix('\r'))
             lines[i], occurrences = names.new_line(path, line)
