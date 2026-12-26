@@ -1,0 +1,31 @@
+From bcdec04667958512483726c0afd383ef0959aa63 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 21:58:50 +0800
+Subject: [PATCH 38/40] server : an answer with a body keeps its status
+
+The error handler turned every status but 400 and 500 into a 404 "File Not
+Found", also the 503 {"status":"loading model"} of /health while /load
+runs. Now it does that only when there is no body. A path that does not
+exist gets its 404 as before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 743ea2a..efea34c 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -1347,7 +1347,7 @@ int main(int argc, char ** argv) {
+         }
+         if (res.status == 400) {
+             res.set_content("Invalid request", "text/plain");
+-        } else if (res.status != 500) {
++        } else if (res.status != 500 && res.body.empty()) { // with a body: an answer of ours, like the 503 of /health
+             res.set_content("File Not Found (" + req.path + ")", "text/plain");
+             res.status = 404;
+         }
+-- 
+2.56.1
+
