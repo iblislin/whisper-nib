@@ -111,6 +111,7 @@ class Waveform(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._peaks = []
+        self._bars = []             # the peaks as bars of the width that was painted last
         self._duration = 0
         self._position = 0
         self.seek_step_ms = SEEK_STEP_MS
@@ -122,6 +123,7 @@ class Waveform(QWidget):
 
     def setPeaks(self, peaks):
         self._peaks = [min(1.0, max(0.0, float(p))) for p in peaks]
+        self._bars = []
         self.update()
 
     def setDuration(self, ms):
@@ -133,11 +135,20 @@ class Waveform(QWidget):
         return self._duration
 
     def setPosition(self, ms):
-        self._position = max(0, min(self._duration, int(ms)))
-        self.update()
+        """The playhead moves here once a frame: only the strip that it crossed is painted again."""
+        before, self._position = self._playhead(), max(0, min(self._duration, int(ms)))
+        now = self._playhead()
+        if now != before:
+            _bar, pitch, line = self._lengths()     # a bar changes its colour at its middle
+            left, right = min(before, now) - line - pitch, max(before, now) + line + pitch
+            self.update(QRectF(left, 0, right - left, self.height()).toAlignedRect())
 
     def position(self):
         return self._position
+
+    def _playhead(self):
+        """How far it has played, in px. (The line itself stays inside at the end.)"""
+        return self._position / self._duration * self.width() if self._duration else 0
 
     # -- input -----------------------------------------------------------------------
 
@@ -181,13 +192,20 @@ class Waveform(QWidget):
         base = self._base_px()
         return QSize(tokens.px(12, base), tokens.px(2, base))
 
-    def paintEvent(self, event):
+    def _lengths(self):
+        """The width of a bar, from one bar to the next, and the playhead's width, in px."""
         base = self._base_px()
         bar = tokens.scaled(WAVE_BAR_PX, base)
-        pitch = bar + tokens.scaled(WAVE_GAP_PX, base)
+        return bar, bar + tokens.scaled(WAVE_GAP_PX, base), tokens.scaled(WAVE_PLAYHEAD_PX, base)
+
+    def paintEvent(self, event):
+        bar, pitch, line = self._lengths()
         width, height = self.width(), self.height()
         count = max(1, width // pitch)
-        playhead = self._position / self._duration * width if self._duration else 0
+        if len(self._bars) != count:
+            self._bars = peaks_for_bars(self._peaks, count)
+        part = event.rect()
+        playhead = self._playhead()
         played, unplayed = qcolor(tokens.PRIMARY), qcolor(WAVE_UNPLAYED)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -195,13 +213,12 @@ class Waveform(QWidget):
             painter.setOpacity(tokens.DISABLED_OPACITY)     # slider.css `.ui.disabled.slider`
         painter.setPen(Qt.NoPen)
         radius = bar / 2
-        for i, level in enumerate(peaks_for_bars(self._peaks, count)):
+        for i in range(max(0, part.left() // pitch - 1), min(count, part.right() // pitch + 2)):
             x = i * pitch
-            h = max(bar, round(level * height))
+            h = max(bar, round(self._bars[i] * height))
             painter.setBrush(played if self._duration and x + bar / 2 < playhead else unplayed)
             painter.drawRoundedRect(QRectF(x, (height - h) / 2, bar, h), radius, radius)
         if self._duration:
-            line = tokens.scaled(WAVE_PLAYHEAD_PX, base)
             painter.setBrush(qcolor(tokens.TEXT))
             painter.drawRect(QRectF(min(playhead, width - line), 0, line, height))
         if self.hasFocus():

@@ -63,6 +63,7 @@ from shiboken6 import isValid
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import audio_clip
+from whisperwriter import pace_watch
 from whisperwriter import error_log, late_transcription, line_files, record_delete, training_exclusion, unfinished
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.continuous_session import stitch
@@ -1727,6 +1728,7 @@ class CorrectionPanel(QWidget):
         self.timeline.playPauseRequested.connect(self.toggle_playback)
         self.timeline.seekRequested.connect(self.player.setPosition)
         self.player.positionChanged.connect(self.timeline.setPosition)
+        pace_watch.follow('playhead', self.timeline.waveform, self.player.animation())
         self.player.durationChanged.connect(self.timeline.setDuration)
         self.player.stateChanged.connect(
             lambda state: self.timeline.setPlaying(state == AudioPlayer.PlayingState))
