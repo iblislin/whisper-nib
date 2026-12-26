@@ -21,7 +21,8 @@ what is below them moves, the chevron turns. The length and the curve are those 
   click on the title turns the slide round. A press below it ends the slide and does nothing else, nor
   does the second half of a double click: the page has something else there than what the pictures showed.
 - The wheel, a key, the scroll bar, another tab, a new size and a refresh of the list end it at once, in
-  the final state (`finish`).
+  the final state (`finish`). A page that gets longer or shorter below the table does not: a worker's
+  answer adds a line there (the count of the tokens). What is below moves when the slide is over.
 """
 import math
 
@@ -149,6 +150,7 @@ class FoldSlide(QWidget):
         self._policy = policy           # the scroll bar's, for the end
         lay = table.layout()
         at = table.mapTo(area.widget(), QPoint(0, 0))
+        self._top = at.y()
         self._border = lay.border
         self._inner = (at.x() + lay.border, at.x() + table.width() - lay.border)
         # the table's round lower corners lie on the last row that shows, so they move with the rows
@@ -210,7 +212,8 @@ class FoldSlide(QWidget):
         if self._over:
             return
         if (not shiboken6.isValid(self.table)
-                or self.devicePixelRatioF() != self._folded.ratio):     # on another screen
+                or self.devicePixelRatioF() != self._folded.ratio       # on another screen
+                or self.table.mapTo(self.area.widget(), QPoint(0, 0)).y() != self._top):
             self.finish()
             return
         self._part = value
@@ -246,8 +249,7 @@ class FoldSlide(QWidget):
             self.finish()
 
     def _ranged(self, _least, _most):
-        """The area gives the bar the range of the final page again, after a layout that changed
-        nothing (one with another height has ended the slide)."""
+        """The area gives the bar the range of the final page again, after each layout."""
         if not self._own and not self._over:
             self._show_part()
 
@@ -320,7 +322,10 @@ class FoldSlide(QWidget):
         if self._own or not shiboken6.isValid(self.table):
             return False
         if kind == QEvent.Type.Resize:
-            if watched in (self.table, self.area.widget(), self.area.viewport()):
+            size, before = event.size(), event.oldSize()
+            if watched is self.area.widget() and size.width() == before.width():
+                self._page += size.height() - before.height()       # (_step looks where the table is)
+            elif watched in (self.table, self.area.widget(), self.area.viewport()):
                 self.finish()
         elif kind == QEvent.Type.Wheel:
             if self.area.isAncestorOf(watched):

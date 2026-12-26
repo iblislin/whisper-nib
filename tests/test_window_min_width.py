@@ -9,6 +9,9 @@ room and on a screen that has none for it. `tests/test_settings_layout.py` measu
 the whole `AppWindow` and looks at every tab of its column, with the pages that list data full
 and with long words in that data.
 
+Nothing is cut off at the bottom either, with small figures and with very large ones: what does not fit
+one row at this width goes on several, and until 0.4.1 the status page kept the height of one.
+
 The 逐字稿 page is also looked at in its states (empty, a message, a list, a queue, an open
 transcript), with the drop zone inside the viewport in each.
 
@@ -20,6 +23,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import datetime
 import shutil
 import tempfile
 import time
@@ -36,12 +40,13 @@ from theme_support import apply_theme_fresh  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QWidget  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
-SMALL_SCREEN = (853, 480)       # 1280 x 720 at 150 %, in logical pixels
+QWIDGETSIZE_MAX = 16777215      # Qt's "no limit"
+SMALL_SCREEN = (853, 480)      # 1280 x 720 at 150 %, in logical pixels
 
 
 class EveryPageEnglish(unittest.TestCase):
@@ -174,6 +179,85 @@ class EveryPageEnglish(unittest.TestCase):
                 self.assert_fits(area, f'{self.language}/{names[index]}')
         report = probe.full_data_report(self.window)
         self.assertEqual([name for name, held in report.items() if not held], [], report)
+
+    # -- the height ----------------------------------------------------------------------------
+
+    def cut_off(self, area):
+        """The visible widgets of a page that are not wholly inside of their parents, and the wrapped
+        texts that have less height than they need. (What lies in a scroll area of its own may be
+        larger than its view.)"""
+        found = []
+        for widget in area.widget().findChildren(QWidget):
+            parent = widget.parentWidget()
+            if (not widget.isVisible() or widget.isWindow()
+                    or isinstance(parent.parentWidget(), QAbstractScrollArea)):
+                continue
+            box, name = widget.geometry(), widget.objectName() or type(widget).__name__
+            if box.isEmpty() or (box.left() < 0 and box.top() < 0 and box.right() > parent.width()
+                                 and box.bottom() > parent.height()):
+                continue            # nothing to see; or larger on every side on purpose (the ring of a dropdown)
+            if not parent.rect().contains(box):
+                found.append(f'{name} {box.getRect()} in {parent.objectName() or type(parent).__name__} '
+                             f'{parent.width()} x {parent.height()}')
+            if isinstance(widget, QLabel) and widget.wordWrap() and widget.text():
+                need = widget.heightForWidth(widget.width())
+                if need > widget.height():
+                    found.append(f'{name}: the text needs {need} px of height and has {widget.height()}')
+        return found
+
+    def show_figures(self, each):
+        """Every figure that grows with use: a year in which each day has `each` of all."""
+        from whisperwriter.ui import label_stats
+        today = datetime.date.today()
+        counters = {'utterances': each, 'han_chars': each, 'latin_words': each, 'total_chars': each,
+                    'whisper_tokens': each}
+        days = {(today - datetime.timedelta(days=n)).isoformat(): counters for n in range(365 if each > 1 else 1)}
+        self.window.set_activity_source(lambda: days)
+        self.window.status_page.heatmap.set_days(days)
+        for stats in self.window.findChildren(label_stats.LabelStats):
+            stats._apply(label_stats.Tally(each * 365, each * 365, each * 365, each * 365 * 60.0))
+
+    def test_nothing_is_cut_off_with_small_and_with_very_large_figures(self):
+        from whisperwriter.ui import label_stats
+        count, heatmap = self.window.tabs.count(), self.window.status_page.heatmap
+        days = heatmap._days
+        self.addCleanup(self.window.set_activity_source, lambda: days)
+        stacked = set()
+        for each in (1, 30, 1_000_000):
+            # (the pages read again when they are shown)
+            patch = mock.patch.object(label_stats, 'tally', lambda *_a, each=each: label_stats.Tally(
+                each * 365, each * 365, each * 365, each * 365 * 60.0))
+            with patch:
+                self.show_figures(each)
+                for index in range(count):
+                    area = self.show_page(index)
+                    self.show_figures(each)
+                    self.settle()
+                    where = f'{self.language}/{self.window.tabs.tabText(index)}, {each} a day'
+                    with self.subTest(where):
+                        self.assertEqual(self.cut_off(area), [])
+                    if index == self.window.status_index:
+                        stacked.add(len({pair.y() for pair in heatmap.metric_group.pairs}))
+        self.assertEqual(stacked, {1, 3}, 'control: the three figures in one row, and one under another')
+
+    def test_figures_one_under_another_do_not_touch(self):
+        self.show_figures(1_000_000)
+        self.show_page(self.window.status_index)
+        self.show_figures(1_000_000)
+        self.settle()
+        first, second, _third = (pair.geometry() for pair in self.window.status_page.heatmap.metric_group.pairs)
+        self.assertGreater(second.top(), first.bottom() + 1)
+
+    def test_the_measure_sees_a_row_that_is_cut_off(self):
+        area = self.show_page(self.window.status_index)
+        group = self.window.status_page.heatmap.metric_group
+        self.assertEqual(self.cut_off(area), [])
+        group.setMaximumHeight(group.pairs[0].height() - 5)
+        try:
+            self.settle()
+            self.assertNotEqual(self.cut_off(area), [])
+        finally:
+            group.setMaximumHeight(QWIDGETSIZE_MAX)
 
     def test_the_status_page_fits_long_names(self):
         name = 'ggml_model_' + 'x' * 70          # one word, no place to break

@@ -5,8 +5,9 @@ Child process of tests/test_model_list_fold_work.py (#328): the settings window 
 whisper.cpp, with none, two or all of the model files on the disk. The group of older rounds is
 opened and closed once to settle, then opened and closed again, frame by frame (work_counter.py),
 and opened once more with the old whole blur put back (whole_blur.py). Prints one JSON line:
-{'first': {...}, 'open': {...}, 'close': {...}, 'fault': {...}, 'control': {...}}, what each did;
-'control' is a refresh and another width, the blur still put back.
+{'first': {...}, 'open': {...}, 'close': {...}, 'late': {...}, 'fault': {...}, 'control': {...}}, what
+each did; 'late' is an opening during which the page gets a line, 'control' a refresh and another width,
+the blur still put back.
 
     python tests/fixtures/model_list_fold_probe.py <repo> <none|reported|all>
 
@@ -17,7 +18,7 @@ import os
 import shutil
 import sys
 import tempfile
-import time
+import threading
 from unittest import mock
 
 repo, present = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -34,7 +35,7 @@ from fomantic_qt import table as fomantic_table  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 app = QApplication(sys.argv)
-from whisperwriter import app_paths, i18n, models, update_ui  # noqa: E402
+from whisperwriter import app_paths, i18n, models, prompt_budget, update_ui  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 import whole_blur  # noqa: E402
@@ -72,6 +73,17 @@ for key in keys:
         ConfigManager.set_config_value(path, 'model_options', 'whispercpp', 'model_path')
 
 motion.motion_reduced = lambda: False      # else Linux asks the desktop
+# The tokens of the word list are counted on a worker, whose answer adds a line to the page. It waits for
+# the slide 'late': by itself it came in the middle of any of them on a slow computer.
+may_count, tokenizer_for = threading.Event(), prompt_budget.tokenizer_for
+
+
+def late_tokenizer(*args, **named):
+    may_count.wait()
+    return tokenizer_for(*args, **named)
+
+
+prompt_budget.tokenizer_for = late_tokenizer
 clock = FrameClock(app)
 clock.__enter__()
 window = AppWindow()
@@ -79,17 +91,6 @@ window.set_model_controller(controller)
 window.show()
 window.resize(1100, 900)
 window.show_model_settings()
-# The numbers of tokens come from a worker thread and give the page another height, which ends a slide (as it
-# should). Since #381 that thread does not hold the others up, so on a busy computer they came in the middle.
-window.token_budget.flush()
-assert window.token_budget.applied == window.token_budget.sequence, 'the tokens were not counted'
-clock.run()
-# a thread counts the prompt's tokens and gives the page one line more: not in the middle of a slide
-note, until = window.token_budget.total_note, time.monotonic() + 30
-while not note.isVisibleTo(window):
-    assert time.monotonic() < until, 'the tokens were not counted'
-    app.processEvents()
-    time.sleep(0.01)
 clock.run()
 [panel] = window.findChildren(model_list.ModelList)
 area = panel
@@ -108,8 +109,13 @@ METHODS = {
 }
 
 
-def slide():
-    """One opening or closing, and what it did."""
+def count_the_tokens():
+    may_count.set()
+    window.token_budget.flush()
+
+
+def slide(meanwhile=None):
+    """One opening or closing, and what it did. `meanwhile()` is called after its fifth frame."""
     heights = set()
     with WorkCounter(app, METHODS) as work:
         table.toggle_group(row)
@@ -117,6 +123,8 @@ def slide():
         while panel.fold_phase() in ('opening', 'closing'):
             clock.frame()
             frames += 1
+            if frames == 5 and meanwhile is not None:
+                meanwhile()
             heights.add(area.verticalScrollBar().maximum())     # it follows the height that is shown
             assert frames < 100, 'the slide did not end'
         clock.run()
@@ -134,6 +142,11 @@ result = {'first': slide()}
 slide()
 result['open'] = slide()
 result['close'] = slide()
+page = area.widget().height()
+result['late'] = slide(count_the_tokens)
+table.close_group(row, animate=False)
+clock.run()
+result['late']['page_grew'] = area.widget().height() - page
 # the old fault, put back: the same slide blurs the whole segment, so the count of a slide can fail
 undo = whole_blur.put_back()
 result['fault'] = slide()
