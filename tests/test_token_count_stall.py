@@ -119,10 +119,11 @@ class OnceAndWithoutThePackage(unittest.TestCase):
         self.assertEqual((len(reads), len(found), found[0] is found[1]), (1, 2, True))
 
     def test_the_reading_lets_others_have_the_lock(self):
-        """Without the pauses a paint of the window took as long as the whole reading."""
+        """Without the pauses a paint of the window took as long as the whole reading, and with 250 of them the
+        first paint of the box with the text took ten times as long as alone."""
         with mock.patch.object(whispercpp_tokens.time, 'sleep') as pause:
             whispercpp_tokens.read_merges(BUNDLED)
-        self.assertGreater(pause.call_count, 200)
+        self.assertGreater(pause.call_count, 1900)
 
     def test_a_dictation_does_not_load_the_package(self):
         """With every engine. The control: the package is there, and loading it is seen."""

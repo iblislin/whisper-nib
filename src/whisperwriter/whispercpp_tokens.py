@@ -78,7 +78,7 @@ class Vocabulary:
 
 def read_vocabulary(path, gently=False):
     """
-    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_breathe), 0.1 s longer.
+    The vocabulary of a ggml whisper model file. `gently`: with pauses for the window (_breathe), some 0.5 s longer.
 
     Raises:
         ValueError: not a ggml whisper file, or truncated.
@@ -127,13 +127,14 @@ _MERGE = re.compile(rf'\[\s*{_STRING}\s*,\s*{_STRING}\s*\]|{_STRING}|(\])')
 _WHISPERS_KIND = {'"normalizer"': r'\s*:\s*null', '"pre_tokenizer"': r'\s*:\s*\{\s*"type"\s*:\s*"ByteLevel"',
                   '"model"': r'\s*:\s*\{\s*"type"\s*:\s*"BPE"'}
 LEAST_MERGES = 40_000           # Whisper's files have 49,999 or 50,000
-BREATHE_EVERY, BREATH_S = 200, 0.0001
+BREATHE_EVERY, BREATH_S = 25, 0.0001
 
 
 def _breathe(n):
-    """After each 0.3 ms or so of a long reading in Python: let the window have the lock. Without the pause a
+    """After each 0.04 ms or so of a long reading in Python: let the window have the lock. Without the pause a
     thread that wants it waits up to 5 ms each time, and one paint of the window wants it many times: it stood
-    still for 60 to 100 ms of a reading of 90."""
+    still for 60 to 100 ms of a reading of 90. With a pause after each 200 the first paint of the box with the
+    text still took up to 43 ms and the window stood still for up to 70 (with 25: 29, and 0.4 s more to read)."""
     if n % BREATHE_EVERY == 0:
         time.sleep(BREATH_S)
 
@@ -154,7 +155,7 @@ def read_merges(path):
     The merges of a Whisper `tokenizer.json`, for count_tokens(). Not what a token's number is.
 
     In Python and piece by piece on purpose (#381): the json module and the `tokenizers` package hold Python's
-    lock for the whole file, 30 to 160 ms in which no other thread runs, the window's neither. This takes 0.15 s.
+    lock for the whole file, 30 to 160 ms in which no other thread runs, the window's neither. This takes 0.3 to 0.7 s.
 
     Raises:
         ValueError: no such file of Whisper's kind.
