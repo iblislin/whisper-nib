@@ -577,14 +577,14 @@ files = [
 
 [[package]]
 name = "fomantic-qt"
-version = "0.23.0"
+version = "0.24.0"
 description = "An unofficial one-to-one port of Fomantic-UI 2.9.4 to Qt Widgets for PySide6"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "fomantic_qt-0.23.0-py3-none-any.whl", hash = "sha256:ec4e1624a63215e81ab5877fabde303b32617a3a934142f3c2cb2c5222abc692"},
-    {file = "fomantic_qt-0.23.0.tar.gz", hash = "sha256:74e094e5462252c9500f45f252d6968ca5a02b83fd17f40eb6c9047b25038d73"},
+    {file = "fomantic_qt-0.24.0-py3-none-any.whl", hash = "sha256:b68fcaf2f6acd80452feefd444c66bf9fc96914a4ee3230ffdd8b46352cc8efc"},
+    {file = "fomantic_qt-0.24.0.tar.gz", hash = "sha256:c32820fb06b434d4535dc60872c3b6ede10a8dac6468f12c1c0559e61900b3de"},
 ]
 
 [package.dependencies]
@@ -2578,4 +2578,4 @@ dev = ["psutil", "unittest2"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "16085705df1b0aa62ec7a1cc6f8968b63d77e840fb7eec54760119f9a1a1a401"
+content-hash = "c9b40aafea31c48ba31faafa63fac1e7d5433ebaa6b2cc47f03123c54ea151ca"
