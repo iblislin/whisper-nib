@@ -698,8 +698,14 @@ class States(ListCase):
         self.assertEqual(self.state('f16'), 'downloaded')
         self.assertEqual(self.list.status_text('f16'), '已下載')
         button = self.list.button('f16')
-        self.assert_icon_alone(button, 'check', '使用這個模型', f"使用模型 {self.name_of('f16')}")
+        # without a word on the button the tooltip alone says that 套用 comes after
+        self.assert_icon_alone(button, 'check', '使用這個模型\n\n按「套用」後才會使用。',
+                               f"使用模型 {self.name_of('f16')}")
+        self.assertEqual(button.accessibleDescription(), '按「套用」後才會使用。')
         self.assertTrue(button.isEnabled())
+        spec = next(s for s in self.list.specs if s.key == 'f16')
+        self.list._show_button(spec, 'mismatch', True)
+        self.assertEqual(button.accessibleDescription(), '')
 
     def name_of(self, key):
         """The model's name as the trash button says it."""
@@ -721,6 +727,7 @@ class States(ListCase):
                 button = self.list.button('f16')
                 self.assert_icon_alone(button, 'check', '使用這個模型\n\n要等檔案檢查完。',
                                        f"使用模型 {self.name_of('f16')}")
+                self.assertEqual(button.accessibleDescription(), '要等檔案檢查完。')
                 self.assertFalse(button.isEnabled())
 
     def test_every_state_of_the_row_is_one_square_button_and_the_row_does_not_jump(self):

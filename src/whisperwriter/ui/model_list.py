@@ -139,6 +139,7 @@ CANCEL = QT_TRANSLATE_NOOP('model_list', 'Cancel')
 # (#450, the maintainer 2026-12-27): the words are the tooltip and the accessible name
 USE_TIP = QT_TRANSLATE_NOOP('model_list', 'Use this model')
 USE_NAME = QT_TRANSLATE_NOOP('model_list', 'Use the model {name}')
+APPLY_FIRST = QT_TRANSLATE_NOOP('model_list', 'It is used once you apply the settings.')
 WHY_CHECK_FIRST = QT_TRANSLATE_NOOP('model_list', 'The file has to be checked first.')
 CANCEL_TIP = QT_TRANSLATE_NOOP('model_list', 'Cancel the download')
 CANCEL_NAME = QT_TRANSLATE_NOOP('model_list', 'Cancel the download of {name}')
@@ -1045,6 +1046,8 @@ class ModelList(QWidget):
             button.hide()
             return
         button.show()
+        if state not in ('downloaded', 'verifying', 'queued'):
+            button.setAccessibleDescription('')
         if state in ('downloading', 'waiting'):
             button.set_icon('x')
             button.setText('')
@@ -1059,7 +1062,9 @@ class ModelList(QWidget):
             button.setAccessibleName(tr(USE_NAME).format(name=self.row_name(spec)))
             ready = state == 'downloaded'
             button.setEnabled(ready)
-            button.setToolTip(tr(USE_TIP) if ready else f'{tr(USE_TIP)}\n\n{tr(WHY_CHECK_FIRST)}')
+            more = tr(APPLY_FIRST if ready else WHY_CHECK_FIRST)
+            button.setToolTip(f'{tr(USE_TIP)}\n\n{more}')
+            button.setAccessibleDescription(more)
             self._style(button, primary=False)
         else:                                   # absent, mismatch, failed, outdated
             button.set_icon('download-simple')

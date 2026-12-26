@@ -4605,6 +4605,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>使用模型 {name}</translation>
     </message>
     <message>
+        <source>It is used once you apply the settings.</source>
+        <translation>按「套用」後才會使用。</translation>
+    </message>
+    <message>
         <source>The file has to be checked first.</source>
         <translation>要等檔案檢查完。</translation>
     </message>
