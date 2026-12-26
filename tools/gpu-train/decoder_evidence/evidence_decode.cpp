@@ -24,8 +24,8 @@
 // sighting>". Only sightings in texts with a number below the job's `known` count.
 //
 // A row of OUT: id, text (the segments joined, as the program does), segments [begin, end, text] in seconds, sound_s,
-// ms (whisper_full), hook_ms (inside the hook, added up over its threads, and the counting for `known`), gates (places on
-// the path of the text where two candidates were compared), moved (places where the text has the candidate that got a
+// ms (whisper_full), hook_ms (by the clock: while at least one of the decoder's threads is in the hook, and the counting for
+// `known`), hook_cpu_ms (the same added up over the threads), gates (places on the path of the text where two candidates were compared), moved (places where the text has the candidate that got a
 // bonus or that the best token paid for), third (places where the best token paid and another text than the two sides
 // came out on top), guard_end (places left as they were, because the end or a time stamp would have come out on top).
 // Both files hold text: the caller sets the umask. stderr gets counts and job numbers, never a text or a file name.
@@ -99,7 +99,10 @@ struct Hook {
     std::string                                         done;   // the text of the windows before this one
     std::map<std::vector<int>, std::vector<evidence::Live>> live; // of each path of this attempt that is in a word
     std::vector<Event>                                  events;
-    std::atomic<int64_t>                                us { 0 };
+    std::atomic<int64_t>                                us { 0 };     // added up over the threads
+    int64_t                                             wall_us = 0;  // while at least one thread is in the hook
+    int64_t                                             since   = 0;
+    int                                                 inside  = 0;
 
     void run(whisper_context & ctx, whisper_state & state, float * logits);
 };
@@ -181,8 +184,15 @@ void Hook::run(whisper_context & ctx, whisper_state & state, float * logits) {
 static void hook_callback(whisper_context * ctx, whisper_state * state, const whisper_token_data *, int, float * logits, void * user) {
     Hook & hook = *(Hook *) user;
     const int64_t t0 = ggml_time_us();
+    {
+        std::lock_guard<std::mutex> hold(hook.lock);
+        if (hook.inside++ == 0) { hook.since = t0; }
+    }
     hook.run(*ctx, *state, logits);
-    hook.us += ggml_time_us() - t0;
+    const int64_t t1 = ggml_time_us();
+    hook.us += t1 - t0;
+    std::lock_guard<std::mutex> hold(hook.lock);
+    if (--hook.inside == 0) { hook.wall_us += std::max<int64_t>(0, t1 - hook.since); }
 }
 
 // ---- jobs ---------------------------------------------------------------------------------------------------------
@@ -403,7 +413,7 @@ static int decode(std::map<std::string, std::string> & o) {
         if (known.personal) {
             const int64_t t = ggml_time_us();
             known.personal->know(job.known);
-            hook.us += ggml_time_us() - t;
+            hook.us = hook.wall_us = ggml_time_us() - t;
         }
         if (pairs) { hook.pairs = job.pairs; }
         if (arm != "N") {
@@ -432,7 +442,7 @@ static int decode(std::map<std::string, std::string> & o) {
             }
         }
         out << dump({ { "id", job.id }, { "text", text }, { "segments", segments }, { "sound_s", pcm.size()/16000.0 }, { "ms", ms },
-                      { "hook_ms", hook.us/1000.0 }, { "gates", gates.size() }, { "moved", moved.size() },
+                      { "hook_ms", hook.wall_us/1000.0 }, { "hook_cpu_ms", hook.us/1000.0 }, { "gates", gates.size() }, { "moved", moved.size() },
                       { "third", third.size() }, { "guard_end", guard_end.size() } }) << std::endl;
         if (trace.is_open()) { trace << dump({ { "id", job.id }, { "places", seen } }) << std::endl; }
         if ((n + 1) % 50 == 0) { fprintf(stderr, "%d of %d\n", (int) n + 1, (int) jobs.size()); }
