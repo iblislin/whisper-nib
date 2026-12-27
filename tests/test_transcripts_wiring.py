@@ -423,6 +423,24 @@ class RecordingsFromBefore(HostCase):
         self.assertIs(view.keeper, keeper)
         self.assertFalse(self.host.program_recording.available(), 'nothing captures sound yet')
 
+    def test_a_file_that_waited_for_an_engine_goes_on_after_an_update(self):
+        store = tstore.TranscriptStore(os.path.join(self.dir.name, 'transcripts'))
+        waited, stopped = (store.create(self.media_file(name), None, 'm', 'whisper.cpp').id
+                           for name in ('a.mp4', 'b.mp4'))
+        store.let_go_on(waited)
+        with mock.patch.object(main, '_transcripts_low_priority', lambda: False):       # no configuration here
+            self.host._ensure_transcripts_view()
+        queue = self.host.transcripts_queue
+        self.assertEqual((queue.current_id(), queue.queued_ids()), (waited, []))
+        assert_within(self, lambda: not queue.active(), 'the end of the job (it is no real video)')
+        self.assertEqual(self.host.transcripts_store.head(stopped).status, 'interrupted')
+
+    def test_the_end_for_an_update_lets_the_waiting_files_go_on(self):
+        self.host.transcripts_queue = mock.Mock()
+        self.host.begin_cleanup = mock.Mock()
+        self.host.prepare_update_exit()
+        self.host.transcripts_queue.go_on_after_the_update.assert_called_once_with()
+
     def test_a_fault_there_does_not_cost_the_page(self):
         with mock.patch.object(recording_files, 'recover', side_effect=RuntimeError('boom')):
             self.assertIsNotNone(self.host._ensure_transcripts_view())

@@ -57,6 +57,9 @@ class _Entry:
         self.resume_after_s = resume_after_s
         self.recording = recording
 
+# The reasons of transcripts.job that do not end by themselves: the user has to do something.
+AWAY = ('api', 'no_model', 'error')
+
 
 def _always():
     return True
@@ -77,6 +80,7 @@ class _Running:
         self.reviewing = False          # a live job with a second pass
         self.stop_kind = None           # store.CANCELLED or store.INTERRUPTED, once asked to stop
         self.phase = ''
+        self.waits_for = ''             # why it has no engine (transcripts.job), '' when it has one
         self.processed_s = 0.0
         self.total_s = 0.0
         self.samples = collections.deque()      # (monotonic time, processed_s) while transcribing
@@ -251,6 +255,28 @@ class TranscriptQueue(QObject):
 
     def active(self):
         return self._current is not None or bool(self._pending)
+
+    def _engine_is_away(self):
+        return self._current is not None and self._current.waits_for in AWAY
+
+    def holds_an_update(self):
+        """Whether an update has to wait for the files: not while they wait for an engine that does not
+        come by itself, which can last for ever."""
+        return self.active() and not self._engine_is_away()
+
+    def go_on_after_the_update(self):
+        """An update ends the program now: the files that wait for an engine go on in the next one
+        (`go_on_from_before`). One that was being transcribed is the user's to continue."""
+        if self._engine_is_away():
+            for tid in (self._current.entry.tid, *self.queued_ids()):
+                if not self._is_gone(tid):
+                    self._store.let_go_on(tid)
+
+    def go_on_from_before(self):
+        """Queue the files that waited for an engine when an update ended the program, oldest first."""
+        for head in reversed(self._store.list()):
+            if head.goes_on and not self.resume(head.id):
+                self._store.set_status(head.id, head.status, head.error)    # it says why; not again
 
     def queued_ids(self):
         return [entry.tid for entry in self._pending]
@@ -430,6 +456,8 @@ class TranscriptQueue(QObject):
 
     @Slot(str)
     def _on_waiting(self, reason):
+        if self._current is not None:
+            self._current.waits_for = reason
         self.engineNotice.emit(reason)
 
     @Slot()

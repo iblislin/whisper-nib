@@ -1066,7 +1066,7 @@ class WhatCountsAsBusy(Case):
 
     def test_work_in_the_background(self):
         for name, part in (
-                ('transcripts', {'transcripts_queue': SimpleNamespace(active=lambda: True)}),
+                ('transcripts', {'transcripts_queue': SimpleNamespace(holds_an_update=lambda: True)}),
                 ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),

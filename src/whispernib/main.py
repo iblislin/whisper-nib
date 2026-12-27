@@ -2576,6 +2576,9 @@ class WhisperWriterApp(QObject):
         teardown. Returns the rest of the release (begin_cleanup), which stops whisper-server and
         waits for it: the updater runs that on its worker, so the window goes on moving (#250)."""
         _say_ending(self, 'an update is being installed')
+        queue = getattr(self, 'transcripts_queue', None)
+        if queue is not None:
+            _run_logged('the files that wait for an engine', queue.go_on_after_the_update)
         finish = self.begin_cleanup()
         tray_icon = getattr(self, 'tray_icon', None)
         if tray_icon is not None:
@@ -2927,6 +2930,7 @@ class WhisperWriterApp(QObject):
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_transcripts_view(view)
+        _run_logged('the files that waited during an update', self.transcripts_queue.go_on_from_before)
         steps.mark('transcripts view')
         log_startup_phase('transcripts view ready', steps.detail())
         return view

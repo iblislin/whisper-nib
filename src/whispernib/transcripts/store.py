@@ -136,9 +136,14 @@ class Transcript:
     reviewed_s: float = 0.0     # how far the second pass is done
     # [[start_s, end_s, first_cue, end_cue], ...]: sentences not reviewed; end_cue is exclusive
     pending: list = field(default_factory=list)
+    # An update ended the program while this waited for an engine: the queue takes it up again by itself
+    # (queue.go_on_from_before). In the file only when it is true; any new status ends it.
+    goes_on: bool = False
 
     def to_json(self):
         data = dataclasses.asdict(self)
+        if not self.goes_on:
+            del data['goes_on']
         if self.kind == KIND_RECORDING:
             del data['source_path']
             data['format'] = RECORDING_FORMAT
@@ -185,7 +190,7 @@ class Transcript:
                        duration_s=None if length is None else _shown(length, LONGEST_S, None),
                        model=str(data['model']), backend=str(data['backend']), status=status,
                        error=data.get('error'), processed_s=_finite(data.get('processed_s', 0.0)),
-                       cues=cues, drafts=drafts, **extra)
+                       cues=cues, drafts=drafts, goes_on=data.get('goes_on') is True, **extra)
         except (KeyError, TypeError, AttributeError, OverflowError) as e:
             raise ValueError(f'malformed transcript: {e!r}') from e
 
@@ -207,6 +212,7 @@ class TranscriptHead:
     kind: str
     audio: str
     audio_removed: bool
+    goes_on: bool               # see Transcript
     pending: bool               # whether a sentence waits for the second pass
     line_count: int
 
@@ -602,9 +608,17 @@ class TranscriptStore(QObject):
         transcript = self.load(tid)
         transcript.status = status
         transcript.error = error
+        transcript.goes_on = False
         self._save(transcript, immediate=True)
         self.transcriptChanged.emit(tid)
         self.listChanged.emit()
+
+    def let_go_on(self, tid):
+        """The program ends for an update while this transcript waits for an engine (see `goes_on`)."""
+        gui_thread.assert_gui_thread('TranscriptStore.let_go_on')
+        transcript = self.load(tid)
+        transcript.goes_on = True
+        self._save(transcript, immediate=True)
 
     def set_edit(self, tid, index, text):
         """The user's text for cue `index`; the recognised text when it is the same (the edit
