@@ -1123,6 +1123,7 @@ class ModelController(QObject):
     stateChanged = Signal()
     checkingChanged = Signal()
     _listFinished = Signal(object, object)          # listing, error
+    _releaseFinished = Signal(str, object, object)  # key, the Listing of its release, error (#473)
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
     _downloadRetrying = Signal(str)                 # key: its connection broke (#274)
     _downloadFellBack = Signal(str)                 # key: its packed copy is of no use (#274)
@@ -1170,6 +1171,7 @@ class ModelController(QObject):
         self._waiting = set()               # keys queued for, or in, the hashing thread
         self._percent = {}                  # key -> percent of the file being hashed
         self._listFinished.connect(self.on_list_finished)
+        self._releaseFinished.connect(self._on_release_finished)
         self._downloadProgress.connect(self.on_download_progress)
         self._downloadRetrying.connect(self.on_download_retrying)
         self._downloadFellBack.connect(self.on_download_fell_back)
@@ -1299,15 +1301,43 @@ class ModelController(QObject):
             key, replace = queued
             self.download_key = None
             if self.remote(key) is None:
-                self._not_listed(key)
-                return
-            self._start(key, replace)
+                self._ask_release(key, replace)
+            else:
+                self._start(key, replace)
         self.start_checks()
 
-    def _not_listed(self, key):
-        """The listing that came has no `key`: say so and end its turn."""
-        self.notify(tr_models(MODEL_DIALOG_TITLE), translate(
-            'update_ui', 'The models release does not list this model.'))
+    def _ask_release(self, key, replace):
+        """The listing has no `key`, whose release could not be read then, or lacks the file: that one
+        release is asked for again, once for each click (#473). The row shows a download that begins."""
+        self.download_key = key
+        self._progress[key] = (0, 0)
+        self._queued = (key, replace)
+        self.stateChanged.emit()
+        self.rowChanged.emit(key)
+        client, spec, cache = self.client, models.asset_by_key(key), self._release_cache()
+        updater.Worker(lambda: models.fetch_release_of(client, spec, cache),
+                       functools.partial(self._relay.send, '_releaseFinished', key)).start()
+
+    @_tells_checking
+    def _on_release_finished(self, key, release, error):
+        if release is not None:
+            self.listing = models.with_release(self.listing, release)
+            self._sums = self._sums_token = None        # those of this release are wanted too
+            self.listingChanged.emit()
+            self.start_checks()
+        if self._queued is None or self._queued[0] != key:
+            return                              # cancelled meanwhile
+        (key, replace), self._queued = self._queued, None
+        if error is None and self.remote(key) is not None:
+            self._start(key, replace)
+            return
+        if error is not None:
+            print(f'models: the release of {key} could not be listed: {error}')
+            reason = translate('update_ui', 'Could not list the models: {error}').format(error=error)
+        else:
+            reason = translate('update_ui', 'The models release does not list this model.')
+        self._errors[key] = reason
+        self.notify(tr_models(MODEL_DIALOG_TITLE), reason)
         self._drop_queued(key)
 
     def _drop_queued(self, key):
@@ -1364,7 +1394,7 @@ class ModelController(QObject):
 
     def recheck(self):
         """「重新檢查」 (#233): ask for the release's SHA256SUMS.txt again and hash every local
-        file anew, whatever the digests say. Not while a download runs."""
+        file anew, whatever the digests say. Not while a download runs."""""
         if self.downloading:
             return
         self._stop_checks()
@@ -1486,9 +1516,10 @@ class ModelController(QObject):
     def download(self, key, replace=None):
         """Download the catalogue model `key` (into the models folder, or over the file `replace`
         in place): now, or after the downloads asked for before it (#246). A row whose file did
-        not match the release is replaced in place. False when this build cannot download it;
-        asking again for one that runs or waits changes nothing."""
-        if self._ensure_client() is None or (self.listing is not None and self.remote(key) is None):
+        not match the release is replaced in place. False when this build cannot download anything (the
+        list says so, `cannot_download_text`) or the program ends; every other reason comes later, as
+        `error(key)` and a notification. Asking again for one that runs or waits changes nothing."""
+        if self._ensure_client() is None:
             return False
         if not self.queue.add(self, key, functools.partial(self._begin, key, replace)):
             return False
@@ -1518,13 +1549,13 @@ class ModelController(QObject):
             self.rowChanged.emit(key)
             self.ensure_listing()
             return
+        if self.remote(key) is None:
+            self._ask_release(key, replace)
+            return
         self._start(key, replace)
 
     def _start(self, key, replace):
         remote = self.remote(key)
-        if remote is None:      # asked for before the listing, its turn came after it
-            self._not_listed(key)
-            return
         print(f'models: downloading {remote.file}')
         self.download_key = key
         self.cancel_event = resumable.CancelEvent()

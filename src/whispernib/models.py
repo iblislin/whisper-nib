@@ -650,6 +650,23 @@ def fetch_listing(client, cache=None):
                    'offline' in how, tuple(adapters))
 
 
+def fetch_release_of(client, spec, cache=None):
+    """The Listing of the one release that the file `spec` is in, for a file that `fetch_listing` left
+    out (#473). It raises what `fetch_listing` only prints."""
+    tag, specs = ((spec.tag, (spec,)) if is_adapter(spec) else
+                  (next(r.tag for r in ROUNDS if r.key == spec.round), assets_of(spec.round)))
+    return list_models(client.release_by_tag(tag) if cache is None
+                       else client.release_by_tag(tag, cache=cache, how=[]), specs)
+
+
+def with_release(listing, more):
+    """`listing` with what `fetch_release_of` found, in the order of the catalogue."""
+    found = {remote.key: remote for remote in [*listing.files, *more.models]}
+    ordered = [found[spec.key] for spec in downloadable_assets() if spec.key in found]
+    return listing._replace(models=[r for r in ordered if not is_adapter(r.spec)],
+                            adapters=tuple(r for r in ordered if is_adapter(r.spec)))
+
+
 def is_installed(remote, environ=None):
     """Whether a models directory (any of `model_dirs()`) already holds this model, under its
     current name or a legacy one (`asset_names`)."""
