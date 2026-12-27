@@ -25,7 +25,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QDropEvent, QFontInfo, QHoverEvent, QIcon, QPixmap  # noqa: E402
+from PySide6.QtGui import QCursor, QDropEvent, QFontInfo, QHoverEvent, QIcon, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
@@ -58,6 +58,10 @@ class TheXOfAChip(Base):
     too while its chip has the keyboard, where Delete removes the chip."""
 
     def setUp(self):
+        # The pointer lies where a test before left it, in the same process (a menu's: over the first chip, which
+        # is then painted for the mouse once the window is there, among what is counted here).
+        QCursor.setPos(700, 700)
+        APP.processEvents()
         self.box = QWidget()
         self.addCleanup(self.box.deleteLater)
         self.addCleanup(self.box.hide)
@@ -72,6 +76,7 @@ class TheXOfAChip(Base):
         self.box.activateWindow()
         self.other.setFocus()
         APP.processEvents()
+        self.assertFalse(any(chip.underMouse() for chip in self.e.chips))
 
     def red(self):
         found = []
