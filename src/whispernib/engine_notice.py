@@ -11,6 +11,7 @@ desktop that shows none it is a line on the 「狀態」 page, until it is close
 """
 import os
 
+from whispernib import i18n
 from whispernib import model_notice
 from whispernib import models
 from whispernib import shipped_files
@@ -48,4 +49,5 @@ def text(model_options, environ=None):
         parts.append(translate('engine_notice', MODEL_MISSING))
     else:
         parts.append(translate('engine_notice', MODEL_NOW).format(model=os.path.basename(model)))
-    return ' '.join(parts)
+    # no blank after a Chinese full stop, as in bopomofo_block.py
+    return ('' if i18n.current_language() == 'zh_TW' else ' ').join(parts)

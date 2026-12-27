@@ -23,7 +23,7 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -104,7 +104,7 @@ OLD = {'backend': 'ctranslate2', 'model': 'small', 'device': 'cuda'}
 class WhoSeesIt(Case):
     def test_once_and_never_again(self):
         self.everything_is_there()
-        self.assertEqual(self.start(OLD), [CHANGED + ' ' + USED])
+        self.assertEqual(self.start(OLD), [CHANGED +USED])
         self.assertEqual(self.start_again(), [])            # the file is still the old one
 
     def test_it_names_the_model_that_is_used_now(self):
@@ -119,13 +119,13 @@ class WhoSeesIt(Case):
                 told = self.start(dict(OLD, model_path='/models/ct2/whisper-turbo-zhtw-r4'),
                                   whispercpp={'model_path': path})
                 name = 'ggml-mine.bin' if path else NEWEST_FILE
-                self.assertEqual(told, [f'{CHANGED} 現在使用的模型是 {name}。'])
+                self.assertEqual(told, [f'{CHANGED}現在使用的模型是 {name}。'])
 
     def test_a_file_that_names_no_engine(self):
         """config.zh-TW.yaml named none: faster-whisper was the default."""
         self.everything_is_there()
         self.assertEqual(self.start({'model': 'large-v3-turbo', 'device': 'cuda'}),
-                         [CHANGED + ' ' + USED])
+                         [CHANGED +USED])
 
     def test_nobody_else(self):
         self.everything_is_there()
@@ -160,8 +160,8 @@ class NoMessagesOnThisDesktop(Case):
     def test_the_line_stays_until_it_was_read(self):
         self.assertIsNone(self.said())
         for start in (lambda: self.start(OLD), self.start_again):
-            self.assertEqual(start(), [CHANGED + ' ' + USED])
-            self.assertEqual(self.said(), CHANGED + ' ' + USED)
+            self.assertEqual(start(), [CHANGED +USED])
+            self.assertEqual(self.said(), CHANGED +USED)
         self.click()
         assert_within(self, lambda: self.said() is None, 'the message to be gone')
         self.assertEqual(self.start_again(), [])
@@ -230,7 +230,7 @@ class NoMessagesOnThisDesktop(Case):
         self.start(OLD)
         self.host.settings_window = SimpleNamespace(set_engine_notice=self.page.set_engine_notice)
         main._show_engine_notice_line(self.host)
-        self.assertEqual(self.said(), CHANGED + ' ' + USED)
+        self.assertEqual(self.said(), CHANGED +USED)
 
     def test_control_a_message_that_was_shown_needs_no_line(self):
         self.host.notify.return_value = True
@@ -249,17 +249,26 @@ class NoMessagesOnThisDesktop(Case):
 class WhatIsMissing(Case):
     def test_a_model(self):
         self.put('data', 'whispernib', 'whisper.cpp-fork', 'whisper.cpp', 'whisper-server')
-        self.assertEqual(self.start(OLD), [CHANGED + ' ' + MODEL])
+        self.assertEqual(self.start(OLD), [CHANGED +MODEL])
 
     def test_the_server_is_told_once_and_not_as_a_failure_too(self):
         self.put('models', models.assets_of(models.NEWEST.key)[0].file)
         self.assertEqual(self.start(OLD, failure=OSError('cannot start')),
-                         [' '.join((CHANGED, SERVER, USED))])
+                         [CHANGED + SERVER + USED])
         # the next start tells the failure as always
         self.assertEqual(len(self.start_again(failure=OSError('cannot start'))), 1)
 
     def test_both_one_step_in_a_sentence(self):
-        self.assertEqual(self.start(OLD), [' '.join((CHANGED, SERVER, MODEL))])
+        self.assertEqual(self.start(OLD), [CHANGED + SERVER + MODEL])
+
+    def test_a_blank_between_english_sentences_and_none_between_chinese_ones(self):
+        self.addCleanup(use_language, 'zh_TW')
+        for language, model in (('en', ' Download a model in the model settings.'), ('zh_TW', MODEL)):
+            with self.subTest(language):
+                use_language(language)
+                told = engine_notice.text({})
+                self.assertTrue(told.endswith(('.' if language == 'en' else '。') + model), told)
+                self.assertNotIn('。 ', told)
 
     def test_a_click_opens_the_model_settings(self):
         window = mock.Mock()
