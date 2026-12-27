@@ -216,6 +216,7 @@ class StateTexts:
         self.assertEqual(self.main().text(), self.expect('Restore skill (0.3.1)', '還原 skill（0.3.1）'))
         self.assertTrue(self.main().isEnabled())
         self.assertIn('1', self.main().toolTip())                       # says how many files
+        self.assertIn(self.expect('folder. Its files', '備份資料夾。它的檔案'), self.main().toolTip())
 
     def test_a_copy_nothing_records_is_an_update_whose_version_is_read_from_skill_md(self):
         self.install('0.3.0')

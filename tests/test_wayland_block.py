@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whispernib import desktop_entry  # noqa: E402
@@ -105,7 +106,13 @@ class TheBlock(unittest.TestCase):
 
     def test_why_the_desktop_asks_again(self):
         block = self.block(remote_keys.ASKING, reason=remote_keys.TOKEN_LOST)
-        self.assertIn('no longer knew', block.state_label.text())
+        self.assertIn('opened. The desktop no longer knew', block.state_label.text())
+
+    def test_no_blank_between_chinese_sentences(self):
+        self.addCleanup(back_to_source)
+        use_language('zh_TW')
+        text = self.block(remote_keys.ASKING, reason=remote_keys.TOKEN_LOST).state_label.text()
+        self.assertIn('。桌面已不記得', text)
 
     def test_a_change_on_a_worker_thread_reaches_the_label(self):
         block = self.block(remote_keys.NOT_ASKED)
