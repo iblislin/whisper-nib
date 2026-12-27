@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fake_windows_clipboard import WORD  # noqa: E402
 from test_windows_clipboard_bounded import Case as RouteCase  # noqa: E402
-from whispernib import error_log, input_simulation  # noqa: E402
+from whispernib import error_log, input_simulation, win_clipboard  # noqa: E402
 from whispernib.input_simulation import ClipboardNotKept, Key, PasteNotRead, ReplaceRequest  # noqa: E402
 from whispernib.win_clipboard import CF_UNICODETEXT, encode  # noqa: E402
 
@@ -164,6 +164,30 @@ class IntoAViewer(Case):
         self.windows.copy('three')
         self.finish()
         self.assertEqual((self.pasted, self.windows.text()), (['one\ntwo', 'three'], 'OLD'))
+
+    def test_a_formatted_copy_with_the_same_text_stays_when_the_clipboard_was_held(self):
+        # #493 takes such a copy for the viewer's echo: a second try would put the old content over it
+        real, first = win_clipboard.Loan.give_back, [True]
+        let_go = threading.Event()
+
+        def holder():
+            let_go.wait(3 * win_clipboard.OPEN_S)
+            self.windows.opened = None
+            self.windows.copy_all({CF_UNICODETEXT: encode('NEW'), RTF: b'{rtf}'}, {RTF: 'Rich Text Format'})
+
+        def give_back(loan):
+            if first:
+                first.clear()
+                self.windows.opened = VIEWER
+                self.threads.append(threading.Thread(target=holder))
+                self.threads[-1].start()
+            return real(loan)
+        with mock.patch.object(win_clipboard.Loan, 'give_back', give_back):
+            self.addCleanup(let_go.set)
+            self.type()
+            self.finish()
+        self.assertEqual((first, self.windows.formats),
+                         ([], {CF_UNICODETEXT: encode('NEW'), RTF: b'{rtf}'}))
 
     def test_what_comes_back_before_the_key_is_no_copy(self):
         changes = []
