@@ -1,0 +1,38 @@
+From 20dda108ab3e2c1e7eb9b40cb762061600636c5f Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 02:06:40 +0800
+Subject: [PATCH 35/39] whisper : a small context and a late offset
+
+max_context 1 with a carried prompt is decoded without the text before. With
+more than one processor the offset is at most the length of the sound.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 32b911b..fe01675 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8901,7 +8901,7 @@ int whisper_full_with_state(
+                         }
+ 
+                         // Fill remaining budget with dynamic tokens (rolling context)
+-                        const int n_take1 = std::min<int>(max_prompt_ctx - n_take0 - 1, prompt_past1.size());
++                        const int n_take1 = std::min<int>(std::max(0, max_prompt_ctx - n_take0 - 1), prompt_past1.size());
+                         prompt.insert(prompt.end(), prompt_past1.end() - n_take1, prompt_past1.end());
+                     }
+                 }
+@@ -9616,7 +9616,7 @@ int whisper_full_parallel(
+     // prepare separate states for each thread
+     std::vector<whisper_state*> states;
+ 
+-    const int offset_samples = (WHISPER_SAMPLE_RATE*params.offset_ms)/1000;
++    const int offset_samples = std::min<int64_t>((int64_t) WHISPER_SAMPLE_RATE*params.offset_ms/1000, n_samples);
+     const int n_samples_per_processor = (n_samples - offset_samples)/n_processors;
+ 
+     // the calling thread will process the first chunk
+-- 
+2.56.1
+

@@ -1,0 +1,76 @@
+From 8cf4c93b8fb015550ca805fdbd7691f1c4a9567c Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 13:27:31 +0800
+Subject: [PATCH 39/39] server : start_prompt keeps its last 64 KiB as the
+ prompt does
+
+Of a start_prompt longer than 64 KiB the last 64 KiB are used, cut at the
+start of a UTF-8 character: the decoder takes only its last tokens. The
+log says it once for each field.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp | 36 ++++++++++++++++++++++--------------
+ 1 file changed, 22 insertions(+), 14 deletions(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index c242a57..4678013 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -526,6 +526,24 @@ void get_number(const Request & req, const char * name, T & value, F parse, doub
+     value = static_cast<T>(x);
+ }
+ 
++// The decoder takes only the last tokens of a prompt or start_prompt (at most n_text_ctx/2), and they are in its last
++// 64 KiB: a longer text keeps that end, cut at the start of a UTF-8 character. The log says it once for each field.
++static void keep_last_bytes(std::string & text, const char * name, bool & said)
++{
++    if (text.size() <= MAX_PROMPT_BYTES) {
++        return;
++    }
++    size_t cut = text.size() - MAX_PROMPT_BYTES;
++    while (cut < text.size() && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) {
++        ++cut;
++    }
++    text.erase(0, cut);
++    if (!said) {
++        said = true;
++        fprintf(stderr, "warning: a %s is longer than %zu bytes: its last %zu bytes are used\n", name, MAX_PROMPT_BYTES, MAX_PROMPT_BYTES);
++    }
++}
++
+ // Throws field_error
+ void get_req_parameters(const Request & req, whisper_params & params, int n_audio_ctx)
+ {
+@@ -589,24 +607,14 @@ void get_req_parameters(const Request & req, whisper_params & params, int n_audi
+     if (req.has_file("prompt"))
+     {
+         params.prompt = req.get_file_value("prompt").content;
+-        // The decoder takes only the last tokens of a prompt (at most n_text_ctx/2, also with carry_initial_prompt),
+-        // and they are in its last 64 KiB: a longer prompt keeps that end, cut at the start of a UTF-8 character
+-        if (params.prompt.size() > MAX_PROMPT_BYTES) {
+-            size_t cut = params.prompt.size() - MAX_PROMPT_BYTES;
+-            while (cut < params.prompt.size() && (static_cast<unsigned char>(params.prompt[cut]) & 0xC0) == 0x80) {
+-                ++cut;
+-            }
+-            params.prompt.erase(0, cut);
+-            static bool said = false; // the handler holds whisper_mutex
+-            if (!said) {
+-                said = true;
+-                fprintf(stderr, "warning: a prompt is longer than %zu bytes: its last %zu bytes are used\n", MAX_PROMPT_BYTES, MAX_PROMPT_BYTES);
+-            }
+-        }
++        static bool said = false; // the handler holds whisper_mutex
++        keep_last_bytes(params.prompt, "prompt", said);
+     }
+     if (req.has_file("start_prompt"))
+     {
+         params.start_prompt = req.get_file_value("start_prompt").content;
++        static bool said = false;
++        keep_last_bytes(params.start_prompt, "start_prompt", said);
+     }
+     if (req.has_file("carry_initial_prompt"))
+     {
+-- 
+2.56.1
+

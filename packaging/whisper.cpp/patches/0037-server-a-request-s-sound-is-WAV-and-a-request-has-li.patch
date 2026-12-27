@@ -1,0 +1,312 @@
+From 113409b627a9e7dfac3a7cf2810fcdeb54fd1afa Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 04:49:49 +0800
+Subject: [PATCH 37/39] server : a request's sound is WAV, and a request has
+ limits
+
+The sound of a request is read as WAV only, of PCM or float samples at
+8000 Hz or more; other formats and WAV kinds are answered with 400.
+A request holds at most 24 h of sound and its body at most 24 h of 16 bit
+mono WAV and 1 MiB more. A body needs Content-Length and no
+Transfer-Encoding (411); a longer one gets 413 before it is read. These
+statuses, 414 and 416 stay what they are. Of a prompt longer than 64 KiB
+the last 64 KiB are used, cut at the start of a UTF-8 character: the
+decoder takes only its last tokens. Sound without samples is answered
+with 400. The name of the uploaded file is not printed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/common-whisper.cpp | 45 ++++++++++++++++++------
+ examples/common-whisper.h   |  8 +++--
+ examples/server/server.cpp  | 70 +++++++++++++++++++++++++++++++------
+ 3 files changed, 101 insertions(+), 22 deletions(-)
+
+diff --git a/examples/common-whisper.cpp b/examples/common-whisper.cpp
+index 60e42ec..4eb92a3 100644
+--- a/examples/common-whisper.cpp
++++ b/examples/common-whisper.cpp
+@@ -41,7 +41,7 @@ extern bool ffmpeg_decode_audio(const std::string & ifname, std::vector<uint8_t>
+ #endif
+ 
+ // extract f32 PCM frames from an initialized decoder, downmix to mono and keep the stereo split
+-static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo) {
++static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo, size_t max_frames) {
+     ma_result result;
+     ma_uint64 frame_count;
+ 
+@@ -50,11 +50,13 @@ static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & p
+         return false;
+     }
+ 
+-    // in pieces of 30 s: the length is what the header says, the frames are what the file has
++    // in pieces of 30 s: the length is what the header says, the frames are what the file has.
++    // With a limit, at most one frame more than it is read, which shows that there are more
+     const size_t n_channels = stereo ? 2 : 1;
++    const ma_uint64 n_most = max_frames > 0 ? std::min<ma_uint64>(frame_count, (ma_uint64) max_frames + 1) : frame_count;
+     ma_uint64 n_read = 0;
+-    while (n_read < frame_count) {
+-        const ma_uint64 n_piece = std::min<ma_uint64>(frame_count - n_read, 30*WHISPER_SAMPLE_RATE);
++    while (n_read < n_most) {
++        const ma_uint64 n_piece = std::min<ma_uint64>(n_most - n_read, 30*WHISPER_SAMPLE_RATE);
+         ma_uint64 n = 0;
+         pcmf32.resize((n_read + n_piece)*n_channels);
+         result = ma_decoder_read_pcm_frames(&decoder, pcmf32.data() + n_read*n_channels, n_piece, &n);
+@@ -67,6 +69,12 @@ static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & p
+             return false;
+         }
+     }
++    if (max_frames > 0 && n_read > max_frames) {
++        fprintf(stderr, "error: the audio data is longer than %zu frames\n", max_frames);
++        pcmf32.clear();
++        pcmf32.shrink_to_fit();
++        return false;
++    }
+     if (n_read == 0) {
+         fprintf(stderr, "error: there are no frames in the audio data\n");
+         return false;
+@@ -77,6 +85,9 @@ static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & p
+         fprintf(stderr, "warning: the audio data ends before the length that its header says\n");
+         frame_count = n_read;
+     }
++    if (max_frames > 0) {
++        frame_count = std::min<ma_uint64>(frame_count, max_frames);
++    }
+     pcmf32.resize(frame_count*n_channels);
+ 
+     if (stereo) {
+@@ -97,7 +108,7 @@ static bool read_audio_from_decoder(ma_decoder & decoder, std::vector<float> & p
+     return true;
+ }
+ 
+-bool read_audio_data(const std::string & fname, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo) {
++bool read_audio_data(const std::string & fname, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo, size_t max_frames) {
+     std::vector<uint8_t> audio_data; // used for pipe input from stdin or ffmpeg decoding output
+ 
+     ma_result result;
+@@ -181,20 +192,34 @@ bool read_audio_data(const std::string & fname, std::vector<float> & pcmf32, std
+         }
+     }
+ 
+-    return read_audio_from_decoder(decoder.decoder, pcmf32, pcmf32s, stereo);
++    return read_audio_from_decoder(decoder.decoder, pcmf32, pcmf32s, stereo, max_frames);
+ }
+ 
+-// decode audio bytes already held in memory
+-bool read_audio_data(const char * buffer, size_t buffer_size, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo) {
++// decode audio bytes already held in memory: WAV only, of PCM or float samples at 8000 Hz or more.
++// Below 8000 Hz one byte of the data could become more than 8 bytes of samples
++bool read_audio_data(const char * buffer, size_t buffer_size, std::vector<float> & pcmf32, std::vector<std::vector<float>> & pcmf32s, bool stereo, size_t max_frames) {
+     ma_decoder_config decoder_config = ma_decoder_config_init(ma_format_f32, stereo ? 2 : 1, WHISPER_SAMPLE_RATE);
++    decoder_config.encodingFormat = ma_encoding_format_wav; // no other decoder is tried
+     ma_decoder decoder;
+ 
+     if (ma_decoder_init_memory(buffer, buffer_size, &decoder_config, &decoder) != MA_SUCCESS) {
+-        fprintf(stderr, "error: failed to decode audio data from memory buffer\n");
++        fprintf(stderr, "error: failed to decode audio data from memory buffer (WAV only)\n");
++        return false;
++    }
++
++    const ma_dr_wav & wav = static_cast<const ma_wav *>(decoder.pBackend)->dr;
++    if (wav.translatedFormatTag != MA_DR_WAVE_FORMAT_PCM && wav.translatedFormatTag != MA_DR_WAVE_FORMAT_IEEE_FLOAT) {
++        fprintf(stderr, "error: the WAV data holds neither PCM nor float samples\n");
++        ma_decoder_uninit(&decoder);
++        return false;
++    }
++    if (wav.sampleRate < 8000) {
++        fprintf(stderr, "error: the sample rate of the WAV data is below 8000 Hz\n");
++        ma_decoder_uninit(&decoder);
+         return false;
+     }
+ 
+-    bool ok = read_audio_from_decoder(decoder, pcmf32, pcmf32s, stereo);
++    bool ok = read_audio_from_decoder(decoder, pcmf32, pcmf32s, stereo, max_frames);
+     ma_decoder_uninit(&decoder);
+     return ok;
+ }
+diff --git a/examples/common-whisper.h b/examples/common-whisper.h
+index aec430d..1048440 100644
+--- a/examples/common-whisper.h
++++ b/examples/common-whisper.h
+@@ -8,19 +8,23 @@
+ // fname can be a buffer of WAV data instead of a filename
+ // The sample rate of the audio must be equal to COMMON_SAMPLE_RATE
+ // If stereo flag is set and the audio has 2 channels, the pcmf32s will contain 2 channel PCM
++// max_frames: more frames than this (at COMMON_SAMPLE_RATE) are an error; 0: no limit
+ bool read_audio_data(
+         const std::string & fname,
+         std::vector<float> & pcmf32,
+         std::vector<std::vector<float>> & pcmf32s,
+-        bool stereo);
++        bool stereo,
++        size_t max_frames = 0);
+ 
+ // decode audio bytes already held in memory (uploaded file, network buffer)
++// They are WAV only, of PCM or float samples at 8000 Hz or more; anything else is an error
+ bool read_audio_data(
+         const char * buffer,
+         size_t buffer_size,
+         std::vector<float> & pcmf32,
+         std::vector<std::vector<float>> & pcmf32s,
+-        bool stereo);
++        bool stereo,
++        size_t max_frames = 0);
+ 
+ // convert timestamp to string, 6000 -> 01:00.000
+ std::string to_timestamp(int64_t t, bool comma = false);
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 5eeaa15..c242a57 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -46,6 +46,12 @@ const std::string srt_format    = "srt";
+ const std::string vjson_format  = "verbose_json";
+ const std::string vtt_format    = "vtt";
+ 
++// The limits of one request. 24 h of sound is about two thirds of the samples that an int counts. The body may
++// hold 24 h as 16 bit mono WAV, with room for the other fields.
++constexpr size_t MAX_REQUEST_SAMPLES = (size_t) 24*3600*WHISPER_SAMPLE_RATE;
++constexpr size_t MAX_REQUEST_BODY    = MAX_REQUEST_SAMPLES*sizeof(int16_t) + 1024*1024;
++constexpr size_t MAX_PROMPT_BYTES    = 64*1024;
++
+ std::function<void(int)> shutdown_handler;
+ std::atomic_flag is_terminating = ATOMIC_FLAG_INIT;
+ 
+@@ -583,6 +589,20 @@ void get_req_parameters(const Request & req, whisper_params & params, int n_audi
+     if (req.has_file("prompt"))
+     {
+         params.prompt = req.get_file_value("prompt").content;
++        // The decoder takes only the last tokens of a prompt (at most n_text_ctx/2, also with carry_initial_prompt),
++        // and they are in its last 64 KiB: a longer prompt keeps that end, cut at the start of a UTF-8 character
++        if (params.prompt.size() > MAX_PROMPT_BYTES) {
++            size_t cut = params.prompt.size() - MAX_PROMPT_BYTES;
++            while (cut < params.prompt.size() && (static_cast<unsigned char>(params.prompt[cut]) & 0xC0) == 0x80) {
++                ++cut;
++            }
++            params.prompt.erase(0, cut);
++            static bool said = false; // the handler holds whisper_mutex
++            if (!said) {
++                said = true;
++                fprintf(stderr, "warning: a prompt is longer than %zu bytes: its last %zu bytes are used\n", MAX_PROMPT_BYTES, MAX_PROMPT_BYTES);
++            }
++        }
+     }
+     if (req.has_file("start_prompt"))
+     {
+@@ -772,11 +792,25 @@ int main(int argc, char ** argv) {
+                 reason = "the Host header does not name this server";
+             }
+         }
++        int status = 403;
++        const char * word = "forbidden";
++        // A body has a length that is said before it, and a limit: a body without Content-Length would be
++        // read without one
++        const bool with_body = req.method == "POST" || req.method == "PUT" || req.method == "PATCH" || req.method == "DELETE";
++        if (reason == nullptr && (req.has_header("Transfer-Encoding") || (with_body && !req.has_header("Content-Length")))) {
++            status = 411;
++            word   = "length_required";
++            reason = "a body needs Content-Length, and no Transfer-Encoding";
++        } else if (reason == nullptr && req.get_header_value_u64("Content-Length") > MAX_REQUEST_BODY) {
++            status = 413;
++            word   = "too_large";
++            reason = "the body is longer than a request may be";
++        }
+         if (reason == nullptr) {
+             return httplib::Server::HandlerResponse::Unhandled;
+         }
+-        res.status = 403;
+-        res.set_content(json{{"status", "forbidden"}, {"error", reason}}.dump(), "application/json");
++        res.status = status;
++        res.set_content(json{{"status", word}, {"error", reason}}.dump(), "application/json");
+         res.set_header("Connection", "close"); // the body was not read
+         return httplib::Server::HandlerResponse::Handled;
+     });
+@@ -812,8 +846,8 @@ int main(int argc, char ** argv) {
+             return;
+         }
+ 
+-        std::string filename{audio_file.filename};
+-        printf("Received request: %s\n", filename.c_str());
++        // the file's name is the sender's: it is not printed
++        printf("Received request\n");
+ 
+         // audio arrays
+         std::vector<float> pcmf32;               // mono-channel F32 PCM
+@@ -836,7 +870,7 @@ int main(int argc, char ** argv) {
+             }
+ 
+             // read audio content into pcmf32
+-            if (!::read_audio_data(temp_filename, pcmf32, pcmf32s, params.diarize))
++            if (!::read_audio_data(temp_filename, pcmf32, pcmf32s, params.diarize, MAX_REQUEST_SAMPLES))
+             {
+                 fprintf(stderr, "error: failed to read WAV file '%s'\n", temp_filename.c_str());
+                 const std::string error_resp = "{\"error\":\"failed to read WAV file\"}";
+@@ -848,7 +882,7 @@ int main(int argc, char ** argv) {
+             // remove temp file
+             std::remove(temp_filename.c_str());
+         } else {
+-            if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize)) {
++            if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize, MAX_REQUEST_SAMPLES)) {
+                 fprintf(stderr, "error: failed to read audio data\n");
+                 const std::string error_resp = "{\"error\":\"failed to read audio data\"}";
+                 res.status = 400;
+@@ -857,7 +891,15 @@ int main(int argc, char ** argv) {
+             }
+         }
+ 
+-        printf("Successfully loaded %s\n", filename.c_str());
++        // the sound has samples, and no more than a request may hold
++        if (pcmf32.empty() || pcmf32.size() > MAX_REQUEST_SAMPLES) {
++            fprintf(stderr, "error: the audio data has no samples, or more than %zu\n", MAX_REQUEST_SAMPLES);
++            res.status = 400;
++            res.set_content("{\"error\":\"failed to read audio data\"}", "application/json");
++            return;
++        }
++
++        printf("Successfully loaded\n");
+ 
+         // print system information
+         {
+@@ -879,8 +921,8 @@ int main(int argc, char ** argv) {
+             if (params.detect_language) {
+                 params.language = "auto";
+             }
+-            fprintf(stderr, "%s: processing '%s' (%d samples, %.1f sec), %d threads, %d processors, lang = %s, task = %s, %stimestamps = %d ...\n",
+-                    __func__, filename.c_str(), int(pcmf32.size()), float(pcmf32.size())/WHISPER_SAMPLE_RATE,
++            fprintf(stderr, "%s: processing (%d samples, %.1f sec), %d threads, %d processors, lang = %s, task = %s, %stimestamps = %d ...\n",
++                    __func__, int(pcmf32.size()), float(pcmf32.size())/WHISPER_SAMPLE_RATE,
+                     params.n_threads, params.n_processors,
+                     params.language.c_str(),
+                     params.translate ? "translate" : "transcribe",
+@@ -892,7 +934,7 @@ int main(int argc, char ** argv) {
+ 
+         // run the inference
+         {
+-            printf("Running whisper.cpp inference on %s\n", filename.c_str());
++            printf("Running whisper.cpp inference\n");
+             whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+ 
+             wparams.strategy = params.beam_size > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY;
+@@ -1187,6 +1229,13 @@ int main(int argc, char ** argv) {
+         if (stream.answered(req, res) || res.status == 403) {
+             return;
+         }
++        // a request that is refused before any route keeps the status that says why
++        if (res.status == 411 || res.status == 413 || res.status == 414 || res.status == 416) {
++            if (res.body.empty()) {
++                res.set_content(httplib::status_message(res.status), "text/plain");
++            }
++            return;
++        }
+         if (res.status == 400) {
+             res.set_content("Invalid request", "text/plain");
+         } else if (res.status != 500) {
+@@ -1198,6 +1247,7 @@ int main(int argc, char ** argv) {
+     // set timeouts and change hostname and port
+     svr->set_read_timeout(sparams.read_timeout);
+     svr->set_write_timeout(sparams.write_timeout);
++    svr->set_payload_max_length(MAX_REQUEST_BODY);
+ 
+     bool was_bound = false;
+     if (is_sock) {
+-- 
+2.56.1
+

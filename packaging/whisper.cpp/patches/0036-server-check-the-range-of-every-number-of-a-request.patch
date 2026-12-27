@@ -1,0 +1,224 @@
+From a2d4675c1a06911b628fc81bf61cbb9817cada0e Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 02:07:16 +0800
+Subject: [PATCH 36/39] server : check the range of every number of a request
+
+A number outside its range is a wrong request, 400, and the log names the field.
+diarize, tinydiarize and debug_mode are options of the server, not of a request.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp | 155 ++++++++++++++++---------------------
+ 1 file changed, 65 insertions(+), 90 deletions(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 068f4ad..5eeaa15 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -10,11 +10,13 @@
+ #include <algorithm>
+ #include <cctype>
+ #include <cfloat>
++#include <climits>
+ #include <chrono>
+ #include <cmath>
+ #include <cstdio>
+ #include <fstream>
+ #include <sstream>
++#include <stdexcept>
+ #include <string>
+ #include <thread>
+ #include <vector>
+@@ -494,72 +496,70 @@ bool parse_str_to_bool(const std::string & s) {
+     return false;
+ }
+ 
+-void get_req_parameters(const Request & req, whisper_params & params)
++// a field of the request that is refused
++struct field_error : std::runtime_error {
++    explicit field_error(const std::string & name, const std::string & why = "is out of range") : std::runtime_error(name + " " + why) {}
++};
++
++// a field that is no number at all throws std::invalid_argument, as before
++template <typename T, typename F>
++void get_number(const Request & req, const char * name, T & value, F parse, double lowest, double highest)
+ {
+-    if (req.has_file("offset_t"))
+-    {
+-        params.offset_t_ms = std::stoi(req.get_file_value("offset_t").content);
+-    }
+-    if (req.has_file("offset_n"))
+-    {
+-        params.offset_n = std::stoi(req.get_file_value("offset_n").content);
+-    }
+-    if (req.has_file("duration"))
+-    {
+-        params.duration_ms = std::stoi(req.get_file_value("duration").content);
+-    }
+-    if (req.has_file("max_context"))
+-    {
+-        params.max_context = std::stoi(req.get_file_value("max_context").content);
+-    }
+-    if (req.has_file("max_len"))
+-    {
+-        params.max_len = std::stoi(req.get_file_value("max_len").content);
+-    }
+-    if (req.has_file("best_of"))
+-    {
+-        params.best_of = std::stoi(req.get_file_value("best_of").content);
+-    }
+-    if (req.has_file("beam_size"))
+-    {
+-        params.beam_size = std::stoi(req.get_file_value("beam_size").content);
+-    }
+-    if (req.has_file("audio_ctx"))
+-    {
+-        params.audio_ctx = std::stof(req.get_file_value("audio_ctx").content);
+-    }
+-    if (req.has_file("word_thold"))
+-    {
+-        params.word_thold = std::stof(req.get_file_value("word_thold").content);
+-    }
+-    if (req.has_file("entropy_thold"))
+-    {
+-        params.entropy_thold = std::stof(req.get_file_value("entropy_thold").content);
++    if (!req.has_file(name)) {
++        return;
+     }
+-    if (req.has_file("logprob_thold"))
+-    {
+-        params.logprob_thold = std::stof(req.get_file_value("logprob_thold").content);
++    double x = NAN;
++    try {
++        x = parse(req.get_file_value(name).content);
++    } catch (const std::out_of_range &) {
++        // more than the type can hold
+     }
+-    if (req.has_file("no_speech_thold"))
+-    {
+-        params.no_speech_thold = std::stof(req.get_file_value("no_speech_thold").content);
++    if (!(x >= lowest && x <= highest)) { // also NaN
++        throw field_error(name);
+     }
+-    if (req.has_file("debug_mode"))
+-    {
+-        params.debug_mode = parse_str_to_bool(req.get_file_value("debug_mode").content);
++    value = static_cast<T>(x);
++}
++
++// Throws field_error
++void get_req_parameters(const Request & req, whisper_params & params, int n_audio_ctx)
++{
++    const auto whole = [](const std::string & s) { return std::stoi(s); };
++    const auto real  = [](const std::string & s) { return std::stof(s); };
++
++    for (const char * name : { "diarize", "tinydiarize", "debug_mode" }) { // options of the server only
++        if (req.has_file(name) && parse_str_to_bool(req.get_file_value(name).content)) {
++            throw field_error(name, "is not taken from a request");
++        }
+     }
++
++    get_number(req, "offset_t",        params.offset_t_ms,      whole, 0, INT_MAX);
++    get_number(req, "offset_n",        params.offset_n,         whole, 0, 1000000000);
++    get_number(req, "duration",        params.duration_ms,      whole, 0, INT_MAX);
++    get_number(req, "max_context",     params.max_context,      whole, -1, INT_MAX);
++    get_number(req, "max_len",         params.max_len,          whole, -1, INT_MAX);
++    get_number(req, "best_of",         params.best_of,          whole, -1, 8);     // WHISPER_MAX_DECODERS
++    get_number(req, "beam_size",       params.beam_size,        whole, -1, 8);
++    get_number(req, "audio_ctx",       params.audio_ctx,        real,  0, n_audio_ctx);
++    get_number(req, "word_thold",      params.word_thold,       real,  -FLT_MAX, FLT_MAX);
++    get_number(req, "entropy_thold",   params.entropy_thold,    real,  -FLT_MAX, FLT_MAX);
++    get_number(req, "logprob_thold",   params.logprob_thold,    real,  -FLT_MAX, FLT_MAX);
++    get_number(req, "no_speech_thold", params.no_speech_thold,  real,  -FLT_MAX, FLT_MAX);
++    get_number(req, "temperature",     params.temperature,      real,  0, 1);
++    get_number(req, "temperature_inc", params.temperature_inc,  real,  0, 1);
++    if (req.has_file("temperature_inc") && params.temperature_inc > 0 && params.temperature_inc < 0.01f) {
++        throw field_error("temperature_inc"); // steps up to 1.0
++    }
++    get_number(req, "vad_threshold",               params.vad_threshold,               real,  0, 1);
++    get_number(req, "vad_min_speech_duration_ms",  params.vad_min_speech_duration_ms,  real,  0, 60000);
++    get_number(req, "vad_min_silence_duration_ms", params.vad_min_silence_duration_ms, real,  0, 60000);
++    get_number(req, "vad_max_speech_duration_s",   params.vad_max_speech_duration_s,   real,  0, FLT_MAX);
++    get_number(req, "vad_speech_pad_ms",           params.vad_speech_pad_ms,           whole, 0, 60000);
++    get_number(req, "vad_samples_overlap",         params.vad_samples_overlap,         real,  0, 1);
++
+     if (req.has_file("translate"))
+     {
+         params.translate = parse_str_to_bool(req.get_file_value("translate").content);
+     }
+-    if (req.has_file("diarize"))
+-    {
+-        params.diarize = parse_str_to_bool(req.get_file_value("diarize").content);
+-    }
+-    if (req.has_file("tinydiarize"))
+-    {
+-        params.tinydiarize = parse_str_to_bool(req.get_file_value("tinydiarize").content);
+-    }
+     if (req.has_file("split_on_word"))
+     {
+         params.split_on_word = parse_str_to_bool(req.get_file_value("split_on_word").content);
+@@ -596,14 +596,6 @@ void get_req_parameters(const Request & req, whisper_params & params)
+     {
+         params.response_format = req.get_file_value("response_format").content;
+     }
+-    if (req.has_file("temperature"))
+-    {
+-        params.temperature = std::stof(req.get_file_value("temperature").content);
+-    }
+-    if (req.has_file("temperature_inc"))
+-    {
+-        params.temperature_inc = std::stof(req.get_file_value("temperature_inc").content);
+-    }
+     if (req.has_file("suppress_non_speech"))
+     {
+         params.suppress_nst = parse_str_to_bool(req.get_file_value("suppress_non_speech").content);
+@@ -616,30 +608,6 @@ void get_req_parameters(const Request & req, whisper_params & params)
+     {
+         params.vad = parse_str_to_bool(req.get_file_value("vad").content);
+     }
+-    if (req.has_file("vad_threshold"))
+-    {
+-        params.vad_threshold = std::stof(req.get_file_value("vad_threshold").content);
+-    }
+-    if (req.has_file("vad_min_speech_duration_ms"))
+-    {
+-        params.vad_min_speech_duration_ms = std::stof(req.get_file_value("vad_min_speech_duration_ms").content);
+-    }
+-    if (req.has_file("vad_min_silence_duration_ms"))
+-    {
+-        params.vad_min_silence_duration_ms = std::stof(req.get_file_value("vad_min_silence_duration_ms").content);
+-    }
+-    if (req.has_file("vad_max_speech_duration_s"))
+-    {
+-        params.vad_max_speech_duration_s = std::stof(req.get_file_value("vad_max_speech_duration_s").content);
+-    }
+-    if (req.has_file("vad_speech_pad_ms"))
+-    {
+-        params.vad_speech_pad_ms = std::stoi(req.get_file_value("vad_speech_pad_ms").content);
+-    }
+-    if (req.has_file("vad_samples_overlap"))
+-    {
+-        params.vad_samples_overlap = std::stof(req.get_file_value("vad_samples_overlap").content);
+-    }
+     if (req.has_file("no_language_probabilities"))
+     {
+         params.no_language_probabilities = parse_str_to_bool(req.get_file_value("no_language_probabilities").content);
+@@ -835,7 +803,14 @@ int main(int argc, char ** argv) {
+         auto audio_file = req.get_file_value("file");
+ 
+         whisper_params params = default_params;
+-        get_req_parameters(req, params);
++        try {
++            get_req_parameters(req, params, whisper_n_audio_ctx(ctx));
++        } catch (const field_error & e) {
++            fprintf(stderr, "error: %s\n", e.what());
++            res.status = 400;
++            res.set_content(std::string("{\"error\":\"") + e.what() + "\"}", "application/json");
++            return;
++        }
+ 
+         std::string filename{audio_file.filename};
+         printf("Received request: %s\n", filename.c_str());
+-- 
+2.56.1
+
