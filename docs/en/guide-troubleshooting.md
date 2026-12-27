@@ -43,7 +43,7 @@ Please [report the problem](#report-a-problem).
 ### Nothing happens when I press the hotkey
 
 1. Look at "Listening" on the page "Status". It must show the key that you press.
-2. If the page says "Reloading the engine…", wait until it is done.
+2. If the page says "Loading the model…" or "Reloading the engine…", wait until it is done.
 3. Speak for longer. The program drops very short recordings, see ["Min duration"](guide-dictation.md#recording-modes).
 4. Check the [microphone](guide-dictation.md#recording).
 
