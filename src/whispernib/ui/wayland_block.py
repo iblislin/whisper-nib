@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from whispernib import key_capture
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.clipboard_calls import copy_text
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.widgets.flow_layout import FlowLayout
 from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.inputs import TextInput
@@ -303,7 +303,7 @@ class WaylandBlock(QWidget):
             return
         text = translate(CONTEXT, PASTE).format(state=translate(CONTEXT, STATES[state]))
         if reason in REASONS:
-            text = f'{text} {translate(CONTEXT, REASONS[reason])}'
+            text = join_sentences((text, translate(CONTEXT, REASONS[reason])))
         self.state_label.setText(text)
         tip = self.hint if state in BUTTONS else ''
         self.state_label.setToolTip(tip)

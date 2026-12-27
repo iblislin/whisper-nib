@@ -38,7 +38,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from whispernib import models
 from whispernib import whispercpp_preview as preview
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.worker_relay import WorkerRelay
@@ -225,10 +225,10 @@ class PreviewNeeds(QWidget):
         if key is not None:
             cannot = '' if controller is None else controller.cannot_download_text()
             if cannot:
-                text = f'{text} {cannot}'
+                text = join_sentences((text, cannot))
         self._fell_back = controller is not None and key is not None and controller.fell_back(key)
         if self._fell_back:
-            text = f'{text} {tr(FELL_BACK)}'
+            text = join_sentences((text, tr(FELL_BACK)))
         if text != self._text:
             self._text = text
             self.message.setText(text)

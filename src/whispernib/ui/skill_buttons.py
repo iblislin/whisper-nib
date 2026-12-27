@@ -28,7 +28,7 @@ import threading
 from PySide6.QtWidgets import QSizePolicy
 
 from whispernib import skill_install
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.widgets.buttons import Button, Buttons
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 
@@ -105,23 +105,23 @@ def main_look(inspection, install_tip=None, update_tip=None):
     new = version_text(inspection.app_version)
     note = ''
     if inspection.edited and inspection.state != skill_install.UNKNOWN:
-        note = ' ' + tr(EDITED_TIP).format(count=len(inspection.touched()))
+        note = tr(EDITED_TIP).format(count=len(inspection.touched()))
     if inspection.state == skill_install.CURRENT:
         if not inspection.edited:
             return (tr(CURRENT_TEXT).format(version=version_text(inspection.installed_version)),
                     False, 'check', tr(CURRENT_TIP))
         return (tr(RESTORE_TEXT).format(version=version_text(inspection.installed_version)), True,
-                'arrows-clockwise', tr(RESTORE_TIP) + note)
+                'arrows-clockwise', join_sentences((tr(RESTORE_TIP), note)))
     old = version_text(inspection.installed_version, unknown=True)
     if inspection.state == skill_install.NEWER:
         return (tr(DOWNGRADE_TEXT).format(old=old, new=new), True, 'arrow-down',
-                tr(DOWNGRADE_TIP) + note)
+                join_sentences((tr(DOWNGRADE_TIP), note)))
     if inspection.state == skill_install.UNKNOWN:
         return (tr(UPDATE_TEXT).format(old=old, new=new), True, 'arrows-clockwise',
                 tr(UPDATE_UNKNOWN_TIP))
     text = (tr(UPDATE_SAME_TEXT).format(version=new) if inspection.same_version
             else tr(UPDATE_TEXT).format(old=old, new=new))
-    return text, True, 'arrows-clockwise', update_tip + note
+    return text, True, 'arrows-clockwise', join_sentences((update_tip, note))
 
 
 class SkillButtons(Buttons):

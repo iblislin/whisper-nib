@@ -442,7 +442,7 @@ class TheMessage(MessageCase):
         before = self.panel.message.text()
         self.ctl.on_download_fell_back('r7.1-preview')          # #274: from zero, and why
         self.ctl.on_download_progress('r7.1-preview', 10, 2000)
-        self.assertEqual(self.panel.message.text(), before + ' 壓縮檔無法使用，改為下載原檔。')
+        self.assertEqual(self.panel.message.text(), before + '壓縮檔無法使用，改為下載原檔。')
         self.ctl._fell_back.setInterval(0)
         assert_within(self, lambda: self.panel.message.text() == before, 'the sentence to go')
         self.ctl.download_key = None
@@ -496,6 +496,7 @@ class TheMessage(MessageCase):
         self.ctl = self.controller(lambda: (None, 'update token absent'))
         self.open(Q8)
         self.says(self.dir)
+        self.assertNotIn('。 ', self.panel.message.text())       # no blank between Chinese sentences
         self.assertIsNone(self.button())
 
     def test_a_model_without_a_preview_is_switched_in_the_form(self):
