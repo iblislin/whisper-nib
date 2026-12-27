@@ -42,6 +42,7 @@ from whispernib.ui.label_style import STYLES  # noqa: E402
 from whispernib.ui.rec_indicator import ROUND_NOTICE_FONT, RecIndicator  # noqa: E402
 from whispernib.ui.small_label import measures  # noqa: E402
 from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from test_capture_label import Case as CaptureCase  # noqa: E402
 from test_label_editor import Case as EditorCase, flush  # noqa: E402
 from test_label_scale import SCREENS, Screen  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
@@ -263,6 +264,23 @@ class BesideTheLabel(Case):
                 small = measures(area, full, False).scale
                 self.assertLessEqual(small, full, (width, height, percent))
                 self.assertGreaterEqual(small, min(0.5, full), (width, height, percent))
+
+
+class TheSmallLabelOfARecordedWindow(CaptureCase):
+    percent = 200
+
+    def setUp(self):
+        patcher = mock.patch.object(RecIndicator, '_configured_size', side_effect=lambda: self.percent)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def test_it_takes_the_size_of_the_setting(self):
+        self.recording.begin()
+        self.assertAlmostEqual(self.label._line.font.pointSizeF(), 26 * 0.75 * 2 * 0.75, places=3)
+        self.percent = 100
+        self.recording.at(1.0)
+        self.assertAlmostEqual(self.label._line.font.pointSizeF(), 26 * 0.75 * 0.75, places=3)
 
 
 class AtEveryPlace(Case):
