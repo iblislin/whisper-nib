@@ -14,7 +14,6 @@
 | `SHA256SUMS-linux.txt` | AppImage 的檢查碼 |
 | `SHA256SUMS-server.txt` | 伺服器檔案的檢查碼 |
 | `whisper-nib-<版本>-src.zip` | 這個版本的完整原始碼，授權是 Apache-2.0 |
-| `WhisperWriter-zhTW-<版本>-app.msi` | 給舊版程式更新用。內容和 `WhisperNib-<版本>-app.msi` 完全相同 |
 | `whisper-server-compose-<版本>.tar.gz` | 自己架設轉寫伺服器用的 Compose 檔 |
 | `*.spdx.json` | 每個伺服器映像的軟體清單（SBOM） |
 

@@ -1104,10 +1104,7 @@ jobs:
           $app = "out/WhisperNib-$env:VERSION-app.msi"
           $f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $src = "out/whisper-nib-$env:VERSION-src.zip"
-          # #44 Q6: the app MSI also goes up under its OLD name (same bytes): the 0.1.3-0.2.1
-          # updaters find a release only by WhisperWriter-zhTW-<version>-app.msi. ci.py names
-          # every asset; SHA256SUMS.txt lists all of them, both app names included.
-          python packaging/windows/ci.py legacy-app-copy --version $env:VERSION --out out
+          # ci.py names every asset; SHA256SUMS.txt lists all of them.
           $assets = @(python packaging/windows/ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out)
           if ($assets -notcontains $src) { throw "release-assets does not list $src" }
           $msis = @($assets | Where-Object { $_ -like '*.msi' })

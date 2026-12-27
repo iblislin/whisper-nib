@@ -7,6 +7,7 @@ the pronunciation dictionary does not have is offered when it sounds like the wr
 A Han term sounds like its characters (`Words.span_readings`). A reading that the user typed, numbered
 or toneless pinyin with spaces (`ke4 lao2 de2`, `ke lao de`), counts as well, and it is the only one a
 term with Latin letters has. A typed reading that is no pinyin is not used.
+The sound that was taught with a word (`Term.sounds_only_so`) stands alone.
 
 No Qt, no file access.
 """
@@ -47,7 +48,8 @@ class OwnTerms:
             self._weights[term.text.casefold()] = term.weight
             self._used[term.text.casefold()] = term.used
             readings = [r for r in map(typed_reading, term.readings) if r is not None]
-            if 2 <= len(term.text) <= MOST_CHARACTERS and all(map(is_han, term.text)):
+            if 2 <= len(term.text) <= MOST_CHARACTERS and all(map(is_han, term.text)) \
+                    and not (readings and term.sounds_only_so):
                 readings += lexicon.span_readings(term.text)
             for reading in readings:
                 self._index[word_key(reading.syllables)].append((term.text, reading))

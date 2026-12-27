@@ -6,7 +6,6 @@ Since 0.2.0-rc.5 a release has an app-only and a full MSI, and the model is a se
 |---|---|---|
 | `WhisperNib-<v>-q8_0.msi` | the app, whisper.cpp, the q8_0 model, the Silero VAD | first install without a download |
 | `WhisperNib-<v>-app.msi` | the same, **without** the ggml model (the VAD stays: it is small) | the in-app updater always fetches this one |
-| `WhisperWriter-zhTW-<v>-app.msi` | byte-identical copy of the app-only MSI under the pre-0.2.2 name (#44) | installed 0.1.3-0.2.1 updaters look for this exact name |
 | `WhisperWriter-zhTW-<v>-f16.msi` | the same as the q8_0 one with the f16 model; **only for versions below 0.2.1** | an f16 install on an rc.4-or-earlier updater, which only looks for its own variant |
 
 **The f16 transition.** rc.4-and-earlier updaters (and their fixed `msi_asset_name(version, 'f16')`

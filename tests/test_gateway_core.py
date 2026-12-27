@@ -517,6 +517,24 @@ class TranscriptionTest(GatewayCase):
                 self.assertEqual(reply.status_code, 422)
                 self.assertNotIn('SECRET-PROMPT', reply.text)
 
+    def test_a_temperature_is_a_finite_number_of_zero_or_more(self):
+        # docs/api/openapi.yaml, temperature: "a finite number, 0 or more". No upper limit: the
+        # contract names none.
+        fake = backends.FakeBackend()
+        client = self.client(fake)
+        for value in ('nan', 'NaN', 'inf', '-inf', '1e999', '-0.1', '-1e30'):
+            with self.subTest(value=value):
+                reply = post(client, {'temperature': value})
+                self.assertEqual(reply.status_code, 422)
+                self.assertIn('temperature', reply.json()['error']['message'])
+        self.assertEqual(fake.calls, [])
+        for value in ('0', '-0.0', '0.5', '1', '1.5', '2'):
+            with self.subTest(value=value):
+                self.assertEqual(post(client, {'temperature': value}).status_code, 200)
+                self.assertEqual(fake.calls[-1]['temperature'], float(value))
+        self.assertEqual(post(client, {}).status_code, 200)
+        self.assertNotIn('temperature', fake.calls[-1])
+
     def test_missing_file_is_422_and_not_multipart_is_400(self):
         client = self.client(backends.FakeBackend())
         reply = client.post('/v1/audio/transcriptions', data={'model': 'x'}, headers=auth(),

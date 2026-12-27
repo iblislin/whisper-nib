@@ -174,6 +174,14 @@ class Transcriptions(unittest.TestCase):
         self.assertEqual(props['condition_on_previous_text']['type'], 'boolean')
         self.assertIs(props['condition_on_previous_text']['default'], True)
 
+    def test_temperature_description_says_finite_and_zero_or_more(self):
+        # server/gateway/app.py (parse_fields) refuses a temperature that is not finite or below 0,
+        # and the contract says so in the description. No minimum keyword: a tightening of a
+        # constraint is a breaking change for docs/api/compatibility.md.
+        props, _ = transcription_form()
+        self.assertEqual(resolve(props['temperature'])['description'],
+                         'Sampling temperature: a finite number, 0 or more.')
+
     def test_temperature_fallback_pattern_accepts_what_the_app_sends(self):
         pattern = form_schema()['properties']['temperature_fallback']['pattern']
         self.assertEqual(pattern, r'^\s*\d+(\.\d+)?(\s*,\s*\d+(\.\d+)?)*\s*$')

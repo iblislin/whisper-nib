@@ -252,6 +252,23 @@ class ChewingWords(TermSource):
             return self._state
 
 
+class TaughtWords(TermSource):
+    """The words of several sources as one, for the engine: the same object until one of them gives another."""
+
+    def __init__(self, *sources):
+        self.sources = sources
+        self._now = (), ()          # (what each gave, all of it together); replaced as a whole
+
+    def terms(self):
+        parts = tuple(source.terms() for source in self.sources)
+        before, together = self._now
+        if len(before) != len(parts) or any(a is not b for a, b in zip(before, parts)):
+            filled = [part for part in parts if part]
+            together = filled[0] if len(filled) == 1 else tuple(term for part in filled for term in part)
+            self._now = parts, together
+        return together
+
+
 SETTING = ('misc', 'input_method_words')
 _DEFAULT = []
 

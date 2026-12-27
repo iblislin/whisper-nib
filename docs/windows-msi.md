@@ -328,7 +328,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 
 - `Scope="perUser"`，裝到 `%LOCALAPPDATA%\Programs\WhisperNib`，不跳 UAC。
 - UpgradeCode `ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66` **永遠不要改**：所有版本與兩種模型共用，`AllowSameVersionUpgrades="yes"` 讓同版本的 `app`／`q8_0`／`f16` 互相取代；下載的模型在安裝資料夾之外、不是任何 component，所以不受影響。
-- 產品名稱與檔名帶 variant（0.2.2 改名，#44）：`WhisperNib (q8_0)`、`WhisperNib (app)`，檔名 `WhisperNib-0.2.2-app.msi`；0.2.1 以前叫 `WhisperWriter zh-TW (q8_0)` 等、`WhisperWriter-zhTW-0.2.0-app.msi`。f16 MSI（只建到 0.2.1 以下）與為舊更新程式另附的 app-only 副本維持舊檔名 `WhisperWriter-zhTW-<版本>-…`（`ci.py release-assets`）。UpgradeCode 不變，所以舊產品會被升級掉。
+- 產品名稱與檔名帶 variant（0.2.2 改名，#44）：`WhisperNib (q8_0)`、`WhisperNib (app)`，檔名 `WhisperNib-0.2.2-app.msi`；0.2.1 以前叫 `WhisperWriter zh-TW (q8_0)` 等、`WhisperWriter-zhTW-0.2.0-app.msi`。f16 MSI（只建到 0.2.1 以下）維持舊檔名 `WhisperWriter-zhTW-<版本>-f16.msi`（`ci.py release-assets`）。app-only 的舊檔名副本只附到 0.4.3（#470）。UpgradeCode 不變，所以舊產品會被升級掉。
 - Cabinet 內嵌。只有程式的 MSI（`app`）用 LZX（`CompressionLevel="high"`，#429）。附模型的 MSI 用 `mszip`：LZX 讓它的建置多約 4 分鐘。`MaximumUncompressedMediaSize=512`（MB），模型會自己一個 cabinet。f16 模型 1,624,555,275 bytes，在 CAB 單檔與單一 cabinet 的 2 GB 上限之內，整個 MSI 也在 GitHub release asset 的 2 GiB 之內（CI 會檢查）。
 - 解除安裝不動 `%APPDATA%\WhisperNib`，也不動 `DisabledHotkeys`。
 - 每次建置都以 `wix msi validate -wx` 跑 Windows Installer 的一致性檢查（ICE），兩種 MSI 都要零發現。只抑制五項，都是 #139 之前就有、刻意如此的：ICE38（打包進來的檔案以檔案本身當 KeyPath，不是 HKCU 的值；那是為漫遊設定檔訂的規則，`%LOCALAPPDATA%` 不漫遊）、ICE60（附帶的檔案有版本、沒有語言）、ICE61（允許同版本互相取代）、ICE64（使用者設定檔裡的資料夾沒有 RemoveFolder：模型與使用者的檔案要留下）、ICE91（這個套件只有 per-user）。
@@ -458,8 +458,10 @@ python tools/python_currency.py image --base python:3.14-slim [--mode release|wa
 
 0.3.0 起 release 的 tag 是 `vX.Y.Z`／`vX.Y.Z-rc.N`（一個 release 涵蓋 Windows、Linux 與伺服器，「win」不再適用）。
 
-- **0.3.0-rc.2 以前的程式只認 `win-vX.Y.Z`**。0.3.x 的每個 release 都有一個 `win-v` 鏡像給它們用；**0.4.0 起不再做鏡像**，所以它們的程式內更新最多到 0.3.6（`win-v0.3.6`），更新到 0.3.6 之後就認得 `v…` tag，可以再更新到 0.4.0 以後的版本。
-- **已經發佈的 `win-v0.3.6` release 不要刪**：它是舊版唯一的踏板。舊版只讀 release 清單的前 20 筆，之後發佈的 release 夠多時，它會從清單裡消失，舊版就會回報「已是最新版」，要手動下載安裝檔。
+- **0.3.0-rc.2 以前的程式只認 `win-vX.Y.Z`**，而且只讀 release 清單的前 20 筆。最後一個這種 tag 是 `win-v0.3.6`。
+  - 它在 2026-12-27 已經排到第 27 筆，所以舊版找不到更新，會回報「已是最新版」（#470）。
+  - 舊版要分兩步更新：先手動安裝 0.4.3，再從程式裡更新。步驟在[安裝說明](guide-install-windows.md#從很舊的版本更新)。
+- 已經發佈的 `win-v…` release 都留著。
 - 0.3.0-rc.3 以後的更新程式把 `v…` 與 `win-v…` 視為同一版本，只提供一次，資產取 `v…` release 的（`updater.pick_update`）。
 - 手動推 `win-v…` tag 仍然會跑整個 workflow，但沒有理由這樣做。
 
