@@ -37,6 +37,13 @@ A red icon means that the program records. A darker blue icon with a turned nib 
 
 The main window opens by itself only at the first start. Later, a notification tells you that the program is in the tray.
 
+### No icon on GNOME
+
+GNOME on Debian and Fedora does not show tray icons by default. Ubuntu shows them.
+
+- **To open the window**, open WhisperNib again.
+- **To get the icon and "Exit"**, install and turn on the GNOME extension AppIndicator. The package is `gnome-shell-extension-appindicator`.
+
 ## Recording
 
 ![The page "Recording options"](../images/en-recording.png)

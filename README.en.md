@@ -82,6 +82,8 @@ At the first start, the program loads the model. This takes from a few seconds t
 When you close the main window, the program stays in the tray and waits for the hotkey. On Windows, the tray is at the bottom right of the screen.
 To quit, right-click the WhisperNib icon in the tray and choose "Exit".
 
+GNOME on Debian and Fedora does not show this icon by default. See [what to do](docs/en/guide-dictation.md#no-icon-on-gnome).
+
 Nothing happens, or no text appears? See [Troubleshooting](docs/en/guide-troubleshooting.md).
 
 ## Find more

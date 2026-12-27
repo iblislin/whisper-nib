@@ -16,6 +16,8 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 - After you move the cursor, the program cannot replace the text. It pastes the new text, and you delete the old text yourself.
 - A click on the taskbar or on the correction window does not count as a move, and Alt+Tab does not. A click on another window does. With a touch screen, use Win+Q.
 - On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
+  - It works only in WordPad, Word, Chrome, Edge and the older Notepad. The new Notepad of Windows 11 does not work yet.
+  - "Input method" must be `clipboard`, the default of the installed program.
 
 To correct an older dictation, select it in the list, change the text and press Enter. The text goes into the window of that dictation.
 
@@ -80,7 +82,7 @@ Correct all the segments first, then press the key one time. Each segment that y
 
 - A segment with the label "No speech in this segment" is not sent.
 - If the text has more than 1000 characters, or if a segment is missing, the program pastes the corrected text beside the old text. It deletes nothing, and it tells you so.
-- With "Find the pasted text and replace it", there is no limit for the length.
+- With "Find the pasted text and replace it", there is no limit for the length in the programs where it works.
 
 On Windows you can change the size of the window. The program remembers its size and place.
 

@@ -1605,12 +1605,12 @@ f16 啟動不了時，程式改用現有的小檔，並在「狀態」頁說明�
     <message>
         <source>Shift+Enter in the correction window finds the text that was pasted and replaces exactly that, also after you typed on or moved the cursor. Without this it presses Backspace once per character, and only while the cursor has not moved.
 
-It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.
+It works in WordPad, Word, Chrome, Edge and the older Notepad, not yet in the new Notepad of Windows 11. In other programs nothing changes.
 
 To find the text, WhisperNib asks the program for the content of the text field, in memory only: nothing is saved or sent, and password fields are not read.</source>
         <translation>在修正視窗按 Shift+Enter 時，先找出剛才貼上的文字，再只取代那一段；之後繼續打字或移動了游標也可以。沒有打開時，是按「字數」次的 Backspace，而且游標沒動過才行。
 
-適用於記事本、WordPad、Word、Chrome 和 Edge；在其他程式裡和以前一樣。
+適用於 WordPad、Word、Chrome、Edge 和舊版記事本。Windows 11 的新記事本還不行。在其他程式裡和以前一樣。
 
 為了找出那段文字，WhisperNib 會向那個程式詢問文字欄位的內容，只在記憶體裡比對：不儲存、不送出，也不讀密碼欄位。</translation>
     </message>
@@ -7517,10 +7517,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>有新的模型</translation>
     </message>
     <message>
-        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here, then switch to it with 「Use」 in the model list.</source>
-        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載，之後到「可用的模型」按「使用」切換。</translation>
-    </message>
-    <message>
         <source>Model card</source>
         <translation>模型說明</translation>
     </message>
@@ -7547,6 +7543,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>WhisperNib will not start after the next restart</source>
         <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here. Then press the check mark (Use this model) in the model list.</source>
+        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載。下載完成後，到「可用的模型」按打勾鈕（使用這個模型）。</translation>
     </message>
     <message>
         <source>the recording has ended and its text has been typed</source>

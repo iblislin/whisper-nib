@@ -70,6 +70,15 @@ Windows 的系統匣在工作列右下角。看不到圖示時，先按 ^ 箭頭
 
 **要停止監聽，請選「結束」。**
 
+### GNOME 看不到圖示時
+
+Debian 和 Fedora 的 GNOME 預設不顯示系統匣的圖示。Ubuntu 會顯示。
+
+- **打開主視窗**：再打開一次 WhisperNib。
+- **要有圖示和「結束」**：安裝並啟用 GNOME 的擴充功能 AppIndicator。套件名稱是 `gnome-shell-extension-appindicator`。
+
+### 圖示的顏色
+
 圖示的顏色說明現在的狀態：
 
 | 圖示 | 狀態 |
