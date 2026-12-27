@@ -696,7 +696,7 @@ class ListenWindow(_EvalWindow):
         self.progress_label.setText(f'{done["free"]} / {total}　　{counts}')
 
     def _set_controls_enabled(self, enabled):
-        for button in (self.play_button, self.back_button, self.forward_button,
+        for button in (self.play_button, self.pause_button, self.back_button, self.forward_button,
                        self.skip_button):
             button.setEnabled(enabled)
         self._update_save_enabled()
@@ -1017,6 +1017,7 @@ class ReadWindow(_EvalWindow):
         idle = have_line and not self.recording
         has_audio = self._audio is not None
         self.record_button.setEnabled(have_line)
+        self.default_mic_button.setEnabled(have_line)
         self.record_button.set_icon('stop' if self.recording else 'record')
         self.record_button.setText('停止 (Space)' if self.recording else '錄音 (Space)')
         self.replay_button.setEnabled(idle and has_audio)

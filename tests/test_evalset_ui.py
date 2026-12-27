@@ -1018,6 +1018,17 @@ class DoneListTests(UiTestCase):
         self.assertEqual(win.current_wav, clip['source_wav'])
         self.assertTrue(win.done_label.isHidden())
 
+    def test_pause_works_again_after_the_done_screen(self):      # #473
+        clip = self.saved()
+        win = self.listen_window()
+        for _ in range(2):
+            win.skip_button.click()
+        self.assertFalse(win.pause_button.isEnabled())
+        win.open_done(clip['id'])
+        self.assertTrue(win.pause_button.isEnabled())
+        win.withdraw_button.click()
+        self.assertTrue(win.pause_button.isEnabled())
+
     def test_a_withdrawn_clip_comes_back_in_a_new_window_too(self):
         clip = self.saved()
         win = self.listen_window()
@@ -1260,6 +1271,21 @@ class MicrophoneTests(UiTestCase):
         # The stored setting was not changed: a new window starts from it again.
         again = self.read_window(sound_device='Gone Mic')
         self.assertFalse(again.default_mic_button.isHidden())
+
+    def test_the_default_can_be_chosen_after_the_done_screen(self):     # #473
+        win = self.read_window(lines=('只有一句。',))
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        win.close()
+        again = self.read_window(lines=('只有一句。',), sound_device='Gone Mic')
+        self.assertFalse(again.done_label.isHidden())
+        again.open_done(records(self.rec)[0]['id'])
+        again.withdraw_button.click()
+        self.assertTrue(again.default_mic_button.isEnabled())
+        again.default_mic_button.click()
+        again.toggle_record()
+        self.assertTrue(again.recording)
 
 
 class ConfiguredDeviceTests(UiTestCase):
