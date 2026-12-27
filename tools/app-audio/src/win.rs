@@ -45,7 +45,8 @@ const AUDCLNT_E_SERVICE_NOT_RUNNING: u32 = 0x8889_0010;
 
 /// How long `ActivateAudioInterfaceAsync` may take. The `wasapi` crate waits for its completion
 /// callback without a limit, and a stopped audio service can leave it waiting for ever.
-const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(15);
+/// WhisperNib gives up after 10 s (live_session.START_TIMEOUT_S), so the reason has to come before that.
+const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(8);
 /// How often the capture loop looks at the stop flag and the target process while no packet arrives.
 const TICK_MS: u32 = 100;
 /// How often `--list --watch` looks.
@@ -320,6 +321,7 @@ fn programs_line(found: &[Program]) -> String {
             .num("pid", p.pid as u64)
             .opt_num("started", p.started)
             .str("name", &p.name)
+            .str("exe", &p.exe)
             .bool("active", p.active)
             .finish()
     });

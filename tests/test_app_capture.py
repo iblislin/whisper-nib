@@ -31,6 +31,20 @@ class WhichOne(unittest.TestCase):
                 self.assertEqual(isinstance(app_capture.backend(argv, environ), fake.FakeCapture), wanted)
                 self.assertEqual(app_capture.available(argv, environ), wanted, 'the setting follows it')
 
+    def test_windows_has_one_as_long_as_the_switch_says_so(self):
+        from whispernib.app_capture import windows
+        for platform, frozen, there, shown, wanted in (
+                ('win32', True, True, True, True), ('win32', True, False, True, True),     # (the page says: missing)
+                ('win32', False, True, True, True), ('win32', False, False, True, False),
+                ('win32', True, True, False, False), ('linux', True, True, True, False)):
+            with self.subTest(platform, frozen=frozen, there=there, shown=shown), \
+                    mock.patch.object(app_capture.sys, 'platform', platform), \
+                    mock.patch.object(app_capture.app_paths, 'is_frozen', return_value=frozen), \
+                    mock.patch.object(app_capture.os.path, 'isfile', return_value=there), \
+                    mock.patch.object(app_capture, 'SHOWN_ON_WINDOWS', shown):
+                self.assertEqual(app_capture.available([], {}), wanted)
+                self.assertEqual(isinstance(app_capture.backend([], {}), windows.WindowsCapture), wanted)
+
     def test_its_setting_is_not_shown_where_no_program_can_be_recorded(self):
         path = ('misc', 'capture_max_hours')
         for platform in ('linux', 'win32'):

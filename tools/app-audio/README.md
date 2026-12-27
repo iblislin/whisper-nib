@@ -30,7 +30,7 @@ app-audio-helper --probe
 ## `--list`: the programs that play, or did a moment ago
 
 ```
-{"programs":[{"pid":4711,"started":134112345678901234,"name":"Finch Browser","active":true}]}
+{"programs":[{"pid":4711,"started":134112345678901234,"name":"Finch Browser","exe":"finch.exe","active":true}]}
 ```
 
 - One line. With `--watch` a line every second until stdin closes.
@@ -39,6 +39,7 @@ app-audio-helper --probe
 - A web view (`msedgewebview2.exe`) belongs to the program that shows it. From documentation, **not tried**.
 - `name`: the product name from the file's version resource. A part of Windows has "Windows" there, so
   its description is taken. Without both: the name of the file. **Names of programs never go into a log.**
+- `exe`: the name of the main process's file. WhisperNib knows a browser by it, whose tabs come in together.
 - `started` can be `null` when Windows does not say it. Then leave `--started` out.
 - Left out: the system sounds, and the program of `--without PID` (WhisperNib gives its own). A browser
   that it opened stays in the list.
@@ -59,7 +60,7 @@ Windows Audio service is missing.
 | 2 | wrong arguments |
 | 3 | process loopback is not supported |
 | 4 | no such process, or another one than `--started` says |
-| 5 | Windows did not answer within 15 s |
+| 5 | Windows did not answer within 8 s |
 | 10 | the process has ended |
 
 ## Build
