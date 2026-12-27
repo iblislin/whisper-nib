@@ -147,6 +147,115 @@ class NeitherInTheHistoryNorTwice(Case):
         self.assertEqual(self.windows.history, ['OLD'])
 
 
+class HistoryThatLooksLater(History):
+    """As Windows' clipboard service: about 0.2 s after a change it sees what is there then. Here it looks when
+    the test says so (service_looks), so no test depends on how fast the computer is."""
+
+    def _seen(self):
+        pass
+
+    def service_looks(self):
+        super()._seen()
+
+
+class CopiedAMomentBefore(unittest.TestCase):
+    """#472: the dictation takes the place of a copy before the service has looked at it."""
+
+    def setUp(self):
+        self.windows = HistoryThatLooksLater()
+        self.clipboard = Clipboard(self.windows)
+        self.addCleanup(self.windows.end, self.clipboard)
+        self.assertTrue(self.clipboard.watch().wait(10))
+        patch = mock.patch.object(win_clipboard, 'SERVICE_S', (0.17, 600.0))    # a slow computer is no old copy
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def copy(self, formats=None, names=None):
+        self.windows.copy_all(formats or {CF_UNICODETEXT: encode('COPIED')}, names)
+
+    def time_goes_by(self):
+        """The service has looked at what is there, and that is long ago."""
+        self.windows.service_looks()
+        self.clipboard.changes = tuple(change - 1000 for change in self.clipboard.changes)
+
+    def paste(self):
+        loan = self.clipboard.lend('NEW')
+        loan.key_is_next(WORD)
+        self.assertEqual(self.windows.paste(WORD), 'NEW')
+        self.assertTrue(loan.give_back())
+        self.assertEqual(self.windows.text(), 'COPIED')
+
+    def lend_and_go(self):
+        """The owner answers only after the caller has given up."""
+        self.windows.closed_with.clear()
+        self.windows.hang = threading.Event()
+        with mock.patch.object(win_clipboard, 'ANSWER_S', 0.05), self.assertRaises(win_clipboard.Busy):
+            self.clipboard.lend('NEW')
+        self.windows.hang.set()
+        assert_within(self, lambda: self.windows.closed_with, 'the late call to put something there')
+        self.windows.hang = None
+
+    def test_the_copy_gets_into_the_history(self):
+        self.copy()
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, ['COPIED'])
+
+    def test_control_an_older_copy_is_no_second_entry(self):
+        self.copy()
+        self.time_goes_by()
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, ['COPIED'])
+
+    def test_also_when_the_next_dictation_comes_at_once(self):
+        self.copy()
+        self.paste()
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, ['COPIED'])
+        self.time_goes_by()
+        self.windows.history.clear()
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, [], 'from then on it is there')
+
+    def test_also_when_the_text_is_lent_twice(self):
+        self.copy()
+        self.clipboard.lend('NOT PASTED')
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, ['COPIED'])
+
+    def test_a_dictation_that_stayed_there_does_not(self):
+        self.clipboard.put('COPIED')            # (ours, by its name for paste() only)
+        self.paste()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, [])
+
+    def test_nor_what_its_own_program_keeps_out(self):
+        """A password manager uses one of our marks, whose value is not read, or the older one alone. It goes back
+        with ours beside its own, also when the caller has gone."""
+        names = {0xC201: 'CanIncludeInClipboardHistory', 0xC202: 'CanUploadToCloudClipboard',
+                 EXCLUDE: NAMES[EXCLUDE]}
+        for number in names:
+            for way in (self.paste, self.lend_and_go):
+                with self.subTest(names[number], way=way.__name__):
+                    self.copy({CF_UNICODETEXT: encode('COPIED'), number: b'' if number == EXCLUDE else bytes(4)}, names)
+                    way()
+                    self.assertEqual(self.windows.text(), 'COPIED')
+                    self.assertTrue(self.windows.marked)
+                    self.assertEqual(EXCLUDE in self.windows.formats, number == EXCLUDE, 'its own mark too')
+                    self.windows.service_looks()
+                    self.assertEqual(self.windows.history, [])
+
+    def test_when_the_caller_has_gone_too(self):
+        self.copy()
+        self.lend_and_go()
+        self.windows.service_looks()
+        self.assertEqual(self.windows.history, ['COPIED'])
+
+
 class WhatTheUserHad(Case):
     def test_the_mark_of_a_password_manager_comes_back(self):
         there = {CF_UNICODETEXT: encode('secret'), EXCLUDE: b''}
