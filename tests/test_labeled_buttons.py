@@ -48,18 +48,7 @@ OTHER_BUTTONS = {
 
 
 def setUpModule():
-    saved = APP.font(), APP.palette(), APP.styleSheet()
-
-    def restore():
-        from whispernib.ui import theme
-        from whispernib.ui.widgets.widget_lists import set_style_sheet
-        theme.remove_theme_helpers(APP)
-        set_style_sheet(APP, saved[2])
-        APP.setPalette(saved[1])
-        APP.setFont(saved[0])
-
-    unittest.addModuleCleanup(restore)
-    apply_theme_fresh(APP)
+    apply_theme_fresh(APP, unittest.addModuleCleanup)
 
 
 class TheWidgetTakesTheForm(unittest.TestCase):

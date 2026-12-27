@@ -36,7 +36,7 @@ from whispernib.ui.widgets.usage_bar import UsageBar  # noqa: E402
 
 
 def setUpModule():
-    apply_theme_fresh(APP)
+    apply_theme_fresh(APP, unittest.addModuleCleanup)
 
 
 class Case(unittest.TestCase):

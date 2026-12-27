@@ -42,7 +42,6 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib.ui import rec_indicator, status_phrases  # noqa: E402
 from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -424,17 +423,7 @@ class TheLabel(unittest.TestCase):
         # playful one was a pixel shorter. The test above ran on whatever font the process had,
         # so it passed or failed with the order of the modules (after test_keycap_fit, which
         # applies the theme at import, it failed): this one applies the theme itself.
-        from whispernib.ui import theme
-        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-
-        def restore():
-            theme.remove_theme_helpers(APP)
-            set_style_sheet(APP, sheet)
-            APP.setPalette(palette)
-            APP.setFont(font)
-
-        self.addCleanup(restore)
-        apply_theme_fresh(APP)
+        apply_theme_fresh(APP, self.addCleanup)
         self.assertIn('FQT Latin', APP.font().families())       # control: the theme is on
         heights = {}
         for playful in (True, False):

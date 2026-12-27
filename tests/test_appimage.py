@@ -433,7 +433,7 @@ class WaylandNotice(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         from whispernib import i18n, wayland_notice
         from theme_support import apply_theme_fresh
-        apply_theme_fresh(app)
+        apply_theme_fresh(app, self.addCleanup)
         self.addCleanup(i18n.apply, 'en', app)
         # (the dialogs' buttons are quoted as the desktop shows them in that language)
         for language, button in (('en', '「Allow Remote Interaction」'), ('zh_TW', '「允許遠端互動」')):

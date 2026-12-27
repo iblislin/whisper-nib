@@ -60,16 +60,11 @@ def expected_stems():
     app = QApplication.instance() or QApplication(sys.argv)
     from whispernib import i18n
     from theme_support import apply_theme_fresh
-    from whispernib.ui import theme
-    from whispernib.ui.widgets.widget_lists import set_style_sheet   # GC-safe (#119)
     import semantic_gap as gap
     import window_screenshots as shots
-    # apply_theme sets the application's font, palette and stylesheet for good: put them back,
-    # or a later module of the same test shard sees the themed font (measured: the settings
-    # widget rules and the heatmap column widths then differ by a pixel)
-    saved = app.font(), app.palette(), app.styleSheet()
+    undo = []
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
-    apply_theme_fresh(app)
+    apply_theme_fresh(app, undo.append)
     scenes = gap.Scenes()
     patches = scenes.patches()
     for patch in patches:
@@ -86,11 +81,9 @@ def expected_stems():
         for patch in patches:
             patch.stop()
         scenes.close()
-        theme.remove_theme_helpers(app)
         i18n.uninstall(app)
-        set_style_sheet(app, saved[2])
-        app.setPalette(saved[1])
-        app.setFont(saved[0])
+        for back in undo:
+            back()
 
 
 class Stems(unittest.TestCase):

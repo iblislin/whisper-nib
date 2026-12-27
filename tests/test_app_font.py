@@ -31,7 +31,6 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import fomantic_qt  # noqa: E402
 from fomantic_qt import fonts as fqt_fonts  # noqa: E402
-from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib.ui import theme  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 
@@ -50,16 +49,7 @@ def glyph_families(font, text):
 
 class ApplicationFont(unittest.TestCase):
     def setUp(self):
-        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-
-        def restore():
-            theme.remove_theme_helpers(APP)
-            set_style_sheet(APP, sheet)
-            APP.setPalette(palette)
-            APP.setFont(font)
-
-        self.addCleanup(restore)
-        apply_theme_fresh(APP)
+        apply_theme_fresh(APP, self.addCleanup)
 
     def test_the_families_are_exactly_the_stack_in_order(self):
         self.assertEqual(APP.font().families(), STACK)
@@ -262,14 +252,6 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
 
     def test_apply_theme_survives_a_font_that_cannot_load(self):
         import fomantic_qt
-        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-
-        def restore():
-            theme.remove_theme_helpers(APP)
-            set_style_sheet(APP, sheet)
-            APP.setPalette(palette)
-            APP.setFont(font)
-        self.addCleanup(restore)
         real = fomantic_qt.load_fonts
         fomantic_qt.load_fonts = self.never()
         self.addCleanup(setattr, fomantic_qt, 'load_fonts', real)
@@ -279,7 +261,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         error_log.report = lambda exc, stage=None, fallback=None: seen.append((exc, stage))
         self.addCleanup(setattr, error_log, 'report', real_report)
         with contextlib.redirect_stdout(io.StringIO()):
-            base_px = apply_theme_fresh(APP)
+            base_px = apply_theme_fresh(APP, self.addCleanup)
         self.assertGreater(base_px, 0)
         self.assertEqual(APP.font().families()[1:], list(theme.CJK_FALLBACK_FAMILIES))
         self.assertNotEqual(APP.font().family(), 'FQT Latin')

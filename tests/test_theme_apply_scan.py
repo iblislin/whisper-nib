@@ -61,6 +61,13 @@ def raw_calls(source):
     return found
 
 
+def without_the_way_back(source):
+    """The lines that call `apply_theme_fresh` with the application alone."""
+    return [node.lineno for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call)
+            and getattr(node.func, 'id', getattr(node.func, 'attr', '')) == 'apply_theme_fresh'
+            and len(node.args) + len(node.keywords) < 2]
+
+
 def test_modules():
     """Relative path of every .py file under tests/, fixtures left out."""
     found = []
@@ -97,7 +104,7 @@ class TheScanFindsWhatItShould(unittest.TestCase):
 
     def test_the_helper_a_mention_in_a_string_and_a_mock_are_not_calls(self):
         source = '\n'.join([
-            'apply_theme_fresh(app)',
+            'apply_theme_fresh(app, self.addCleanup)',
             'run_probe("theme.apply_theme(app)")',
             "mock.patch.object(theme, 'apply_theme')",
             "mock.patch.object(theme, 'configure_fomantic', side_effect=f)",
@@ -105,6 +112,16 @@ class TheScanFindsWhatItShould(unittest.TestCase):
             'other.configure(1)',
         ])
         self.assertEqual(raw_calls(source), [])
+
+    def test_a_call_without_the_way_back_is_found(self):
+        source = '\n'.join([
+            'apply_theme_fresh(app)',                               # 1
+            'theme_support.apply_theme_fresh(cls.app)',             # 2
+            'apply_theme_fresh(app, self.addCleanup)',
+            'apply_theme_fresh(app, add_cleanup=undo.append)',
+            'run_probe("apply_theme_fresh(app)")',
+        ])
+        self.assertEqual(without_the_way_back(source), [1, 2])
 
     def test_the_corpus_is_read_and_holds_a_known_call(self):
         modules = test_modules()
@@ -126,6 +143,12 @@ class EveryTestAppliesTheThemeThroughTheHelper(unittest.TestCase):
                 offenders.append(f'tests/{relative}:{line} calls {name}')
         self.assertEqual(offenders, [], 'use apply_theme_fresh from tests/theme_support.py '
                                         '(it resets fomantic-qt\'s configuration first)')
+
+    def test_every_call_says_where_the_way_back_goes(self):
+        # Python says so too, but only when the line runs
+        found = [f'tests/{relative}:{line}' for relative in test_modules()
+                 for line in without_the_way_back(read(relative))]
+        self.assertEqual(found, [], 'apply_theme_fresh(app, self.addCleanup): it undoes the theme by itself')
 
     def test_an_allowed_file_exists_and_still_needs_its_exemption(self):
         for relative in ALLOWED:
