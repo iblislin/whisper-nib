@@ -2593,9 +2593,6 @@ class WhisperWriterApp(QObject):
         teardown. Returns the rest of the release (begin_cleanup), which stops whisper-server and
         waits for it: the updater runs that on its worker, so the window goes on moving (#250)."""
         _say_ending(self, 'an update is being installed')
-        queue = getattr(self, 'transcripts_queue', None)
-        if queue is not None:
-            _run_logged('the files that wait for an engine', queue.go_on_after_the_update)
         finish = self.begin_cleanup()
         tray_icon = getattr(self, 'tray_icon', None)
         if tray_icon is not None:
@@ -3047,7 +3044,8 @@ class WhisperWriterApp(QObject):
 
     def _confirm_transcripts_exit(self):
         """True to go on with an exit or restart. While the sound of a window is recorded (#376), and
-        with a transcript running or waiting, it asks first. It only asks: _may_end stops the queue, and
+        with a transcript running or waiting, it asks first (not for files that only wait for an engine
+        that does not come by itself: they go on in the next program, #495). It only asks: _may_end stops the queue, and
         cleanup() ends the recording, when the end is certain. Another question with a way to stay may
         follow, and nobody can get back the sound that was missed."""
         window = getattr(self, 'transcripts_view', None)
@@ -3058,7 +3056,7 @@ class WhisperWriterApp(QObject):
                 yes=tr(RECORDING_EXIT_STOP), no=tr(RECORDING_EXIT_KEEP)):
             return False
         queue = getattr(self, 'transcripts_queue', None)
-        if queue is None or not queue.active():
+        if queue is None or not queue.holds_an_update():
             return True
         return Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
                              yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP))

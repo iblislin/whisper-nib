@@ -145,6 +145,7 @@ class TranscriptQueue(QObject):
         if ids:
             self.queueChanged.emit()
             self._pump()
+            self._note_waiting()
         return ids
 
     def add_recording(self, tid):
@@ -214,6 +215,7 @@ class TranscriptQueue(QObject):
                                     recording=transcript.kind == store.KIND_RECORDING))
         self.queueChanged.emit()
         self._pump()
+        self._note_waiting()
         return True
 
     def cancel(self, tid):
@@ -241,11 +243,15 @@ class TranscriptQueue(QObject):
     def cancel_all(self):
         """The app is exiting: every queued file and the running one become INTERRUPTED (their
         finished cues stay, `resume` continues them). The running job stops asynchronously:
-        `active()` is False once its thread has reported."""
+        `active()` is False once its thread has reported. Files that only waited for an engine
+        stay noted as such (`go_on_from_before`)."""
+        away = self._engine_is_away()
         waiting = list(self._pending)
         self._pending.clear()
         for entry in waiting:
             self._store.set_status(entry.tid, store.INTERRUPTED)
+            if away:
+                self._store.let_go_on(entry.tid)
             self.jobFinished.emit(entry.tid, store.INTERRUPTED)
         if self._current is not None:
             self._current.stop_kind = store.INTERRUPTED
@@ -260,20 +266,25 @@ class TranscriptQueue(QObject):
         return self._current is not None and self._current.waits_for in AWAY
 
     def holds_an_update(self):
-        """Whether an update has to wait for the files: not while they wait for an engine that does not
-        come by itself, which can last for ever."""
+        """Whether an end of the program would cost work, so that an update has to wait and an exit
+        has to ask: not while the files wait for an engine that does not come by itself, which can
+        last for ever."""
         return self.active() and not self._engine_is_away()
 
-    def go_on_after_the_update(self):
-        """An update ends the program now: the files that wait for an engine go on in the next one
-        (`go_on_from_before`). One that was being transcribed is the user's to continue."""
-        if self._engine_is_away():
-            for tid in (self._current.entry.tid, *self.queued_ids()):
-                if not self._is_gone(tid):
-                    self._store.let_go_on(tid)
+    def _note_waiting(self):
+        """Keep in each file's transcript whether it only waits for an engine (`goes_on`). Such a file
+        goes on in the next program (`go_on_from_before`), however this one ends: an update, an exit,
+        the end of a Windows session, a crash (#479, #495). One that is being transcribed when the
+        program ends is the user's to continue."""
+        if self._current is None:
+            return
+        away = self._engine_is_away()
+        for tid in (self._current.entry.tid, *self.queued_ids()):
+            if not self._is_gone(tid):
+                self._store.let_go_on(tid, away)
 
     def go_on_from_before(self):
-        """Queue the files that waited for an engine when an update ended the program, oldest first."""
+        """Queue the files that waited for an engine when the program ended, oldest first."""
         for head in reversed(self._store.list()):
             if head.goes_on and not self.resume(head.id):
                 self._store.set_status(head.id, head.status, head.error)    # it says why; not again
@@ -458,6 +469,7 @@ class TranscriptQueue(QObject):
     def _on_waiting(self, reason):
         if self._current is not None:
             self._current.waits_for = reason
+            self._note_waiting()
         self.engineNotice.emit(reason)
 
     @Slot()
@@ -486,6 +498,8 @@ class TranscriptQueue(QObject):
                 self._drop_pending(tid)
             # the store gets the text alone: the traceback is for the list
             self._store.set_status(tid, final, None if error is None else str(error))
+            if final == store.INTERRUPTED and running.waits_for in AWAY:
+                self._store.let_go_on(tid)      # stopped by the program's end while it waited
             if final == store.FAILED:
                 error_log.report_transcript(error)     # 診斷's list (#271); main.py notifies
         # This job has nothing more to say: a late emit must not reach the next one. Not

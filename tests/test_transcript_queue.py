@@ -258,27 +258,71 @@ class AnUpdateIsReady(QueueCase):
         self.run_to_idle(queue)
         self.assertEqual(self.blockers(queue), [])
 
-    def test_the_files_go_on_after_it_in_their_order(self):
-        queue, tids = self.waiting('no_model', 'a.mp4', 'b.mp4')
-        queue.go_on_after_the_update()
-        # the program has ended, and the next one reads the folder
+    def next_program(self):
+        """The program has ended, and the next one reads the folder."""
         self.finished.clear()
         self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
-        self.assertEqual([self.status(tid) for tid in tids], ['interrupted'] * 2)
+
+    def goes_on(self, tids):
+        self.assertEqual([self.status(tid) for tid in tids], ['interrupted'] * len(tids))
         later = self.make_queue()
         later.go_on_from_before()
         self.assertEqual([later.current_id(), *later.queued_ids()], tids)
         self.run_to_idle(later)
         self.assertEqual(self.finished, [(tid, 'done') for tid in tids])
+
+    def test_the_files_go_on_after_it_in_their_order(self):
+        """An end that asks the queue nothing: an update, the end of a Windows session, a crash."""
+        queue, tids = self.waiting('no_model', 'a.mp4', 'b.mp4')
+        self.next_program()
+        self.goes_on(tids)
         # once: what the user stops after that stays stopped
         again = self.make_queue()
         again.go_on_from_before()
         self.assertFalse(again.active())
 
+    def test_they_go_on_after_the_program_was_exited(self):
+        """#495: Exit and restart stop the queue, which writes the files as interrupted."""
+        queue, tids = self.waiting('no_model', 'a.mp4', 'b.mp4')
+        queue.cancel_all()
+        wait_until(lambda: not queue.active(), what='the queue to stop')
+        self.next_program()
+        self.goes_on(tids)
+
+    def test_one_added_while_the_others_wait_goes_on_too(self):
+        queue, tids = self.waiting('no_model', 'a.mp4')
+        tids += queue.add([self.source('b.mp4')])
+        self.next_program()
+        self.goes_on(tids)
+
+    def test_one_that_was_no_longer_waiting_does_not_go_on(self):
+        """The engine came, the text was being made, and then the program ended."""
+        blocker = Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        self.engine = None
+        queue = self.make_queue(engine=lambda: self.engine, unavailable=lambda: 'no_model',
+                                transcribe=support.FakeTranscribe(blocker))
+        (tid,) = queue.add([self.source('a.mp4')])
+        wait_until(lambda: 'no_model' in self.notices, what='the pause notice')
+        self.engine = 'model-a'
+        wait_until(blocker.reached.is_set, what='the second sentence')
+        # the job says from its own thread that the engine is back
+        wait_until(lambda: not self.store.head(tid).goes_on, what='the note to go')
+        blocker.release.set()
+        self.run_to_idle(queue)
+
+    def test_one_that_the_user_cancels_does_not_go_on(self):
+        queue, (tid,) = self.waiting('no_model', 'a.mp4')
+        queue.cancel(tid)
+        wait_until(lambda: not queue.active(), what='the queue to stop')
+        self.next_program()
+        later = self.make_queue()
+        later.go_on_from_before()
+        self.assertEqual((later.active(), self.status(tid)), (False, 'cancelled'))
+
     def test_a_file_whose_source_has_gone_is_not_asked_for_again(self):
         queue, (tid,) = self.waiting('no_model', 'a.mp4')
-        queue.go_on_after_the_update()
-        self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
+        self.next_program()
         source = self.store.load(tid).source_path
         os.rename(source, source + '.away')
         later = self.make_queue()
@@ -294,7 +338,6 @@ class AnUpdateIsReady(QueueCase):
         queue = self.make_queue(transcribe=support.FakeTranscribe(blocker))
         (tid,) = queue.add([self.source('a.mp4')])
         wait_until(blocker.reached.is_set, what='the second sentence')
-        queue.go_on_after_the_update()
         self.assertFalse(self.store.head(tid).goes_on)
         blocker.release.set()
         self.run_to_idle(queue)
@@ -595,6 +638,31 @@ class Recordings(QueueCase):
         self.store.set_audio(tid, 'audio.wav', writer.seconds)
         self.store.set_status(tid, status)
         return tid
+
+    def test_one_that_waits_for_a_model_goes_on_after_the_program_was_exited(self):
+        """#495: stopped in the ordinary way, its text never begun for want of a model."""
+        queue = self.make_queue(engine=lambda: None, unavailable=lambda: 'no_model')
+        tid = self.recording()
+        self.assertTrue(queue.add_recording(tid))
+        wait_until(lambda: 'no_model' in self.notices, what='the pause notice')
+        queue.cancel_all()
+        wait_until(lambda: not queue.active(), what='the queue to stop')
+        self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
+        self.assertEqual(recording_files.recover(self.store), [tid])     # (as main.py does first)
+        later = self.make_queue()
+        later.go_on_from_before()
+        self.assertEqual(later.current_id(), tid)
+        self.run_to_idle(later)
+        self.assertEqual(self.status(tid), 'done')
+
+    def test_one_that_was_cut_off_stays_interrupted(self):
+        """The program died while it was recorded: nobody stopped it and nothing waited."""
+        tid = self.recording()
+        self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
+        recording_files.recover(self.store)
+        later = self.make_queue()
+        later.go_on_from_before()
+        self.assertEqual((later.active(), self.status(tid)), (False, 'interrupted'))
 
     def test_a_recording_that_ended_is_transcribed_as_a_file_is_and_then_kept(self):
         keeper = support.FakeKeeper(self.store)
