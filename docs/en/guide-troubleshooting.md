@@ -115,6 +115,7 @@ Some programs miss very short key presses.
 1. Open Settings › Misc, below "Compatibility".
 2. Raise "Paste key hold time" from 50 to 80 or 100 ms.
 3. If this does not help, open Settings › Post processing. Set "Input method" to `pynput`.
+4. Press "Apply", then "Restart now".
 
 Some games take no keys from other programs. Press Ctrl+V yourself.
 
