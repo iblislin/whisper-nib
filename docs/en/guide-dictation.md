@@ -231,6 +231,8 @@ Settings › Post processing changes the text before the paste.
 
 **Input method**: `clipboard` (default) pastes the text at once. `pynput` types it key by key.
 
+On Linux there are also `ydotool` and `dotool`. They type it too, also on Wayland. You can choose one after you install the tool.
+
 **Text adjustments**:
 
 | Switch | What it does |
