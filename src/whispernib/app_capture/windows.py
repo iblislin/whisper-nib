@@ -25,8 +25,8 @@ import time
 from whispernib import pdeathsig, win_job
 from whispernib.app_capture import helper_path
 from whispernib.transcripts.live_session import (
-    STOP_BLOCKED, STOP_CAPTURE, STOP_SERVICE, STOP_UNSUPPORTED, AudioFormat, AudioSource, CaptureEvents,
-    CaptureUnavailable)
+    ASKED_TO_END, STOP_BLOCKED, STOP_CAPTURE, STOP_SERVICE, STOP_UNSUPPORTED, AudioFormat, AudioSource,
+    CaptureEvents, CaptureUnavailable)
 
 BLOCK_S = 0.1
 BYTES_PER_S = 48000 * 2 * 2     # what the helper gives; `started` says it, and the session checks it
@@ -131,7 +131,7 @@ class _Recording:
         self._over = threading.Event()      # the sound has come to its end
         self._reading_since = None          # when the wait for the block under way began
         self._started_at = None             # until then the session's own limit counts, not QUIET_S
-        self._stopping = self._stalled = self._exited = False
+        self._stopping = self._stalled = self._exited = self._asked = False
         self._error = None                  # the last `error` line
         self._words = self._thread(self._read_words, 'program-sound-words')
         self._sound = self._thread(self._read_sound, 'program-sound')
@@ -162,6 +162,8 @@ class _Recording:
                     self._error = said
                 elif event == 'target_exited':
                     self._exited = True
+                elif event == 'stopped':
+                    self._asked = said.get('reason') == ASKED_TO_END    # by Windows: an installer, the session's end
         self._format.set()
 
     def _read_sound(self):
@@ -189,6 +191,8 @@ class _Recording:
         error = self._error or {}
         if self._exited or code == TARGET_EXITED or error.get('code') in GONE:
             return CaptureEvents.TARGET_EXITED, None
+        if self._asked:
+            return CaptureEvents.ERROR, ASKED_TO_END
         if self._stalled:
             return CaptureEvents.ERROR, 'stalled'
         if _service_is_missing(error):

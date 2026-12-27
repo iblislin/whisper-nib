@@ -90,6 +90,10 @@ def capture(do):
         started()
         pcm(1, 0.2)
         time.sleep(600)
+    elif do == 'asked':                 # Windows asks it to end: an installer, or the end of the session
+        started()
+        pcm(1, 0.2)
+        say(event='stopped', reason='asked_to_end')
     elif do == 'nonsense':
         sys.stderr.write('not json\n[1]\n{"event":"warn","code":"target_exit_watch_unavailable"}\n')
         started()

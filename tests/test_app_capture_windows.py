@@ -248,9 +248,9 @@ class TheList(Case):
 class ARecording(tq.QueueCase):
     """The whole way: the helper, the session, the file."""
 
-    def record(self, do):
+    def record(self, do, log=None):
         ended = []
-        capture = windows.WindowsCapture([sys.executable, HELPER, json.dumps({'do': do})])
+        capture = windows.WindowsCapture([sys.executable, HELPER, json.dumps({'do': do, 'log': log})])
         session = ls.LiveSession(self.store, capture, source=KEY, name='x', log=lambda line: self.lines.append(line))
         session.finished.connect(lambda *args: ended.append(args))
         self.addCleanup(session.interrupt)
@@ -267,6 +267,18 @@ class ARecording(tq.QueueCase):
         self.assertEqual(session.state().stop_reason, ls.STOP_TARGET)
         sound = audio_clip.read_original(self.store.load(tid).source_path).samples
         self.assertEqual(int(np.count_nonzero(sound[:, 0] == 3)), round(0.13 * 48000))
+
+    def test_a_helper_that_windows_asked_to_end_is_not_started_again(self):
+        """An installer replaces the exe: a second helper would be in its way again."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        log = os.path.join(folder.name, 'starts.txt')
+        session, tid, ended = self.record('asked', log)
+        assert_within(self, lambda: ended, 'the end')
+        with open(log, encoding='utf-8') as f:
+            self.assertEqual(len(f.read().splitlines()), 1)
+        self.assertEqual(session.state().stop_reason, ls.STOP_CAPTURE)
+        self.assertGreater(len(audio_clip.read_original(self.store.load(tid).source_path).samples), 0)
 
     def test_no_word_of_windows_gets_into_the_log(self):
         for do in ('read_error', 'service', 'gone'):

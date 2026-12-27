@@ -71,6 +71,7 @@ STOP_UNSUPPORTED = 'capture_unsupported'    # this version of the system cannot 
 STOP_SERVICE = 'capture_service'            # the system's sound service does not run
 STOP_BLOCKED = 'capture_blocked'            # the capture's program is missing, or was not allowed to start
 KNOWN_REASONS = frozenset({STOP_UNSUPPORTED, STOP_SERVICE, STOP_BLOCKED})
+ASKED_TO_END = 'asked_to_end'     # a CaptureEvents.ERROR only: the system asked the capture's program to end
 STOP_FORMAT = 'format'          # the capture sends sound that cannot go into this file
 STOP_FILE = 'io'                # the file system refused the sound file
 STOP_DELETED = 'deleted'        # the transcript was deleted meanwhile
@@ -579,8 +580,9 @@ class LiveSession(QObject):
         self._log(f'recording: capture error={_code(code)} again={self._restarted}')
         ran_well = (self._started_at is not None
                     and self._clock() - self._started_at >= RESTART_AGAIN_S)
-        # (a second try cannot help where the system or a virus scanner says no)
-        if self._restarted and not ran_well or code in (STOP_UNSUPPORTED, STOP_BLOCKED):
+        # (a second try cannot help where the system or a virus scanner says no, and after the system asked for
+        # the end it would be in the way again)
+        if self._restarted and not ran_well or code in (STOP_UNSUPPORTED, STOP_BLOCKED, ASKED_TO_END):
             self._end(code if code in KNOWN_REASONS else STOP_CAPTURE)
             return
         self._restarted = True
