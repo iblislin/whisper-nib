@@ -1139,10 +1139,8 @@ class TranscriptsView(QWidget):
             self.panel.empty_label.setText(translate(CONTEXT, NO_SUBTITLES))
             self.source.labelChanged.connect(self._row_label_changed)
             transcript = self.source.transcript()
-            start = os.path.dirname(transcript.source_path)
             self.toolbox.set_source(transcript.source_name, self._all_cues, self._selected_cues,
-                                    start if os.path.isdir(start) else '',
-                                    self._selected_numbers)
+                                    self.store.dialog_start(transcript), self._selected_numbers)
             self.toolbox.set_exported(self._exports.get(tid, []))
             self.panel.list.itemSelectionChanged.connect(self.toolbox.refresh)
             self.review_host.addWidget(self.panel)
@@ -1275,7 +1273,7 @@ class TranscriptsView(QWidget):
         transcript = self.source.transcript()
         paths = QFileDialog.getOpenFileName(
             self, translate(CONTEXT, RELOCATE_CAPTION),
-            dialog_folder.folder('relocate', own=os.path.dirname(transcript.source_path)),
+            dialog_folder.folder('relocate', own=self.store.dialog_start(transcript)),
             _filter_text())
         path = paths[0] if isinstance(paths, tuple) else paths
         if not path:

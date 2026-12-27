@@ -1823,6 +1823,45 @@ class Exporting(Case):
         dialog.set_whole(True)
         self.assertEqual(len(dialog.chosen_cues()), 6)
 
+    def test_no_dialog_proposes_the_folder_that_the_program_deletes(self):
+        """The export of a recording started in the folder of the transcript, and deleting the
+        transcript deleted what was exported."""
+        made = Lists.recording(self)
+        self.store.append_cues(made.id, cues(2), 3725.0)
+        inside = self.store.create(self.store.load(made.id).source_path, 10.0, 'model.bin', 'whisper.cpp')
+        self.store.set_status(inside.id, tstore.DONE)
+        window = self.window(None)
+        dialog = window.toolbox
+        asked = []
+
+        def save(_parent, _caption, start, *_rest):
+            asked.append(os.path.dirname(start))
+            return '', ''
+
+        def folder(_parent, _caption, start, *_rest):
+            asked.append(start)
+            return ''
+        clips = [mock.Mock(number=1, start=0.0, end=1.0, text='a', total=1, duration=1.0)]
+        for what, tid in (('a recording', made.id), ('a file that lies in the store', inside.id)):
+            with self.subTest(what), mock.patch.object(QFileDialog, 'getSaveFileName', save), \
+                    mock.patch.object(QFileDialog, 'getExistingDirectory', folder), \
+                    mock.patch.object(export_toolbox.ExportToolbox, 'suggested_audio_name',
+                                      return_value='x.wav'):
+                window.open_transcript(tid)
+                asked.clear()
+                dialog.ask_path()
+                dialog.ask_audio_target(clips)
+                dialog.ask_audio_target(clips * 2)
+                self.assertEqual(len(asked), 3)
+                root = os.path.realpath(self.store.root)
+                self.assertEqual([path for path in asked if os.path.realpath(path).startswith(root)], [])
+        own = self.transcript(name='theirs.mp4')       # the control: the user's own file
+        window.open_transcript(own.id)
+        with mock.patch.object(QFileDialog, 'getSaveFileName', save):
+            asked.clear()
+            dialog.ask_path()
+        self.assertEqual(asked, [self.tmp])
+
     def test_export_carries_the_edited_text(self):
         record = self.transcript(n=2)
         window = self.window(None)

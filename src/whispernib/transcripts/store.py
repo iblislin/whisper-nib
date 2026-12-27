@@ -473,6 +473,16 @@ class TranscriptStore(QObject):
             raise KeyError(tid)
         return os.path.join(self.root, tid)
 
+    def dialog_start(self, transcript):
+        """The folder that a file dialog of this transcript may propose: that of its source, '' when the
+        source lies in the store. Those folders go with their transcripts, so nothing of the user's
+        belongs there."""
+        folder = os.path.dirname(transcript.source_path)
+        if not os.path.isdir(folder):
+            return ''
+        real, root = os.path.realpath(folder), os.path.realpath(self.root)
+        return '' if os.path.normcase(real + os.sep).startswith(os.path.normcase(root + os.sep)) else folder
+
     def source_state(self, transcript):
         """'ok', or 'missing' when the path is gone or the file is not the one transcribed
         (another size or modification time): never play the wrong audio (plan Review Focus 5).
