@@ -89,6 +89,8 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 
 "Status window position" moves the label to another edge of the screen.
 
+"Size" makes it smaller or larger, from 70% to 200%. The text box and the messages change with it.
+
 ### A place of your own
 
 1. Set "Status window position" to "Custom".
@@ -99,13 +101,15 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 
 - The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
 - Drag the left or right side of the text box to change its width.
-- "Restore default" brings back the default place and width.
+- The "Size" slider in the toolbar changes the size of the label.
+- "Restore default" brings back the default place, width and size.
 
 | Key | What it does |
 |---|---|
 | Arrow keys | Move by 1 px |
 | Shift and arrow keys | Move by 10 px |
 | Ctrl and Left or Right | Make the text box narrower or wider by 1% |
+| Tab | Go to the "Size" slider, then use the arrow keys |
 | Enter | Done |
 | Esc | Cancel |
 

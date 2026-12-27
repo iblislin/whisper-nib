@@ -108,6 +108,7 @@ def ui(**meta):
                      `option` runs as `other`, so the window selects `other` for it; the stored
                      value is returned unchanged until another option is chosen (#51)
       action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity' |
+                     'preview_status_size' (#487) |
                      'preview_box_width' | 'download_server_skill' (#67, on the Base URL) |
                      'install_server_skill' | 'import_connection' (#112, on the Base URL): a
                      button beside the control that
@@ -1818,6 +1819,20 @@ class Misc(Section):
             'A short text makes it only as wide as the text. Beside the bar it is never narrower '
             'than the recording label. It shows at most five lines, so a narrower box shows less '
             'of the text. The next text shown uses the new width.'))
+    # #487: the user's factor on the status window's size, times the screen's (ui/label_scale.py, which
+    # has the same bounds). Declared behind transcript_box_width, with the same display_after target, so
+    # that it is shown right after the opacity. A new key with a default needs no schema step.
+    status_size: int = Field(
+        100, ge=70, le=200, title='Size',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            slider=True, step=1, suffix='%', action='preview_status_size'),
+        description=(
+            'How large the status window is.\n'
+            '• 100%: its usual size, which follows the size of the screen.\n'
+            '• The text box and the messages beside it grow and shrink with it.\n\n'
+            'The next label shown uses the new size.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

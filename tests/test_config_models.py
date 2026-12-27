@@ -117,6 +117,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.status_position': 'top',                     # rc.8 item 4
                    'misc.playful_status_text': True,                  # 0.2.2 #70
                    'misc.status_opacity': 80,                         # 0.2.2 #10
+                   'misc.status_size': 100,                           # #487
                    'post_processing.fullwidth_comma': True,           # postproc, 2026-12-10
                    'post_processing.numerals_to_digits': True,        # #5, 2026-12-18
                    'post_processing.paste_key_hold_ms': 50,           # #184, 2026-12-20
@@ -606,7 +607,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 79)  # control: 3 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 80)  # control: 1 (#487) + 3 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -884,6 +885,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
                          'misc.status_ripples'}
            for k in ('status_ripple_waves', 'status_ripples_follow_voice')},
         'misc.status_opacity': {'misc.status_indicator'},    # 0.2.2 #10: the same
+        'misc.status_size': {'misc.status_indicator'},    # #487
         'misc.streaming_partials': {'misc.status_indicator'},    # #66 M0: drawn in the label
         'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
@@ -899,7 +901,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whispernib.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 77)   # control: the review covers all 77 (#439: +3, #254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
+        self.assertEqual(len(self.REVIEWED), 78)   # control: the review covers all 78 (#487: +1, #439: +3, #254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1018,7 +1020,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 79)  # control: 3 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 80)  # control: 1 (#487) + 3 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

@@ -1041,6 +1041,25 @@ While the irregularity follows the loudness, this is the irregularity at the lou
     </message>
 </context>
 <context>
+    <name>config:misc.status_size</name>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>How large the status window is.
+• 100%: its usual size, which follows the size of the screen.
+• The text box and the messages beside it grow and shrink with it.
+
+The next label shown uses the new size.</source>
+        <translation>狀態視窗的大小。
+• 100%：原本的大小，隨螢幕大小調整。
+• 旁邊的預覽框和訊息一起放大、縮小。
+
+下一次顯示標籤時套用。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.status_style</name>
     <message>
         <source>Bar</source>
@@ -4243,6 +4262,10 @@ This cannot be undone.</source>
         <translation>拖曳標籤到想要的位置，拉預覽框的左右邊改寬度</translation>
     </message>
     <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
         <source>Restore default</source>
         <translation>恢復預設</translation>
     </message>
@@ -5825,6 +5848,17 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>Show the status window at the selected position for 3 seconds</source>
         <translation>以目前選擇的位置顯示狀態視窗 3 秒</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:preview_status_size</name>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>Show the status window for 3 seconds with the selected size</source>
+        <translation>用目前選的大小顯示狀態視窗 3 秒</translation>
     </message>
 </context>
 <context>

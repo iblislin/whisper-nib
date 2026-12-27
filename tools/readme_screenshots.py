@@ -598,7 +598,7 @@ class Shooter:
 
         # the label at its reference size (#253), not the one of the virtual screen
         with self.configured(misc={'transcript_typing_ms': 0}), \
-                mock.patch.object(rec_indicator, 'label_scale', lambda _geometry: 1.0):
+                mock.patch.object(rec_indicator, 'label_scale', lambda *_: 1.0):
             badge = RecIndicator(today_source=lambda: DAY)
             badge.updateStatus('recording')
             rng = random.Random(shared.SEED)

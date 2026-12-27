@@ -48,6 +48,7 @@ FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_po
             'misc.status_ripples', 'misc.status_ripple_waves', 'misc.status_ripples_follow_voice',
             'misc.status_place',    # #254: a control in the row of the position
             'misc.status_opacity',    # 0.2.2 #10
+            'misc.status_size',    # #487
             'misc.transcript_box_width',    # #254
             'misc.transcript_font',    # #89
             'misc.transcript_typing_ms',    # 2026-12-14
@@ -174,7 +175,7 @@ class RecordingTab(unittest.TestCase):
 
     def test_the_feedback_section_ends_the_tab_in_the_order_beep_then_status_window(self):
         order = tab_order(self.w, 'recording_options')
-        tail = order[-17:]
+        tail = order[-18:]
         self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
                                 ('field', 'misc.status_indicator'), ('field', 'misc.status_position'),
                                 ('field', 'misc.status_style'),            # #255: beside the position
@@ -185,6 +186,7 @@ class RecordingTab(unittest.TestCase):
                                 ('field', 'misc.status_ripple_waves'),
                                 ('field', 'misc.status_ripples_follow_voice'),
                                 ('field', 'misc.status_opacity'),
+                                ('field', 'misc.status_size'),    # #487
                                 ('field', 'misc.transcript_box_width'),    # #254
                                 ('field', 'misc.transcript_font'),    # #89
                                 ('field', 'misc.transcript_typing_ms'),    # 2026-12-14
@@ -201,7 +203,7 @@ class RecordingTab(unittest.TestCase):
 
     def test_on_linux_too(self):
         w = env_window(self, LINUX)
-        self.assertEqual(tab_order(w, 'recording_options')[-17:][0], ('header', '提示'))
+        self.assertEqual(tab_order(w, 'recording_options')[-18:][0], ('header', '提示'))
         self.assertEqual(
             [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-3:], list(KEEPING))
 
@@ -230,7 +232,7 @@ class Generic(unittest.TestCase):
         source = inspect.getsource(sw)
         # (`recordings_dir` is in it as the name of an app_paths default provider, `default_from`)
         for name in ('save_recordings', 'noise_on_completion', 'status_indicator',
-                     'status_position', 'playful_status_text', 'status_opacity', 'Keeping recordings', 'Feedback'):
+                     'status_position', 'playful_status_text', 'status_opacity', 'status_size', 'Keeping recordings', 'Feedback'):
             self.assertNotIn(name, source, name)
 
     def test_a_setting_with_a_tab_shows_where_it_says_even_in_a_fake_schema(self):

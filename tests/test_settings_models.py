@@ -117,6 +117,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.status_position',    # rc.8 item 4
                             'misc.playful_status_text',    # 0.2.2 #70
                             'misc.status_opacity',    # 0.2.2 #10
+                            'misc.status_size',    # #487
                             'misc.streaming_partials',    # #66 M0 (hidden without the capability)
                             'misc.whisper_stream_preview',    # #71 (always shown, #235)
                             'model_options.whispercpp.stream_precision',    # #208

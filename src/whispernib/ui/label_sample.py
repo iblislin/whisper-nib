@@ -25,6 +25,7 @@ from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from whispernib.i18n import translate
 from whispernib.ui import motion
 from whispernib.ui.label_place import CUSTOM, percent_for_edge
+from whispernib.ui.label_scale import SIZE_DEFAULT
 from whispernib.ui.preview_wave import SpeechFeed
 from whispernib.ui.rec_indicator import RecIndicator
 from whispernib.ui.round_label import inset_of
@@ -142,8 +143,9 @@ class SampleLabel(Sample, RecIndicator):
     keyPressed = Signal(int, object, bool)
     closed = Signal()
 
-    def __init__(self, place, percent, style, opacity, screen):
+    def __init__(self, place, percent, style, opacity, screen, size=SIZE_DEFAULT):
         self.sample_place, self.sample_percent = place, percent
+        self.sample_size = size             # of the label, percent (#487)
         self.sample_style, self.sample_opacity = style, opacity
         self.sample_screen = screen
         super().__init__(position_source=lambda: CUSTOM,
@@ -151,6 +153,7 @@ class SampleLabel(Sample, RecIndicator):
                          box_width_source=lambda: self.sample_percent,
                          style_source=lambda: self.sample_style,
                          opacity_source=lambda: self.sample_opacity,
+                         size_source=lambda: self.sample_size,
                          transcript_typing_source=lambda: 0)
         self._take_part()
         self.setCursor(Qt.SizeAllCursor)
@@ -184,6 +187,12 @@ class SampleLabel(Sample, RecIndicator):
             self.sample_place = self._place_now = place
             self._place(self.sizeHint().width())
             self.placed.emit()      # the small label of a window's recording goes along (#376)
+
+    def set_size(self, size):
+        """Make the label `size` percent of its usual size; its share of the screen stays (#487)."""
+        if size != self.sample_size:
+            self.sample_size = size
+            self.resize_label()
 
     def set_percent(self, percent):
         """Give the box `percent` of the screen's width."""

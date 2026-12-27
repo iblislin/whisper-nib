@@ -2,18 +2,23 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The view in which a user puts the status label anywhere on the screen and sets the width of the
-preview box (#254): the two samples of ui/label_sample.py on the real screen, and a small toolbar.
+preview box (#254) and the label's size (#487): the two samples of ui/label_sample.py on the real
+screen, and a small toolbar.
 
 `LabelEditor` decides everything; its three windows only report. It has no window of its own, saves
-nothing, and does not know the settings: `open(Start)` shows the view, `done(place, percent)` says what
-the user kept, `ended` that the view is gone.
+nothing, and does not know the settings: `open(Start)` shows the view, `done(place, percent, size)`
+says what the user kept, `ended` that the view is gone.
+
+- **The size** is a slider in the toolbar. The samples change while it is dragged; the toolbar does not
+  move away under the pointer until the button is let go. 「恢復預設」 puts 100 % back.
 
 - **Dragging the label.** The place is computed from the pointer and the point where it took hold of the
   label, on the screen the pointer is on, and the label is then placed from that share like any
   recording. Near a side or the middle it goes there (SNAP_PX), not while Alt is held.
 - **Keys.** The three windows hand their keys to one function: arrows 1 px, with Shift 10 px, Ctrl with
   left and right 1 % of the width, Enter keeps, Esc does not. On a button of the toolbar that has the
-  focus, Enter and Space press it.
+  focus, Enter and Space press it. Tab goes from the label or the box into the toolbar; on the slider
+  the arrows change the size.
 - **The toolbar** stays where it is until the label or the box comes near (EDITOR_GAP_EM). Then it goes
   to the middle or the outer end of its half of the screen, or else to the other half.
 - **The end.** `end()` hides the windows and deletes them from Python (#131). Deleting the editor does
@@ -23,9 +28,9 @@ the user kept, `ended` that the view is gone.
 from typing import NamedTuple
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontInfo, QFontMetrics, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whispernib.i18n import translate
 from whispernib.ui.joined_shape import rounded_path, rounded_region
@@ -33,6 +38,7 @@ from whispernib.ui.label_place import (
     DEFAULT_PLACE, MIN_PERCENT, Place, box_above, place_near, spot, stepped,
 )
 from whispernib.ui.label_sample import Sample, SampleLabel
+from whispernib.ui.label_scale import SIZE_DEFAULT, SIZE_MAX, SIZE_MIN
 from whispernib.ui.label_style import LabelStyle
 from whispernib.ui.rec_indicator import _delete_later
 from whispernib.ui.tokens import (
@@ -41,6 +47,7 @@ from whispernib.ui.tokens import (
 )
 from whispernib.ui.widgets.buttons import Button, Buttons
 from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.slider import LabeledSlider
 
 MIDDLE = Place(.5, .5)
 STEPS = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
@@ -54,14 +61,36 @@ class Start(NamedTuple):
     style: LabelStyle
     opacity: int            # of the label's background, percent
     screen: object          # QScreen
+    size: int = SIZE_DEFAULT    # of the label, percent (#487)
+
+
+class Trimmed(QWidget):
+    """`child` in a row `height` px high, centred: what it has above and below its middle is cut off.
+    For the slider, a third of whose height is empty padding."""
+
+    def __init__(self, child, height):
+        super().__init__(None)
+        self.child = child
+        child.setParent(self)
+        self.setFixedHeight(height)
+        self.setFocusProxy(child)
+
+    def sizeHint(self):     # noqa: N802
+        return QSize(self.child.sizeHint().width(), self.height())
+
+    def resizeEvent(self, event):       # noqa: N802
+        super().resizeEvent(event)
+        tall = self.child.sizeHint().height()
+        self.child.setGeometry(0, (self.height() - tall) // 2, self.width(), tall)
 
 
 class Toolbar(Sample, QWidget):
-    """The sentence that says what to do, over the three buttons."""
+    """The sentence that says what to do, the slider of the size, the three buttons."""
     keyPressed = Signal(int, object, bool)
     closed = Signal()
+    letGo = Signal()            # the pointer has let go of the slider
 
-    def __init__(self, masked):
+    def __init__(self, masked, size=SIZE_DEFAULT):
         """masked: X11 without a compositor, as the label decides it."""
         super().__init__(None)
         self.masked = masked
@@ -77,6 +106,14 @@ class Toolbar(Sample, QWidget):
         self.sentence.setAlignment(Qt.AlignCenter)
         self.sentence.setWordWrap(True)
         column.addWidget(self.sentence, 0, Qt.AlignHCenter)
+        self.holding = False        # the slider is held by the pointer
+        # in one row with the buttons: a row of its own left no free place on a small screen
+        controls = QHBoxLayout()
+        controls.setSpacing(px(EDITOR_PADDING_EM, em))
+        self.size_label = QLabel(translate('label_editor', 'Size'))
+        self.size_slider = LabeledSlider(SIZE_MIN, SIZE_MAX, 1, size, '%')
+        self.size_slider.slider.installEventFilter(self)
+        self.size_slider.slider.setAccessibleName(self.size_label.text())
         row = Buttons()
         self.reset = row.add_button(Button(translate('label_editor', 'Restore default')))
         self.cancel = row.add_button(Button(translate('label_editor', 'Cancel')))
@@ -85,7 +122,12 @@ class Toolbar(Sample, QWidget):
             # Only Tab brings the focus to a button: after a click Enter still means 「完成」
             button.setFocusPolicy(Qt.TabFocus)
             button.installEventFilter(self)
-        column.addWidget(row, 0, Qt.AlignHCenter)
+        controls.addWidget(self.size_label, 0, Qt.AlignVCenter)
+        controls.addWidget(Trimmed(self.size_slider, row.sizeHint().height()), 0, Qt.AlignVCenter)
+        controls.addSpacing(px(EDITOR_PADDING_EM, em))
+        controls.addWidget(row, 0, Qt.AlignVCenter)
+        controls.setAlignment(Qt.AlignHCenter)
+        column.addLayout(controls)
         self.setFocus()         # else the first button has the focus as soon as this window is active
 
     def em(self):
@@ -93,10 +135,23 @@ class Toolbar(Sample, QWidget):
 
     def eventFilter(self, watched, event):      # noqa: N802
         """An arrow on a button would go to the next button; here it moves the label."""
+        if watched is self.size_slider.slider:      # its keys are its own
+            if event.type() == QEvent.MouseButtonPress:
+                self.holding = True
+            elif event.type() == QEvent.MouseButtonRelease and self.holding:
+                self.holding = False
+                self.letGo.emit()
+            return False
         if event.type() == QEvent.KeyPress and event.key() not in BUTTON_KEYS:
             self.keyPressEvent(event)
             return True
         return False
+
+    def take_keyboard(self, backwards):
+        """Tab from a sample: the focus to the slider, Shift+Tab: to the last button."""
+        self.activateWindow()
+        target = self.done if backwards else self.size_slider.slider
+        target.setFocus(Qt.BacktabFocusReason if backwards else Qt.TabFocusReason)
 
     def fitted(self, width):
         """The size of the toolbar where it may be `width` px wide: the sentence on one line if it
@@ -136,12 +191,13 @@ def _put_away(windows):
 
 
 class LabelEditor(QObject):
-    done = Signal(object, int)          # what the user kept: a label_place.Place, the percent
+    done = Signal(object, int, int)     # what the user kept: a label_place.Place, the percent, the size
     ended = Signal()                    # always, once for each open(), when the windows are gone
 
     def __init__(self):
         super().__init__(None)
         self._place, self._percent = DEFAULT_PLACE, 100
+        self._size = SIZE_DEFAULT
         self._screen = None
         self._label = self._toolbar = None
         self._grab = None               # from the label's corner to where the pointer took hold of it
@@ -154,6 +210,9 @@ class LabelEditor(QObject):
 
     def percent(self):
         return self._percent
+
+    def size(self):
+        return self._size
 
     def is_open(self):
         return bool(self._windows)
@@ -173,9 +232,10 @@ class LabelEditor(QObject):
         if self.is_open():
             return
         self._place, self._percent = Place(*start.place), start.percent
+        self._size = start.size
         label = self._label = SampleLabel(self._place, self._percent, start.style, start.opacity,
-                                          start.screen)
-        box, bar = label.transcript_box(), Toolbar(label.masked)
+                                          start.screen, self._size)
+        box, bar = label.transcript_box(), Toolbar(label.masked, self._size)
         self._toolbar = bar
         self._windows[:] = [label, box, bar]
         label.pressed.connect(self._take_hold)
@@ -188,6 +248,8 @@ class LabelEditor(QObject):
         bar.reset.clicked.connect(self._restore_default)
         bar.cancel.clicked.connect(self._cancel)
         bar.done.clicked.connect(self._keep)
+        bar.size_slider.valueChanged.connect(self._set_size)
+        bar.letGo.connect(self._size_let_go)
         QGuiApplication.instance().screenRemoved.connect(self._screen_removed)
         self._watch(start.screen)
         label.record()
@@ -206,7 +268,7 @@ class LabelEditor(QObject):
         self._label = self._toolbar = self._grab = None
         _put_away(self._windows)
         if keep:
-            self.done.emit(self._place, self._percent)
+            self.done.emit(self._place, self._percent, self._size)
         self.ended.emit()
 
     def _keep(self, *_):
@@ -248,14 +310,31 @@ class LabelEditor(QObject):
         self._label.set_percent(self._percent)
         self._arrange()
 
+    def _set_size(self, size):
+        if not self.is_open() or not self._on_a_screen():
+            return
+        self._size = min(SIZE_MAX, max(SIZE_MIN, size))
+        self._label.set_size(self._size)
+        if self._toolbar.holding:       # it stays under the pointer, over the samples if need be
+            self._toolbar.raise_()
+        else:
+            self._arrange()
+
+    def _size_let_go(self):
+        if self.is_open() and self._on_a_screen():
+            self._arrange()
+
     def _restore_default(self, *_):
         self._move_to(DEFAULT_PLACE)
         self._set_percent(100)
+        self._toolbar.size_slider.setValue(SIZE_DEFAULT)     # (which calls _set_size)
 
     def _key(self, key, modifiers, repeated):
         if not self.is_open() or not self._on_a_screen():
             return
-        if key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+        if key in (Qt.Key_Tab, Qt.Key_Backtab):
+            self._toolbar.take_keyboard(key == Qt.Key_Backtab)
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
             if not repeated:        # else the Enter that opened the view would end it while it is held
                 self.end(key != Qt.Key_Escape)
         elif key in STEPS:

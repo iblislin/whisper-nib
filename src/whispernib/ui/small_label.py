@@ -34,7 +34,9 @@ Measures = namedtuple('Measures', 'area margin scale font height')
 def measures(area, full, playful):
     """`area`: the screen's free area; `full`: the status label's scale there (label_scale)."""
     margin = round(tokens.BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * full)
-    scale = max(tokens.LABEL_SCALE_MIN, full * SIZE)
+    # never smaller than the program's text, unless the user made the status label smaller still
+    # (#487): then never smaller than that one
+    scale = max(min(tokens.LABEL_SCALE_MIN, full), full * SIZE)
     plain = plain_label_font(scale)
     font = playful_label_font(scale) if playful else plain
     pad = round(tokens.LABEL_PADDING_EM[0] * QFontInfo(font).pixelSize())

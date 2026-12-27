@@ -125,7 +125,7 @@ from whispernib.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_regio
 from whispernib.ui.label_place import (
     CUSTOM, DEFAULT_PLACE, box_above, place_for, read_place, small_label_below, spot,
 )
-from whispernib.ui.label_scale import label_scale
+from whispernib.ui.label_scale import SIZE_DEFAULT, label_scale, size_percent
 from whispernib.ui.label_style import (BAR, SPECTRUM_BANDS as BANDS, configured_style,
                                         mirrored_bands)
 from whispernib.ui.round_label import (
@@ -148,7 +148,7 @@ from whispernib.ui.theme import (
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND,
     LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
     PARTIAL_TEXT_OPACITY, PROGRESS_GLIDE_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
-    PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
+    LABEL_TEXT_SCALE_MIN, PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
     PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
     REC_WAVE_INSET_EM, SEMANTIC_REM_PX, TEXT,
 )
@@ -393,7 +393,7 @@ class RecIndicator(QWidget):
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
                  random_source=None, transcript_font_source=None, transcript_typing_source=None,
-                 style_source=None, box_width_source=None, place_source=None):
+                 style_source=None, box_width_source=None, place_source=None, size_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -415,7 +415,9 @@ class RecIndicator(QWidget):
         returning how wide the transcript box may get, in percent of the screen's width (default:
         the `misc.transcript_box_width` setting, #254); place_source: a callable returning the
         {x, y} where the label sits while the position is CUSTOM (default: the `misc.status_place`
-        setting, #254; anything that is no such pair is the top centre)."""
+        setting, #254; anything that is no such pair is the top centre); size_source: a callable
+        returning the user's size of the label in percent (default: the `misc.status_size` setting,
+        #487)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -477,6 +479,7 @@ class RecIndicator(QWidget):
         self._place_source = place_source or self._configured_place
         self._playful_source = playful_source or self._configured_playful
         self._opacity_source = opacity_source or self._configured_opacity
+        self._size_source = size_source or self._configured_size
         self._opacity_seen = None       # the opacity the last _tick_opacity saw
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
@@ -637,7 +640,8 @@ class RecIndicator(QWidget):
         `misc.playful_status_text` is on, else the plain one (#71). Read at every presentation,
         so the setting applies live. A round label has text only in its notices (#255)."""
         if self._style.round:
-            wanted = plain_label_font(self._scale * ROUND_NOTICE_FONT)
+            # (at the smallest size on a small screen that share would be under 9 pt, #487)
+            wanted = plain_label_font(max(self._scale * ROUND_NOTICE_FONT, min(self._scale, LABEL_TEXT_SCALE_MIN)))
             if wanted != self.font():
                 self.setFont(wanted)
             return
@@ -1834,8 +1838,8 @@ class RecIndicator(QWidget):
             self.placed.emit()
         self.update()
 
-    def _place(self, width):
-        """Put the label, `width` wide, at its place. The place is a share of the free room, so
+    def _place(self, width, size=None):
+        """Put the label, `width` wide, at its place; `size`: its sizeHint(), when the caller has it. The place is a share of the free room, so
         while the width morphs the label grows to both sides by those shares (at the left or right
         edge that edge stays still, at the centre the centre) and is inside in every frame.
         A label never shown has no screen and no place yet."""
@@ -1844,7 +1848,7 @@ class RecIndicator(QWidget):
         if self._style.round:
             self._place_round()
             return
-        size = QSize(width, self.sizeHint().height())
+        size = QSize(width, (size or self.sizeHint()).height())
         self.setGeometry(QRect(spot(self._screen_rect, self._edge_margin(), self._place_now, size),
                                size))
         self._sync_box()
@@ -1971,6 +1975,8 @@ class RecIndicator(QWidget):
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges, #254
         # any place.
         self._place_now = place_for(self.position(), read_place(self._place_source()))
+        if not wave and not style.round:
+            self._fit_the_line(chosen)
         if not self.isVisible() and not self._box.isVisible():
             self._box_up = self._company is not None and bool(self._company())
         self._morph_progress = 0.0
@@ -1986,8 +1992,50 @@ class RecIndicator(QWidget):
         self._appear()
 
     def _size_on(self, screen):
-        """The label's scale on `screen` (#253). The pictures of the settings window have their own."""
-        return label_scale(screen.geometry())
+        """The label's scale on `screen` (#253), at the user's size (#487). The pictures of the settings
+        window have their own."""
+        return label_scale(screen.geometry(), self.size_percent())
+
+    def size_percent(self):
+        """The user's size of the label in percent, read at every presentation."""
+        return size_percent(self._size_source())
+
+    @staticmethod
+    def _configured_size():
+        from whispernib.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'status_size')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return SIZE_DEFAULT
+
+    def resize_label(self):
+        """Take the size the user asks for now, on the label that is shown (the sample of the view
+        「調整位置」, #487): the font, the place, the box. The text, the states and the motion go on as
+        they are, and each is laid out once."""
+        if self._screen_rect is None:       # never shown: no screen and no size yet
+            return
+        self._set_scale(self._size_on(self._screen_for_label()))
+        self._apply_font()
+        size = None
+        if not self._style.round:
+            size = self.sizeHint()
+            if self._wave:
+                self._rec_width = size.width()     # the box's least (#254)
+        self._place(self.width() if size is None else size.width(), size)
+        self.update()
+        self.placed.emit()
+
+    def _fit_the_line(self, screen):
+        """A message is one line. Where the user's larger size (#487) would take it past the sides of
+        the screen, it gets as large as fits, never smaller than at 100 %."""
+        usual = label_scale(screen.geometry())
+        for _ in range(3):      # (the width follows the font's size only nearly)
+            room = self._screen_rect.width() - 2 * self._edge_margin()
+            width = self.sizeHint().width()
+            if width <= room or self._scale <= usual:
+                return
+            self._set_scale(max(usual, self._scale * room / width * 0.99))
+            self._apply_font()
 
     def _appear(self):
         self.show()

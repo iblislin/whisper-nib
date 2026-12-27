@@ -14,6 +14,8 @@ only asks `attach(name, field)` for the action the field declares.
                     shows NOW (applied or not), at the position selected now; same 3 s, same one
                     label as the position preview. Dragging the slider never shows the label.
 
+    preview_status_size
+                    「預覽」 (Phosphor `eye`, #487): the same label at the size the slider shows now.
     preview_status_position
                     「預覽」 (Phosphor `eye`, 0.2.1 #34): shows the floating status label in its
                     recording look at the position CURRENTLY selected (applied or not) for
@@ -104,6 +106,7 @@ from whispernib.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.flow_layout import FlowLayout
 from whispernib.ui import skill_buttons
+from whispernib.ui.label_scale import SIZE_DEFAULT
 from whispernib.ui.label_style import BAR, configured_style, style_from
 from whispernib.ui.preview_wave import SpeechFeed
 from whispernib.ui.rec_indicator import RecIndicator
@@ -112,6 +115,7 @@ CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
 PREVIEW_STATUS_POSITION = 'preview_status_position'
 PREVIEW_STATUS_OPACITY = 'preview_status_opacity'
+PREVIEW_STATUS_SIZE = 'preview_status_size'
 PREVIEW_BOX_WIDTH = 'preview_box_width'
 DOWNLOAD_SERVER_SKILL = 'download_server_skill'
 INSTALL_SERVER_SKILL = 'install_server_skill'
@@ -120,6 +124,7 @@ BASE_URL_PATH = 'model_options.api.base_url'
 POSITION_PATH = 'misc.status_position'
 PLACE_PATH = 'misc.status_place'
 OPACITY_PATH = 'misc.status_opacity'
+SIZE_PATH = 'misc.status_size'
 BOX_WIDTH_PATH = 'misc.transcript_box_width'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
 STATUS_PREVIEW_MS = 3000
@@ -176,11 +181,13 @@ class StatusPreview:
         self.style = BAR
         self.box_width = None                     # None: the preview shows no transcript box
         self.place = None                         # {x, y}, for the position `custom` (#254)
+        self.size = SIZE_DEFAULT                  # percent (#487)
         self.indicator = RecIndicator(position_source=lambda: self.position,
                                       opacity_source=lambda: self.opacity,
                                       style_source=lambda: self.style,
                                       box_width_source=lambda: self.box_width,
                                       place_source=lambda: self.place,
+                                      size_source=lambda: self.size,
                                       transcript_typing_source=lambda: 0)
         self.timer = QTimer()
         self.timer.setSingleShot(True)
@@ -190,7 +197,7 @@ class StatusPreview:
         self.wave_timer = self.speech.timer
 
     def show(self, position, opacity=BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, style=BAR,
-             box_width=None, place=None):
+             box_width=None, place=None, size=SIZE_DEFAULT):
         """Show the label at `position` (a rec_indicator.POSITIONS value, or `custom` at `place`,
         {x, y}) with its background
         `opacity` percent (#10), in `style` (a LabelStyle, #255), and (re)start the timer that hides
@@ -201,6 +208,7 @@ class StatusPreview:
         self.style = style
         self.box_width = box_width
         self.place = place
+        self.size = size
         self.indicator.updateStatus('recording')
         self.indicator.set_session_text(
             '' if box_width is None else translate(SAMPLE_CONTEXT, SAMPLE_TEXT))
@@ -236,7 +244,8 @@ def _preview_status(field, position, opacity, box_width=None):
         position if position is not None else _selected(field, POSITION_PATH, RecIndicator._configured_position),
         opacity if opacity is not None else _selected(field, OPACITY_PATH, RecIndicator._configured_opacity),
         _shown_style(field), box_width,
-        _selected(field, PLACE_PATH, RecIndicator._configured_place))
+        _selected(field, PLACE_PATH, RecIndicator._configured_place),
+        _selected(field, SIZE_PATH, RecIndicator._configured_size))
 
 
 def _shown_style(field):
@@ -255,6 +264,11 @@ def run_preview_status_opacity(field):
     """Show the status label for 3 s with the opacity the field's slider shows now, at the
     position selected now."""
     _preview_status(field, None, field.control.value())
+
+
+def run_preview_status_size(field):
+    """Show the status label for 3 s at the size the field's slider shows now (#487)."""
+    _preview_status(field, None, None)
 
 
 def run_preview_box_width(field):
@@ -917,6 +931,14 @@ ACTIONS = {
                                      'Show the status window for 3 seconds with the selected opacity'),
         'icon': 'eye',
         'run': run_preview_status_opacity,
+    },
+    PREVIEW_STATUS_SIZE: {
+        'context': 'setting_actions:preview_status_size',
+        'text': QT_TRANSLATE_NOOP('setting_actions:preview_status_size', 'Preview'),
+        'tooltip': QT_TRANSLATE_NOOP('setting_actions:preview_status_size',
+                                     'Show the status window for 3 seconds with the selected size'),
+        'icon': 'eye',
+        'run': run_preview_status_size,
     },
     PREVIEW_BOX_WIDTH: {
         'context': 'setting_actions:preview_box_width',

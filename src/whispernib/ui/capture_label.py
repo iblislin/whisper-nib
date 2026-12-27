@@ -93,7 +93,7 @@ class CaptureLabel(SmallLabel):
 
     def __init__(self, recording, status_label=None, *, platform_name=None,
                  compositor_probe=x11_compositor_running, position_source=None, playful_source=None,
-                 opacity_source=None, cursor_source=None, place_source=None):
+                 opacity_source=None, cursor_source=None, place_source=None, size_source=None):
         platform = platform_name or QGuiApplication.platformName()
         super().__init__(needs_mask(platform, compositor_probe() if platform == 'xcb' else True))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -101,6 +101,7 @@ class CaptureLabel(SmallLabel):
         self._place_source = place_source or RecIndicator._configured_place
         self._playful_source = playful_source or RecIndicator._configured_playful
         self._opacity_source = opacity_source or RecIndicator._configured_opacity
+        self._size_source = size_source or RecIndicator._configured_size
         self._cursor_source = cursor_source or QCursor.pos
         self._recording = recording
         self._status_label = None
@@ -239,7 +240,8 @@ class CaptureLabel(SmallLabel):
         """Lay the text out and stand where the label belongs now; `glide`: on the way there."""
         screen = self._its_screen()
         area, margin, self._scale, font, height = measures(
-            screen.availableGeometry(), label_scale(screen.geometry()), self._playful_source())
+            screen.availableGeometry(), label_scale(screen.geometry(), self._size_source()),
+            self._playful_source())
 
         def line(room=None):
             return lay_out(*self._said[:2], font, height, room)
