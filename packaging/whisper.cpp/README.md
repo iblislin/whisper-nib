@@ -42,8 +42,15 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0030-server-health-names-the-fields-that-this-build-adds.patch` | `GET /health` 多了 `"features":["start_prompt"]`。server 會忽略不認識的欄位，所以程式要從這裡知道 0017 的欄位有沒有作用（#383）。之後加新的請求欄位時，也把名字寫進去 | `examples/server/server.cpp` +3 / −1 |
 | `0031-whisper-a-thread-that-cannot-be-made-does-not-end-th.patch` | 系統開不出新的執行緒時，server 不再整個結束（#402）。缺的那幾份由原來的執行緒做完，文字相同，只是慢一點。ggml 與 OpenMP 自己開不出執行緒時，仍然會結束 server。自我測試是 `threads` | `src/whisper.cpp` +52 / −63 |
 | `0032-server-let-go-of-the-threads-that-a-request-computed.patch` | 每個請求在自己的執行緒上計算，算完就連同 OpenMP 的那一組一起收掉（#402）。以前每個 HTTP 執行緒都會留下一組：80 核心、16 執行緒時，從 81 長到 1,266。請求照到達的順序處理。同時處理幾個，看有幾個解碼狀態，現在是一個（#335 會用到更多）。即時預覽另外排隊，不會等 `/inference`。自我測試是 `threads` | `examples/server/compute-pool.h` +89、`examples/server/stream-routes.h` +30 / −22、`examples/server/server.cpp` +12 / −2、`examples/server/CMakeLists.txt` ±1 |
+| `0033-server-answer-only-the-program-on-this-computer.patch` | server 只回答程式，不回答網頁。沒有首頁，也沒有 `/load`。詳細見下面「server 回答誰」。自我測試是 `program` | `examples/server/server.cpp` +36 / −140、`examples/server/stream-routes.h` +5 / −11、`examples/server/httplib.h` +9 / −3 |
+| `0034-common-read-the-sound-in-pieces.patch` | 聲音分段讀，每段 30 秒，讀到檔案結尾為止。自我測試是 `files` | `examples/common-whisper.cpp` +27 / −5 |
+| `0035-whisper-a-small-context-and-a-late-offset.patch` | `max_context` 是 1 時照樣解碼。`--processors` 大於 1 時，`offset_t` 最多到錄音結尾。自我測試是 `fields` | `src/whisper.cpp` ±2 |
+| `0036-server-check-the-range-of-every-number-of-a-request.patch` | 請求裡的每個數字都有範圍，超出就是 400，欄位名稱寫在 log。`diarize`、`tinydiarize`、`debug_mode` 只能在啟動時指定。自我測試是 `fields` | `examples/server/server.cpp` +65 / −90 |
+| `0037-server-a-request-s-sound-is-WAV-and-a-request-has-li.patch` | 請求裡的聲音只讀 WAV（PCM 或 float，8000 Hz 以上）。一個請求有上限，見下面「請求的上限」。log 不再印上傳檔案的名稱。自我測試是 `program`、`files`、`fields` | `examples/common-whisper.cpp` +35 / −10、`examples/common-whisper.h` +6 / −2、`examples/server/server.cpp` +60 / −10 |
+| `0038-whisper-a-call-needs-samples-and-voice-detection-cou.patch` | 沒有樣本的呼叫是錯誤，結果清空。`--processors` 大於 1 而沒有語音時，結果也清空。語音偵測用 64 位元計數。自我測試是 `files`、`fields` | `src/whisper.cpp` +33 / −7 |
+| `0039-server-start_prompt-keeps-its-last-64-KiB-as-the-pro.patch` | `start_prompt` 和 `prompt` 一樣，超過 64 KiB 時只用最後 64 KiB。自我測試是 `fields` | `examples/server/server.cpp` +22 / −14 |
 
-32 個 patch，合計 17 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+39 個 patch，合計 20 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0018–0024 只讓處理器少做事，結果的每一個位元都不變**（文字、token、機率、時間）。8 秒的錄音在 RTX 5060 Ti 上從 338 ms
 降到 244 ms（Vulkan）。改到這幾段程式碼時，要用同一批公開錄音比對新舊兩個版本，並且準備一個故意改壞的版本，確認比對看得出差別。
@@ -74,11 +81,39 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`9ac1c45549ee45fecf4a9db8f4a943a850ce66d3`，32 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`079dee66b82b3e749d38de0417296f7cf9984161`，39 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
 `whisper-stream.h` 會和 `whisper.h` 一起安裝。新的程式碼只用 C++11 與標準函式庫（server 的部分是 C++17，與 `server.cpp` 相同）。
+
+## server 回答誰（0033）
+
+| 請求 | 回答 |
+|---|---|
+| 有 `Origin` 或 `Sec-Fetch-Site` 標頭（網頁） | 403，每一個路由都一樣 |
+| server 只在本機監聽，而 `Host` 不是 `127.0.0.1`、`localhost` 或 `[::1]` 加上它的 port | 403 |
+| 其他 | 和以前一樣，但沒有 `Access-Control-*` 標頭 |
+
+- 403 的內容是 `{"status":"forbidden","error":"..."}`，然後連線結束。
+- `--host` 不是本機的位址時，不檢查 `Host`。
+- 首頁 `/` 與 `/load` 都拿掉了，會得到 404。要換模型，就重新啟動 server。
+
+## 請求的上限（0037、0039）
+
+| 請求 | 回答 |
+|---|---|
+| 有 body 卻沒有 `Content-Length`，或有 `Transfer-Encoding` | 411，body 不讀 |
+| `Content-Length` 超過 24 小時的 16 bit 單聲道 WAV 再加 1 MiB | 413，body 不讀 |
+| 聲音不是 WAV，或不是 PCM 或 float，或低於 8000 Hz | 400 |
+| 聲音超過 24 小時，或沒有樣本 | 400 |
+| `prompt` 或 `start_prompt` 超過 64 KiB | 照常回答，只用最後 64 KiB |
+
+- 411 與 413 的內容是 `{"status":"...","error":"..."}`，然後連線結束。
+- WhisperNib 送的是 16 kHz、16 bit 單聲道 WAV，一定帶 `Content-Length`。
+- 24 小時約是 `int` 能數的樣本的三分之二。
+- 這兩個欄位從一個 UTF-8 字元的開頭切。log 每個欄位只說一次，不印內容。
+- 解碼只用它們最後的 token（最多 224 個），它們都在最後 64 KiB 裡。所以結果不變。
 
 ## server 的串流路由（0015）
 
@@ -92,9 +127,9 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 | `POST /stream/cancel` | 結束這一段；不等正在跑的 feed，後者在下一次 decoder pass 之前停下，回 409 `cancelled` |
 | `POST /stream/reset` | 同 begin，但要先有一段 |
 
-feed 與 cancel 可以加 `?take=N`，晚到的請求就不會動到下一段。路由只回答本機（loopback）的連線，`--host` 開到外面時，外來的連線得到
-403；帶 `Origin` 標頭的請求（瀏覽器裡的網頁）也是 403，因為 server 的預設標頭允許任何網頁讀取回應，而回應裡是正在說的話。
-`/inference` 等原版路由沒有這兩項限制。完整的狀態碼與鎖的說明在 `examples/server/stream-routes.h` 開頭。
+feed 與 cancel 可以加 `?take=N`，晚到的請求就不會動到下一段。
+這些路由只回答本機（loopback）的連線。`--host` 開到外面時，外來的連線得到 403；`/inference` 沒有這項限制。
+完整的狀態碼與鎖的說明在 `examples/server/stream-routes.h` 開頭。
 
 **給 app 讀的啟動紀錄**：stderr 上以 `whispernib-stream: ` 開頭的行，每一行都立刻 flush，配置每一樣東西的前後各一行：
 
