@@ -98,8 +98,8 @@ class Preview(unittest.TestCase):
         with open(os.path.join(REPO, 'src', 'whispernib', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('status_position', f.read())
 
-    def test_one_preview_button_follows_the_dropdown(self):
-        self.assertEqual(self.setting.kind, 'dropdown')              # #254: five options
+    def test_one_preview_button_follows_the_button_group(self):
+        self.assertEqual(self.setting.kind, 'button_group')          # #485: five options, in one row
         self.assertEqual(len(self.setting.field.action_buttons), 1)
         self.assertEqual(self.button.text(), '預覽')                 # not 「試聽」
         self.assertIsNotNone(self.button.icon_rect())                # Phosphor `eye`
@@ -115,7 +115,7 @@ class Preview(unittest.TestCase):
         field = w.settings[PATH].field
         self.assertFalse(field.action_buttons[0].isEnabled())
 
-    def test_the_button_follows_the_dropdown_in_a_wide_window(self):
+    def test_the_button_follows_the_group_in_a_wide_window(self):
         from test_settings_conformance import themed
         themed(self)
         w = env_window(self, LINUX)
@@ -133,9 +133,9 @@ class Preview(unittest.TestCase):
     def test_at_the_minimum_width_the_button_wraps_under_the_group_when_it_does_not_fit(self):
         # #56: the control and the buttons beside it share one row while they fit; otherwise the
         # buttons go on a line of their own under it, left-aligned, and are never clipped. At the
-        # minimum width, with the dropdown and #254's 「調整位置」: both languages wrap since the
-        # button is a labeled icon one, about 20 px wider (#450; before it only English did). The
-        # same row in a wider window: test_the_button_follows_the_dropdown_in_a_wide_window.
+        # minimum width, with the five buttons (#485) and #254's 「調整位置」: both languages wrap since
+        # the button is a labeled icon one, about 20 px wider (#450; before it only English did). The
+        # same row in a wider window: test_the_button_follows_the_group_in_a_wide_window.
         from i18n_support import use_language
         from test_settings_conformance import minimum_control_width, themed
         themed(self)
@@ -148,7 +148,7 @@ class Preview(unittest.TestCase):
             w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
             APP.processEvents()
             setting = w.settings[PATH]
-            self.assertEqual(setting.kind, 'dropdown', language)
+            self.assertEqual(setting.kind, 'button_group', language)
             field = setting.field
             group, button = within(field, setting.widget), within(field, field.action_buttons[0])
             self.assertGreaterEqual(group.width(), setting.widget.sizeHint().width(), language)
