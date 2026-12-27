@@ -151,8 +151,14 @@ The program saves each change on this page at once. "Undo" takes it back.
 To tell the model a word:
 
 1. Open the page "Dictionary", then "My words".
-2. Type the word and press "Add".
+2. Type the word in "Search or add a word" and press "Add".
 3. Turn on the "Model" switch of the word.
+
+The same box finds words:
+
+- While you type, the list shows only the words that match.
+- A word that is there already is marked.
+- A word that you excluded comes back with "Include again".
 
 - Words that you use often come into the list by themselves.
 - The bar at the top shows how much room the words take. The model takes at most 223 tokens. With the local model, the words and the initial prompt share them, and the words go first.

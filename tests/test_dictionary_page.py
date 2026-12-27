@@ -48,6 +48,7 @@ from whispernib import model_details, prompt_budget, server_details, simulate, u
 from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
 from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
+from whispernib.ui.widgets.inputs import TextInput  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
 TRANSLATIONS = [os.path.join(REPO, 'translations')]
@@ -256,12 +257,12 @@ class TheTable(Case):
     def test_the_search_ignores_capitals_and_says_when_nothing_matches(self):
         self.corrections(('用cloud寫', '用Claude寫'))
         page = self.page()
-        page.search.setText('KAF')
+        page.word_box.setText('KAF')
         self.assertEqual(self.words(page), ['Kafka'])
-        page.search.setText('zzz')
+        page.word_box.setText('zzz')
         self.assertTrue(page.table.isHidden())
-        self.assertEqual(page.empty.text(), '沒有符合「zzz」的詞。')
-        page.search.setText('')
+        self.assertEqual(page.empty.text(), '沒有「zzz」。按「加入」就加進清單。')
+        page.word_box.setText('')
         self.assertWords(page, 'Claude', 'Kafka')
         self.assertTrue(page.empty.isHidden())
 
@@ -290,7 +291,7 @@ class TheTable(Case):
             page.visit()
             self.answered(page)
             set_rows.assert_not_called()
-            page.new_word.setText('Aaa')        # the control: a change does
+            page.word_box.setText('Aaa')        # the control: a change does
             self.click(page, page.add_button)
             set_rows.assert_called()
 
@@ -368,8 +369,9 @@ class TheTable(Case):
         kafka.setFocus()
         self.assertTrue(kafka.hasFocus())
         with mock.patch.object(page, '_switch', wraps=page._switch) as made:
-            page.new_word.setText('Aaa')
-            self.click(page, page.add_button)
+            self.dictionary.hands.change('Aaa', 'added')
+            page.visit()
+            self.answered(page)
             self.assertWords(page, 'Aaa', 'Grafana', 'Kafka')
             self.assertEqual([call.args[0].text for call in made.call_args_list], ['Aaa'])
             self.assertIs(self.switch(page, 'Kafka'), kafka)
@@ -377,13 +379,13 @@ class TheTable(Case):
             self.assertEqual([page.table.cell(row, 0) for row in range(3)], page.switches)
             self.assertSwitches(page, *self.told())
             self.assertIn('Kafka', self.told())
-            page.search.setText('Kaf')
+            page.word_box.setText('Kaf')
             self.assertWords(page, 'Kafka')
             APP.sendPostedEvents(None, QEvent.DeferredDelete)
             self.assertFalse(isValid(grafana))
             self.assertIs(self.switch(page, 'Kafka'), kafka)
             made.reset_mock()
-            page.search.setText('')
+            page.word_box.setText('')
             self.assertEqual(sorted(call.args[0].text for call in made.call_args_list), ['Aaa', 'Grafana'])
         kafka.click()                               # it still says its own word
         self.answered(page)
@@ -539,7 +541,7 @@ class TheSwitch(Case):
         self.HOTWORDS = tuple(f'w{n:02d}' for n in range(44))
         self.dictionary.hands.change('Kubernetes', 'added')
         page = self.page()
-        page.search.setText('Kubernetes')
+        page.word_box.setText('Kubernetes')
         self.switch(page, 'Kubernetes').click()
         self.assertIn('先關掉幾個', self.said(page))
         self.assertTrue(all(b.isHidden() for b in page.swap_buttons))
@@ -601,20 +603,20 @@ class TheSwitch(Case):
         self.assertEqual(self.said(page), '模型現在會被提示「Redis」，但詞庫沒能重新收錄它。')
         self.assertEqual(self.told(), ['Kafka', 'Redis'])
 
-    def test_typing_an_excluded_word_as_it_was_spelled_includes_it_too(self):
+    def test_typing_an_excluded_word_offers_to_bring_it_back(self):
         self.dictionary.hands.change('Redis', 'blocked')
         page = self.page()
-        page.new_word.setText('Redis')
-        self.click(page, page.add_button)
+        asked = page._asked
+        page.word_box.setText('REDIS')          # the dictionary's comparison: the same word
+        self.assertFalse(page.add_button.isEnabled())
+        self.assertEqual(page.add_button.kind, 'default')       # off, and not the main action
+        self.assertEqual(self.said(page), '「Redis」目前設為不收錄。')
+        QTest.keyClick(page.word_box.field, Qt.Key_Return)
+        self.assertEqual(page._asked, asked)    # Enter adds nothing that is there
+        self.click(page, page.include_button)
+        self.assertEqual(self.said(page), '詞庫重新收錄「Redis」。')
+        self.assertEqual(page.word_box.text(), '')
         self.assertWords(page, 'Kafka', 'Redis')
-
-    def test_adding_an_excluded_word_by_typing_includes_it(self):
-        self.dictionary.hands.change('Redis', 'blocked')
-        page = self.page()
-        page.new_word.setText('REDIS')
-        self.click(page, page.add_button)
-        self.assertEqual(self.said(page), '已加入「REDIS」。要提示模型，打開它的開關。')
-        self.assertWords(page, 'Kafka', 'REDIS')
         self.assertEqual(self.told(), ['Kafka'])
         self.click(page, page.undo_button)
         self.assertWords(page, 'Kafka')
@@ -713,7 +715,7 @@ class ChangesOfTheDictionary(Case):
     def test_add_is_attached_to_the_field(self):
         """`ui action input` (#276): one bar, no gap, the same height; Tab goes text, then button."""
         page = self.page()
-        field, button = page.new_word, page.add_button
+        field, button = page.word_box, page.add_button
         self.assertIs(field.action(), button)
         self.assertEqual(field.action_side(), 'right')
         self.assertEqual(button.x(), round(field.field_rect().right()))
@@ -722,19 +724,20 @@ class ChangesOfTheDictionary(Case):
         self.assertEqual(button.corners, (False, True, True, False))
         self.assertEqual(button.accessibleName() or button.text(), '加入')
         page.activateWindow()
+        field.setText('Vim')            # the button is off with nothing to add (#481), and Tab skips it
         field.field.setFocus()
         QTest.keyClick(field.field, Qt.Key_Tab)
         self.assertIs(APP.focusWidget(), button)
 
     def test_add(self):
         page = self.page()
-        page.new_word.setText('  Nginx   Plus ')
-        QTest.keyClick(page.new_word.field, Qt.Key_Return)
+        page.word_box.setText('  Nginx   Plus ')
+        QTest.keyClick(page.word_box.field, Qt.Key_Return)
         self.answered(page)
         self.assertEqual(self.words(page)[0], 'Nginx Plus')         # where it is seen
         self.assertSwitches(page, 'Kafka')
         self.assertIn('已加入「Nginx Plus」', self.said(page))
-        self.assertEqual(page.new_word.text(), '')
+        self.assertEqual(page.word_box.text(), '')
         self.click(page, page.undo_button)
         self.assertWords(page, 'Kafka')
 
@@ -742,12 +745,14 @@ class ChangesOfTheDictionary(Case):
         page = self.page()
         asked = page._asked
         for typed, said in (('', '請先輸入'), ('a,b', '逗號'), ('Kafka', '已經在清單裡')):
-            page.new_word.setText(typed)
-            page.add_button.click()
+            page.word_box.setText(typed)
+            QTest.keyClick(page.word_box.field, Qt.Key_Return)
             self.assertIn(said, self.said(page))
         self.assertEqual(page._asked, asked)
-        page.new_word.setText('KAFKA')          # another spelling is a change
-        self.click(page, page.add_button)
+        page.word_box.setText('KAFKA')          # another spelling: there already, with a way to change it
+        self.assertFalse(page.add_button.isEnabled())
+        self.assertEqual(self.said(page), '「KAFKA」已經在清單裡，寫法是「Kafka」。')
+        self.click(page, page.respell_button)
         self.assertEqual(self.words(page), ['KAFKA'])
 
     def test_the_strip_follows_the_chosen_word(self):
@@ -762,10 +767,10 @@ class ChangesOfTheDictionary(Case):
         self.choose(page, self.words(page)[0])
         QTest.keyClick(page.table, Qt.Key_Down)
         self.assertIn(self.words(page)[1], self.said(page))
-        page.search.setText('zzz')
+        page.word_box.setText('zzz')
         self.assertIsNone(page.chosen())
         self.assertIn('選一個詞', self.said(page))
-        page.search.setText('')
+        page.word_box.setText('')
         page.view.buttons[2].click()
         self.assertEqual(self.said(page), '在表格裡選一個詞，就能重新收錄。')
         page.view.buttons[0].click()
@@ -1056,7 +1061,7 @@ class TheConfiguration(Case):
         page = self.page()
         self.assertFalse(page.scope.isChecked())
         page.scope.click()
-        page.new_word.setText('Vim')
+        page.word_box.setText('Vim')
         self.click(page, page.add_button)
         self.switch(page, 'Vim').click()
         saved = self.saved()
@@ -1217,8 +1222,8 @@ class ANewSpelling(Case):
     CHANGED = '「GitHub」的寫法改好了，提示模型的詞也一起改了。'
 
     def type(self, page, word, answers=True):
-        page.new_word.setText(word)
-        page.add_button.click()
+        page.word_box.setText(word)
+        page.respell_button.click()
         if answers:
             self.answered(page)
 
@@ -1232,7 +1237,7 @@ class ANewSpelling(Case):
         self.type(page, 'GitHub')
         self.assertEqual(self.told(), ['Vim', 'GitHub', 'Zed'])
         self.assertEqual(self.said(page), self.CHANGED)
-        self.assertEqual(page.new_word.text(), '')
+        self.assertEqual(page.word_box.text(), '')
         self.assertSwitches(page, 'Vim', 'GitHub', 'Zed')
         self.click(page, page.undo_button)
         self.assertEqual(self.told(), ['Vim', 'Github', 'Zed'])
@@ -1270,7 +1275,7 @@ class ANewSpelling(Case):
         self.assertIn('work', self.said(page))
         self.assertEqual(self.saved(), before)
         self.assertEqual(self.dictionary.hands.read(), ())
-        self.assertEqual(page.new_word.text(), 'GitHub')
+        self.assertEqual(page.word_box.text(), 'GitHub')
 
     def test_a_configuration_that_cannot_be_written_changes_nothing(self):
         page = self.page()
@@ -1280,7 +1285,7 @@ class ANewSpelling(Case):
         self.assertIn('較新版', self.said(page))
         self.assertEqual(self.told(), list(self.HOTWORDS))
         self.assertEqual(self.dictionary.hands.read(), ())
-        self.assertEqual(page.new_word.text(), 'GitHub')
+        self.assertEqual(page.word_box.text(), 'GitHub')
 
     def test_a_spelling_that_does_not_fit_is_refused(self):
         filler = 'x' * (prompt_budget.PROMPT_CAP - len(', git hub'))
@@ -1497,6 +1502,37 @@ class Suggestions(Case):
         self.corrections(('用cloud寫', '用Claude寫'), times=2)
         self.write(lists(['Work']), 'profiles/work.yaml')
         self.assertEqual(self.suggested(self.page(profile='work')), [])
+
+    def test_a_visit_that_brings_nothing_new_counts_no_tokens(self):
+        """#489: each count runs on the GUI thread, one for each word that could be suggested."""
+        self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用Redis寫'), times=2)
+        with mock.patch.object(prompt_budget, 'length_in', side_effect=prompt_budget.length_in) as counted:
+            page = self.page()
+            self.assertGreater(counted.call_count, 0, 'the control: the first look counts')
+            counted.reset_mock()
+            page.hide()
+            page.show()
+            self.answered(page)
+            self.assertEqual(counted.call_count, 0)
+            self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
+            self.click(page, page.suggestion_buttons[1])
+            self.assertGreater(counted.call_count, 0, 'a list not counted before: counted now')
+            self.assertEqual(self.suggested(page), ['Claude'])
+
+    def test_another_tokenizer_counts_again(self):
+        """#489: the counts are those of one model."""
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        page = self.page()
+        before = page.bar.line()
+
+        class Twice(FakeTokenizer):
+            def encode(self, text, add_special_tokens):
+                return types.SimpleNamespace(ids=text[1:] * 2)
+
+        self.tokenizer_for.return_value = Twice()
+        page.refresh()
+        self.answered(page)
+        self.assertNotEqual(page.bar.line(), before)
 
     def test_nothing_to_suggest_takes_no_room(self):
         page = self.page()
@@ -1951,6 +1987,108 @@ class ExportedWords(Case):
             gc.collect()
             self.assertEqual(gone, [1])
             self.assertTrue(self.exported.busy(), 'control')
+
+
+class OneBox(Case):
+    """#481: one box searches and adds."""
+    HOTWORDS = ('GitHub',)
+
+    def put(self, page, text):
+        page.word_box.setText(text)
+
+    def enter(self, page):
+        QTest.keyClick(page.word_box.field, Qt.Key_Return)
+
+    def marked(self, page):
+        row = page.table.active_row()
+        return None if row is None else page.table.cell(row, 1)
+
+    def test_one_box_with_the_add_button_at_its_end(self):
+        page = self.page()
+        boxes = [w for w in page.area.findChildren(TextInput) if w.isVisible()]
+        self.assertEqual(boxes, [page.word_box])
+        self.assertIs(page.word_box.action(), page.add_button)
+        self.assertEqual(page.word_box.field.placeholderText(), '搜尋或加入詞')
+        self.assertEqual(page.word_box.field.accessibleName(), '搜尋或加入詞')
+
+    def test_nothing_in_the_box(self):
+        page = self.page()
+        self.assertFalse(page.add_button.isEnabled())
+        self.assertEqual(page.add_button.toolTip(), '請先輸入要加入的詞。')
+        self.assertEqual(page.word_box.field.accessibleDescription(), '')
+
+    def test_a_part_of_a_word_filters_and_can_still_be_added(self):
+        page = self.page()
+        self.put(page, 'git')
+        self.assertWords(page, 'GitHub')
+        self.assertTrue(page.add_button.isEnabled())
+        self.assertEqual(page.add_button.kind, 'default')
+        self.assertEqual(page.add_button.toolTip(), '把「git」加進詞庫。')
+        self.assertEqual(page.word_box.field.accessibleDescription(), '找到 1 個詞')
+        self.click(page, page.add_button)
+        self.assertEqual(self.words(page), ['git', 'GitHub'])      # the whole list, the new word first
+        self.assertEqual(page.word_box.text(), '')
+        self.assertEqual(self.marked(page), 'git')
+        self.click(page, page.undo_button)
+        self.assertWords(page, 'GitHub')
+
+    def test_the_word_that_is_there_is_marked_and_not_added_again(self):
+        self.HOTWORDS = ('GitHub', 'GitHub Actions')
+        page = self.page()
+        asked = page._asked
+        self.put(page, ' github ')
+        self.assertEqual(self.marked(page), 'GitHub')
+        self.assertEqual(self.words(page)[0], 'GitHub')            # the exact one first
+        self.put(page, 'GitHub')
+        self.assertFalse(page.add_button.isEnabled())
+        self.assertEqual(self.said(page), '「GitHub」已經在清單裡。')
+        self.assertFalse(page.exclude_button.isHidden())
+        self.enter(page)
+        self.assertEqual(page._asked, asked)
+        self.put(page, 'GitH')
+        self.assertIsNone(self.marked(page))                       # the mark goes with the word
+        self.assertTrue(page.add_button.isEnabled())
+
+    def test_something_that_is_nowhere(self):
+        page = self.page()
+        self.put(page, 'Kafka')
+        self.assertTrue(page.table.isHidden())
+        self.assertEqual(page.empty.text(), '沒有「Kafka」。按「加入」就加進清單。')
+        self.assertEqual(page.add_button.kind, 'primary')
+        self.assertEqual(page.word_box.field.accessibleDescription(), '找到 0 個詞')
+        self.enter(page)
+        self.answered(page)
+        self.assertEqual(self.words(page)[0], 'Kafka')
+        self.assertTrue(page.empty.isHidden())
+        self.assertIn('已加入「Kafka」', self.said(page))
+        self.assertFalse(page.undo_button.isHidden())
+
+    def test_a_word_hidden_by_the_kind_is_named(self):
+        self.dictionary.hands.change('Redis', 'added')
+        page = self.page()
+        page.view.buttons[1].click()            # the words the model is told
+        self.put(page, 'Redis')
+        self.assertTrue(page.table.isHidden())
+        self.assertTrue(page.empty.isHidden())                     # never 「沒有」 for a word there
+        self.assertEqual(self.said(page), '「Redis」已經在清單裡，但這個分類沒有顯示。')
+        self.assertFalse(page.add_button.isEnabled())
+        page.show_all_button.click()
+        self.assertEqual(page.view.value(), 'all')
+        self.assertEqual(self.marked(page), 'Redis')
+
+    def test_a_new_word_is_seen_although_the_kind_hid_it(self):
+        page = self.page()
+        page.view.buttons[1].click()
+        self.put(page, 'Zig')
+        self.enter(page)
+        self.answered(page)
+        self.assertEqual(page.view.value(), 'all')
+        self.assertEqual(self.marked(page), 'Zig')
+
+    def test_full_width_letters_are_another_word_as_the_dictionary_says(self):
+        page = self.page()
+        self.put(page, 'ＧｉｔＨｕｂ')
+        self.assertEqual(pd.key_of('ＧｉｔＨｕｂ') == pd.key_of('GitHub'), page.add_button.isEnabled() is False)
 
 
 class TheWorker(Case):

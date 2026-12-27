@@ -469,6 +469,28 @@ class ForTheVocabulary(unittest.TestCase):
         self.assertEqual(self.suggest(['redis']), (['Kafka'], 5))
         self.assertEqual(self.suggest(hands=[pd.Hand('Redis', 'blocked', (), NOW)])[0], ['Kafka'])
 
+    @staticmethod
+    def candidates(number):
+        return [pd.Entry(f'word{n:03d}', (pd.CORRECTION,), 3, 3, None, float(number - n), (), False)
+                for n in range(number)]
+
+    def test_no_whole_count_for_a_word_that_cannot_fit(self):
+        """#489: one count of the whole list for each of many candidates stood the window still."""
+        told = ['a' * 40, 'b' * 40]
+        counted = []
+
+        def count(text):
+            counted.append(text)
+            return len(text)
+        found = pd.suggest_vocabulary(self.candidates(200), told, count, len(', '.join(told)) + 5)
+        self.assertEqual(found.entries, ())
+        self.assertLessEqual(sum(text.startswith(told[0]) for text in counted), 2)
+
+    def test_it_stops_when_it_has_what_is_wanted(self):
+        found = pd.suggest_vocabulary(self.candidates(30), (), len, 1000, wanted=8)
+        self.assertEqual([e.text for e in found.entries], [f'word{n:03d}' for n in range(8)])
+        self.assertEqual(len(pd.suggest_vocabulary(self.candidates(30), (), len, 1000).entries), 30)
+
     def test_together_they_stay_within_the_limit(self):
         self.assertEqual(self.suggest(['abc'], cap=len('abc, Redis, Kafka'))[0], ['Redis', 'Kafka'])
         self.assertEqual(self.suggest(['abc'], cap=len('abc, Redis, Kafka') - 1)[0], ['Redis'])
