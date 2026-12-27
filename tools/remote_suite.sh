@@ -7,6 +7,8 @@
 #   WN_SUITE_HOST=somehost tools/remote_suite.sh                  # this worktree, 32 shards
 #   tools/remote_suite.sh --host somehost --jobs 24 --cpus 32
 #   tools/remote_suite.sh --host somehost -- --modules test_tray  # flags after -- go to the runner
+#   tools/remote_suite.sh --host somehost --as-github             # the jobs of GitHub's tests.yml
+#   tools/remote_suite.sh --host somehost --as-github -- 4 timing # two of them
 #
 # What it does:
 #   1. refuses a worktree with uncommitted changes (--allow-dirty ships them as they are);
@@ -56,6 +58,12 @@
 #   --include PATH                         with --allow-dirty: also ship this untracked file or
 #                                          directory (relative to the checkout); repeatable. Nothing
 #                                          untracked is shipped otherwise.
+#   --as-github                            what is red only there, before the push: the same modules in one
+#                                          process in the same order (tools/remote-suite/as_github.py
+#                                          reads the workflow; --jobs does not count), the fonts and
+#                                          the Python packages of its jobs, in an image of its own
+#                                          (whisper-nib-suite-github:<hash>, two stay). After --: job
+#                                          numbers, `timing`
 #   --rebuild                              build the image again even when the tag exists
 #   --pull-logs DIR                        copy the runner's per-shard logs and JSON results to DIR
 #   --fqt-dir DIR   WN_SUITE_FQT_DIR       a fomantic-qt checkout (default: $FOMANTIC_QT_DIR, else
@@ -102,6 +110,7 @@ PIP_INDEX="${WN_SUITE_PIP_INDEX:-}"
 WORKTREE=""
 ALLOW_DIRTY=0
 REBUILD=0
+AS_GITHUB=0
 PULL_LOGS=""
 FQT_DIR="${WN_SUITE_FQT_DIR:-${FOMANTIC_QT_DIR:-$HOME/git/fomantic-qt}}"
 INCLUDES=()
@@ -123,9 +132,10 @@ while [[ $# -gt 0 ]]; do
     --include) INCLUDES+=("${2:?--include needs a path}"); shift ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --rebuild) REBUILD=1 ;;
+    --as-github) AS_GITHUB=1 ;;
     --pull-logs) PULL_LOGS="${2:?--pull-logs needs a directory}"; shift ;;
     --fqt-dir) FQT_DIR="${2:?--fqt-dir needs a directory}"; shift ;;
-    -h|--help) sed -n '5,75p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '4,83p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --) shift; RUNNER_ARGS=("$@"); break ;;
     *) die "unknown option $1 (flags for the runner go after --)" ;;
   esac
@@ -179,6 +189,9 @@ LOG="$WORK/run.log"
 IMAGE_REPO="whisper-nib-suite"
 LABEL="org.whispernib.suite=1"
 KEEP_IMAGES=5       # tags with our label that stay on the host, the one of this run included
+if [[ "$AS_GITHUB" -eq 1 ]]; then       # a label of its own: neither kind pushes the other's images out
+  IMAGE_REPO="whisper-nib-suite-github"; LABEL="org.whispernib.suite=github"; KEEP_IMAGES=2
+fi
 
 # The image's identity: every file the Dockerfile copies, the Dockerfile, and the build arguments.
 SHA="$(cd "$ROOT" && sha256sum "${CTX_FILES[@]}" | awk '{print $1}')"
@@ -237,6 +250,7 @@ if [[ "$REBUILD" -eq 1 ]] || ! have_image; then
   BUILD_ARGS=""
   [[ -n "$BASE_IMAGE" ]] && BUILD_ARGS+=" --build-arg BASE_IMAGE='$BASE_IMAGE'"
   [[ -n "$PIP_INDEX" ]] && BUILD_ARGS+=" --build-arg PIP_INDEX_URL='$PIP_INDEX'"
+  [[ "$AS_GITHUB" -eq 1 ]] && BUILD_ARGS+=" --build-arg AS_GITHUB=1 --label '$LABEL'"
   # flock: two runs that both find the tag missing build it once. --force-rm: a failed build
   # leaves no stopped container behind.
   "${SSH[@]}" "flock '$REMOTE_BASE/build.lock' sh -c \"
@@ -278,7 +292,9 @@ rsync -a --chmod=Dgo-rwx,Fgo-rwx --from0 --files-from="$WORK/files" -e "$RSH" "$
 # ---- fomantic-qt's coverage file and harness (tests/test_semantic_gap.py) ---------------------------
 HAVE_FQT=0
 FQT_VERSION="$(sed -n 's/^ *"fomantic-qt==\([0-9][0-9.]*\)".*/\1/p' "$ROOT/pyproject.toml" | head -n 1)"
-if [[ -n "$FQT_VERSION" ]] && git -C "$FQT_DIR" rev-parse -q --verify "refs/tags/v$FQT_VERSION" >/dev/null 2>&1; then
+if [[ "$AS_GITHUB" -eq 1 ]]; then
+  echo "== no fomantic-qt checkout, as on GitHub: the 2 harness tests of test_semantic_gap will be skipped"
+elif [[ -n "$FQT_VERSION" ]] && git -C "$FQT_DIR" rev-parse -q --verify "refs/tags/v$FQT_VERSION" >/dev/null 2>&1; then
   mkdir -p "$WORK/fqt"
   git -C "$FQT_DIR" archive "v$FQT_VERSION" coverage.yaml harness/components | tar -x -C "$WORK/fqt"
   "${SSH[@]}" "umask 077; mkdir -p '$RDIR/fqt' && chmod 700 '$RDIR/fqt'"
@@ -318,6 +334,11 @@ fi
          "$JOBS" "$CPUS" "$CPU_LIST" "$SLOTS" "$SLOT_WAIT" "$MEMORY" "$NICE"
   # what the caller set for glibc's heap goes into the container, where the runner keeps it (#268)
   printf 'HEAP=('; for n in MALLOC_PERTURB_ GLIBC_TUNABLES; do if [[ -n "${!n+set}" ]]; then printf '%q %q ' -e "$n=${!n}"; fi; done; printf ')\n'
+  if [[ "$AS_GITHUB" -eq 1 ]]; then
+    echo 'WAY=(--as-github) MARKS=(-e CI=true -e GITHUB_ACTIONS=true)'
+  else
+    printf 'WAY=(--jobs %q) MARKS=()\n' "$JOBS"
+  fi
   printf 'RUNNER_ARGS=('; for a in "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}"; do printf '%q ' "$a"; done; printf ')\n'
   cat <<'REMOTE'
 # A slot: one of SLOTS lock files, taken with flock for as long as this script lives (the lock is
@@ -338,7 +359,7 @@ if [[ -z "$CPU_LIST" ]]; then
   ((start >= 0)) || { echo "slot $slot of $SLOTS needs cores $start..$end: --cpus $CPUS is too many for $nproc cores" >&2; exit 2; }
   CPU_LIST="$start-$end"
 fi
-echo "== running: slot $slot, cores $CPU_LIST, jobs $JOBS, nice $NICE, image $IMAGE"
+echo "== running: slot $slot, cores $CPU_LIST, ${WAY[*]#--}, nice $NICE, image $IMAGE"
 cp "$BASE/test-durations.json" "$RDIR/src/.test-durations.json" 2>/dev/null || true
 uid=$(id -u); gid=$(id -g)
 printf 'root:x:0:0:root:/root:/bin/sh\nsuite:x:%s:%s:suite:/home/suite:/bin/sh\n' "$uid" "$gid" > "$RDIR/passwd"
@@ -351,8 +372,8 @@ docker run --rm --init --name "$CNAME" --user "$uid:$gid" \
   --memory "$MEMORY" --tmpfs /tmp:rw,exec,mode=1777,size=24g \
   --tmpfs "/run/user/${uid}:rw,mode=0700,uid=${uid},gid=${gid}" \
   -e HOME=/tmp -v "$RDIR/passwd":/etc/passwd:ro -v "$RDIR/group":/etc/group:ro \
-  "${HEAP[@]+"${HEAP[@]}"}" "${FQT[@]+"${FQT[@]}"}" -v "$RDIR/src":/work -w /work "$IMAGE" \
-  sh tools/remote-suite/entry.sh "$CPU_LIST" "$NICE" --jobs "$JOBS" --log-dir /work/.suite-logs "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}" || rc=$?
+  "${HEAP[@]+"${HEAP[@]}"}" "${MARKS[@]+"${MARKS[@]}"}" "${FQT[@]+"${FQT[@]}"}" -v "$RDIR/src":/work -w /work "$IMAGE" \
+  sh tools/remote-suite/entry.sh "$CPU_LIST" "$NICE" "${WAY[@]}" --log-dir /work/.suite-logs "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}" || rc=$?
 if [ -s "$RDIR/src/.test-durations.json" ]; then
   cp "$RDIR/src/.test-durations.json" "$BASE/test-durations.json.tmp.$RUN_ID" \
     && mv "$BASE/test-durations.json.tmp.$RUN_ID" "$BASE/test-durations.json"

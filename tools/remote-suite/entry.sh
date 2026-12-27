@@ -5,6 +5,7 @@
 # /work:
 #
 #   entry.sh <cpu-list> <nice> <runner argument>...
+#   entry.sh <cpu-list> <nice> --as-github <argument of as_github.py>...
 #
 # The copy carries git's files but not .git, and some tests read git (`git ls-files` for the
 # licence headers, throwaway repositories for the export tools), so a one-commit repository is
@@ -18,6 +19,11 @@ git init -q
 # would list fewer files than the real checkout has.
 git add -f -A -- . ':!.test-durations.json'
 git -c user.name=suite -c user.email=suite@localhost commit -q --allow-empty -m 'the copy under test'
+
+if [ "${1:-}" = --as-github ]; then
+  shift
+  exec taskset -c "$cpus" nice -n "$level" python tools/remote-suite/as_github.py "$@"
+fi
 
 # -noreset: without it the X server starts over each time its last client leaves, and cuts a client
 # that connects at that moment (about 1 in 85 connections of a probe; a test module then failed to
