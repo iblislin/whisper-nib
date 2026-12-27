@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -454,6 +455,81 @@ class FFmpegEntry(unittest.TestCase):
                 hand = notices.hand_entries(None, 'v1.9.6', None, REPO,
                                             ffmpeg_dir=self.ffmpeg_dir(t, drop=(drop,)))
                 self.assertTrue([p for p in notices.hand_problems(hand) if p.startswith('FFmpeg')], drop)
+
+
+class CompilerRuntime(unittest.TestCase):
+    """#471: MinGW-w64 and GCC link parts of their runtimes into every file they build, and both have to be
+    named with it. build-ffmpeg.sh takes the texts from the packages of the compiler that it used."""
+
+    GCC_TEXT = 'GCC RUNTIME LIBRARY EXCEPTION\nVersion 3.1, 31 March 2009\n'
+    # the files that are built with this compiler; each one's runtime is in `runtime_entries`
+    BUILT_WITH_MINGW = {'packaging/windows/build-ffmpeg.sh'}
+
+    def folder(self, drop=()):
+        files = {'MINGW-W64-RUNTIME.txt': 'Upstream-Name: mingw-w64\nLicense: ZPL-2.1\n',
+                 'GCC-RUNTIME-EXCEPTION.txt': self.GCC_TEXT,
+                 'SOURCE.txt': 'FFmpeg 9.1\nmingw-w64: 11.0.1-3build1 mingw-w64/11.0.1-3build1\n'
+                               'gcc: 13.2.0-6ubuntu1+26.1 gcc-mingw-w64/26.1\n'}
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, body in files.items():
+            if name not in drop:
+                with open(os.path.join(tmp.name, name), 'w', encoding='utf-8') as f:
+                    f.write(body)
+        return tmp.name
+
+    @staticmethod
+    def script(*parts):
+        with open(os.path.join(REPO, *parts), encoding='utf-8') as f:
+            return '\n'.join(line for line in f.read().splitlines() if not line.lstrip().startswith('#'))
+
+    def test_both_runtimes_are_named_with_version_source_and_text(self):
+        entries = notices.runtime_entries(self.folder())
+        self.assertEqual([(e.version, e.source) for e in entries], [
+            ('11.0.1-3build1', 'https://launchpad.net/ubuntu/+source/mingw-w64/11.0.1-3build1'),
+            ('13.2.0-6ubuntu1+26.1', 'https://launchpad.net/ubuntu/+source/gcc-mingw-w64/26.1')])
+        self.assertEqual(notices.hand_problems(entries), [])
+        text = notices.render([], entries)
+        self.assertIn('License: ZPL-2.1', text)
+        self.assertIn('GPL-3.0-or-later WITH GCC-exception-3.1', text)
+        self.assertIn(self.GCC_TEXT.strip(), text)
+
+    def test_a_build_without_one_of_the_texts_or_versions_is_refused(self):
+        for drop, count in (('MINGW-W64-RUNTIME.txt', 1), ('GCC-RUNTIME-EXCEPTION.txt', 1), ('SOURCE.txt', 2)):
+            with self.subTest(drop):
+                problems = notices.hand_problems(notices.runtime_entries(self.folder(drop=(drop,))))
+                self.assertEqual(len(problems), count, problems)
+        self.assertEqual(len(notices.hand_problems(notices.runtime_entries(None))), 4)
+
+    def test_the_link_options_of_ffmpeg_bring_no_other_runtime(self):
+        """Another option may link another library (winpthreads, libstdc++): look, then name it."""
+        script = self.script('packaging', 'windows', 'build-ffmpeg.sh')
+        options = script.split('configure_args=(', 1)[1].split('\n)', 1)[0].split()
+        linking = [o for o in options if 'static' in o or 'threads' in o or o.startswith('--extra-')]
+        self.assertEqual(linking, ['--disable-static', '--enable-w32threads', '--extra-ldflags=-static-libgcc'])
+        self.assertIn('host=x86_64-w64-mingw32', script)
+
+    def test_the_script_takes_the_texts_of_the_compiler_it_uses(self):
+        script = self.script('packaging', 'windows', 'build-ffmpeg.sh')
+        for name in ('MINGW-W64-RUNTIME.txt', 'GCC-RUNTIME-EXCEPTION.txt'):
+            self.assertIn(f'"${{out}}/{name}"', script)
+        self.assertLess(script.index('GCC-RUNTIME-EXCEPTION.txt'), script.index('src}/configure"'),
+                        'a missing text stops the build before the long part')
+
+    def test_nothing_else_of_the_windows_packages_is_built_with_this_compiler(self):
+        """A new build of that kind has to be named in the notices, and then here."""
+        folder = os.path.join(REPO, 'packaging', 'windows')
+        scripts = [('packaging', 'windows', n) for n in sorted(os.listdir(folder))
+                   if n.endswith(('.sh', '.ps1', '.spec', '.cmd', '.bat'))]
+        workflow = self.script('.github', 'workflows', 'windows-msi.yml')
+        # what the workflow runs from elsewhere, tools/app-audio/build.sh for example
+        scripts += [tuple(p.split('/')) for p in sorted(set(re.findall(r'[\w./-]+/[\w-]+\.(?:sh|ps1)', workflow)))]
+        compiler = re.compile(r'mingw|windows-gnu|msys|\bgcc\b|\bclang\b', re.I)
+        found = {'/'.join(parts) for parts in scripts if compiler.search(self.script(*parts))}
+        self.assertEqual(found, self.BUILT_WITH_MINGW)
+        # and the workflow itself: only the job that makes FFmpeg has the compiler
+        jobs = re.split(r'^  (?=[\w-]+:$)', workflow, flags=re.M)
+        self.assertEqual([j.split(':', 1)[0] for j in jobs if compiler.search(j)], ['ffmpeg'])
 
 
 class ModelCard(unittest.TestCase):

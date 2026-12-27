@@ -87,7 +87,20 @@ Real sound is tried by hand: [`TESTING.md`](TESTING.md).
 Through them: Microsoft's `windows-*` crates, `log`, `num-integer`, `num-traits`, `autocfg`, `thiserror`,
 `thiserror-impl`, `proc-macro2`, `quote`, `syn` 2 and 3 (all MIT OR Apache-2.0), and `unicode-ident`
 ((MIT OR Apache-2.0) AND Unicode-3.0). The licences were read from crates.io for each version in
-`Cargo.lock`. Their full texts still have to be shipped with the exe.
+`Cargo.lock`.
+
+**The exe holds more than these crates** (`pins.env` decides the versions):
+
+| What | Version | Licence |
+|---|---|---|
+| The Rust standard library | 1.100.1 | MIT OR Apache-2.0 |
+| Crates inside it: `addr2line` 0.27.1, `gimli` 0.34.0, `object` 0.39.1, `hashbrown` 0.17.1, `cfg-if` 1.0.4, `libc` 0.2.189, `rustc-demangle` 0.1.28 | with the library | MIT OR Apache-2.0 |
+| `miniz_oxide` 0.9.1, `adler2` 2.0.1, `memchr` 2.8.3 | with the library | MIT, one of several to choose from |
+| The MinGW-w64 runtime | 10.0.0-3 of Debian | ZPL-2.1, and others for single files |
+| libgcc, possibly | 12.2.0-14 of Debian | GPL-3.0-or-later WITH GCC-exception-3.1 |
+
+The crates inside the library are those of `library/Cargo.lock` of that Rust release. Not every one was
+seen in the exe itself. **The full texts of all of this still have to be shipped with the exe.**
 
 ## What was measured
 

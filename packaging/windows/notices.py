@@ -319,6 +319,36 @@ def ffmpeg_entry(folder):
     return Entry(FFMPEG_ENTRY, version, 'LGPL-2.1-or-later', texts, source)
 
 
+# #471: what the cross compiler links into ffmpeg.exe and the libav* DLLs: (name, key in SOURCE.txt,
+# licence, file of the text). numpy's OpenBLAS is built with another version of the same compiler; numpy's own
+# licence file names its GCC part, not MinGW-w64.
+RUNTIMES = (
+    ('MinGW-w64 runtime (parts of it are linked into the FFmpeg files; those of another version into '
+     "numpy's libscipy_openblas64_*.dll)", 'mingw-w64',
+     'ZPL-2.1, and the other licences in the text below for single files', 'MINGW-W64-RUNTIME.txt'),
+    ('GCC runtime library libgcc (parts of it are linked into the FFmpeg files)', 'gcc',
+     'GPL-3.0-or-later WITH GCC-exception-3.1 (the exception permits distributing it with a program under any '
+     'licence; the GPL is GPL-3.0.txt in the same folder)', 'GCC-RUNTIME-EXCEPTION.txt'),
+)
+
+
+def runtime_entries(folder):
+    """The entries of RUNTIMES, for Windows only (the AppImage's FFmpeg has another compiler). `folder` is the
+    --out of build-ffmpeg.sh, which takes text, version and source from the compiler's Ubuntu packages. What is
+    missing there stays empty, and hand_problems() fails the build."""
+    def read(name):
+        return (_read(os.path.join(folder, name)) if folder else None) or ''
+
+    packages = dict(re.findall(r'^([\w-]+): (\S+ \S+/\S+)$', read('SOURCE.txt'), re.M))
+    entries = []
+    for name, key, licence, text_file in RUNTIMES:
+        version, source = packages.get(key, ' ').split(' ')
+        text = read(text_file)
+        entries.append(Entry(name, version, licence, [(text_file, text)] if text else [],
+                             f'https://launchpad.net/ubuntu/+source/{source}' if source else ''))
+    return entries
+
+
 DICTIONARY_CHANGES = (
     'Changed: only words of 1 to 4 Han characters, their readings and their number of lines are kept, without '
     'the English, in a binary form. Added: how common each word is, counted in Chinese Wikipedia (dump of '
@@ -465,6 +495,11 @@ def hand_problems(entries):
             problems.append(f'{e.name}: configure line (CONFIGURE.txt) not found')
         if not e.source or not e.version:
             problems.append(f'{e.name}: version and source tarball (SOURCE.txt) not found')
+    for e in (e for e in entries if e.name in {name for name, *_rest in RUNTIMES}):
+        if not e.texts:
+            problems.append(f'{e.name}: licence text not found')
+        if not e.source or not e.version:
+            problems.append(f'{e.name}: version and source package (SOURCE.txt) not found')
     return problems
 
 
