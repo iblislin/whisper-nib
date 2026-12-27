@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 from whispernib import models
 from whispernib import whispercpp_preview as preview
 from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
+from whispernib.ui.block_glide import ClickGuard
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.worker_relay import WorkerRelay
@@ -330,6 +331,7 @@ class PreviewNeeds(QWidget):
             elif self.controller is not None:
                 self._asked = fix.key
                 self.controller.download(fix.key)
+                ClickGuard(self)    # #473: 「取消」 may be under the pointer now, and a double click goes on
         elif fix.kind == preview.FIX_USE:
             self._window.settings[PATH_SETTING].widget.set_value(fix.path, user=True)
         else:

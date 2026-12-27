@@ -183,7 +183,9 @@ class NotInTheList(TwoFiles):
         self.let_it_finish()
         self.assertTrue(pump(lambda: self.files() == sorted((Q8, F16))
                              and self.ctl.download_key is None))
-        self.assertEqual(self.notes.count('模型發布版本中沒有這個模型。'), 1, self.notes)
+        # #473: its release was asked for once more, so what is said is why it could not be read
+        self.assertEqual(len([note for note in self.notes if '404' in note]), 1, self.notes)
+        self.assertIn('404', self.ctl.error(missing))
         self.assertFalse(self.ctl.queued(missing))
         self.assertIn(missing, rows)
 

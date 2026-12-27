@@ -33,6 +33,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_model_list as tml  # noqa: E402
+from test_model_list_clicks import double_click  # noqa: E402
 import test_models  # noqa: E402
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
@@ -479,6 +480,23 @@ class TheMessage(MessageCase):
         self.panel.button.click()
         assert_within(self, lambda: self.panel.download.state == 'failed', 'the failure')
         self.assertIn('500', self.panel.download.text())
+
+    def test_a_listing_without_the_file_is_asked_again_and_the_reason_is_said(self):    # #473
+        self.ctl.listing = models.Listing([], None)     # the file's release could not be read the first time
+        self.open(Q8)
+        with mock.patch.object(self.client, 'release_by_tag', side_effect=updater.UpdateError('HTTP 500')):
+            self.panel.button.click()
+            assert_within(self, lambda: self.panel.download.state == 'failed', 'the failure')
+        self.assertIn('500', self.panel.download.text())
+        self.panel.download.retry_button.click()
+        self.gone()
+        self.assertIn(ADAPTER, self.files())
+
+    def test_a_double_click_does_not_leave_the_queue_again(self):       # #473
+        self.open(Q8)
+        self.assertTrue(self.ctl.queue.add('another list', 'x', lambda: None))   # it runs
+        double_click(self.panel.button)
+        self.assertTrue(self.ctl.queued(self.panel._key()))
 
     def test_behind_another_download_the_file_waits_in_the_queue_and_can_leave_it(self):
         self.open(Q8)
