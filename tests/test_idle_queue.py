@@ -247,8 +247,7 @@ class InTheProgram(unittest.TestCase):
         queue = main._start_idle_queue(self.host())
         self.addCleanup(queue.stop)
         queue._jobs[1][1]()
-        with mock.patch.object(correction_panel, 'candidates_enabled', lambda: True), \
-                mock.patch.object(correction_panel, 'default_candidate_engine') as engine, \
+        with mock.patch.object(correction_panel, 'default_candidate_engine') as engine, \
                 mock.patch.object(correction_panel, '_candidate_pool') as pool:
             self.assertIsNone(queue._jobs[-1][1]())
         pool().submit.assert_called_once_with(correction_panel.CorrectionPanel._warm_work, engine())

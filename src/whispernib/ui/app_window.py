@@ -56,7 +56,7 @@ from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.toggle import Toggle
 from whispernib.ui import theme
 from whispernib.ui.settings_window import SettingsWindow, tab_icon
-from whispernib.ui.correction_panel import CorrectionPanel, CorrectionState, candidates_enabled
+from whispernib.ui.correction_panel import CorrectionPanel, CorrectionState
 from whispernib.ui.cursor_trace_block import CursorTraceBlock
 from whispernib.ui.dictionary_page import DictionaryPage
 from whispernib.ui.event_counter_block import EventCounterBlock
@@ -725,13 +725,12 @@ class AppWindow(SettingsWindow):
         yield
         # 「詞庫」 (#224): next to 「修正」, where most of its words come from (maintainer, 2026-12-24); read
         # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
-        # the settings pages open its tabs. What an input method was taught (#439) is there only with the
-        # candidate list, which is all it serves; Bopomofo's file on Windows only.
-        candidates = candidates_enabled()
+        # the settings pages open its tabs. What an input method was taught (#439) serves only the candidate
+        # list; Bopomofo's file is there on Windows only.
         self.dictionary_page = DictionaryPage(
             personal_dictionary.default_dictionary, self.hotwords_context,
-            taught=input_method_words.default_words() if candidates else None,
-            exported=bopomofo_export.default_words() if candidates and bopomofo_export.offered_here() else None)
+            taught=input_method_words.default_words(),
+            exported=bopomofo_export.default_words() if bopomofo_export.offered_here() else None)
         yield
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)

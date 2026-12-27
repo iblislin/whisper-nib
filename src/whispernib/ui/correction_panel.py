@@ -148,7 +148,7 @@ DELETE_TEXT = QT_TRANSLATE_NOOP(
     '\n\nThis cannot be undone.')
 DELETE_YES = QT_TRANSLATE_NOOP('correction_popup', 'Delete')
 DELETE_NO = QT_TRANSLATE_NOOP('correction_popup', 'Cancel')
-# The list of candidates (#242, dev mode only): how a candidate sounds like the selected word, or
+# The list of candidates (#242): how a candidate sounds like the selected word, or
 # that the user made this very replacement before
 CANDIDATE_SOUNDS = {
     'homophone': QT_TRANSLATE_NOOP('correction_popup', 'same sound'),
@@ -1813,13 +1813,6 @@ def _with_label(shown, row):
     return row['action'], row['corrected']
 
 
-def candidates_enabled():
-    """The list of candidates (#242) is there only in dev mode (`--dev`, WHISPERNIB_DEV=1;
-    simulate.dev_mode)."""
-    from whispernib import simulate
-    return simulate.dev_mode()
-
-
 def candidate_keys(close=False):
     """The list's hint for the input method that is on now, `close`: with the key 0. Qt tells its
     language only, and Zhuyin is one of several for Taiwan's."""
@@ -1866,8 +1859,7 @@ def prepare_candidates():
     """Read what the first list needs, before a Correction page is opened (#373): for a quiet moment after the
     start. It returns at once; the reading is on the candidates' own worker, with rests. Nothing depends on it:
     a page that is shown asks for the same."""
-    if candidates_enabled():
-        _candidate_pool().submit(CorrectionPanel._warm_work, default_candidate_engine())
+    _candidate_pool().submit(CorrectionPanel._warm_work, default_candidate_engine())
 
 
 # Every clip on the disk is read on a worker thread (#247, #373): a FLAC of five minutes took 140 ms, and on
@@ -1915,8 +1907,7 @@ class CorrectionPanel(QWidget):
         (never fewer rows than `visible_rows()`) and the two text boxes keep one fixed height,
         instead of the two boxes sharing it (#96) under a list of fixed height.
         `candidates` (#242): a homophone_candidates.CandidateEngine for the list of candidates;
-        None takes the default one in dev mode (`candidates_enabled`) and none otherwise. Pass
-        False to have none."""
+        None takes the default one. Pass False to have no list."""
         super().__init__(parent)
         self._stretch_list = stretch_list
         self.state = state if state is not None else CorrectionState(self)
@@ -3121,7 +3112,7 @@ class CorrectionPanel(QWidget):
         if action in STATUS_TIPS or item.toolTip():
             item.setToolTip(tr(STATUS_TIPS[action]) if action in STATUS_TIPS else '')
 
-    # -- #242: pick a candidate instead of typing (dev mode only) -------------------------------
+    # -- #242: pick a candidate instead of typing ------------------------------------------------
     #
     # A double click on a wrong word (it selects the word as a browser does, on the press; the
     # character while the dictionary is not read yet, the word as soon as it is) or a selection
@@ -3145,7 +3136,7 @@ class CorrectionPanel(QWidget):
     def _setup_candidates(self, engine):
         """Nothing of the list exists without an engine; its popup is built with the first one."""
         if engine is None:
-            engine = default_candidate_engine() if candidates_enabled() else None
+            engine = default_candidate_engine()
         self.candidates = engine or None
         self.candidate_popup = None
         self._list_key = None       # the key that the list took last, while it may be held

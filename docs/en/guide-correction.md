@@ -34,12 +34,15 @@ A wrong Chinese word often has the same sound as the right one. You can pick the
 1. Double-click the wrong word in the text box. The list opens.
 2. Press the number of the right word, or click it.
 
+![The correction window: 在 was double-clicked, and the first word in the list is 再, which has the same sound](../images/en-candidates.png)
+
+- The list is for words with the same sound. If the right word has another sound, you usually have to type it.
 - If you do not want the list, type. The list closes.
 - If two or more characters are wrong, drag over them first.
 - Ctrl+Z brings the old word back.
 - With a Zhuyin input method, press Alt and the number.
 
-The words 1 to 9 have the same sound or almost the same sound.
+The words 1 to 9 have the same sound or almost the same sound. "Run together" means two characters that sound like one when somebody speaks fast.
 
 Sometimes there is one more, with the number **0** and a line before it. The text beside it says what it is:
 

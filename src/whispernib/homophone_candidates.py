@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Replacement candidates for a span of a dictation (#242, dev mode only): select a wrong word in the
+Replacement candidates for a span of a dictation (#242): select a wrong word in the
 correction box, pick a word that SOUNDS like it instead of typing.
 
 Nothing here touches Qt; the correction panel calls `CandidateEngine.suggest` on a worker thread.

@@ -161,7 +161,7 @@ All rules are in [`replacements-dsl.md`](../replacements-dsl.md).
 ### Words from Chewing
 
 Do you use the input method Chewing? The words that you taught it can be in the
-[candidate list](guide-correction.md) too.
+[candidate list](guide-correction.md#pick-a-chinese-word-from-a-list) too.
 
 1. Open the page "Dictionary", then "My words".
 2. Turn on "Also offer the words I taught Chewing".
