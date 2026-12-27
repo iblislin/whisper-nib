@@ -109,6 +109,8 @@ class Undone(unittest.TestCase):
     def test_everything_is_as_it_was_before(self):
         """Not at a fixed size: at what it was."""
         self.addCleanup(put_library_back, library_state())
+        self.addCleanup(set_style_sheet, APP, APP.styleSheet())
+        set_style_sheet(APP, '')        # (a module before this one can have left the theme's)
         for em_px in (14.0, 15.0):
             with self.subTest(em_px):
                 put_library_back((em_px, ('Some Font',), {'progress.labelFontWeight': 'normal'}, 'linear', {}, False))
