@@ -18,8 +18,9 @@ Threads: the dictionary's files are read and changed, and the tokenizer is loade
 does the configuration first and puts it back when the dictionary's file could not be changed
 (`_keep_failed` for a word that was only switched off).
 
-No button is grey: with nothing to act on, or for a list a profile sets, it says why. The long
-explanations are tooltips; a switch carries its column's text for the keyboard and a screen reader.
+No button is grey: with nothing to act on, or for a list a profile sets, it says why. The one exception
+is the 「加入」 of the box that searches and adds (#481): off with nothing to add, its tooltip and the strip
+say why. The long explanations are tooltips; a switch carries its column's text for the keyboard and a screen reader.
 """
 import functools
 import logging
@@ -29,7 +30,7 @@ from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QPoint, Qt, Signal
-from PySide6.QtGui import QAction, QContextMenuEvent
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAction, QContextMenuEvent
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMenu, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -141,9 +142,13 @@ SUGGESTIONS_TIP = QT_TRANSLATE_NOOP(
                        'model.')
 MORE_WORDS = QT_TRANSLATE_NOOP('dictionary_page', 'More ({count})')
 
-SEARCH = QT_TRANSLATE_NOOP('dictionary_page', 'Search')
-NEW_WORD = QT_TRANSLATE_NOOP('dictionary_page', 'New word')
+# One box searches and adds (#481).
+SEARCH_OR_ADD = QT_TRANSLATE_NOOP('dictionary_page', 'Search or add a word')
 ADD = QT_TRANSLATE_NOOP('dictionary_page', 'Add')
+ADD_TIP = QT_TRANSLATE_NOOP('dictionary_page', 'Add “{word}” to the dictionary.')
+FOUND = QT_TRANSLATE_NOOP('dictionary_page', 'Words found: {count}')
+SHOW_ALL = QT_TRANSLATE_NOOP('dictionary_page', 'Show all words')
+RESPELL = QT_TRANSLATE_NOOP('dictionary_page', 'Change to “{word}”')
 ALL = QT_TRANSLATE_NOOP('dictionary_page', 'All ({count})')
 TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'Model ({count})')
 EXCLUDED = QT_TRANSLATE_NOOP('dictionary_page', 'Excluded ({count})')
@@ -173,7 +178,7 @@ EMPTY = QT_TRANSLATE_NOOP(
 NONE_TOLD = QT_TRANSLATE_NOOP(
     'dictionary_page', 'The model is told no words. Switch some on in the list of all words.')
 NONE_EXCLUDED = QT_TRANSLATE_NOOP('dictionary_page', 'No word is excluded.')
-NOT_FOUND = QT_TRANSLATE_NOOP('dictionary_page', 'No word matches “{text}”.')
+NOT_FOUND = QT_TRANSLATE_NOOP('dictionary_page', 'No word matches “{text}”. Press “Add” to add it.')
 READING = QT_TRANSLATE_NOOP('dictionary_page', 'Reading the dictionary…')
 
 TELL = QT_TRANSLATE_NOOP('dictionary_page', 'Tell the model')
@@ -193,6 +198,11 @@ CHOSEN = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is chosen')
 ADDED = QT_TRANSLATE_NOOP(
     'dictionary_page', '“{word}” was added. Its switch tells the model about it.')
 ALREADY = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is already in the list.')
+ALREADY_SPELLED = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” is already in the list, spelled “{known}”.')
+ALREADY_ELSEWHERE = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” is already in the list, but not in this view.')
+IS_EXCLUDED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is excluded.')
 WAS_EXCLUDED = QT_TRANSLATE_NOOP('dictionary_page', '“{word}” is no longer in the dictionary.')
 WAS_EXCLUDED_TOLD = QT_TRANSLATE_NOOP(
     'dictionary_page', '“{word}” is no longer in the dictionary, and the model is no longer told.')
@@ -382,6 +392,8 @@ class DictionaryPage(QWidget):
         self._all_suggested = False     # 「顯示更多」 was pressed in a narrow window
         self._limit = ROWS
         self._key = None            # the chosen word
+        self._typed_key = None      # the word that the text in the box marked (#481)
+        self._to_reveal = None      # a typed word that was taken back: it is shown with the answer
         self._undo = None           # what 「復原」 calls
         self._undo_list = None      # the hotword list it changes (`_list_in_use`); None: none
         self._swap = ''             # the word that found no room
@@ -443,24 +455,19 @@ class DictionaryPage(QWidget):
             layout.addWidget(self.bopomofo)
         self._build_suggestions(layout)
 
-        self.search = TextInput(placeholder=tr(SEARCH))
-        self.search.setObjectName('dictionary_search')
-        self.search.set_label_icon(app_icon('magnifying-glass'))
-        self.search.field.setAccessibleName(tr(SEARCH))
-        self.search.textChanged.connect(self._filter_changed)
-        self.new_word = TextInput(placeholder=tr(NEW_WORD))
-        self.new_word.setObjectName('dictionary_new_word')
-        self.new_word.field.setMaxLength(100)
-        self.new_word.field.setAccessibleName(tr(NEW_WORD))
-        self.new_word.returnPressed.connect(self.add)
-        self.add_button = Button(tr(ADD), 'primary', icon='plus')
+        # One box searches and adds (#481): `ui action input`, one bar (#276)
+        self.word_box = TextInput(placeholder=tr(SEARCH_OR_ADD))
+        self.word_box.setObjectName('dictionary_word')
+        self.word_box.set_label_icon(app_icon('magnifying-glass'))
+        self.word_box.field.setMaxLength(100)
+        self.word_box.field.setAccessibleName(tr(SEARCH_OR_ADD))
+        self.word_box.textChanged.connect(self._word_changed)
+        self.word_box.returnPressed.connect(self.add)
+        self.add_button = Button(tr(ADD), icon='plus')
         self.add_button.setObjectName('dictionary_add_button')
         self.add_button.clicked.connect(self.add)
-        self.new_word.set_action(self.add_button)     # `ui action input`: one bar, no gap (#276)
-        inputs = FieldRow(self._gap)        # one row, or two in a narrow window
-        inputs.add_field(self.search)
-        inputs.add_field(self.new_word)
-        layout.addWidget(inputs)
+        self.word_box.set_action(self.add_button)
+        layout.addWidget(self.word_box)
 
         self.view = ButtonGroup([(name, tr(text).format(count=0)) for name, text in (
             ('all', ALL), ('told', TOLD), ('excluded', EXCLUDED))])
@@ -574,6 +581,14 @@ class DictionaryPage(QWidget):
         self.include_button.setToolTip(tr(INCLUDE_TIP))
         self.include_button.clicked.connect(self._include)
         self.strip.add('excluded', self.include_button)
+        self.respell_button = Button('')
+        self.respell_button.setObjectName('dictionary_respell_button')
+        self.respell_button.clicked.connect(self._respell_typed)
+        self.strip.add('respell', self.respell_button)
+        self.show_all_button = Button(tr(SHOW_ALL))
+        self.show_all_button.setObjectName('dictionary_show_all_button')
+        self.show_all_button.clicked.connect(self._show_typed)
+        self.strip.add('elsewhere', self.show_all_button)
         self.swap_buttons = []
         for index in range(SWAPS):
             button = Button('')
@@ -758,6 +773,7 @@ class DictionaryPage(QWidget):
             self._say(tr(SWAPPED).format(word=done.word, old=done.taken.items[0][1]) if swapped
                       else tr(NOW_TOLD).format(word=done.word), 'undo')
         elif answer.done is not None and answer.done.what in DONE_TEXTS:
+            self._reveal(answer.done.word, answer.done.what)
             self._undo = functools.partial(self._undo_change, answer.done)
             quiet, told = DONE_TEXTS[answer.done.what]
             took = answer.done.taken is not None and answer.done.taken.items
@@ -766,6 +782,26 @@ class DictionaryPage(QWidget):
                 self._undo_list = None      # the dictionary's own change: the same for every model
         elif answer.problem:
             self._say(tr(PROBLEMS[answer.problem]))
+        elif self._typed() and self._undo is None:
+            self._word_changed()    # what is there is known now, or has changed
+
+    def _reveal(self, word, what):
+        """A word that was added, spelled anew or taken back is seen: its row is marked and in view, under
+        another kind of words when the one chosen does not show it (#481). An excluded word goes out."""
+        key = pd.key_of(word)
+        wanted, self._to_reveal = self._to_reveal, None
+        if what not in ('add', 'respell') and key != wanted:
+            return                  # a row's own action: the user stays where they are
+        if all(pd.key_of(e.text) != key for e in self._rows):
+            self.view.set_value('all')
+        self._key = key
+        self._mark_chosen()
+        row = self.table.active_row()
+        if row is not None:
+            self.area.widget().layout().activate()
+            rect = self.table.cell_rect(row, 1)
+            at = self.table.mapTo(self.area.widget(), rect.center().toPoint())
+            self.area.ensureVisible(0, at.y(), 0, round(rect.height()))
 
     # -- the strip -----------------------------------------------------------------------------------
     def _say(self, text, *shown):
@@ -790,10 +826,22 @@ class DictionaryPage(QWidget):
         return True
 
     def _idle(self):
-        """Nothing was just done: the chosen word, or how to choose one."""
+        """Nothing was just done: the word in the box when it is there already (#481), else the chosen
+        word, or how to choose one."""
         entry = self.chosen()
+        word = self._typed()
+        known = self._known(word)
         if self.tabs.active_index() != 0:
             self._say(tr(RULES_IDLE))
+        elif known is not None and known.blocked:
+            self._say(tr(IS_EXCLUDED).format(word=known.text), 'excluded')
+        elif known is not None and known.text != word:
+            self.respell_button.setText(tr(RESPELL).format(word=word))
+            self._say(tr(ALREADY_SPELLED).format(word=word, known=known.text), 'respell')
+        elif known is not None and all(e.text != known.text for e in self._rows):
+            self._say(tr(ALREADY_ELSEWHERE).format(word=known.text), 'elsewhere')
+        elif known is not None:
+            self._say(tr(ALREADY).format(word=known.text), 'word')
         elif entry is None:
             self._say(tr(CHOOSE_EXCLUDED if self.view.value() == 'excluded' else CHOOSE))
         else:
@@ -916,6 +964,54 @@ class DictionaryPage(QWidget):
         self._show_table()
         self._idle()
 
+    # -- the word in the box (#481) ------------------------------------------------------------------
+    def _typed(self):
+        """The word in the box as it would be stored, '' for none."""
+        return ' '.join(self.word_box.text().split())
+
+    def _known(self, word):
+        """The Entry of `word`, by the dictionary's own comparison; None."""
+        if not word or self.answer is None:
+            return None
+        key = pd.key_of(word)
+        return next((e for e in self.answer.entries if pd.key_of(e.text) == key), None)
+
+    def _word_changed(self, *_):
+        """The text in the box filters the list, marks the word that is exactly it, and says what the button
+        would do."""
+        known = self._known(self._typed())
+        if self._typed_key is not None and self._key == self._typed_key:
+            self._key = None            # the mark that the box set goes with its word
+        self._typed_key = None if known is None else pd.key_of(known.text)
+        if known is not None:
+            self._key = self._typed_key
+        self._filter_changed()
+
+    def _show_button(self, found):
+        """The box's button: off with nothing to add, the main action when nothing matches; `found`: how
+        many words the text matches."""
+        word, known = self._typed(), self._known(self._typed())
+        self.add_button.setEnabled(bool(word) and known is None)
+        self.add_button.set_variant('primary' if word and known is None and not found else 'default')
+        if not word:
+            tip = tr(TYPE_FIRST)
+        else:
+            tip = tr(ADD_TIP).format(word=word) if known is None else tr(ALREADY).format(word=known.text)
+        self.add_button.setToolTip(tip)
+        self.add_button.setAccessibleDescription(tip)
+        said = tr(FOUND).format(count=f'{found:,}') if word else ''
+        if said != self.word_box.field.accessibleDescription():
+            self.word_box.field.setAccessibleDescription(said)
+            if said and self.word_box.field.hasFocus():
+                QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.word_box.field, said))
+
+    def _respell_typed(self):
+        self._store_word(self._typed())
+
+    def _show_typed(self):
+        self.view.set_value('all')
+        self._word_changed()
+
     def _show_more(self):
         self._limit += ROWS
         self._show_table()
@@ -949,16 +1045,21 @@ class DictionaryPage(QWidget):
         for button, name, text in zip(self.view.buttons, views, (ALL, TOLD, EXCLUDED)):
             button.setText(tr(text).format(count=f'{len(views[name]):,}'))
         in_view = views[self.view.value()]
-        wanted = pd.key_of(self.search.text())
+        word = self._typed()
+        wanted = pd.key_of(word)
         found = [e for e in in_view if wanted in pd.key_of(e.text)]
+        if wanted:
+            found.sort(key=lambda e: pd.key_of(e.text) != wanted)      # the word itself first
+        self._show_button(len(found))
         self._rows = found[:self._limit]
         self._fill_table(told)
         self._mark_chosen()
         self.table.setVisible(bool(self._rows))
-        self.empty.setVisible(not self._rows)
-        if in_view:
-            self.empty.setText(tr(NOT_FOUND).format(text=self.search.text().strip()))
-        else:
+        # A word that is there under another kind is never 「no word」: the strip names it (#481)
+        self.empty.setVisible(not self._rows and self._known(word) is None)
+        if word:
+            self.empty.setText(tr(NOT_FOUND).format(text=word))
+        elif not in_view:
             why = {'all': EMPTY, 'told': NONE_TOLD, 'excluded': NONE_EXCLUDED}[self.view.value()]
             self.empty.setText(tr(why))
         left = len(found) - len(self._rows)
@@ -1054,8 +1155,12 @@ class DictionaryPage(QWidget):
         self._idle()
 
     def chosen(self):
-        """The Entry of the highlighted row, or None."""
-        return next((e for e in self._rows if pd.key_of(e.text) == self._key), None)
+        """The Entry of the highlighted row, or of the word in the box when the list does not show it (an
+        excluded one, #481); None."""
+        entry = next((e for e in self._rows if pd.key_of(e.text) == self._key), None)
+        if entry is None and self._key is not None and self._key == self._typed_key:
+            entry = self._known(self._typed())
+        return entry
 
     def _menu_at(self, pos):
         row = self.table.row_at(pos)
@@ -1302,6 +1407,9 @@ class DictionaryPage(QWidget):
                 return
         self._touch(entry.text)
         self.refresh(Change(what, entry.text, None, taken))
+        if self._typed_key == pd.key_of(entry.text):
+            self._to_reveal = self._typed_key
+            self.word_box.setText('')       # done with the word that was typed: the whole list again
 
     def _respell(self, word):
         """A new spelling of a word the model is told: the hotword first, then the dictionary."""
@@ -1318,7 +1426,7 @@ class DictionaryPage(QWidget):
             self._touch(word)
             self.refresh(Change('respell', word, None, taken[0]))
             self._pending[self._asked] = self._mark(word)
-            self.new_word.setText('')
+            self.word_box.setText('')
 
     def _hotword_failed(self, change, reason, mark):
         """The configuration was written for a new spelling or for a word that was excluded, and the
@@ -1354,23 +1462,26 @@ class DictionaryPage(QWidget):
         return True
 
     def add(self):
-        word = ' '.join(self.new_word.text().split())
+        """The button and Enter. A word that is there already is not added: the strip says so (#481)."""
+        word = self._typed()
         if not word:
             self._say(tr(TYPE_FIRST))
-            self.new_word.field.setFocus()
-            return
-        entries = self.answer.entries if self.answer is not None else ()
-        known = next((e for e in entries if pd.key_of(e.text) == pd.key_of(word)), None)
+            self.word_box.field.setFocus()
+        elif self._known(word) is not None:
+            self._idle()
+        else:
+            self._store_word(word)
+
+    def _store_word(self, word):
+        """Add `word`, or give the word that is there this spelling."""
         problem = validate_comma_item((word,))      # the hotwords are joined with commas
         if problem:
             self._say(problem)
-        elif known is not None and not known.blocked and known.text == word:
-            self._say(tr(ALREADY).format(word=word))
         elif any(pd.key_of(w) == pd.key_of(word) and w != word for w in hotwords()):
             self._respell(word)
         else:                       # a new word, or a new spelling of a known one
             self.refresh(Change('add', word, None, None))
-            self.new_word.setText('')
+            self.word_box.setText('')
 
     def undo(self):
         """Take back the last change, once."""

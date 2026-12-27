@@ -3187,6 +3187,30 @@ This cannot be undone.</source>
         <translation>profile「{profile}」指定了這一項，所以這裡不能改。請改那個 profile 的檔案，或停用它。</translation>
     </message>
     <message>
+        <source>Search or add a word</source>
+        <translation>搜尋或加入詞</translation>
+    </message>
+    <message>
+        <source>Add “{word}” to the dictionary.</source>
+        <translation>把「{word}」加進詞庫。</translation>
+    </message>
+    <message>
+        <source>Words found: {count}</source>
+        <translation>找到 {count} 個詞</translation>
+    </message>
+    <message>
+        <source>Show all words</source>
+        <translation>顯示全部的詞</translation>
+    </message>
+    <message>
+        <source>Change to “{word}”</source>
+        <translation>改成「{word}」</translation>
+    </message>
+    <message>
+        <source>No word matches “{text}”. Press “Add” to add it.</source>
+        <translation>沒有「{text}」。按「加入」就加進清單。</translation>
+    </message>
+    <message>
         <source>Take it out of the dictionary; it does not come back by itself. The model can still write this word.</source>
         <translation>從詞庫拿掉，以後也不會自動加回來。模型仍然可能寫出這個詞。</translation>
     </message>
@@ -3205,6 +3229,18 @@ This cannot be undone.</source>
     <message>
         <source>Choose a word in the table to include it again.</source>
         <translation>在表格裡選一個詞，就能重新收錄。</translation>
+    </message>
+    <message>
+        <source>“{word}” is already in the list, spelled “{known}”.</source>
+        <translation>「{word}」已經在清單裡，寫法是「{known}」。</translation>
+    </message>
+    <message>
+        <source>“{word}” is already in the list, but not in this view.</source>
+        <translation>「{word}」已經在清單裡，但這個分類沒有顯示。</translation>
+    </message>
+    <message>
+        <source>“{word}” is excluded.</source>
+        <translation>「{word}」目前設為不收錄。</translation>
     </message>
     <message>
         <source>“{word}” is no longer in the dictionary.</source>
@@ -3299,14 +3335,6 @@ This cannot be undone.</source>
         <translation>你加入或設為不收錄的詞，是由較新版的 WhisperNib 儲存的。這一版無法讀取或修改；更新後才能使用。</translation>
     </message>
     <message>
-        <source>Search</source>
-        <translation>搜尋</translation>
-    </message>
-    <message>
-        <source>New word</source>
-        <translation>新詞</translation>
-    </message>
-    <message>
         <source>Add</source>
         <translation>加入</translation>
     </message>
@@ -3353,10 +3381,6 @@ This cannot be undone.</source>
     <message>
         <source>No words yet. They appear here as you correct dictations; you can also add one yourself.</source>
         <translation>還沒有詞。你修正口述之後，詞會出現在這裡；也可以自己加入。</translation>
-    </message>
-    <message>
-        <source>No word matches “{text}”.</source>
-        <translation>沒有符合「{text}」的詞。</translation>
     </message>
     <message>
         <source>Reading the dictionary…</source>
