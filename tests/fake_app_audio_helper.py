@@ -11,6 +11,7 @@ SCENARIO is a JSON object: `do` (see below), `log` (a file that gets one line fo
 """
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -125,6 +126,11 @@ def list_programs(do):
 
 def probe(do):
     base = dict(os_major=10, os_minor=0, os_build=19045)
+    if do.__class__ is list:            # ['probe_held', file]: it does not answer, and its pipe stays open
+        holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        with open(do[1], 'w', encoding='ascii') as f:
+            f.write(str(holder.pid))
+        time.sleep(60)
     if do == 'probe_service':
         line(**base, supported=False, stage='initialize', message='SECRET', hresult=SERVICE,
              hint='audio_service_not_running')

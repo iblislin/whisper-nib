@@ -95,7 +95,10 @@ def ask(option, command=None):
     finally:
         if process.poll() is None:
             process.kill()
-            process.communicate()
+            try:
+                process.communicate(timeout=STOP_S)
+            except subprocess.TimeoutExpired:       # not gone yet, or somebody else holds its pipe
+                print('recording: the helper could not be ended')
     return out.decode('utf-8', 'replace').strip()
 
 

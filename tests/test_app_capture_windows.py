@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import re
+import signal
 import tempfile
 import threading
 import time
@@ -124,6 +125,21 @@ class TheEnd(Case):
                 self.sound, self.events = [], []
                 self.ended.clear()
                 self.assertEqual(self.end(do), wanted)
+
+    def test_a_question_that_gets_no_answer_ends_even_when_the_pipe_stays_open(self):
+        note = self.log + '.holder'
+        capture = self.capture(['probe_held', note])
+
+        def let_go():
+            with contextlib.suppress(OSError, ValueError), open(note, encoding='ascii') as f:
+                os.kill(int(f.read()), signal.SIGTERM)
+        self.addCleanup(let_go)
+        began = time.monotonic()
+        with mock.patch.object(windows, 'PROBE_S', 3.0), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(CaptureUnavailable):
+                windows.probe(capture._command)
+        self.assertTrue(os.path.exists(note), 'the control: the pipe was held')
+        self.assertLess(time.monotonic() - began, 30.0)
 
     def test_a_helper_that_sends_nothing_any_more_is_ended(self):
         with mock.patch.object(windows, 'QUIET_S', 0.5), mock.patch.object(windows, 'LOOK_S', 0.1):
