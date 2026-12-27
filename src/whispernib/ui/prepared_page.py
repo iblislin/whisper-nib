@@ -19,9 +19,9 @@ into memory load the icons, the fonts and the shadows of what is in view first.
 import time
 
 import shiboken6
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QMoveEvent, QResizeEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QScrollArea, QWidget
 
 from whispernib.ui.widgets.vertical_tabs import bar_from_the_start
 
@@ -52,6 +52,7 @@ def pieces(area, room, clock=time.perf_counter):
         for _ in range(2):      # the second one lays out what the first one changed
             if not _still_hidden(area):
                 return
+            _size_scrolled_parts(area)
             area.grab(QRect(0, 0, 1, 1))
             yield
     for top in range(0, room.height(), STRIP_PX):
@@ -59,6 +60,17 @@ def pieces(area, room, clock=time.perf_counter):
             return
         area.grab(QRect(0, top, room.width(), STRIP_PX))
         yield
+
+
+def _size_scrolled_parts(area):
+    """Each scroll area of the page, the page itself included, gives its content the height it needs now.
+
+    A scroll area does that when it is told of a new layout, and Qt tells nothing of what changes in a
+    hidden page: the words that came to 「詞庫」 after its first piece stood in a part as high as the empty
+    list, cut and with no scroll bar, at every later visit too (#494). Inner areas first."""
+    for scroll in reversed([area, *area.findChildren(QScrollArea)]):
+        if isinstance(scroll, QScrollArea):
+            QApplication.sendEvent(scroll, QEvent(QEvent.Type.LayoutRequest))
 
 
 def _still_hidden(area):
