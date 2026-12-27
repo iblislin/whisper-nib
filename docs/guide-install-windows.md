@@ -73,5 +73,6 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 |---|---|
 | 設定、錄音、記錄檔 | `%APPDATA%\WhisperNib` |
 | 模型（0.7 到 1.6 GB） | `%LOCALAPPDATA%\WhisperNib\models` |
+| 逐字稿 | `%LOCALAPPDATA%\WhisperNib\transcripts` |
 
 用過舊名 WhisperWriter zh-TW 的電腦，資料夾的名稱不同，見[檔案的位置](guide-files.md#資料夾的名稱)。

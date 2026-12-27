@@ -82,6 +82,8 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 關閉主視窗後，程式仍在系統匣等你的快捷鍵。系統匣在 Windows 工作列的右下角。
 要結束程式，在系統匣的 WhisperNib 圖示上按右鍵，選「結束」。
 
+Debian 和 Fedora 的 GNOME 預設沒有這個圖示，見[怎麼打開和結束](docs/guide-window.md#gnome-看不到圖示時)。
+
 沒有反應，或文字沒有出現？請看[疑難排解](docs/guide-troubleshooting.md)。
 
 ## 更多說明
