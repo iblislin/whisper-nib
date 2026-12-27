@@ -240,8 +240,8 @@ Settings › Post processing changes the text before the paste.
 | Collapse punctuation | Keeps only the last of several marks in a row |
 | Exclamation to period | `！` becomes `。` |
 | Full-width comma | `,` next to Chinese becomes `，` |
-| Numbers as digits | `五分鐘` becomes `5 分鐘`; `一個` stays |
-| CJK–Latin spacing | `固定式IP` becomes `固定式 IP`; `10%以上` becomes `10% 以上`; `看#420` becomes `看 #420` |
+| Numbers as digits | `五分鐘` becomes `5分鐘`; `一個` stays |
+| CJK–Latin spacing | `固定式IP` becomes `固定式 IP`; `5分鐘` becomes `5 分鐘`; `10%以上` becomes `10% 以上`; `看#420` becomes `看 #420` |
 | Remove capitalization | Writes all letters in lower case |
 
 **OpenCC config** converts between Simplified and Traditional characters:
