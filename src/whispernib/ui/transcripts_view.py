@@ -1079,8 +1079,9 @@ class TranscriptsView(QWidget):
         kept = [self.store.folder(tid) for tid in ids if tid not in failed]
         kept = [folder for folder in kept if os.path.isdir(folder)]
         if kept:
-            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE),
-                          translate(CONTEXT, OTHERS_STAY_TEXT).format(folders='\n'.join(kept)))
+            # (as the unreadable path below: Qt breaks no line after `\`, and the box cuts the end off)
+            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE), translate(CONTEXT, OTHERS_STAY_TEXT).format(
+                folders='\n'.join(kept).replace('\\', '\\\u200b')))
         return not failed
 
     # -- the review --------------------------------------------------------------------------

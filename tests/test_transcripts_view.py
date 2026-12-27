@@ -1104,7 +1104,7 @@ class Lists(Case):
         self.assertEqual(self.store.list(), [])
         self.assertTrue(os.path.exists(export))
         told.assert_called_once()
-        self.assertIn(self.store.folder(made.id), told.call_args.args[2])
+        self.assertIn(self.store.folder(made.id), told.call_args.args[2].replace('\u200b', ''))
         plain = self.recording()                       # the control: nothing is left, nothing is said
         window.set_checked(plain.id)
         with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
