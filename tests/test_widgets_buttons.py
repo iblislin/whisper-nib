@@ -487,8 +487,7 @@ class Labeled(unittest.TestCase):
         self.group = LabeledButtonGroup(OPTIONS, 'a', gap=10)
         self.changes = []
         self.group.valueChanged.connect(self.changes.append)
-        # The least width at which the columns are equal (RowOrStackLayout), not a number of px: a module before
-        # this one that used the theme leaves fomantic-qt at the program's 17 px instead of its own 14.
+        # the least width at which the columns are equal (RowOrStackLayout), whatever the size of the text is
         widest = max(pair.minimumSizeHint().width() for pair in self.group.pairs)
         shown(self, self.group, 3 * widest + 2 * 10)
 

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from theme_support import apply_theme_fresh  # noqa: E402
+from theme_support import apply_theme_fresh, library_state, put_library_back  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -40,12 +40,13 @@ from test_window_lifecycle import patched_config  # noqa: E402
 def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
     test modules in the same run keep Qt's defaults."""
-    font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+    font, palette, sheet, library = APP.font(), APP.palette(), APP.styleSheet(), library_state()
 
     def restore():
         # The helpers' application event filter would otherwise stay on for every later
         # test module (and slow each restyle of the widgets the suite has accumulated).
         theme.remove_theme_helpers(APP)
+        put_library_back(library)       # before the sheet: a widget that is left lays itself out for that
         set_style_sheet(APP, sheet)
         APP.setPalette(palette)
         APP.setFont(font)
@@ -102,6 +103,22 @@ class Stylesheet(unittest.TestCase):
         self.assertEqual(button.kind, 'primary')
         theme.mark(button, None)
         self.assertEqual(button.kind, 'default')
+
+
+class Undone(unittest.TestCase):
+    def test_everything_is_as_it_was_before(self):
+        """Not at a fixed size: at what it was."""
+        self.addCleanup(put_library_back, library_state())
+        for em_px in (14.0, 15.0):
+            with self.subTest(em_px):
+                put_library_back((em_px, ('Some Font',), {'progress.labelFontWeight': 'normal'}, 'linear', {}, False))
+                before = library_state(), APP.font(), APP.palette(), APP.styleSheet()
+                case = unittest.TestCase()
+                themed(case)
+                self.assertGreater(library_state()[0], 16, 'control: the theme has its own size')
+                self.assertNotEqual(APP.styleSheet(), before[-1])
+                case.doCleanups()
+                self.assertEqual((library_state(), APP.font(), APP.palette(), APP.styleSheet()), before)
 
 
 class Applied(unittest.TestCase):

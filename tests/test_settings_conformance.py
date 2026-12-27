@@ -37,11 +37,9 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib import config_models  # noqa: E402
 from whispernib import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from theme_support import apply_theme_fresh  # noqa: E402
 from whispernib.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
 from whispernib.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
 from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
@@ -53,6 +51,7 @@ from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  
 from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whispernib.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
+from test_theme import themed  # noqa: E402,F401  (other modules take it from here)
 from whispernib.ui import settings_widgets  # noqa: E402
 from whispernib.ui.style_cards import StyleCards  # noqa: E402
 from whispernib.ui.place_button import PlaceButton  # noqa: E402
@@ -65,24 +64,6 @@ ENVIRONMENTS = {
     'linux (all tools)': config_models.Environment(
         'linux', frozenset({'ydotool', 'dotool', 'placed_windows'})),
 }
-
-
-def themed(testcase):
-    """Apply the theme to the shared QApplication and undo it after the test, so the other
-    test modules in the same run keep Qt's defaults."""
-    font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-
-    def restore():
-        theme.remove_theme_helpers(APP)
-        set_style_sheet(APP, sheet)
-        APP.setPalette(palette)
-        APP.setFont(font)
-
-    testcase.addCleanup(restore)
-    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier test in the
-    # same process may have built one (test_gui_thread_routing before test_max_duration): the
-    # configuration is reset first (tests/theme_support.py), so a module passes in any order.
-    return apply_theme_fresh(APP)
 
 
 def dispose(widget):

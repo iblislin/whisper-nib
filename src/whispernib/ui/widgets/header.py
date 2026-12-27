@@ -12,6 +12,9 @@ gives the height it has at that width.
 
 The em size and the font come from `fomantic_qt.configure` (`ui.theme.configure_fomantic`), the
 same base font as the rest of the window, so nothing here names a pixel size.
+
+A screen reader gets the text as the name, but not that it is a heading: the role comes with the
+library (fomantic-qt #104).
 """
 from fomantic_qt.config import root_px
 from fomantic_qt.header import Header
