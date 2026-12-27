@@ -30,6 +30,12 @@ Does the program say "WhisperNib will not start after the next restart"?
 
 If the graphics card fails at this moment, the program does not change to the processor. Do it yourself:
 
+1. Open Settings › Model options.
+2. Set "Device" to "CPU".
+3. Press "Apply". The program loads the model again.
+
+If the program does not open, change the configuration file:
+
 1. Quit WhisperNib.
 2. Open `config.yaml` in Notepad. See [Files](guide-install.md#files) for its folder.
 3. Find `whispercpp:` under `model_options`.
