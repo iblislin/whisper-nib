@@ -195,6 +195,33 @@ class TheLabel(Case):
             self.assertEqual(place.call_count, 1, style)
 
 
+class ALongMessage(Case):
+    MESSAGE = 'deleted 120 chars but the paste failed; the corrected text is in the correction window'
+
+    def show_message(self, percent):
+        self.badge.updateStatus('idle')
+        self.percent = percent
+        self.badge.show_notice(self.MESSAGE, '#F2711C')
+        return self.badge.width(), self.badge.scale()
+
+    def test_a_larger_size_does_not_push_a_line_off_the_screen(self):
+        self.screen = Screen(1920, 1080)
+        room = self.screen.availableGeometry()
+        usual_width, usual = self.show_message(100)
+        self.assertLess(usual_width, room.width(), 'control: it fits at 100 %')
+        self.assertGreater(2 * usual_width, room.width(), 'control: twice as large would not')
+        width, scale = self.show_message(200)
+        self.assertTrue(room.contains(self.badge.geometry()), self.badge.geometry())
+        self.assertGreater(scale, usual)
+        self.assertGreater(width, 0.9 * room.width())
+
+    def test_a_line_too_wide_at_the_usual_size_is_not_made_smaller_than_that(self):
+        self.screen = Screen(1080, 1920)
+        usual_width, usual = self.show_message(100)
+        self.assertGreater(usual_width, 1080, 'control: too wide as it is')
+        self.assertEqual(self.show_message(200), (usual_width, usual))
+
+
 class EveryStyle(Case):
     def test_the_disc_and_the_words_of_a_notice(self):
         for style in ('ring', 'round', 'wavy'):

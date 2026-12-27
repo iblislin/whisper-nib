@@ -1975,6 +1975,8 @@ class RecIndicator(QWidget):
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges, #254
         # any place.
         self._place_now = place_for(self.position(), read_place(self._place_source()))
+        if not wave and not style.round:
+            self._fit_the_line(chosen)
         if not self.isVisible() and not self._box.isVisible():
             self._box_up = self._company is not None and bool(self._company())
         self._morph_progress = 0.0
@@ -2022,6 +2024,18 @@ class RecIndicator(QWidget):
         self._place(self.width() if size is None else size.width(), size)
         self.update()
         self.placed.emit()
+
+    def _fit_the_line(self, screen):
+        """A message is one line. Where the user's larger size (#487) would take it past the sides of
+        the screen, it gets as large as fits, never smaller than at 100 %."""
+        usual = label_scale(screen.geometry())
+        for _ in range(3):      # (the width follows the font's size only nearly)
+            room = self._screen_rect.width() - 2 * self._edge_margin()
+            width = self.sizeHint().width()
+            if width <= room or self._scale <= usual:
+                return
+            self._set_scale(max(usual, self._scale * room / width * 0.99))
+            self._apply_font()
 
     def _appear(self):
         self.show()
