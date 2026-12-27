@@ -1483,14 +1483,14 @@ class Suggestions(Case):
         self.click(page, page.undo_button)
         self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
 
-    def test_its_heading_is_a_dividing_header_that_says_what_it_is_for(self):
-        """#460; the explanation stays the tooltip of the words."""
+    def test_its_title_is_a_label_that_says_what_it_is_for(self):
+        """#460: no dividing header, whose line would take in the table below."""
         self.corrections(('用cloud寫', '用Claude寫'), times=2)
         page = self.page()
-        heading = page.suggestions.findChild(DividingHeader)
-        self.assertEqual(heading.text(), dp.tr(dp.SUGGESTIONS))
-        self.assertEqual((heading.header.toolTip(), heading.header.accessibleDescription()),
-                         (dp.tr(dp.SUGGESTIONS_TIP),) * 2)
+        title = page.suggestions.findChild(QLabel, 'dictionary_suggestions_title')
+        self.assertEqual(title.text(), dp.tr(dp.SUGGESTIONS))
+        self.assertEqual((title.toolTip(), title.accessibleDescription()), (dp.tr(dp.SUGGESTIONS_TIP),) * 2)
+        self.assertEqual(page.suggestions.findChildren(DividingHeader), [])
 
     def test_nothing_is_suggested_for_a_profiles_list(self):
         self.corrections(('用cloud寫', '用Claude寫'), times=2)
