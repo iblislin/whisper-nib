@@ -175,12 +175,13 @@ class WidgetKindRules(unittest.TestCase):
             largest = max(len(state) for state in states)
             if largest < 4:
                 return (ButtonGroup,)
-            if largest == 4:
+            # #485: five options are measured like four where the setting declares `five_buttons`
+            if largest == 4 or (largest == 5 and meta.get('five_buttons')):
                 # one kind must hold for every value of the other setting: the intersection of
-                # what each four-option state allows
+                # what each state of that size allows
                 allowed = set((ButtonGroup, Dropdown))
                 for state in states:
-                    if len(state) == 4:
+                    if len(state) == largest:
                         allowed &= set(self.four_option_kinds(setting, state))
                 self.assertTrue(allowed, 'no one widget kind fits every state')
                 return tuple(kind for kind in (ButtonGroup, Dropdown) if kind in allowed)
@@ -194,10 +195,11 @@ class WidgetKindRules(unittest.TestCase):
         return (TextInput,)
 
     def four_option_kinds(self, setting, options):
-        """The 4-option exception: a button group when the labels fit one row at the minimum
-        window width in every language, else a dropdown. Two budgets bound the answer. The one
-        measured on a real window at that width (`self.budget`, per segment) is what the control
-        truly gets: wider than that must be a dropdown. The window decides BEFORE it is laid out,
+        """The 4-option exception (and the five options of `five_buttons`, #485): a button group
+        when the labels fit one row at the minimum window width in every language, else a
+        dropdown. Two budgets bound the answer. The one measured on a real window at that width
+        (`self.budget`, per segment) is what the control truly gets: wider than that must be
+        a dropdown. The window decides BEFORE it is laid out,
         from `control_width_at_minimum()` less its segments' padding, which is a deliberate
         estimate and is smaller than the measured width (15 px on this form, with the platform's
         font and with Lato alike): narrower than THAT must be a button group, and a label set

@@ -38,6 +38,7 @@ APP = QApplication.instance() or QApplication([])
 from whispernib import config_models, config_upgrade, i18n  # noqa: E402
 from whispernib.ui import setting_actions, theme  # noqa: E402
 from whispernib.ui.place_button import PlaceButton  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 from whispernib.wayland import session as wayland_session  # noqa: E402
 from test_settings_conformance import env_window, themed  # noqa: E402
@@ -128,7 +129,8 @@ class Window(unittest.TestCase):
 
     def test_the_button_stands_in_the_row_of_the_position(self):
         self.open()
-        self.assertEqual(self.position.kind, 'dropdown')
+        self.assertEqual(self.position.kind, 'button_group')      # #485: five buttons, one row
+        self.assertIsInstance(self.position.widget, ButtonGroup)
         self.assertIsInstance(self.button, PlaceButton)
         self.assertIs(self.place.field, self.position.field)
         self.assertEqual(self.button.text(), '調整位置')
@@ -256,8 +258,8 @@ class Window(unittest.TestCase):
         self.assertEqual(self.button.value(), {'x': 0.5, 'y': 1.0})
 
     def test_the_down_key_to_custom_starts_from_the_applied_position(self):
-        # the first press opens the closed list, each one after it chooses the next option: the last
-        # one before custom is 右方
+        # #485: the position is a button group, so each press chooses the next button (no list to
+        # open first); the last one before custom is 右方
         for applied, presses, place in (('top', 4, TOP), ('bottom', 3, {'x': 0.5, 'y': 1.0})):
             with self.subTest(applied=applied):
                 self.open(**{PATH: applied})
@@ -266,19 +268,16 @@ class Window(unittest.TestCase):
                 self.window.show()
                 self.addCleanup(self.window.hide)
                 APP.processEvents()
-                box = self.position.widget.box          # what takes the keys
-                QTest.keyClick(box, Qt.Key_Down)
-                self.assertEqual(self.position.value(), applied)
+                group = self.position.widget            # what takes the keys
                 seen = []
                 for _ in range(presses):
-                    QTest.keyClick(box, Qt.Key_Down)
+                    QTest.keyClick(group, Qt.Key_Down)
                     seen.append(self.position.value())
                 self.assertEqual(seen[-2:], ['right', 'custom'])
                 self.assertEqual(self.button.value(), place)
                 for _ in range(presses):
-                    QTest.keyClick(box, Qt.Key_Up)
+                    QTest.keyClick(group, Qt.Key_Up)
                 self.assertEqual(self.position.value(), applied)
-                QTest.keyClick(box, Qt.Key_Escape)
                 self.assertEqual(self.button.value(), TOP)
                 self.assertIsNone(self.bar())
 
@@ -369,13 +368,72 @@ class Window(unittest.TestCase):
 
     def test_custom_is_greyed_with_the_reason_without_xwayland(self):
         self.open(NO_PLACING, **{PATH: 'custom', PLACE: {'x': 0.31, 'y': 0.77}})
-        dropdown = self.position.widget
-        index = [dropdown.itemData(i) for i in range(dropdown.count())].index('custom')
-        self.assertFalse(dropdown.is_item_enabled(index))
-        self.assertIn('XWayland', dropdown.item_tip(index))
+        group = self.position.widget
+        custom = group.buttons[group.options().index('custom')]
+        self.assertFalse(custom.isEnabled())
+        self.assertIn('XWayland', custom.toolTip())
         self.assertEqual(self.position.value(), 'custom')              # stays stored
         self.assertEqual(self.button.value(), {'x': 0.31, 'y': 0.77})
         self.assertFalse(self.button.isEnabled())
+
+
+class TheFiveButtons(unittest.TestCase):
+    """#485: the position is a row of five buttons, in both languages at the smallest width. A
+    click chooses a position, the arrow keys move the choice, and a greyed one is skipped."""
+
+    OPTIONS = ['top', 'bottom', 'left', 'right', 'custom']
+
+    def show_window(self, environment=LINUX, **values):
+        self.window = env_window(self, environment, **values)
+        self.position = self.window.settings[PATH]
+        window = self.window
+        window.resize(window.minimumSize())
+        window.tabs.setCurrentIndex(window.tabs.indexOf(window.tab_pages['recording_options']))
+        window.show()
+        self.addCleanup(window.hide)
+        APP.processEvents()
+        return self.position.widget
+
+    def test_a_row_of_five_buttons_in_both_languages_at_the_smallest_width(self):
+        for language in i18n.LANGUAGES:
+            with self.subTest(language=language):
+                use_language(language)
+                self.addCleanup(use_language, 'zh_TW')
+                themed(self)
+                group = self.show_window()
+                field = self.position.field
+                self.assertEqual(self.position.kind, 'button_group')
+                self.assertEqual(group.options(), self.OPTIONS)
+                places = [QRect(button.mapTo(field, QPoint(0, 0)), button.size())
+                          for button in group.buttons]
+                self.assertEqual({place.top() for place in places}, {places[0].top()})   # one row
+                for place in places:
+                    self.assertTrue(field.rect().contains(place), (language, place))
+
+    def test_a_click_on_each_of_the_five_sets_that_position(self):
+        group = self.show_window()
+        for option in self.OPTIONS:
+            with self.subTest(option=option):
+                group.buttons[group.options().index(option)].click()
+                self.assertEqual(self.position.value(), option)
+
+    def test_the_arrow_keys_move_the_choice(self):
+        group = self.show_window()
+        group.set_value('top')
+        steps = ((Qt.Key_Right, 'bottom'), (Qt.Key_Right, 'left'), (Qt.Key_Left, 'bottom'))
+        for key, expected in steps:
+            with self.subTest(key=key, expected=expected):
+                QTest.keyClick(group, key)
+                self.assertEqual(self.position.value(), expected)
+
+    def test_the_arrow_keys_skip_a_greyed_custom(self):
+        group = self.show_window(NO_PLACING, **{PATH: 'right'})     # custom needs XWayland here
+        self.assertEqual(self.position.kind, 'button_group')
+        QTest.keyClick(group, Qt.Key_Right)
+        self.assertEqual(self.position.value(), 'right')            # greyed: not chosen
+        group.set_value('left')
+        QTest.keyClick(group, Qt.Key_Right)                          # control: a choosable one
+        self.assertEqual(self.position.value(), 'right')
 
 
 class Preview(unittest.TestCase):

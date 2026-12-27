@@ -162,6 +162,11 @@ def ui(**meta):
                      True, named by `option_labels`) with a `bottom attached segment` under
                      it; the settings whose mode conditions (when(..., hide=True)) name this
                      setting are shown in that segment, only those of the selected mode
+      five_buttons   True: a setting with exactly five fixed options (#485) is a button group, not a
+                     dropdown, when its labels fit one row in every interface language at the
+                     minimum width, as four options are; the maintainer chooses it for each such
+                     setting (a position is tried by a click, not by opening a list). Any other
+                     number of options ignores it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
       portability    REQUIRED (tests/test_config_upgrade.py): what may travel with an exported
@@ -1575,13 +1580,15 @@ class Misc(Section):
             '• Error: when it failed.\n\n'
             'Mouse and keyboard pass through it, so it never takes the focus. The tray icon '
             'shows the same states either way.'))
-    # rc.8 item 4; #254 added `custom`. Five options are a dropdown (ui-design.md).
+    # rc.8 item 4; #254 added `custom`. Five options are a button group when they fit one row
+    # (#485, `five_buttons`: the maintainer's choice for this setting; ui-design.md).
     status_position: Literal['top', 'bottom', 'left', 'right', 'custom'] = Field(
         'top', title='Status window position',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_indicator', applies_when=[STATUS_WINDOW_ON],
             action='preview_status_position', option_requires={'custom': ['placed_windows']},
+            five_buttons=True,
             option_labels={
                 'top': QT_TRANSLATE_NOOP('config:misc.status_position', 'Top'),
                 'bottom': QT_TRANSLATE_NOOP('config:misc.status_position', 'Bottom'),

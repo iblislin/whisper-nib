@@ -210,7 +210,7 @@ def widget_kind(meta, offered=None, fits_one_row=None):
 
     `offered` is the list of options this platform offers (counted instead of the schema's);
     `fits_one_row` is asked, with no argument, only for exactly one option more than a button
-    group takes.
+    group takes, and for five options of a setting with `five_buttons` (#485).
     """
     if meta.get('in_window') is False or meta.get('hidden'):
         return None
@@ -244,6 +244,9 @@ def widget_kind(meta, offered=None, fits_one_row=None):
         if count <= BUTTON_GROUP_MAX_OPTIONS:
             return 'button_group'
         if count == BUTTON_GROUP_MAX_OPTIONS + 1 and fits_one_row is not None and fits_one_row():
+            return 'button_group'
+        # #485: five options are a button group where the setting says so, and the labels fit
+        if count == 5 and meta.get('five_buttons') and fits_one_row is not None and fits_one_row():
             return 'button_group'
         return 'dropdown'
     if meta.get('suggestions'):

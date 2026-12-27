@@ -273,6 +273,42 @@ class RecordingMode(unittest.TestCase):
         self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
 
 
+class FiveOptionsOnlyWhenSaidSo(unittest.TestCase):
+    """#485: five fixed options are a button group only where the setting declares `five_buttons`
+    and the labels fit one row. Four keep their own rule; six or more are a dropdown. The rule
+    reads the metadata and the answer of the fit, so each case is a plain entry, not a window."""
+
+    FIVE = ['top', 'bottom', 'left', 'right', 'custom']
+
+    @staticmethod
+    def entry(options, **extra):
+        return dict(type='str', options=list(options), **extra)
+
+    @staticmethod
+    def never_asked():
+        raise AssertionError('the labels were measured where the rule does not ask for it')
+
+    def test_four_options_are_a_button_group_when_the_labels_fit(self):
+        four = self.FIVE[:4]
+        self.assertEqual(sw.widget_kind(self.entry(four), None, lambda: True), 'button_group')
+        self.assertEqual(sw.widget_kind(self.entry(four), None, lambda: False), 'dropdown')
+
+    def test_five_options_without_the_key_are_a_dropdown_and_the_labels_are_not_measured(self):
+        self.assertEqual(sw.widget_kind(self.entry(self.FIVE), None, self.never_asked), 'dropdown')
+
+    def test_five_options_with_the_key_are_a_button_group_when_the_labels_fit(self):
+        meta = self.entry(self.FIVE, five_buttons=True)
+        self.assertEqual(sw.widget_kind(meta, None, lambda: True), 'button_group')
+
+    def test_five_options_with_the_key_are_a_dropdown_when_the_labels_do_not_fit(self):
+        meta = self.entry(self.FIVE, five_buttons=True)
+        self.assertEqual(sw.widget_kind(meta, None, lambda: False), 'dropdown')
+
+    def test_six_options_with_the_key_are_a_dropdown_and_the_labels_are_not_measured(self):
+        meta = self.entry(self.FIVE + ['more'], five_buttons=True)
+        self.assertEqual(sw.widget_kind(meta, None, self.never_asked), 'dropdown')
+
+
 # The two things the Model tab's segment can show (config overrides on the schema defaults).
 MODES = {
     'local': {'model_options.use_api': False},

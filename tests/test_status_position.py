@@ -5,7 +5,7 @@ rc.8 item 4: `misc.status_position`, where the floating status label sits (top, 
 right of the screen the pointer is on), shown right after 「顯示狀態視窗」.
 
 - the setting: a five-option string (#254 added `custom`), default top, live, portable, greyed with
-  the reason while the status window is off, a dropdown;
+  the reason while the status window is off, a button group where its labels fit one row (#485);
 - the label: top and bottom centred horizontally, left and right centred vertically, the same
   rem-based margin from the edge, on the available area (never over the taskbar); the REC ->
   Transcribing width animation keeps the anchored side still.
@@ -36,7 +36,7 @@ APP = QApplication.instance() or QApplication([])
 
 from whispernib import config_models  # noqa: E402
 from whispernib import i18n  # noqa: E402
-from whispernib.ui.widgets.inputs import Dropdown  # noqa: E402
+from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, option_labels  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 from whispernib.ui import label_place, rec_indicator  # noqa: E402
@@ -86,13 +86,14 @@ class TheSetting(unittest.TestCase):
 
 
 class TheWidget(unittest.TestCase):
-    """ui-design.md: five or more options are a dropdown (#254 added `custom` to the four)."""
+    """ui-design.md: five options are a button group when the setting says so and the labels fit
+    one row (#485, `five_buttons`); #254 added `custom` to the four."""
 
-    def test_five_options_are_a_dropdown(self):
+    def test_five_options_are_a_button_group(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings[PATH]
-        self.assertIsInstance(setting.widget, Dropdown)
-        self.assertEqual(setting.kind, 'dropdown')
+        self.assertIsInstance(setting.widget, ButtonGroup)
+        self.assertEqual(setting.kind, 'button_group')
 
     def test_the_labels_in_both_languages(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
