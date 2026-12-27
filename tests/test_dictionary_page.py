@@ -44,7 +44,7 @@ from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
-from whispernib import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
+from whispernib import model_details, prompt_budget, server_details, simulate, utils, word_lists  # noqa: E402
 from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
@@ -1919,22 +1919,21 @@ class InTheWindow(Case):
         self.answered(page)
         return window, page
 
-    def test_the_switch_for_the_input_method_comes_with_the_candidate_list(self):
+    def test_the_switch_for_the_input_method_needs_no_developer_mode(self):
         self.start()
-        for there in (False, True):
-            with mock.patch.object(app_window, 'candidates_enabled', return_value=there):
-                window = app_window.AppWindow()
-            self.addCleanup(window.deleteLater)
-            self.assertIs(window.dictionary_page._taught, imw.default_words() if there else None)
+        self.assertFalse(simulate.dev_mode())
+        window = app_window.AppWindow()
+        self.addCleanup(window.deleteLater)
+        self.assertIs(window.dictionary_page._taught, imw.default_words())
 
-    def test_the_block_for_bopomofo_is_there_on_windows_with_the_candidate_list(self):
+    def test_the_block_for_bopomofo_is_there_on_windows_only(self):
         self.start()
-        for candidates, windows in ((True, True), (True, False), (False, True)):
-            with mock.patch.object(app_window, 'candidates_enabled', return_value=candidates), \
-                    mock.patch.object(be, 'offered_here', return_value=windows):
+        self.assertFalse(simulate.dev_mode())
+        for windows in (True, False):
+            with mock.patch.object(be, 'offered_here', return_value=windows):
                 window = app_window.AppWindow()
             self.addCleanup(window.deleteLater)
-            self.assertIs(window.dictionary_page.bopomofo is not None, candidates and windows)
+            self.assertIs(window.dictionary_page.bopomofo is not None, windows)
 
     def test_the_links_open_their_tabs_and_count(self):
         self.start()
@@ -1976,10 +1975,9 @@ class InTheWindow(Case):
         self.RULES = tuple(f'wrong{n}=>right{n}' for n in range(35))
         self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用OpenTelemetry寫'), times=3)
         self.dictionary.hands.change('Claude', 'added')
-        for patch in (mock.patch.object(app_window, 'candidates_enabled', return_value=True),
-                      mock.patch.object(be, 'offered_here', return_value=True)):     # the block of #439 too
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(be, 'offered_here', return_value=True)       # the block of #439 too
+        patch.start()
+        self.addCleanup(patch.stop)
         for language, file in itertools.product(
                 ('en', 'zh_TW'), (None, '/no/such/folder/' + 'long-name-' * 12 + '.txt')):
             i18n.install(language, APP, TRANSLATIONS)
