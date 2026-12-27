@@ -1307,13 +1307,15 @@ class WindowsRoute(X11Route):
     @staticmethod
     def _give_back(loan):
         """Loan.give_back(), tried again for WINDOWS_GIVE_BACK_S while another program keeps the clipboard open;
-        then Busy. Each try looks first whether the clipboard is still ours."""
+        then Busy. Each try looks first whether the clipboard is still ours. A remote viewer's loan is tried once:
+        there "ours" is partly guessed from the text (the viewer sends it back), and a user's formatted copy of
+        the same text would be taken for that (#493)."""
         end = time.monotonic() + WINDOWS_GIVE_BACK_S
         while True:
             try:
                 return loan.give_back()
             except win_clipboard.Busy:
-                if time.monotonic() >= end:
+                if loan.viewer or time.monotonic() >= end:
                     raise
 
     @staticmethod

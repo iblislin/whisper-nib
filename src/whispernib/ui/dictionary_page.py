@@ -783,7 +783,12 @@ class DictionaryPage(QWidget):
         elif answer.problem:
             self._say(tr(PROBLEMS[answer.problem]))
         elif self._typed() and self._undo is None:
+            clicked = self._key if self._key != self._typed_key else None
             self._word_changed()    # what is there is known now, or has changed
+            if clicked is not None and any(pd.key_of(e.text) == clicked for e in self._rows):
+                self._key = clicked         # a click stays: the user did not type again
+                self._mark_chosen()
+                self._idle()
 
     def _reveal(self, word, what):
         """A word that was added, spelled anew or taken back is seen: its row is marked and in view, under
@@ -827,10 +832,13 @@ class DictionaryPage(QWidget):
 
     def _idle(self):
         """Nothing was just done: the word in the box when it is there already (#481), else the chosen
-        word, or how to choose one."""
+        word, or how to choose one. A click on another row is newer than the box, and wins: the sentence,
+        the mark and the buttons are about ONE word."""
         entry = self.chosen()
         word = self._typed()
         known = self._known(word)
+        if known is not None and entry is not None and pd.key_of(entry.text) != pd.key_of(known.text):
+            known = None
         if self.tabs.active_index() != 0:
             self._say(tr(RULES_IDLE))
         elif known is not None and known.blocked:
@@ -962,6 +970,9 @@ class DictionaryPage(QWidget):
     def _filter_changed(self, *_):
         self._limit = ROWS
         self._show_table()
+        if self._typed_key is not None and all(pd.key_of(e.text) != self._key for e in self._rows):
+            self._key = self._typed_key     # a clicked row that is not shown: the box's word again
+            self._mark_chosen()
         self._idle()
 
     # -- the word in the box (#481) ------------------------------------------------------------------
@@ -1468,6 +1479,8 @@ class DictionaryPage(QWidget):
             self._say(tr(TYPE_FIRST))
             self.word_box.field.setFocus()
         elif self._known(word) is not None:
+            self._key = self._typed_key     # Enter is newer than a clicked row
+            self._mark_chosen()
             self._idle()
         else:
             self._store_word(word)
