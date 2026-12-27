@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import hashlib
 import unittest
+from unittest import mock
 
 import test_model_list as base  # noqa: E402  (the module: its test classes must not run here again)
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
@@ -155,6 +156,45 @@ class AHandThatIsStillClicking(base.ListCase):
         assert_within(self, lambda: not button.findChildren(block_glide.ClickGuard), 'the guard to end')
         QTest.mouseClick(button, Qt.LeftButton)
         self.assertTrue(self.ctl.cancel_event.is_set())
+
+
+class CheckAgainWithoutANetwork(base.ListCase):
+    def test_the_rows_do_not_stay_on_checking(self):
+        other = self.put('ggml-mine.bin', b'm', folder=os.path.join(self.root, 'mine'))
+        self.setting.set_value(other)
+        self.put(Q8, self.gh.model)
+        self.gh.tag_status = 500
+        self.window.show()
+        self.addCleanup(self.window.hide)
+        self.window.show_model_settings()
+        assert_within(self, lambda: self.ctl.list_error and self.state('q8_0') == 'downloaded', 'the first look')
+        self.list.recheck()
+        assert_within(self, lambda: not self.ctl.checking(), 'the check to end')
+        self.assertEqual(self.state('q8_0'), 'downloaded')
+        self.assertTrue(self.list.button('q8_0').isEnabled())
+
+
+class AFileThatWasPutThereByHand(base.ListCase):
+    def a_failed_download(self, key):
+        self.show_list()
+        with mock.patch.object(models, 'download_model', side_effect=OSError('no way through')):
+            self.list.button(key).click()
+            assert_within(self, lambda: self.state(key) == 'failed', 'the failure')
+
+    def test_the_failure_goes_when_the_file_is_there(self):
+        self.a_failed_download('q8_0')
+        self.put(Q8, self.gh.model)
+        self.list.recheck()
+        assert_within(self, lambda: self.state('q8_0') in ('downloaded', 'in_use'), 'the file to be seen')
+
+    def test_the_failure_stays_as_long_as_nothing_changed(self):
+        self.put(Q8, b'not the release')
+        self.show_list()
+        assert_within(self, lambda: self.state('q8_0') == 'mismatch', 'the first verdict')
+        self.a_failed_download('q8_0')
+        self.list.recheck()
+        assert_within(self, lambda: not self.ctl.checking(), 'the check to end')
+        self.assertEqual(self.state('q8_0'), 'failed')
 
 
 if __name__ == '__main__':

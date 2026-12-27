@@ -1161,6 +1161,7 @@ class ModelController(QObject):
         self._fell_back.setInterval(FELL_BACK_SHOWN_MS)
         self._fell_back.timeout.connect(self._fell_back_shown)
         self._errors = {}                   # key -> why its last download failed
+        self._failed_beside = {}            # key -> the files of the row at that moment (#473)
         self._queued = None                 # (key, replace) waiting for the listing
         # #233: the checks
         self._stores = None                 # None, 'loading', 'loaded'
@@ -1336,7 +1337,7 @@ class ModelController(QObject):
             reason = translate('update_ui', 'Could not list the models: {error}').format(error=error)
         else:
             reason = translate('update_ui', 'The models release does not list this model.')
-        self._errors[key] = reason
+        self._note_failure(key, reason)
         self.notify(tr_models(MODEL_DIALOG_TITLE), reason)
         self._drop_queued(key)
 
@@ -1355,6 +1356,29 @@ class ModelController(QObject):
             return self.listing.files
         return [models.RemoteModel(spec, None, 0) for spec in models.downloadable_assets()]
 
+    def _files_now(self, key):
+        """What is on disk for the row `key`: (path, size, time) of each file."""
+        found = []
+        for path in models.local_candidates(models.RemoteModel(models.asset_by_key(key), None, 0)):
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            found.append((path, st.st_size, st.st_mtime_ns))
+        return found
+
+    def _note_failure(self, key, reason):
+        self._errors[key] = reason
+        self._failed_beside[key] = self._files_now(key)
+
+    def _forget_old_failures(self):
+        """A row whose files are others than when its download failed, put there by hand for example,
+        shows what is there and no longer the failure (#473)."""
+        for key in list(self._errors):
+            if key in self._failed_beside and self._files_now(key) != self._failed_beside[key]:
+                del self._errors[key]
+                self.rowChanged.emit(key)
+
     @_tells_checking
     def start_checks(self):
         """Bring every row's check up to date with what is on disk (the list is shown, a
@@ -1362,6 +1386,7 @@ class ModelController(QObject):
         digests; a file that is new or changed is queued for the hashing thread, and a row that
         is waiting or being hashed is left to it. The release's SHA256SUMS.txt is asked for
         once per run (when the listing is there)."""
+        self._forget_old_failures()
         if self._stores != 'loaded':
             self._load_stores()
             return
@@ -1394,7 +1419,8 @@ class ModelController(QObject):
 
     def recheck(self):
         """「重新檢查」 (#233): ask for the release's SHA256SUMS.txt again and hash every local
-        file anew, whatever the digests say. Not while a download runs."""""
+        file anew, whatever the digests say. Not while a download runs. Without a listing that is asked
+        for first: it names the sums, and when it fails the rows are told not to wait for them (#473)."""
         if self.downloading:
             return
         self._stop_checks()
@@ -1404,6 +1430,7 @@ class ModelController(QObject):
                 cache.forget(path)
         if self._sums != 'busy':
             self._sums = None
+        self.ensure_listing()
         self.start_checks()
 
     def _verdict(self, remote, known):
@@ -1641,7 +1668,7 @@ class ModelController(QObject):
         title = tr_models(MODEL_DIALOG_TITLE)
         if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
             print(f'models: download failed: {error}')
-            self._errors[key] = str(error)
+            self._note_failure(key, str(error))
             self.stateChanged.emit()
             self.rowChanged.emit(key)
             self.notify(title, translate('update_ui', 'Download failed: {error}').format(
