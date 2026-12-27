@@ -32,8 +32,8 @@ NONE = QT_TRANSLATE_NOOP(
     'bopomofo_block', 'Export your words once in the settings of Microsoft Bopomofo, then choose that file.')
 OFF = QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} is chosen. It is not read now.')
 HOW = QT_TRANSLATE_NOOP('bopomofo_block', 'How to export')
-READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from this file: {count} words that can be offered.')
-EMPTY = QT_TRANSLATE_NOOP('bopomofo_block', 'This file has no words that can be offered.')
+READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from {file}: {count} words that can be offered.')
+EMPTY = QT_TRANSLATE_NOOP('bopomofo_block', 'There are no words in {file} that can be offered.')
 LINES = QT_TRANSLATE_NOOP('bopomofo_block', '{lines} lines were not understood and are not used.')
 HELD = QT_TRANSLATE_NOOP('bopomofo_block', 'The {count} words read last are still offered.')
 STATES = {
@@ -68,15 +68,16 @@ def short_name(path):
 def line_of(state, path=None):
     """(what the line says of a bopomofo_export.State, its level); `path`: the chosen file, also while the switch
     is off."""
+    name = short_name(path or '')
     if state.kind == 'none':
-        return (translate(C, OFF).format(file=short_name(path)) if path else translate(C, NONE)), 'normal'
+        return (translate(C, OFF).format(file=name) if path else translate(C, NONE)), 'normal'
     if state.kind == 'read':
-        said = [translate(C, READ if state.count else EMPTY).format(count=state.count)]
+        said = [translate(C, READ if state.count else EMPTY).format(file=name, count=state.count)]
         if state.lines:
             said.append(translate(C, LINES).format(lines=state.lines))
         return join_sentences(said), 'normal'
     fault = state.kind in FAULTS
-    said = [translate(C, FAULTS[state.kind]).format(file=short_name(path or '')) if fault
+    said = [translate(C, FAULTS[state.kind]).format(file=name) if fault
             else translate(C, STATES[state.kind])]
     if state.count:
         said.append(translate(C, HELD).format(count=state.count))

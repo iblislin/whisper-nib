@@ -660,12 +660,12 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>怎麼匯出</translation>
     </message>
     <message>
-        <source>Read from this file: {count} words that can be offered.</source>
-        <translation>已讀取這個檔案，有 {count} 個詞可以提供。</translation>
+        <source>Read from {file}: {count} words that can be offered.</source>
+        <translation>已讀取 {file}，有 {count} 個詞可以提供。</translation>
     </message>
     <message>
-        <source>This file has no words that can be offered.</source>
-        <translation>這個檔案裡沒有可以提供的詞。</translation>
+        <source>There are no words in {file} that can be offered.</source>
+        <translation>{file} 裡沒有可以提供的詞。</translation>
     </message>
     <message>
         <source>{lines} lines were not understood and are not used.</source>

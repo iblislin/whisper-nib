@@ -39,7 +39,7 @@ from shiboken6 import isValid  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from wait_support import assert_within, picture_at_rest  # noqa: E402
+from wait_support import assert_within, picture_at_rest, wait_out_timers  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
@@ -1692,13 +1692,13 @@ class ExportedWords(Case):
             block.switch.click()
             self.assertEqual((block.switch.isChecked(), self.stored()), (on, (answer or None, True)))
         self.assertEqual(len(asked), 2)
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
 
     def test_off_keeps_the_file_and_opens_nothing(self):
         self.put(self.LINE)
         page, block = self.block()
         block._picker = mock.Mock(side_effect=AssertionError('it has a file'))
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
         block.switch.click()
         self.assertEqual((self.stored(), self.exported.terms()), ((self.file, False), ()))
         self.assertEqual(block.line.text(), '已選擇檔案 words.txt。目前沒有讀取。')
@@ -1709,7 +1709,38 @@ class ExportedWords(Case):
         self.assertNotIn(mock.call(self.file), stat.mock_calls)
         block.switch.click()
         self.assertEqual(self.stored(), (self.file, True))
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+
+    def test_switched_on_with_a_file_that_is_gone_it_stays_on_and_asks_for_nothing(self):
+        page = self.page({'misc': {'bopomofo_export': self.file, 'bopomofo_words': False}}, exported=self.exported)
+        block = page.bopomofo
+        block._picker = mock.Mock(return_value='')
+        block.switch.click()
+        self.says(block, '找不到檔案 words.txt。請按「瀏覽」重新選擇檔案。')
+        self.assertEqual((block.switch.isChecked(), self.stored()), (True, (self.file, True)))
+        block._picker.assert_not_called()
+
+    def test_a_path_from_before_the_switch_counts_as_on(self):
+        self.put(self.LINE)
+        page, block = self.block()          # its file has the path only
+        self.assertIsNone(at(self.saved(), be.SWITCH))
+        self.assertTrue(block.switch.isChecked())
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+
+    def test_while_it_is_off_the_file_is_not_watched(self):
+        self.put(self.LINE, cut=4)          # one that is not complete is asked again and again, while it is on
+        page, block = self.block()
+        with mock.patch.object(bopomofo_block, 'LATER_MS', 20):
+            block.look()
+            self.says(block, '這個檔案還沒有寫完，等一下會再讀。')
+            assert_within(self, block._timer.isActive, 'control: the block asks again')
+            block.switch.click()
+            assert_within(self, lambda: not block._timer.isActive(), 'the block rests')
+            with mock.patch.object(be.os, 'stat', wraps=os.stat) as stat:
+                APP.sendEvent(page, QEvent(QEvent.WindowActivate))
+                wait_out_timers(self, 20)
+            self.assertNotIn(mock.call(self.file), stat.mock_calls)
+            self.assertFalse(block._timer.isActive())
 
     def test_who_chooses_a_file_while_it_is_off_switches_it_on(self):
         self.put(self.LINE)
@@ -1738,7 +1769,7 @@ class ExportedWords(Case):
         self.assertEqual((block.line.toolTip(), block.browse_button.toolTip()), (self.file, self.file))
         self.put(self.LINE)
         block.look()
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
         self.assertEqual(block.line.property(NOTE_LEVEL), 'normal')
 
     def test_both_input_methods_have_the_same_form(self):
@@ -1796,7 +1827,7 @@ class ExportedWords(Case):
         changed = []
         page.listsChanged.connect(lambda: changed.append(1))
         self.pick(block, self.file)
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
         self.assertEqual(self.stored(), (self.file, True))
         self.assertTrue(block.switch.isChecked())
         self.assertEqual(block.browse_button.accessibleName(), '微軟注音匯出的檔案：words.txt')
@@ -1811,9 +1842,9 @@ class ExportedWords(Case):
         for state, text, level in (
                 (State('none'), '已選擇檔案 words.txt。目前沒有讀取。', 'normal'),
                 (State('reading'), '正在讀這個檔案…', 'normal'),
-                (State('read', 128), '已讀取這個檔案，有 128 個詞可以提供。', 'normal'),
-                (State('read', 128, 3), '已讀取這個檔案，有 128 個詞可以提供。有 3 行看不懂，沒有使用。', 'normal'),
-                (State('read'), '這個檔案裡沒有可以提供的詞。', 'normal'),
+                (State('read', 128), '已讀取 words.txt，有 128 個詞可以提供。', 'normal'),
+                (State('read', 128, 3), '已讀取 words.txt，有 128 個詞可以提供。有 3 行看不懂，沒有使用。', 'normal'),
+                (State('read'), 'words.txt 裡沒有可以提供的詞。', 'normal'),
                 (State('cut'), '這個檔案還沒有寫完，等一下會再讀。', 'normal'),
                 (State('cut', 5), '這個檔案還沒有寫完，等一下會再讀。先用上次讀到的 5 個詞。', 'normal'),
                 (State('gone', 5), '找不到檔案 words.txt。先用上次讀到的 5 個詞。' + again, 'error'),
@@ -1836,7 +1867,7 @@ class ExportedWords(Case):
             block.look()
             self.says(block, '這個檔案還沒有寫完，等一下會再讀。')
             self.put(self.LINE, self.LINE, self.ODD)
-            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。有 1 行看不懂，沒有使用。')
+            self.says(block, '已讀取 words.txt，有 1 個詞可以提供。有 1 行看不懂，沒有使用。')
         self.assertFalse(block._timer.isActive(), 'and then it rests')
 
     def test_a_new_export_shows_when_the_person_comes_back_to_the_window(self):
@@ -1845,7 +1876,7 @@ class ExportedWords(Case):
         self.says(block, '檔案 words.txt 不像微軟注音匯出的檔案，沒有使用。請按「瀏覽」重新選擇檔案。')
         self.put(self.LINE)
         APP.sendEvent(page, QEvent(QEvent.WindowActivate))
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
 
     def test_a_path_that_hangs_does_not_hold_up_the_window(self):
         release, waits = threading.Event(), []
@@ -1874,7 +1905,7 @@ class ExportedWords(Case):
                 self.assertIn(look, waits, 'control: a wait would be seen')
             self.assertEqual(self.words(page), ['Kafka'], 'the other words are there')
             release.set()
-            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+            self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
 
     def test_a_hidden_page_does_not_go_on_asking(self):
         release = threading.Event()
