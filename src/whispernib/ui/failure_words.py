@@ -66,6 +66,15 @@ SENTENCES = {
     'capture_failed': QT_TRANSLATE_NOOP(
         'transcripts', 'The sound of the program could not be recorded. Check that it is open and plays '
         'sound, then record again.'),
+    # (Windows; ui/capture_block.py says these three before a recording too)
+    'capture_unsupported': QT_TRANSLATE_NOOP(
+        'transcripts', 'This version of Windows cannot record a single program. Install the updates of Windows, '
+        'then try again.'),
+    'capture_service': QT_TRANSLATE_NOOP(
+        'transcripts', 'The "Windows Audio" service is not running. Restart the computer, then try again.'),
+    'capture_blocked': QT_TRANSLATE_NOOP(
+        'transcripts', 'app-audio-helper.exe, which does the recording, is missing or was stopped. Check your '
+        'virus scanner, or install the program again.'),
     'format': QT_TRANSLATE_NOOP(
         'transcripts', 'The sound of the program has a format that cannot be recorded.'),
     'target_exited': QT_TRANSLATE_NOOP(
@@ -98,6 +107,15 @@ ENDED = {
         QT_TRANSLATE_NOOP('transcripts', 'Check that the disk is connected and has room.')),
     'capture_failed': _CAPTURE_ENDED,
     'format': _CAPTURE_ENDED,
+    'capture_unsupported': (
+        QT_TRANSLATE_NOOP('transcripts', 'Windows no longer lets the program record, so the recording has stopped'),
+        QT_TRANSLATE_NOOP('transcripts', 'Restart the computer before you record again.')),
+    'capture_service': (
+        QT_TRANSLATE_NOOP('transcripts', 'The "Windows Audio" service has stopped, and the recording with it'),
+        QT_TRANSLATE_NOOP('transcripts', 'Restart the computer before you record again.')),
+    'capture_blocked': (
+        QT_TRANSLATE_NOOP('transcripts', 'app-audio-helper.exe was stopped, and the recording with it'),
+        QT_TRANSLATE_NOOP('transcripts', 'Check whether your virus scanner stops it.')),
     'violation': (
         QT_TRANSLATE_NOOP(
             'transcripts', 'Sound came from a program that you did not choose, so the recording has stopped'),

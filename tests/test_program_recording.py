@@ -278,18 +278,43 @@ class ThePrograms(RecordingCase):
         self.until(lambda: self.news, 'the list')
         self.assertEqual(len(set(self.asked)), 1)
 
-    def test_a_list_that_fails_is_empty_and_is_asked_again(self):
-        self.found = RuntimeError('Finch Player')
+    def test_a_list_that_fails_is_not_an_empty_one_and_is_asked_again(self):
+        """An empty one says that no program plays."""
+        for error, said, why in ((RuntimeError('Finch Player'), 'RuntimeError', ls.STOP_CAPTURE),
+                                 (ls.CaptureUnavailable(ls.STOP_SERVICE), ls.STOP_SERVICE, ls.STOP_SERVICE)):
+            with self.subTest(said):
+                self.found = error
+                recording = self.make()
+                asked = len(self.asked)
+                with contextlib.redirect_stdout(io.StringIO()) as log:
+                    recording.watch(True)
+                    self.until(lambda: self.news, 'an answer')
+                    self.until(lambda: len(self.asked) > asked + 3, 'more questions')
+                self.assertEqual((recording.sources(), recording.why_unknown()), (None, why))
+                self.assertEqual(log.getvalue().count(said), 1, 'said once')
+                self.assertNotIn('Finch', log.getvalue())
+                self.found = [SOURCE]
+                self.until(lambda: recording.sources() == [SOURCE], 'the list')
+                self.assertIsNone(recording.why_unknown())
+                recording.close()
+
+    def test_what_runs_for_the_list_is_told_when_nobody_looks(self):
+        stops = []
+        self.capture.stop_listing = lambda: stops.append(threading.current_thread())
         recording = self.make()
-        with contextlib.redirect_stdout(io.StringIO()) as log:
-            recording.watch(True)
-            self.until(lambda: self.news, 'an answer')
-            self.until(lambda: len(self.asked) > 3, 'more questions')
-        self.assertEqual(recording.sources(), [])
-        self.assertEqual(log.getvalue().count('RuntimeError'), 1, 'said once')
-        self.assertNotIn('Finch', log.getvalue())
-        self.found = [SOURCE]
-        self.until(lambda: recording.sources() == [SOURCE], 'the list')
+        recording.watch(True)
+        self.until(lambda: self.asked, 'a look')
+        self.assertEqual(stops, [])
+        for on in (True, False):
+            before = len(stops)
+            recording.watch(False)
+            self.until(lambda: len(stops) > before, 'the word that nobody looks')
+            recording.watch(on)
+        before = len(stops)
+        recording.watch(True)
+        recording.close()
+        self.until(lambda: len(stops) > before, 'and at the end')
+        self.assertEqual(set(stops), set(self.asked), 'on the thread that asks')
 
     def test_the_thread_ends_with_the_recording_object(self):
         recording = self.make()

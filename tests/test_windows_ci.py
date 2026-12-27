@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import fake_font_check  # noqa: E402
 import windows_workflow  # noqa: E402
+import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 
 
@@ -95,7 +96,8 @@ class Staging(unittest.TestCase):
         out = os.path.join(t, 'stage')
         with contextlib.redirect_stdout(io.StringIO()):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
-                     '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out])
+                     '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out,
+                     '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         return out
 
     def test_layout_matches_the_default_config(self):
@@ -314,6 +316,7 @@ class Licences(unittest.TestCase):
             out = os.path.join(t, 'stage')
             self.run_ci('stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                         '--models', os.path.join(t, 'models'), '--variant', 'q8_0', '--out', out,
+                        '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio')),
                         '--notices', os.path.join(t, 'NOTICES.txt'))
             ldir = os.path.join(out, 'licenses')
             self.assertEqual(sorted(os.listdir(ldir)), [
@@ -363,8 +366,16 @@ class Licences(unittest.TestCase):
                 self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
                             '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
             write(os.path.join(ff, 'GCC-RUNTIME-EXCEPTION.txt'), b'GCC RUNTIME LIBRARY EXCEPTION')
+            # #376: nor without what is inside the app-audio helper
+            with self.assertRaises(SystemExit):
+                self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                            '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
+            import notices
+            ours, library = notices.helper_crates(REPO)
+            helper = fake_app_audio.write_licences(os.path.join(t, 'helper'), dict.fromkeys(ours + library))
             self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
-                        '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
+                        '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--app-audio-licences', helper,
+                        '--out', out)
             with open(out, encoding='utf-8') as f:
                 text = f.read()
         for n, v in versions.items():
@@ -374,6 +385,7 @@ class Licences(unittest.TestCase):
         self.assertIn('GNU LESSER GENERAL PUBLIC LICENSE text', text)
         self.assertIn('text of the MinGW-w64 runtime', text)
         self.assertIn('GCC RUNTIME LIBRARY EXCEPTION', text)
+        self.assertIn('wasapi 0.28.0', text)
 
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
@@ -461,6 +473,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,
+                'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0'),      # #376
                 # #68: the personal model training skill
                 'training_skill_files': ci.repo_skill_files(ci.TRAINING_SKILL),
                 'training_skill_export_ok': True, 'training_skill_export_error': None,
@@ -865,7 +878,7 @@ class F16Transition(unittest.TestCase):
         decide = self.step('Decide the f16 MSI')
         self.assertEqual(decide['id'], 'f16')
         self.assertIn('ci.py f16-wanted --version $env:VERSION', decide['run'])
-        self.assertEqual(decide['env']['VERSION'], '${{ steps.v.outputs.version }}')
+        self.assertEqual(decide['env']['VERSION'], '${{ needs.version.outputs.version }}')
         self.assertIn('build=', decide['run'])
         self.assertIn('GITHUB_OUTPUT', decide['run'])
         # the version exists before it is used, Python before the script runs
@@ -2084,7 +2097,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                      '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
-                     '--ffmpeg', ff])
+                     '--ffmpeg', ff, '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         self.assertEqual(sorted(os.listdir(os.path.join(out, 'ffmpeg'))), sorted(os.listdir(ff)))
         with open(os.path.join(out, 'ffmpeg', 'ffmpeg.exe'), 'rb') as f:
             self.assertEqual(f.read()[:2], b'MZ')
@@ -2093,7 +2106,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                      '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
-                     '--ffmpeg', ff])
+                     '--ffmpeg', ff, '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
 
     def test_pe_imports_reads_the_import_and_delay_load_tables(self):
         data = fake_pe_imports(('KERNEL32.dll', 'avutil-61.dll'), delay_imports=('bcrypt.dll',))
@@ -2425,7 +2438,7 @@ class FFmpegWorkflow(unittest.TestCase):
                 self.assertRegex(s['uses'], r'@[0-9a-f]{40}$', 'actions pinned by commit')
 
     def test_the_msi_job_gets_the_build_and_checks_it_before_staging(self):
-        self.assertEqual(self.jobs['msi']['needs'], ['milestone-gate', 'ffmpeg'])   # the gate: tests/test_release_milestone.py
+        self.assertIn('ffmpeg', self.jobs['msi']['needs'])   # the gate: tests/test_release_milestone.py
         get = self.msi_step('Download the FFmpeg build')
         self.assertRegex(get['uses'], r'^actions/download-artifact@[0-9a-f]{40}$')
         self.assertIn('ci.py check-ffmpeg ffmpeg-out', self.msi_step('Check the bundled FFmpeg')['run'])

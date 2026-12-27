@@ -37,6 +37,7 @@ sys.dont_write_bytecode = True
 
 from updater_support import FullDisk, end_controller, worker_ends  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
+import fake_app_audio  # noqa: E402
 import fake_font_check  # noqa: E402
 from whispernib import updater  # noqa: E402
 
@@ -2135,6 +2136,7 @@ class CiSteps(unittest.TestCase):
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
                 'library_held': False,                             # #130
+                'app_audio': fake_app_audio.answers('0.0.9'),      # #376
                 'training_skill_files': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),   # #68
                 'training_skill_export_ok': True, 'training_skill_export_error': None,
                 'training_skill_export_entries': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),

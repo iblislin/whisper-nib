@@ -27,7 +27,8 @@ Subcommands:
                                      no other MSI or zip is beside them (#240)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model);
-                                     --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14)
+                                     --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14);
+                                     --app-audio (required) the helper as app-audio\\ (#376)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
@@ -39,6 +40,9 @@ Subcommands:
                                      writes a WAV and a FLAC clip of three of them, each keeping
                                      the source's sample rate and channels (#123)
                                      (--no-run: the file checks only, on any OS)
+    check-app-audio DIR --version V  the helper of tools/app-audio (#376): its version, its size, imports only
+                                     system DLLs, the licence texts of all its parts (any OS, nothing
+                                     is run)
     decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
                                      folder named with Chinese characters and spaces) decodes with
                                      EXE through media.decode_to_pcm; the one without audio is no_audio
@@ -53,6 +57,9 @@ Subcommands:
     install-test                     install the MSI per-user, run it, check the variant; a full
                                      install's model must be in the models folder (rc.6 item 1),
                                      and --keeps-model: still there after the app-only MSI
+    app-audio-test                   the installed helper records a process for 1 s (#376); needs the
+                                     Windows Audio service
+    app-audio-close                  the helper ends by its window when the Restart Manager asks (#376)
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
@@ -107,6 +114,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import wave
@@ -466,6 +474,14 @@ FFMPEG_FORBIDDEN = ('--enable-gpl', '--enable-nonfree', '--enable-libx264', '--e
 # missing on the user's PC.
 WINDOWS_SYSTEM_DLLS = frozenset(('kernel32.dll', 'msvcrt.dll', 'bcrypt.dll', 'shell32.dll', 'ole32.dll',
                                  'psapi.dll', 'user32.dll', 'advapi32.dll'))
+# #376: the helper that records the sound of one program (tools/app-audio/build.sh), staged as
+# <install>\app-audio\, where src/whispernib/app_capture opens it in the frozen app.
+APP_AUDIO_DIR = 'app-audio'
+APP_AUDIO_EXE = 'app-audio-helper.exe'
+APP_AUDIO_MAX_BYTES = 2 * 1024 * 1024        # 0.35 MB when it came in
+# besides WINDOWS_SYSTEM_DLLS: the audio engine, COM, version resources, Rust's random numbers
+APP_AUDIO_SYSTEM_DLLS = WINDOWS_SYSTEM_DLLS | {'ntdll.dll', 'bcryptprimitives.dll', 'combase.dll', 'mmdevapi.dll',
+                                               'oleaut32.dll', 'version.dll'}
 FFMPEG_FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'transcripts', 'tones.mp4')
 FFMPEG_FIXTURE_SAMPLES = 6 * 16000           # 6 s at 16 kHz (tools/make_transcript_fixtures.py)
 FFMPEG_SAMPLE_TOLERANCE = 800                # 0.05 s, as tests/test_transcript_media.py
@@ -523,7 +539,7 @@ def check_fork_build(whispercpp, expected_tree=None):
     return trees[0]
 
 
-def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
+def stage(app, whispercpp, models_src, variant, out, app_audio, notices=None, ffmpeg=None):
     """
     The folder the MSI installs:
 
@@ -538,12 +554,17 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
         ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
                                                 libav* DLLs and the FFMPEG_TEXTS
                                                 (build-ffmpeg.sh; `--ffmpeg`)
-        licenses\\                              Apache text and NOTICE of this app, the GPL-3.0 text
+        app-audio\\app-audio-helper.exe         records the sound of one program (#376; `--app-audio`);
+                                                its licence texts are in THIRD_PARTY_NOTICES.txt
+        licenses\\                             Apache text and NOTICE of this app, the GPL-3.0 text
                                                 the LGPL texts build on, whisper.cpp's MIT,
                                                 THIRD_PARTY_NOTICES.txt
     """
     if variant != APP_VARIANT and variant not in MODEL_NAME:
         fail(f'unknown variant {variant!r}')
+    helper = os.path.join(app_audio, APP_AUDIO_EXE)
+    if not os.path.isfile(helper):
+        fail(f'{app_audio} lacks {APP_AUDIO_EXE} (tools/app-audio/build.sh)')
     check_fork_build(whispercpp)
     if os.path.exists(out):
         shutil.rmtree(out)
@@ -570,6 +591,8 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     if ffmpeg:
         # where src/whispernib/transcripts/media.py looks in the frozen app (BUNDLED_FFMPEG)
         shutil.copytree(ffmpeg, os.path.join(out, FFMPEG_DIR))
+    os.makedirs(os.path.join(out, APP_AUDIO_DIR))
+    shutil.copyfile(helper, os.path.join(out, APP_AUDIO_DIR, APP_AUDIO_EXE))
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
     # the program's own licence (Apache-2.0 since 0.2.0-rc.8) and NOTICE, and the GPL-3.0 text
@@ -989,8 +1012,52 @@ def cmd_check_ffmpeg(args):
                                  f'{len(measured["clips"])} clips written'))
 
 
+def app_audio_problems(folder, version):
+    """(problems, imports) of the --out of tools/app-audio/build.sh: the exe is there, is small, imports only
+    DLLs of Windows and carries `version` in its version resource. Any OS: nothing is run."""
+    exe = os.path.join(folder, APP_AUDIO_EXE)
+    if not os.path.isfile(exe):
+        return [f'{folder} lacks {APP_AUDIO_EXE}'], []
+    with open(exe, 'rb') as f:
+        data = f.read()
+    problems = []
+    if len(data) >= APP_AUDIO_MAX_BYTES:
+        problems.append(f'{exe} is {len(data)} bytes, not under {APP_AUDIO_MAX_BYTES}')
+    try:
+        imports = pe_imports(data)
+    except ValueError as e:
+        return [*problems, f'{exe}: {e}'], []
+    for dll in sorted({d.lower() for d in imports}):
+        if dll not in APP_AUDIO_SYSTEM_DLLS and not dll.startswith('api-ms-win-'):
+            problems.append(f'{exe} imports {dll}: not a Windows system DLL')
+    # a String of the version resource: key, zero, padding to 4 bytes, value, zero, all UTF-16
+    found = re.search('ProductVersion\0'.encode('utf-16le') + rb'(?:\0\0)?((?:[ -~]\0)+)\0\0', data)
+    carried = found.group(1).decode('utf-16le') if found else None
+    if carried != version:
+        problems.append(f'{exe} carries the version {carried!r}, this build is {version!r}')
+    return problems, imports
+
+
+def cmd_check_app_audio(args):
+    import notices
+    problems, imports = app_audio_problems(args.folder, args.version)
+    entries, missing = notices.app_audio_entries(os.path.join(args.folder, 'licenses'), REPO)
+    problems += missing + notices.hand_problems(entries)
+    ours, library = notices.helper_crates(REPO)
+    print(f'  licence texts: {len(ours)} crates, {len(library)} crates in the Rust library')
+    for entry in entries:
+        print(f'  {entry.name} {entry.version}: {len(entry.texts)} text(s), {entry.source}')
+    print(f'  {APP_AUDIO_EXE} imports {", ".join(imports)}', flush=True)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{args.folder}: {len(problems)} problem(s) with the app-audio helper')
+    ok(f'{args.folder}: {APP_AUDIO_EXE} {args.version}, {os.path.getsize(os.path.join(args.folder, APP_AUDIO_EXE))} '
+       'bytes, imports only DLLs of Windows, every licence text is there')
+
+
 def cmd_stage(args):
-    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices, args.ffmpeg)
+    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.app_audio, args.notices, args.ffmpeg)
 
 
 # --- PyInstaller bootloader without COMCTL32 (#148) ---------------------------------------
@@ -1499,6 +1566,34 @@ def check_packed_model(rep):
     ok('packed models: packed and unpacked')
 
 
+def check_app_audio(rep, needs_audio=False):
+    """#376: the frozen app started the helper that records the sound of one program: the helper carries the
+    version of the program, and --probe answered. A runner's Windows Audio service may be off, which is an
+    answer, but not with `needs_audio`: a step before this one has started it, and a recording has to be there.
+    That this Windows cannot do it would be a fault, every runner can."""
+    found = rep.get('app_audio')
+    if not isinstance(found, dict):
+        fail(f'the frozen app found no {APP_AUDIO_DIR}\\{APP_AUDIO_EXE}: {found!r}')
+    if found.get('error') or not found.get('version') or found['version'] != rep.get('version'):
+        fail(f"the app-audio helper is {found.get('version')!r}, the program {rep.get('version')!r}; "
+             f"error {found.get('error')!r}")
+    probe = found.get('probe')
+    if not isinstance(probe, dict) or not (probe.get('supported') is True
+                                           or probe.get('hint') == 'audio_service_not_running'):
+        fail(f'the app-audio helper cannot work here: {probe!r}')
+    if needs_audio and not probe['supported']:
+        fail('the Windows Audio service was started for this run and does not run: nothing was recorded')
+    if probe['supported']:
+        # the program recorded itself: the way of the page, with the real helper
+        made = found.get('recording') or {}
+        if (made.get('events') != ['started'] or made.get('format') != [48000, 2]
+                or not 1.0 <= made.get('seconds', 0) <= 3.0
+                or made.get('in_job') is not True or made.get('ended') is not True):
+            fail(f'the frozen app could not record itself with the app-audio helper: {made!r}')
+    ok(f"app-audio helper {found['version']}: "
+       + ('recorded, and ended' if probe['supported'] else 'the Windows Audio service does not run'))
+
+
 def check_library_not_held(rep):
     """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
     can then replace that file only at a restart, and the queued replace outlives later updates:
@@ -1541,6 +1636,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_app_audio(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if load_only:
@@ -1618,6 +1714,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_app_audio(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")
@@ -1792,7 +1889,7 @@ def portable_entries(stage_dir, with_model):
         fail(f'{stage_dir} holds {bundled_adapter_name()}: not the program-only package')
     for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe'),
                      os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME),
-                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE), os.path.join(APP_AUDIO_DIR, APP_AUDIO_EXE)):
         if not os.path.isfile(os.path.join(stage_dir, required)):
             fail(f'{stage_dir} lacks {required}')
     entries = []
@@ -1847,7 +1944,7 @@ def check_portable_layout(folder, with_model):
     the licences, and the model exactly when it is the full one."""
     for required in (APP_EXE, '_internal', os.path.join('whisper.cpp', 'whisper-server.exe'),
                      os.path.join('models', VAD_NAME), os.path.join('licenses', 'THIRD_PARTY_NOTICES.txt'),
-                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE), os.path.join(APP_AUDIO_DIR, APP_AUDIO_EXE)):
         if not os.path.exists(os.path.join(folder, required)):
             fail(f'the unzipped portable folder lacks {required}')
     with open(os.path.join(folder, 'models', 'variant.txt'), encoding='utf-8') as f:
@@ -2043,9 +2140,9 @@ def app_log_since(offset):
     return data[offset:].decode('utf-8', 'replace'), len(data)
 
 
-def ask_to_close(app):
-    """Ask the Restart Manager to close the process `app` (Popen) without force, as Windows Installer
-    does by default (MSIRMSHUTDOWN 0): (what it takes the program for, RM_KINDS; what RmShutdown
+def ask_to_close(app, file=None):
+    """Ask the Restart Manager to close the process `app` (Popen), or who has `file` in use, `app` alone,
+    without force, as Windows Installer does by default (MSIRMSHUTDOWN 0): (what it takes the program for, RM_KINDS; what RmShutdown
     returned; the seconds RmShutdown took)."""
     import ctypes
     from ctypes import wintypes
@@ -2070,7 +2167,11 @@ def ask_to_close(app):
         fail(f'RmStartSession gave {code}')
     try:
         process = UniqueProcess(app.pid, started)
-        code = rm.RmRegisterResources(session, 0, None, 1, ctypes.byref(process), 0, None)
+        if file is None:
+            code = rm.RmRegisterResources(session, 0, None, 1, ctypes.byref(process), 0, None)
+        else:
+            files = (wintypes.LPCWSTR * 1)(os.path.abspath(file))
+            code = rm.RmRegisterResources(session, 1, files, 0, None, 0, None)
         if code:
             fail(f'RmRegisterResources gave {code}')
         needed, count, reason = wintypes.UINT(0), wintypes.UINT(4), wintypes.DWORD(0)
@@ -2251,7 +2352,9 @@ def cmd_notices(args):
     hand = notices.hand_entries(args.whispercpp_licence, args.whispercpp_version,
                                 notices.python_licence_path(), REPO, ffmpeg_dir=args.ffmpeg_dir)
     hand += notices.runtime_entries(args.ffmpeg_dir)
-    problems += notices.hand_problems(hand)
+    helper, helper_problems = notices.app_audio_entries(args.app_audio_licences, REPO)
+    hand += helper
+    problems += helper_problems + notices.hand_problems(hand)
     text = notices.render(entries, hand)
     problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
     for problem in problems:
@@ -2613,8 +2716,117 @@ def cmd_install_test(args):
             else:
                 rep = run_selftest(exe, args.wav, args.report)
                 check_no_model_report(rep, expect_probe=None, variant=args.variant)
+            check_app_audio(rep, needs_audio=args.needs_audio)
+        elif args.needs_audio:
+            fail('--needs-audio says something about a selftest: give --wav too')
     finally:
         remove_models_marker(marker)
+
+
+APP_AUDIO_BYTES_PER_S = 48000 * 2 * 2         # 48 kHz, stereo, 16 bit (tools/app-audio/README.md)
+APP_AUDIO_TOLERANCE_S = 0.2
+
+
+def app_audio_recording_problems(helper, pid, seconds=1, limit_s=60):
+    """Record `seconds` of process `pid` with `helper` (the command as a list): it has to say `started` with the
+    format, write that many seconds, silence included, and end by itself with 0. Returns [problem]."""
+    with tempfile.TemporaryFile() as said:
+        # stdin stays open: closing it stops the helper
+        with subprocess.Popen([*helper, '--pid', str(pid), '--seconds', str(seconds)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=said) as proc:
+            guard = threading.Timer(limit_s, proc.kill)
+            guard.start()
+            try:
+                size = len(proc.stdout.read())
+                code = proc.wait()
+            finally:
+                guard.cancel()
+        said.seek(0)
+        lines = said.read().decode('utf-8', 'replace').splitlines()
+    print(f'  exit {code}, {size} bytes', *lines, sep='\n  ', flush=True)
+    problems = [] if code == 0 else [f'the helper ended with {code}']
+    started = [line for line in lines if '"event":"started"' in line]
+    if len(started) != 1 or '"rate":48000,"channels":2,"bits":16' not in started[0]:
+        problems.append(f'no single `started` with 48 kHz, stereo, 16 bit: {started}')
+    if abs(size / APP_AUDIO_BYTES_PER_S - seconds) > APP_AUDIO_TOLERANCE_S or size % 4:
+        problems.append(f'{size} bytes, not {seconds} s')
+    return problems
+
+
+def cmd_app_audio_test(args):
+    """#376, with the Windows Audio service on: the INSTALLED helper records this very process for 1 s. Nothing
+    plays, so it is silence, but the whole way through Windows. A runner has no real sound."""
+    exe = os.path.join(install_dir(), APP_AUDIO_DIR, APP_AUDIO_EXE)
+    if not os.path.isfile(exe):
+        fail(f'{exe} is not installed')
+    problems = app_audio_recording_problems([exe], os.getpid())
+    # (That the program itself can record with it is shown by the self-tests after this step: check_app_audio.)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{len(problems)} problem(s) with the installed app-audio helper')
+    ok('the installed app-audio helper records a process')
+
+
+ENDED_BY_CTRL_C = 0xC000013A        # STATUS_CONTROL_C_EXIT
+
+
+def judge_audio_close(rows):
+    """What is wrong with `rows`: (name, is it the helper, RmShutdown's answer, the exit code or None, what it
+    said on stderr)."""
+    problems = []
+    for name, helper, answer, code, said in rows:
+        if not helper:
+            if code not in (None, ENDED_BY_CTRL_C):
+                problems.append(f'{name}: it ended with {code}: the exit code does not tell the two ways apart')
+        elif answer != 0 or code != 0:
+            problems.append(f'{name}: the Restart Manager gave {answer}, '
+                            + ('it still runs' if code is None else f'it ended with {code}'))
+        elif name == '--pid' and '"asked_to_end"' not in said:      # (the list says nothing at its end)
+            problems.append(f'{name}: it ended, but not because its window was asked')
+    return problems
+
+
+def cmd_app_audio_close(args):
+    """#376: when the Restart Manager asks, the running helper ends by itself, with 0, because its window was
+    asked. The control has no window: Ctrl+C ends it, with another code, or it stays. stdin stays open, so
+    nothing else ends the helper.
+
+    This does NOT show that Windows Installer can close it. Here the control is closed as well (run
+    52077369454), and on a test machine Windows Installer did not get the helper closed while it had no window;
+    why is not known. Only a real MSI, started by hand while the helper runs, shows that."""
+    exe, rows = os.path.abspath(args.exe), []
+    forever = [sys.executable, '-c', 'import time; print("runs", flush=True); time.sleep(300)']
+    for name, command, file in (
+            ('the control without a window', forever, None),
+            ('--list --watch', [exe, '--list', '--watch'], exe),
+            ('--pid', [exe, '--pid', str(os.getpid())], exe)):
+        # (as app_capture/windows.py starts it)
+        words = tempfile.TemporaryFile()
+        app = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=words,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            if not app.stdout.read(1):      # it runs and has its window
+                fail(f'{name}: it ended with {app.wait(30)} before it was asked')
+            reading = threading.Thread(target=app.stdout.read, daemon=True)
+            reading.start()
+            kind, answer, took = ask_to_close(app, file)
+            try:
+                code = app.wait(5)
+            except subprocess.TimeoutExpired:
+                code = None
+            print(f'  {name}: {RM_KINDS.get(kind, kind)}; the answer {answer} after {took} s; '
+                  f'{"still runs" if code is None else f"ended with {code}"}', flush=True)
+            words.seek(0)
+            rows.append((name, file is not None, answer, code, words.read().decode('utf-8', 'replace')))
+        finally:
+            app.kill()
+            app.wait(30)
+            words.close()
+    problems = judge_audio_close(rows)
+    if problems:
+        fail('closing the app-audio helper from outside:\n  ' + '\n  '.join(problems))
+    ok('the app-audio helper ends by its window when the Restart Manager asks')
 
 
 def cmd_no_model_test(args):
@@ -4114,6 +4326,8 @@ def main(argv=None):
     p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME) + [APP_VARIANT])
     p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
     p.add_argument('--ffmpeg', help='the decode-only FFmpeg (build-ffmpeg.sh --out) to install as ffmpeg\\ (#14)')
+    p.add_argument('--app-audio', required=True,
+                   help='the --out of tools/app-audio/build.sh; its exe goes to app-audio\\ (#376)')
     p.set_defaults(func=cmd_stage)
 
     p = sub.add_parser('patch-bootloader')
@@ -4149,6 +4363,11 @@ def main(argv=None):
     p.add_argument('--no-run', action='store_true',
                    help='check the files only (any OS); without it ffmpeg.exe is run (Windows)')
     p.set_defaults(func=cmd_check_ffmpeg)
+
+    p = sub.add_parser('check-app-audio')
+    p.add_argument('folder')
+    p.add_argument('--version', required=True, help='the version the exe must carry')
+    p.set_defaults(func=cmd_check_app_audio)
 
     p = sub.add_parser('decode-fixtures')
     p.add_argument('exe', help='the ffmpeg.exe to decode tests/fixtures/transcripts/ with')
@@ -4210,6 +4429,7 @@ def main(argv=None):
         p.add_argument(name, required=True)
     p.add_argument('--ffmpeg-dir', help='the FFmpeg build (build-ffmpeg.sh --out): its licence, '
                                          'configure line and source (#14); required by the check')
+    p.add_argument('--app-audio-licences', help='licenses/ of tools/app-audio/build.sh (#376); required by the check')
     p.set_defaults(func=cmd_notices)
 
     p = sub.add_parser('update-check')
@@ -4258,6 +4478,9 @@ def main(argv=None):
     p.add_argument('--fresh', action='store_true',
                    help='the first install of a clean machine: the models folder must hold the '
                         'model under its new name and no legacy name (#42)')
+    p.add_argument('--needs-audio', action='store_true',
+                   help='the Windows Audio service was started before: the selftest must have recorded the '
+                        'program itself (#376)')
     p.set_defaults(func=cmd_install_test)
 
     p = sub.add_parser('check-legacy-models')
@@ -4298,6 +4521,13 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='stop once the engine is up: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_portable)
+
+    p = sub.add_parser('app-audio-test')
+    p.set_defaults(func=cmd_app_audio_test)
+
+    p = sub.add_parser('app-audio-close')
+    p.add_argument('exe')
+    p.set_defaults(func=cmd_app_audio_close)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):

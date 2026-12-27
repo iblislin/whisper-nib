@@ -26,6 +26,44 @@ In the API mode, or without a model, the page tells you what to do.
 
 Dictation goes first. A dictation waits for one sentence of the transcript at most.
 
+## Record a window's sound (Windows)
+
+This is new, and few programs were tried. It records the sound that one program plays and makes a transcript
+of it. Examples are an online meeting or a video.
+
+**Tell the others before you record them.** Some meeting and video services forbid recording. Read their rules
+first.
+
+1. Play sound in that program.
+2. Open the page "Transcripts". Choose the program under "Record a window's sound".
+3. Press "Start recording". The first time, the page asks you to confirm one thing.
+4. Press "Stop recording" at the end. The program then makes the transcript.
+
+During the recording, a small label shows the name of the program and the time. Click it to open the page
+"Transcripts".
+
+| Recorded | Not recorded |
+|---|---|
+| All sound of the program that you chose | Your microphone |
+| All windows and tabs of a browser | The sound of other programs |
+
+- The recording stops when you close the program that you chose. What was recorded is kept.
+- The recording goes on when the program is silent. The page shows for how long.
+- A recording can take 4 hours. You can change this in "Settings › Misc".
+- One hour needs about 0.7 GB, and about half of that afterwards.
+- The recording stays on this computer. It is not encrypted. It is deleted together with the transcript.
+- A video with copy protection may give only silence. Nobody has tried this yet.
+
+If the list says "Recording is not possible now", the reason is below it:
+
+| Reason | What to do |
+|---|---|
+| This version of Windows cannot record a single program | Install the updates of Windows |
+| The "Windows Audio" service is not running | Restart the computer |
+| `app-audio-helper.exe` is missing or was stopped | Check your virus scanner, or install the program again |
+
+Linux does not have this function yet.
+
 ## Read and correct
 
 - Click a subtitle to change its text, see its waveform and play it.

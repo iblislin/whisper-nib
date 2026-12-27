@@ -65,6 +65,12 @@ STOP_QUIT = 'quit'              # the program exits
 STOP_TARGET = 'target_exited'   # the recorded program ended
 STOP_VIOLATION = 'violation'    # the capture was connected to something else
 STOP_CAPTURE = 'capture_failed'
+# The same, where the capture knows a reason that the user can do something about. They are codes of
+# CaptureEvents.ERROR and of CaptureUnavailable too.
+STOP_UNSUPPORTED = 'capture_unsupported'    # this version of the system cannot do it
+STOP_SERVICE = 'capture_service'            # the system's sound service does not run
+STOP_BLOCKED = 'capture_blocked'            # the capture's program is missing, or was not allowed to start
+KNOWN_REASONS = frozenset({STOP_UNSUPPORTED, STOP_SERVICE, STOP_BLOCKED})
 STOP_FORMAT = 'format'          # the capture sends sound that cannot go into this file
 STOP_FILE = 'io'                # the file system refused the sound file
 STOP_DELETED = 'deleted'        # the transcript was deleted meanwhile
@@ -93,10 +99,19 @@ class AudioFormat(NamedTuple):
 
 class AudioSource(NamedTuple):
     """One program in the list of the dialog. `key` belongs to the capture; `name` is shown to the
-    user and goes into no log."""
+    user and goes into no log. `all_tabs`: it is a browser, whose windows and tabs come in together."""
     key: object
     name: str
     playing: bool
+    all_tabs: bool = False
+
+
+class CaptureUnavailable(Exception):
+    """The programs that play cannot be known, or none can be recorded: one of KNOWN_REASONS, or STOP_CAPTURE."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
 class Capture(Protocol):
@@ -118,7 +133,9 @@ class Capture(Protocol):
 
     `list_sources()` is not for the session. program_recording asks it on a thread of its own, at any
     moment, also while the other two run, and it may take its time: the programs that play sound now or
-    did a moment ago, WhisperNib left out, in an order that does not change by itself.
+    did a moment ago, WhisperNib left out, in an order that does not change by itself. CaptureUnavailable
+    when they cannot be known: an empty list says that no program plays. A capture that keeps something
+    running for the list has `stop_listing()` too: called on that thread when nobody looks any more.
     """
 
     def list_sources(self) -> list[AudioSource]: ...
@@ -562,8 +579,9 @@ class LiveSession(QObject):
         self._log(f'recording: capture error={_code(code)} again={self._restarted}')
         ran_well = (self._started_at is not None
                     and self._clock() - self._started_at >= RESTART_AGAIN_S)
-        if self._restarted and not ran_well:
-            self._end(STOP_CAPTURE)
+        # (a second try cannot help where the system or a virus scanner says no)
+        if self._restarted and not ran_well or code in (STOP_UNSUPPORTED, STOP_BLOCKED):
+            self._end(code if code in KNOWN_REASONS else STOP_CAPTURE)
             return
         self._restarted = True
         self._stop_capture()

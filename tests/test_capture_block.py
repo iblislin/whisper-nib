@@ -191,6 +191,29 @@ class ToChoose(BlockCase):
         self.assertTrue(block.dropdown.isEnabled())
         self.assertEqual(block.dropdown.currentText(), '選擇程式')
 
+    def test_why_the_programs_cannot_be_known_is_said_and_nothing_can_be_started(self):
+        block = self.block()
+        block.set_sources(ALL)
+        block.dropdown.set_value('m')
+        for why, said in ((ls.STOP_UNSUPPORTED, '這個版本的 Windows'), (ls.STOP_SERVICE, 'Windows Audio'),
+                          (ls.STOP_BLOCKED, 'app-audio-helper.exe'), (ls.STOP_CAPTURE, '自動再試')):
+            with self.subTest(why):
+                block.set_sources(None, why)
+                self.assertEqual(block.dropdown.currentText(), '目前無法錄製')
+                self.assertFalse(block.dropdown.isEnabled() or block.start_button.isEnabled())
+                self.assertIn(said, self.note(block.choice_note))
+                self.assertEqual(block.choice_note.property(NOTE_LEVEL), 'warning')
+        block.set_sources(ALL)
+        self.assertTrue(block.dropdown.isEnabled())
+        self.assertEqual((block.dropdown.currentText(), self.note(block.choice_note)), ('選擇程式', None))
+        block.dropdown.set_value('m')
+        self.assertNotEqual(block.choice_note.property(NOTE_LEVEL), 'warning')
+
+    def test_a_browser_says_that_all_its_tabs_come_in(self):
+        block = self.block()
+        block.set_sources([ls.AudioSource('b', 'Finch Browser', True, all_tabs=True)])
+        self.assertEqual(block.dropdown.itemText(1), 'Finch Browser（所有分頁）：正在播放')
+
     def test_the_same_list_again_changes_nothing(self):
         block = self.block()
         block.set_sources(ALL)

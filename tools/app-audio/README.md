@@ -17,6 +17,11 @@ app-audio-helper --probe
   `warn`, `error`, `target_exited`, `stopped`. The `code` of an error is a fixed word; its `message` is
   for people and may be in the language of Windows.
 - **It stops** when stdin closes, when nobody reads stdout, after `--seconds`, or when the process ends.
+  It also stops when Windows asks it to (`asked_to_end` in `stopped`): an installer that replaces the exe,
+  or the end of the session. A window that is never shown hears that; `--list --watch` has one too.
+  The CI shows that the helper ends by this window when the Restart Manager asks. It does **not** show that
+  Windows Installer can close it: on a CI machine a program without a window is closed too, by Ctrl+C. That
+  has to be tried with a real MSI, started by hand while the helper runs.
   So the caller keeps stdin open. A stdin of `NUL` stops it at once.
 - **`--started T`** refuses the process when it did not begin at T, the number that `--list` gave.
   Windows gives the number of a process that has ended to another one. While the helper runs it holds
@@ -30,7 +35,7 @@ app-audio-helper --probe
 ## `--list`: the programs that play, or did a moment ago
 
 ```
-{"programs":[{"pid":4711,"started":134112345678901234,"name":"Finch Browser","active":true}]}
+{"programs":[{"pid":4711,"started":134112345678901234,"name":"Finch Browser","exe":"finch.exe","active":true}]}
 ```
 
 - One line. With `--watch` a line every second until stdin closes.
@@ -39,6 +44,7 @@ app-audio-helper --probe
 - A web view (`msedgewebview2.exe`) belongs to the program that shows it. From documentation, **not tried**.
 - `name`: the product name from the file's version resource. A part of Windows has "Windows" there, so
   its description is taken. Without both: the name of the file. **Names of programs never go into a log.**
+- `exe`: the name of the main process's file. WhisperNib knows a browser by it, whose tabs come in together.
 - `started` can be `null` when Windows does not say it. Then leave `--started` out.
 - Left out: the system sounds, and the program of `--without PID` (WhisperNib gives its own). A browser
   that it opened stays in the list.
@@ -59,7 +65,7 @@ Windows Audio service is missing.
 | 2 | wrong arguments |
 | 3 | process loopback is not supported |
 | 4 | no such process, or another one than `--started` says |
-| 5 | Windows did not answer within 15 s |
+| 5 | Windows did not answer within 8 s |
 | 10 | the process has ended |
 
 ## Build
@@ -69,15 +75,18 @@ APP_VERSION=0.5.0 tools/app-audio/build.sh [OUT_DIR]
 tools/app-audio/build.sh --update-lock   # the only way the dependencies change; read the diff
 ```
 
-It needs Docker. It runs the tests, builds for `x86_64-pc-windows-gnu` and puts two files into OUT_DIR
+It needs Docker. It runs the tests, builds for `x86_64-pc-windows-gnu` and puts this into OUT_DIR
 (default `tools/app-audio/dist`, ignored by git):
 
 - `app-audio-helper.exe`, the program;
-- `app-audio-helper-tests.exe`, all tests, for Windows. It is not shipped.
+- `app-audio-helper-tests.exe`, all tests, for Windows. It is not shipped;
+- `licenses/`, the licence texts of all that is inside the exe (`licenses.sh`).
 
 All inputs are pinned in `pins.env` and `Cargo.lock`. Two builds give the same bytes. The exe needs only
 DLLs of Windows. `build.rs` gives it a manifest and a version resource with the names of WhisperNib.exe.
 
+`.github/workflows/windows-msi.yml` builds the exe that ships, with the version of the program
+([`docs/windows-msi.md`](../../docs/windows-msi.md)).
 `.github/workflows/app-audio.yml` builds it twice, and runs the tests and `error-paths.ps1` on Windows.
 Real sound is tried by hand: [`TESTING.md`](TESTING.md).
 
@@ -94,13 +103,22 @@ Through them: Microsoft's `windows-*` crates, `log`, `num-integer`, `num-traits`
 | What | Version | Licence |
 |---|---|---|
 | The Rust standard library | 1.100.1 | MIT OR Apache-2.0 |
-| Crates inside it: `addr2line` 0.27.1, `gimli` 0.34.0, `object` 0.39.1, `hashbrown` 0.17.1, `cfg-if` 1.0.4, `libc` 0.2.189, `rustc-demangle` 0.1.28 | with the library | MIT OR Apache-2.0 |
-| `miniz_oxide` 0.9.1, `adler2` 2.0.1, `memchr` 2.8.3 | with the library | MIT, one of several to choose from |
+| The 13 crates inside it | `library-crates.txt` | MIT for all, as one of several to choose from |
 | The MinGW-w64 runtime | 10.0.0-3 of Debian | ZPL-2.1, and others for single files |
 | libgcc, possibly | 12.2.0-14 of Debian | GPL-3.0-or-later WITH GCC-exception-3.1 |
 
-The crates inside the library are those of `library/Cargo.lock` of that Rust release. Not every one was
-seen in the exe itself. **The full texts of all of this still have to be shipped with the exe.**
+Not every crate of the library was seen in the exe itself; all are named, which does no harm.
+
+**The texts ship with the exe**, in `THIRD_PARTY_NOTICES.txt` of the Windows packages:
+
+1. `licenses.sh` takes them from the crates, the pinned Rust library and the packages of the compiler. A
+   part without a text stops the build.
+2. `packaging/windows/notices.py` compares them with `Cargo.lock` and `library-crates.txt`, and puts them in.
+
+**When Rust changes** (`pins.env`): take name, version and checksum for `library-crates.txt` from
+`library/Cargo.lock` of that release. The build stops when the library holds a crate that is not in the list.
+Rust's own `COPYRIGHT-library.html` is not enough: in 1.100.1 it leaves out `addr2line`, `object`,
+`miniz_oxide` and `adler2`.
 
 ## What was measured
 

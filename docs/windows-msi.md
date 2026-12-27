@@ -21,6 +21,7 @@
 | `comtypes`（在執行檔裡，磁碟上沒有資料夾） | #85：精準取代修正文字用的 UI Automation，靠 `comtypes`（MIT），只鎖在 Windows。一般的用法 `comtypes.client.GetModule()` 會在自己的資料夾產生 Python 模組，在這裡就是寫進安裝資料夾；程式改在 `src/whispernib/accessibility/uia_com.py` 直接宣告需要的介面，`whisperwriter.spec` 也排除 `comtypes.client`。凍結後的 `--selftest` 回報 `accessibility`（後端起得來、沒有產生任何東西），CI 會檢查（`ci.check_accessibility`） |
 | `…\whisper.cpp\` | `whisper-server.exe`、`whisper.dll`、`ggml*.dll`（CPU 指令集變體 `ggml-cpu-*.dll` 七個：x64、sse42、sandybridge、haswell、skylakex、icelake、alderlake，#15 起不帶 cannonlake 與 cascadelake；`ggml-vulkan.dll`）、MSVC runtime DLL |
 | `…\ffmpeg\` | 0.3.0 起（#14，「逐字稿」視窗）：只能解碼的 LGPL FFmpeg：`ffmpeg.exe`、`avcodec-*.dll`、`avformat-*.dll`、`avutil-*.dll`、`swresample-*.dll`、`avfilter-*.dll`（動態連結，可自行替換），以及 `CONFIGURE.txt`（configure 參數）、`SOURCE.txt`（版本、原始碼 tarball 的網址與 SHA-256）、`COPYING.LGPLv2.1`、`MINGW-W64-RUNTIME.txt`、`GCC-RUNTIME-EXCEPTION.txt`。程式只在這裡找（`src/whispernib/transcripts/media.py` 的 `BUNDLED_FFMPEG`）。見下方「FFmpeg（#14）」 |
+| `…\app-audio\` | #376：`app-audio-helper.exe`，錄下一個程式的聲音。它的授權文字在 `licenses\THIRD_PARTY_NOTICES.txt`。見下方「錄音小工具（#376）」 |
 | `%LOCALAPPDATA%\WhisperNib\models\ggml-whisper-turbo-zhtw-r7.1-q8_0.bin`（#177 起內附的是 r7.1，#152 到 #177 是 r6，#78 到 #152 是 r4，更早是 `ggml-whisper-turbo-zhtw-r3.2-q8_0.bin`；f16 版是 `-f16.bin`；0.2.0 以前的完整版裝的是舊檔名 `ggml-breeze-turbo-r32-q8_0.bin`，程式照樣認得，#42） | 0.2.0-rc.6 起，完整版把內建的模型裝在**使用者的模型資料夾**（和程式內「下載模型」存放的地方相同），檔名與下載的相同；它是 WiX 的**永久元件**（`Permanent="yes"`），所以升級（兩個方向都一樣：手動把純程式版裝在完整版上也不會刪掉它）與解除安裝都不動它，解除安裝後要自己刪（0.8–1.5 GB）。CI 的「裝純程式版在完整版上」步驟斷言模型還在、而且程式選中它，解除安裝步驟斷言它還在；0.2.2 起另外實測「先裝上一個公開版本的完整版／純程式版，再裝這次建置的 MSI」（`ci.py previous-upgrade-test`，#6，見下方建置流程）：模型留著並被使用。（原本從 `win-v0.2.0` 完整版升級的 `legacy-upgrade-test` 已移除：0.2.0 的安裝檔內嵌舊的更新權杖，不放在這個公開 repo。）**純程式版沒有這個元件**；解析順序見 `docs/models.md` |
 | `%LOCALAPPDATA%\WhisperNib\models\whisper-turbo-zhtw-r7.1-blockcausal1-adapter-v2.gguf` | #208：`q8_0` 完整版另外內附即時預覽的 encoder adapter（47,217,472 bytes，Apache-2.0，見 [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md)），做法和模型相同：裝在模型資料夾、**永久元件**，所以純程式版的更新與解除安裝都不動它。f16 MSI 與 `-app.msi` 沒有。檔名來自 `models.ADAPTER_ASSETS`；它自己的 release tag 與 SHA-256 釘在 `packaging/windows/ci.py`（`ADAPTER_PINS`），換最新一輪模型時沒有釘上就建置失敗。`fetch-models` 對 release 的 `SHA256SUMS.txt` 與釘住的值各核對一次；`install-test` 在完整版安裝後、純程式版裝上去後、`uninstall-test` 在解除安裝後，都核對它還在而且 SHA-256 相同；`smoke-stream` 用 staged 的 server、模型與 adapter 在 CPU 上送一次 `/stream` 請求 |
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
@@ -266,10 +267,10 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ### job 的分工（#240）
 
-`milestone-gate` → `ffmpeg` → `msi`（建置）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `milestone-close`。
+`milestone-gate` → `version`、`ffmpeg` → `app-audio` → `msi`（建置）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `milestone-close`。
 
 - **`msi`**：相依套件、bootloader、凍結、所有 MSI 與免安裝版 zip，以及不需要安裝的測試（stage 的煙霧測試、ICE、zip 的煙霧測試）。成品以 artifact 交出（`windows-app-msi-<run>`、`windows-full-msi-<run>`、`windows-portable-zips-<run>`，約 2 GB，保留三天；手動觸發的 run 要拿 `-app.msi` 去實機試，就是第一個）。每個檔案的 SHA-256 寫進 job output。
-- **`install-tests`**：一個 matrix，每組在一台全新的 runner 上跑，下載後先用 `ci.py handoff-check` 核對 SHA-256，不重新建置任何東西。四組：`chain`（有順序：q8_0 安裝與轉寫 → 純程式版裝在上面 → 完整版裝回去 → f16 → 解除安裝 → 程式內更新）、`desktop-shortcut`、`first-install`、`previous-upgrade`。每組最後一步要求該組的每個測試步驟都有執行且成功，才回報。
+- **`install-tests`**：一個 matrix，每組在一台全新的 runner 上跑，下載後先用 `ci.py handoff-check` 核對 SHA-256，不重新建置任何東西。四組：`chain`（有順序：q8_0 安裝與轉寫 → 用錄音小工具錄 1 秒 → 純程式版裝在上面 → 完整版裝回去 → f16 → 解除安裝 → 程式內更新）、`desktop-shortcut`、`first-install`、`previous-upgrade`。每組最後一步要求該組的每個測試步驟都有執行且成功，才回報。
 - **`install-gate`**：永遠執行；建置或任何一組失敗、被取消、被略過，或少了任何一組的回報，就是紅燈。
 - **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
 - **權限**：整個 workflow 預設 `contents: read`，只有 `release` 的 `contents` 是 `write`。
@@ -319,6 +320,64 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
   - 改連結的選項，或加入用同一個編譯器建置的檔案時，`tests/test_notices.py` 會失敗。先看多連結了什麼，再補上聲明。
 - **把 tarball 一起放進 release（目前不做）**：要讓原始碼和 MSI 放在同一個地方（ffmpeg.org 搬檔也不受影響），在「Publish the MSIs, source zip, checksums and notes」步驟的 `gh release upload … $src out/SHA256SUMS.txt` 之前，下載 `https://ffmpeg.org/releases/ffmpeg-$env:FFMPEG_VERSION.tar.xz` 到 `out/`、核對 `FFMPEG_SHA256`，再把它加進同一個 `gh release upload` 與 `ci.py sums` 的檔案清單（`ci.py release-assets` 也要列出它，否則 `SHA256SUMS.txt` 不涵蓋它）。每個 release 多約 12 MB。
 - **換版本**：改 workflow 的 `FFMPEG_VERSION`／`FFMPEG_SHA256`（快取 key 含版本，會重建）；SHA-256 自己下載 tarball 後用 `sha256sum` 算。
+
+### 錄音小工具（#376）
+
+`app-audio-helper.exe` 錄下一個 Windows 程式的聲音。原始碼在 `tools/app-audio/`，用法見它的 [`README.md`](../tools/app-audio/README.md)。
+
+**它放在哪裡**
+
+- 安裝後在 `<安裝資料夾>\app-audio\app-audio-helper.exe`。
+- 兩種 MSI 和兩個免安裝版 zip 都有它。
+- `WhisperWriter.wxs` 不必改。它收進整個 staged 資料夾，只排除模型。
+- 這個功能沒有顯示時，檔案也在。使用者的程式不會啟動它，只有 `--selftest` 會問它。
+
+**它從哪裡來**
+
+1. job `version` 決定版本。
+2. job `app-audio` 用 `tools/app-audio/build.sh` 建置。exe 帶有程式的版本。
+3. `ci.py check-app-audio` 檢查版本、大小（小於 2 MiB）和用到的 DLL。只能用 Windows 自己的 DLL。它也檢查授權文字是否齊全。
+4. 檔案連同 SHA-256 交給 `msi`。`msi` 先用 `ci.py handoff-check` 核對，再使用。
+5. `ci.py stage --app-audio` 把 exe 放進套件。沒有 exe 就失敗。
+
+- 快取的 key 是版本加上 `tools/app-audio/` 的雜湊。
+- 正式發佈時沒有快取可用，因為版本是新的。那時需要 Docker Hub、crates.io、Debian 和 Rust 的網站。
+- 網路一時出錯時，`build.sh` 會重試，最多約五次。下載的東西仍然要和釘住的雜湊相同。
+- 小工具建置失敗，整個發佈就失敗。不會有少了它的套件。
+- 「兩次建置得到相同的檔案」由 `app-audio.yml` 檢查，不在這裡。
+- exe 沒有簽章，和我們的其他檔案一樣。
+
+**大小**：exe 約 0.35 MB。授權文字約 0.17 MB。
+
+**授權聲明**（`ci.py notices --app-audio-licences`）有四項：
+
+| 項目 | 文字從哪裡來 |
+|---|---|
+| 23 個 crate | crate 自己的檔案，依 `Cargo.lock` |
+| Rust 標準函式庫，和它裡面的 13 個 crate | 釘住的 Rust 套件，和 `library-crates.txt` |
+| MinGW-w64 執行階段 | 建置映像裡的 Debian 套件 |
+| libgcc | 建置映像裡的 Debian 套件 |
+
+- `tools/app-audio/licenses.sh` 在編譯前收集文字。少了一份，建置就失敗。
+- 換 Rust 的版本時，要一起更新 `library-crates.txt`。做法在 `tools/app-audio/README.md`。
+
+**CI 怎麼試它**
+
+- `--selftest` 回報 `app_audio`：小工具的版本，和 `--probe` 的回答。
+- 版本必須和程式相同。「Windows Audio 服務沒有執行」也算是回答。
+- 安裝測試先啟動 Windows Audio 服務，再用安裝好的 exe 錄一個程序 1 秒（`ci.py app-audio-test`）。
+- 服務有執行時，`--selftest` 會用程式自己的錄音方式錄自己 1 秒。
+- 服務啟動後的第一次安裝測試帶 `--needs-audio`。沒有錄到就失敗。
+- runner 沒有音效裝置，所以錄到的是無聲。真的聲音要用手試，見 [`TESTING.md`](../tools/app-audio/TESTING.md)。
+- `app-audio.yml` 用 `ci.py app-audio-close` 請 Restart Manager 關閉執行中的小工具。
+
+**安裝時怎麼關閉它**
+
+- 小工具有一個不顯示的視窗。安裝程式請它結束時，它自己停止。
+- 還沒有這個視窗時，在測試機上按兩下 MSI，會多出一個英文對話框。它要使用者自己關閉程式。
+- 那時 Windows Installer 為什麼關不掉它，還不知道原因。
+- CI 只證明小工具會因為這個視窗自己結束。在 CI 的機器上，沒有視窗的程式也會被 Ctrl+C 關閉。
+- 安裝程式能不能關閉它，要在測試機上用真的 MSI 試。
 
 ### `--selftest`
 

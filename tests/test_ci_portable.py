@@ -66,6 +66,7 @@ def fake_stage(root, with_model, variant=None):
     write(os.path.join(root, '_internal', 'default-config.yaml'), b'a: 1\n')
     write(os.path.join(root, 'whisper.cpp', 'whisper-server.exe'), b'MZ server')
     write(os.path.join(root, 'ffmpeg', 'ffmpeg.exe'), b'MZ ffmpeg')
+    write(os.path.join(root, 'app-audio', 'app-audio-helper.exe'), b'MZ helper')
     write(os.path.join(root, 'models', ci.VAD_NAME), b'vad')
     write(os.path.join(root, 'models', 'variant.txt'), ((variant or ('q8_0' if with_model else 'app')) + '\n').encode())
     write(os.path.join(root, 'licenses', 'THIRD_PARTY_NOTICES.txt'), b'notices')

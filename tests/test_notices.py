@@ -462,8 +462,8 @@ class CompilerRuntime(unittest.TestCase):
     named with it. build-ffmpeg.sh takes the texts from the packages of the compiler that it used."""
 
     GCC_TEXT = 'GCC RUNTIME LIBRARY EXCEPTION\nVersion 3.1, 31 March 2009\n'
-    # the files that are built with this compiler; each one's runtime is in `runtime_entries`
-    BUILT_WITH_MINGW = {'packaging/windows/build-ffmpeg.sh'}
+    # what builds with this compiler: FFmpeg (`RUNTIMES`), the helper of #376 (`HELPER_RUNTIMES`)
+    BUILT_WITH_MINGW = {'packaging/windows/build-ffmpeg.sh', 'tools/app-audio/build.sh'}
 
     def folder(self, drop=()):
         files = {'MINGW-W64-RUNTIME.txt': 'Upstream-Name: mingw-w64\nLicense: ZPL-2.1\n',
@@ -527,7 +527,7 @@ class CompilerRuntime(unittest.TestCase):
         compiler = re.compile(r'mingw|windows-gnu|msys|\bgcc\b|\bclang\b', re.I)
         found = {'/'.join(parts) for parts in scripts if compiler.search(self.script(*parts))}
         self.assertEqual(found, self.BUILT_WITH_MINGW)
-        # and the workflow itself: only the job that makes FFmpeg has the compiler
+        # and the workflow itself: only the job that makes FFmpeg has the compiler (the helper's is in a container)
         jobs = re.split(r'^  (?=[\w-]+:$)', workflow, flags=re.M)
         self.assertEqual([j.split(':', 1)[0] for j in jobs if compiler.search(j)], ['ffmpeg'])
 

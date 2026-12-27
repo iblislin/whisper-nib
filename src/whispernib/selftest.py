@@ -377,6 +377,61 @@ def add_library_held(report):
     print(f'selftest: {install_files.LIBRARY} held open: {report["library_held"]}', flush=True)
 
 
+APP_AUDIO_RECORDS_S = 1.0
+APP_AUDIO_WAIT_S = 20.0
+
+
+def app_audio_probe():
+    """#376: what the helper that records the sound of one program says: {'version', 'probe', 'error'}, asked as
+    the program asks it. `probe` is its JSON line: whether this Windows can do it, or why not. A Windows Audio
+    service that does not run is such an answer. Never raises."""
+    from whispernib.app_capture import windows
+    from whispernib.transcripts.live_session import CaptureUnavailable
+    result = {'version': None, 'probe': None, 'error': None}
+    try:
+        result['version'] = windows.ask('--version').removeprefix('app-audio-helper ')
+        result['probe'] = windows.probe()
+    except CaptureUnavailable as e:
+        result['error'] = e.code
+    return result
+
+
+def app_audio_recording():
+    """This very process recorded for a second, the way the 「逐字稿」 page records a program: silence, but the
+    whole way through Windows, the pipes and the threads. {'seconds', 'format' (rate, channels), 'events',
+    'in_job', 'ended'}; `in_job`: Windows says that the helper is in the program's job object; `ended`: none is
+    left after the stop."""
+    from whispernib import win_job
+    from whispernib.app_capture import windows
+    from whispernib.transcripts.live_session import CaptureEvents
+    blocks, events = [], []         # events: (kind, detail)
+    capture = windows.WindowsCapture()
+    capture.start((os.getpid(), None), blocks.append, lambda kind, detail=None: events.append((kind, detail)))
+    process, wanted = capture.process(), APP_AUDIO_RECORDS_S * windows.BYTES_PER_S
+    end = time.monotonic() + APP_AUDIO_WAIT_S
+    while (sum(map(len, blocks)) < wanted and time.monotonic() < end
+           and all(kind == CaptureEvents.STARTED for kind, _detail in events)):     # (another one is the end)
+        time.sleep(0.05)
+    in_job = process is not None and win_job.in_app_job(process)
+    capture.stop()
+    sound_format = next((list(detail) for kind, detail in events if kind == CaptureEvents.STARTED), None)
+    return {'seconds': round(sum(map(len, blocks)) / windows.BYTES_PER_S, 2), 'format': sound_format,
+            'events': [kind for kind, _detail in events], 'in_job': in_job,
+            'ended': process is not None and process.poll() is not None}
+
+
+def add_app_audio(report):
+    """The answers of the helper beside the program, None where there is none (from source, on Linux), and with
+    a running audio service a recording. It is asked whether the function is shown or not: the file is in every
+    Windows package (ci.check_app_audio)."""
+    from whispernib import app_capture
+    found = report['app_audio'] = app_audio_probe() if os.path.isfile(app_capture.helper_path()) else None
+    if found is not None:
+        can = (found['probe'] or {}).get('supported') is True
+        found['recording'] = app_audio_recording() if can else None
+    print(f'selftest: app-audio helper: {found}', flush=True)
+
+
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
@@ -463,6 +518,7 @@ def run(args):
     add_packed_model(report)
     add_dictionary(report)
     add_library_held(report)
+    add_app_audio(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

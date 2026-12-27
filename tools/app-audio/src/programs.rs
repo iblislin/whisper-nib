@@ -25,6 +25,8 @@ pub struct Program {
     pub pid: u32,
     pub started: Option<u64>,
     pub name: String,
+    /// The name of its file, as Windows has it.
+    pub exe: String,
     pub active: bool,
 }
 
@@ -86,7 +88,7 @@ pub fn programs(
         .into_iter()
         .filter_map(|(pid, active)| {
             let process = table.get(&pid)?;
-            Some(Program { pid, started: process.started, name: name_of(pid, process), active })
+            Some(Program { pid, started: process.started, name: name_of(pid, process), exe: process.exe.clone(), active })
         })
         .collect();
     found.sort_by_cached_key(|p| (p.name.to_lowercase(), p.started, p.pid));
@@ -130,6 +132,8 @@ mod tests {
         let t = table(&[(1, 0, "explorer.exe", 1), (10, 1, "finch.exe", 2), (11, 10, "Finch.exe", 3), (12, 11, "finch.exe", 4)]);
         assert_eq!(tree_root(&t, 12), 10);
         assert_eq!(listed(&[(12, true), (11, false)], &t, &[]), [(10, "finch".to_string(), true)]);
+        let found = programs(&[Session { pid: 11, active: true }], &t, &[], |_, _| "Finch Browser".into());
+        assert_eq!((found[0].name.as_str(), found[0].exe.as_str()), ("Finch Browser", "finch.exe"));
     }
 
     #[test]

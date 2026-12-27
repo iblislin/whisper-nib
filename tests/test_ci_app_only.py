@@ -50,6 +50,7 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 import fake_font_check  # noqa: E402
 import windows_workflow  # noqa: E402
+import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whispernib import models  # noqa: E402
 
@@ -102,7 +103,8 @@ class Staging(unittest.TestCase):
         t = self.tmp.name
         out = os.path.join(t, 'stage')
         quiet(ci.main, ['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
-                        '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out])
+                        '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out,
+                        '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         return out
 
     def test_the_app_only_package_has_no_model_but_keeps_the_vad(self):
@@ -131,7 +133,8 @@ class Staging(unittest.TestCase):
     def test_an_unknown_variant_is_refused(self):
         with self.assertRaises(SystemExit):
             quiet(ci.stage, os.path.join(self.tmp.name, 'app'), os.path.join(self.tmp.name, 'wcpp'),
-                  os.path.join(self.tmp.name, 'models'), 'bogus', os.path.join(self.tmp.name, 's'))
+                  os.path.join(self.tmp.name, 'models'), 'bogus', os.path.join(self.tmp.name, 's'),
+                  fake_app_audio.write_folder(os.path.join(self.tmp.name, 'app-audio')))
 
     def test_the_package_layout_matches_what_the_app_reads(self):
         # variant.txt is what updater.installed_variant and selftest read
@@ -396,6 +399,7 @@ def full_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0'),      # #376
            **training_skill_fields(),
            'fonts': fake_font_check.GOOD,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
@@ -418,6 +422,7 @@ def no_model_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           'app_audio': fake_app_audio.answers('0.2.0-rc.5'),
            **training_skill_fields(),
            'fonts': fake_font_check.GOOD,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
@@ -746,9 +751,10 @@ class Workflow(unittest.TestCase):
         # one Windows job builds every MSI, another tests them in a matrix (#240); #14 added the Linux job that cross-builds
         # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); the first and the last job are the
         # milestone gate and the job that closes the milestone (tests/test_release_milestone.py).
-        # The win-v mirror of a v release (#32) ended with 0.4.0
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'install-tests',
-                                                  'install-gate', 'release', 'milestone-close'])
+        # The win-v mirror of a v release (#32) ended with 0.4.0. #376: app-audio builds the helper
+        # (tests/test_app_audio_package.py), with the version that a job of its own decides
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'version', 'app-audio', 'msi',
+                                                  'install-tests', 'install-gate', 'release', 'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
                          ['msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True

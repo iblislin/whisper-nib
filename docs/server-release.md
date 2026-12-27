@@ -97,7 +97,7 @@ every issue the release must contain. Each of the three workflows that a `v…` 
 starts (`windows-msi.yml`, `linux-appimage.yml`, `server.yml`) has the same two jobs, both calling
 `tools/release_milestone.py`:
 
-- `milestone-gate` runs first, and the build jobs of its workflow need it (`ffmpeg` and `msi`;
+- `milestone-gate` runs first, and the build jobs of its workflow need it (`ffmpeg`, `app-audio` and `msi`;
   `build`; `images` and `compose-smoke`). It takes the version from the tag (`v0.3.6` and
   `win-v0.3.6` give `0.3.6`) and looks for the milestone with that title among all milestones.
 - `milestone-close` runs last, after the release is published. It closes the milestone.

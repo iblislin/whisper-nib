@@ -31,13 +31,17 @@ LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
 RATE, CHANNELS = 48000, 2       # what the captures give
 
 
+def _nothing():
+    pass
+
+
 class _Watch:
     """The thread that asks for the programs, made when they are first wanted. One, however often
     somebody begins and stops to look: one that hangs is not joined by another."""
 
-    def __init__(self, list_sources, every_s):
+    def __init__(self, list_sources, stop_listing, every_s):
         self.relay = WorkerRelay()
-        self._list_sources, self._every_s = list_sources, every_s
+        self._list_sources, self._stop_listing, self._every_s = list_sources, stop_listing, every_s
         self._wanted, self._closed = threading.Event(), threading.Event()
         self._thread = None
 
@@ -49,7 +53,8 @@ class _Watch:
         if self._thread is None:
             self._thread = threading.Thread(
                 target=_look_for_sources, name='programs-that-play', daemon=True,
-                args=(self._list_sources, self._wanted, self._closed, self._every_s, self.relay))
+                args=(self._list_sources, self._stop_listing, self._wanted, self._closed, self._every_s,
+                      self.relay))
             self._thread.start()
 
     def close(self, *_):
@@ -57,13 +62,21 @@ class _Watch:
         self._wanted.set()
 
 
-def _look_for_sources(list_sources, wanted, closed, every_s, relay):
+def _look_for_sources(list_sources, stop_listing, wanted, closed, every_s, relay):
+    """Delivers (the programs, why they cannot be known); one of the two is None."""
     last = told = None
-    while wanted.wait() and not closed.is_set():
+    while True:
+        if not wanted.is_set():
+            stop_listing()
+            wanted.wait()
+        if closed.is_set():
+            stop_listing()
+            return
         try:
-            found = list(list_sources())
-        except Exception as e:                  # none for now; asked again
-            found, said = [], type(e).__name__  # (its text could name a program)
+            found = list(list_sources()), None
+        except Exception as e:                  # asked again (its text could name a program, so only a code)
+            code = getattr(e, 'code', None) if isinstance(e, live_session.CaptureUnavailable) else None
+            found, said = (None, code or live_session.STOP_CAPTURE), code or type(e).__name__
             if said != told:
                 print(f'recording: the programs that play cannot be listed: {said}')
             told = said
@@ -99,11 +112,11 @@ class ProgramRecording(QObject):
                  session=live_session.LiveSession, look_every_s=LOOK_EVERY_S,
                  disk_usage=shutil.disk_usage, parent=None):
         super().__init__(parent)
-        self._sources = None
+        self._sources = self._why_unknown = None
         self._wanted = False
         self._watch = None
         if capture is not None:
-            self._watch = _Watch(capture.list_sources, look_every_s)
+            self._watch = _Watch(capture.list_sources, getattr(capture, 'stop_listing', _nothing), look_every_s)
             self._watch.relay.ready.connect(self._on_sources)
             self.destroyed.connect(self._watch.close)
         self._store, self._queue, self._capture = store, queue, capture
@@ -132,8 +145,13 @@ class ProgramRecording(QObject):
     # -- the programs --------------------------------------------------------------------------
 
     def sources(self):
-        """The live_session.AudioSources that play or have just played; None while nobody knows yet."""
+        """The live_session.AudioSources that play or have just played; None while nobody knows: not yet, or
+        for the reason of `why_unknown`."""
         return self._sources
+
+    def why_unknown(self):
+        """The code of a live_session.CaptureUnavailable, None while there is nothing to complain of."""
+        return self._why_unknown
 
     def watch(self, on):
         """Whether somebody looks at the list, so that it has to be fresh."""
@@ -147,8 +165,8 @@ class ProgramRecording(QObject):
 
     @Slot(object)
     def _on_sources(self, found):
-        if found != self._sources:
-            self._sources = found
+        if found != (self._sources, self._why_unknown):
+            self._sources, self._why_unknown = found
             self.sourcesChanged.emit()
 
     def close(self):

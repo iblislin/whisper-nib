@@ -1,0 +1,16 @@
+# The crates inside Rust's standard library for Windows: name, version, SHA-256 of the crate.
+# From library/Cargo.lock of the Rust release in pins.env. licenses.sh takes their licence texts, and
+# stops the build when the pinned library holds a crate that is not in this list.
+addr2line 0.27.1 e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4
+adler2 2.0.1 320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa
+cfg-if 1.0.4 9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801
+getopts 0.2.24 cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df
+gimli 0.34.0 1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10
+hashbrown 0.17.1 ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a
+libc 0.2.189 3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2
+memchr 2.8.3 cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98
+miniz_oxide 0.9.1 b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c
+object 0.39.1 2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b
+rustc-demangle 0.1.28 b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb
+rustc-literal-escaper 0.0.8 bfe6f213fb658c8fb95baabd5420393438cf5a98d707f5dd701d9197c705f71e
+windows-link 0.2.1 f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5

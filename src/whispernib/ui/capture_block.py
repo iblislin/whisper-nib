@@ -29,6 +29,7 @@ from whispernib import icons, ui_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.transcripts import live_session
 from whispernib.ui import tokens
+from whispernib.ui.failure_words import failure_text
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.colour import qcolor, set_note
@@ -56,6 +57,10 @@ FIRST_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Before your first recording')
 UNDERSTOOD = QT_TRANSLATE_NOOP('transcripts', 'Got it')
 NOTHING_PLAYS = QT_TRANSLATE_NOOP('transcripts', 'No program is playing sound')
 NOTHING_HELP = QT_TRANSLATE_NOOP('transcripts', 'Play something in the program, and it appears here.')
+ALL_TABS = QT_TRANSLATE_NOOP('transcripts', '{name} (all tabs)')
+CANNOT = QT_TRANSLATE_NOOP('transcripts', 'Recording is not possible now')
+UNKNOWN = QT_TRANSLATE_NOOP(
+    'transcripts', 'Windows does not say which programs play sound. This is tried again by itself.')
 RECORDING = QT_TRANSLATE_NOOP('transcripts', 'Recording {name}')
 STARTING = QT_TRANSLATE_NOOP('transcripts', 'Starting…')
 ARRIVES = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is made after you stop.')
@@ -152,7 +157,8 @@ class CaptureBlock(QWidget):
         self._room = room or (lambda: None)
         self._room_for = None           # the key of the program that the room was looked at for
         self.setObjectName('transcripts_capture')
-        self._sources = None            # None: not known yet
+        self._sources = None            # None: not known yet, or never, for the reason `_why`
+        self._why = None                # the code of a live_session.CaptureUnavailable
         self._shown = None              # what the dropdown says now
         self._live = False
         # not Fixed: that caps the height at the hint, and a text that wraps once more is cut
@@ -251,10 +257,10 @@ class CaptureBlock(QWidget):
 
     # -- to choose -------------------------------------------------------------------------------
 
-    def set_sources(self, sources):
-        """The programs of the list (AudioSource), None while they are not known yet. The chosen one
-        stays chosen for as long as it is in the list."""
-        self._sources = sources
+    def set_sources(self, sources, why=None):
+        """The programs of the list (AudioSource), None while they are not known yet; `why`: the code that says
+        why they cannot be known. The chosen one stays chosen for as long as it is in the list."""
+        self._sources, self._why = sources, why
         self._show_choice()
 
     def chosen(self):
@@ -264,15 +270,16 @@ class CaptureBlock(QWidget):
 
     def _show_choice(self):
         nothing = self._sources is not None and not self._sources
-        first = translate(CONTEXT, NOTHING_PLAYS if nothing else CHOOSE)
+        first = translate(CONTEXT, CANNOT if self._why else NOTHING_PLAYS if nothing else CHOOSE)
         items = [(None, first)] + [
-            (s.key, translate(CONTEXT, PLAYS if s.playing else IS_SILENT).format(name=s.name))
+            (s.key, translate(CONTEXT, PLAYS if s.playing else IS_SILENT).format(
+                name=translate(CONTEXT, ALL_TABS).format(name=s.name) if s.all_tabs else s.name))
             for s in self._sources or ()]
         if items != self._shown:
             self._shown = items
             self.dropdown.set_items(items)          # (comes back here when the chosen one has gone)
             self.dropdown.set_item_hidden(0, True)  # what the box says before a choice is no choice
-        self.dropdown.setEnabled(not nothing)
+        self.dropdown.setEnabled(not nothing and not self._why)
         key = self.dropdown.value()
         chosen = self.chosen() is not None
         if not chosen:
@@ -283,8 +290,12 @@ class CaptureBlock(QWidget):
             self._look_at_room()
         self.start_button.setEnabled(chosen and self._notice_seen)
         self.first_notice.setVisible(chosen and not self._notice_seen)
-        self.choice_note.setText(translate(CONTEXT, NOTHING_HELP if nothing else CONSENT))
-        self.choice_note.setVisible(nothing or (chosen and self._notice_seen))
+        note = translate(CONTEXT, NOTHING_HELP if nothing else CONSENT)
+        if self._why:
+            note = (failure_text(self._why) if self._why in live_session.KNOWN_REASONS
+                    else translate(CONTEXT, UNKNOWN))
+        set_note(self.choice_note, note, 'warning' if self._why else 'normal')
+        self.choice_note.setVisible(bool(self._why) or nothing or (chosen and self._notice_seen))
 
     def _confirm_notice(self):
         self._notice_seen = True

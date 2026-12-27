@@ -84,7 +84,7 @@ class Suites(unittest.TestCase):
 
     def test_the_chain_keeps_its_order(self):
         names = [s.get('id') for s in self.tests['steps'] if "== 'chain'" in str(s.get('if'))]
-        self.assertEqual(names, ['deps', 'models','install_q8', 'app_over_full', 'no_model', 'models_dir',
+        self.assertEqual(names, ['deps', 'models','install_q8', 'app_audio', 'app_over_full', 'no_model', 'models_dir',
                                  'full_over_app', 'install_f16', 'uninstall', 'update'])
 
     def test_the_suites_without_the_dependencies_need_the_standard_library_only(self):
@@ -162,7 +162,7 @@ class Publishing(unittest.TestCase):
         self.assertEqual(triggers['push']['tags'], ['v*', 'win-v*'])
         publish = step(self.jobs['release'], 'Publish the MSIs, source zip, checksums and notes')['run']
         self.assertIn('--title "WhisperNib $env:VERSION"', publish)
-        found = [m for s in self.jobs['msi']['steps']
+        found = [m for s in self.jobs['version']['steps']
                  for m in re.findall(r"\$version = \$env:REF_NAME -replace '([^']+)', ''", s.get('run', ''))]
         self.assertEqual(len(found), 1)
         for ref, version in (('v0.4.0', '0.4.0'), ('v0.4.0-rc.1', '0.4.0-rc.1'),
