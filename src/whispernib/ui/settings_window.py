@@ -59,6 +59,7 @@ from whispernib.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whispernib.ui.widgets.tip_body import BULLET  # noqa: E402
 from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
 from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui import dialog_folder  # noqa: E402
 from whispernib.ui import setting_actions  # noqa: E402
 from whispernib.ui import thread_help  # noqa: E402
 from whispernib.ui import settings_widgets  # noqa: E402
@@ -180,6 +181,7 @@ IMPORT_ICON = 'tray-arrow-down'
 EXPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Export settings')
 IMPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Import settings')
 FILE_FILTER = QT_TRANSLATE_NOOP('settings_window', 'Configuration (*.yaml *.yml)')
+EXPORT_NAME = 'whispernib-settings.yaml'        # an import does not look at the name
 IMPORT_SAME = QT_TRANSLATE_NOOP(
     'settings_window', 'The imported file holds the same settings as this computer.')
 IMPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The file cannot be imported: {reason}')
@@ -2102,10 +2104,12 @@ class SettingsWindow(Window):
         from whispernib import config_transfer
         from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getSaveFileName(
-            self, translate('settings_window', EXPORT_TITLE), 'whisperwriter-settings.yaml',
+            self, translate('settings_window', EXPORT_TITLE),
+            dialog_folder.file(EXPORT_NAME, 'settings_export'),
             translate('settings_window', FILE_FILTER))
         if not path:
             return
+        dialog_folder.used('settings_export', path)
         try:
             config_transfer.export_to(ConfigManager._require(), path)
         except OSError as e:
@@ -2125,8 +2129,10 @@ class SettingsWindow(Window):
             return
         if not path:
             from PySide6.QtWidgets import QFileDialog
-            path, _ = QFileDialog.getOpenFileName(self, title, '',
-                                                  translate('settings_window', FILE_FILTER))
+            path, _ = QFileDialog.getOpenFileName(
+                self, title, dialog_folder.folder('settings_export', 'settings_import'),
+                translate('settings_window', FILE_FILTER))
+            dialog_folder.used('settings_import', path)
         if not path:
             return
         manager = ConfigManager._require()

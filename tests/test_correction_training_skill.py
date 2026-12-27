@@ -164,7 +164,7 @@ class Download(Case):
                                return_value=(dest, '')) as dialog, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.button('download_training_skill_button').click()
-        self.assertEqual(dialog.call_args.args[2], f'{TOP}-0.3.5.zip')
+        self.assertEqual(os.path.basename(dialog.call_args.args[2]), f'{TOP}-0.3.5.zip')
         with zipfile.ZipFile(dest + '.zip') as z:
             names = z.namelist()
         self.assertTrue(names and all(n.startswith(f'{TOP}/') for n in names), names)

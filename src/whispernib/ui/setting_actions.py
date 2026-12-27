@@ -98,6 +98,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QWidget
 
 from whispernib import connection_file, error_log, skill_export, skill_install
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui import dialog_folder
 from whispernib.ui.widgets.modal import Modal
 from whispernib.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
 from whispernib.ui.widgets.buttons import Button
@@ -377,11 +378,13 @@ def run_download_server_skill(field, kit=None):
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
     path, _selected_filter = QFileDialog.getSaveFileName(
-        host, kit.download_tr(kit.caption), skill_export.default_name(version, kit.skill),
+        host, kit.download_tr(kit.caption),
+        dialog_folder.file(skill_export.default_name(version, kit.skill), 'skill_save'),
         _skill_tr(SKILL_FILTER))
     if not path:
         print(f'settings: {kit.log_name}: save cancelled')
         return
+    dialog_folder.used('skill_save', path)
     if not os.path.splitext(path)[1]:
         path += '.zip'
     try:
@@ -862,10 +865,12 @@ def run_import_connection(field):
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
     path, _selected_filter = QFileDialog.getOpenFileName(
-        host, _import_tr(IMPORT_CAPTION), '', _import_tr(IMPORT_FILTER))
+        host, _import_tr(IMPORT_CAPTION), dialog_folder.folder('connection_import'),
+        _import_tr(IMPORT_FILTER))
     if not path:
         print('settings: connection file: import cancelled')
         return
+    dialog_folder.used('connection_import', path)
     try:
         connection = connection_file.load(path)
     except connection_file.ConnectionFileError as e:

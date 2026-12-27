@@ -60,7 +60,7 @@ from whispernib.ui.widgets.table import Table, scroll_area_of
 from whispernib.ui.widgets.modal import Modal
 from whispernib.ui.stylesheet import ROLE
 from whispernib.transcripts import audio_export, failure, media, store as transcript_store
-from whispernib.ui import audio_export_job, drop_zone, motion, theme
+from whispernib.ui import audio_export_job, dialog_folder, drop_zone, motion, theme
 from whispernib.ui.audio_export_job import AudioExportJob
 from whispernib.ui.block_glide import BlockGlide, ClickGuard
 from whispernib.ui.capture_block import CaptureBlock
@@ -362,7 +362,6 @@ class TranscriptsView(QWidget):
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
-        self._last_dir = ''
         self._scroll = None         # (following the newest row, scroll offset) of the open list
         self.setAcceptDrops(True)
         self.building = self._build(open_folder)
@@ -982,7 +981,7 @@ class TranscriptsView(QWidget):
         if not self.can_start():
             return []
         paths, _selected = QFileDialog.getOpenFileNames(
-            self, translate(CONTEXT, OPEN_CAPTION), self._last_dir, _filter_text())
+            self, translate(CONTEXT, OPEN_CAPTION), dialog_folder.folder('media_open'), _filter_text())
         return self.add_files(paths)
 
     @staticmethod
@@ -1002,7 +1001,7 @@ class TranscriptsView(QWidget):
             self.drop_zone.flash_refused()
         if not supported:
             return []
-        self._last_dir = os.path.dirname(supported[-1])
+        dialog_folder.used('media_open', supported[-1])
         return self.queue.add(supported)
 
     @staticmethod
@@ -1275,11 +1274,13 @@ class TranscriptsView(QWidget):
             return False
         transcript = self.source.transcript()
         paths = QFileDialog.getOpenFileName(
-            self, translate(CONTEXT, RELOCATE_CAPTION), os.path.dirname(transcript.source_path),
+            self, translate(CONTEXT, RELOCATE_CAPTION),
+            dialog_folder.folder('relocate', own=os.path.dirname(transcript.source_path)),
             _filter_text())
         path = paths[0] if isinstance(paths, tuple) else paths
         if not path:
             return False
+        dialog_folder.used('relocate', path)
         ffmpeg = self.ffmpeg()
         try:
             if not ffmpeg:
