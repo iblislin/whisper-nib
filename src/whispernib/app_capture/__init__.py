@@ -17,7 +17,7 @@ import sys
 from whispernib import app_paths, simulate
 
 # The one switch: False takes all of it out of the program again. The helper stays in the packages.
-SHOWN_ON_WINDOWS = False
+SHOWN_ON_WINDOWS = True
 
 FAKE_FLAG = '--fake-capture'
 HELPER = ('app-audio', 'app-audio-helper.exe')      # below the install folder (packaging/windows/ci.py stage)
