@@ -190,7 +190,7 @@ To start:
 4. Start a new session of your agent.
 5. Ask it to "train a personal model from my corrections".
 
-The skill checks your labels and your graphics card. Then it asks where to train: this computer, your own remote computer, or a [notebook](../colab-training.md).
+The skill checks your labels and your graphics card. Then it asks where to train: this computer, your own remote computer, or a [notebook](../colab-training.md) (in Chinese).
 
 **Your recordings stay on your own computers.** Only the notebook uploads them, and the skill tells you first.
 
