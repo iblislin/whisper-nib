@@ -11,7 +11,6 @@
 [![測試版](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=beta&color=orange)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 按一下快捷鍵，對著麥克風說話。文字會貼進你正在使用的視窗。
@@ -25,6 +24,8 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 - 支援 Windows 與 Linux。
 - 一句話裡可以中英夾雜。
 - 直接寫出繁體字，[幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)。
+- 數字會寫成阿拉伯數字，例如「版本三點二」寫成 3.2。
+- 聽錯的字可以[修正](docs/guide-correction.md)。改好的文字會貼回原本的視窗。
 - 辨識在你的電腦上執行。有了模型，就不需要網路。錄音不會離開這台電腦。
 - 也可以改用網路上的[轉寫 API](docs/guide-api.md)。這時錄音會送到那台伺服器。
 
@@ -36,7 +37,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 <p align="center"><img src="docs/images/zh-TW-round-label.png" alt="圓形的狀態視窗：錄音中、轉寫中、完成" width="480"></p>
 
-圖中是「圓環頻譜」樣式，預設是「長條」。你可以在[「錄音」頁](docs/guide-recording.md#狀態視窗)更換。
+圖中是「圓環頻譜」樣式，預設是「長條」。樣式和位置都可以在[「錄音」頁](docs/guide-recording.md#狀態視窗)更換。
 
 ## 安裝
 
