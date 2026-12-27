@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from whispernib.ui.widgets.buttons import Button
 from whispernib import config_models
 from whispernib import resources
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.key_capture import chord_labels
 from whispernib import transcription_timing
 from whispernib.ui.widgets.message import Message
@@ -694,7 +694,7 @@ class StatusPage(QWidget):
             self._sync()
         self.no_model_message.setVisible(missing)
         problems = facts.get('path_problems') or []
-        self.path_message.setText(' '.join(problems))
+        self.path_message.setText(join_sentences(problems))
         self.path_message.setVisible(bool(problems))
         preview = facts.get('preview_problem') or ''
         self.preview_message.setText(preview)

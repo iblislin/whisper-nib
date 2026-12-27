@@ -902,7 +902,7 @@ def _notify_missing_files(host, keys):
     from whispernib import diagnostics
     texts = {'server_path': diagnostics.server_missing(),
              'vad_model_path': diagnostics.tr(diagnostics.VAD_MISSING)}
-    host.notify(TRAY_HINT_TITLE, ' '.join(texts[key] for key in keys),
+    host.notify(TRAY_HINT_TITLE, i18n.join_sentences(texts[key] for key in keys),
                 lambda: host._ensure_settings_window().show_diagnostics())
 
 

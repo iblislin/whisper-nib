@@ -63,6 +63,17 @@ def current_language():
     return _language
 
 
+def join_sentences(parts):
+    """Translated sentences one after the other, as the installed language writes them: a blank between
+    two of them, but none after the end of a Chinese one. A Chinese part that has no such end (a
+    heading) keeps the blank, or the two would run together. An empty part is left out."""
+    joined = ''
+    for part in filter(None, parts):
+        close = not joined or (_language == 'zh_TW' and joined.endswith(('。', '！', '？', '…')))
+        joined += part if close else ' ' + part
+    return joined
+
+
 def translate_in(language, context, text, directories=None):
     """`text` in `language` ('zh_TW' / 'en'), whichever language is installed now.
 

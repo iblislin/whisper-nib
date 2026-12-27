@@ -165,6 +165,7 @@ class StatusPageLine(unittest.TestCase):
         self.assertFalse(page.path_message.isHidden())
         text = page.path_message.text()
         self.assertNotIn('\n', text)                         # one line
+        self.assertNotIn('。 ', text)                        # no blank between Chinese sentences
         self.assertIn('whisper-server', text)
         self.assertIn('VAD', text)
 

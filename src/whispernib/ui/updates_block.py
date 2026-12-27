@@ -30,7 +30,7 @@ from PySide6.QtGui import QTextDocumentFragment
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
 
 from whispernib import update_ui
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.table import Table
@@ -179,8 +179,7 @@ class UpdatesBlock(QWidget):
             self.message.set_header(header)
             self.message.setText(text)
             self.message.setVisible(bool(text))
-            plain = ' '.join(filter(None, (
-                header, QTextDocumentFragment.fromHtml(text).toPlainText())))
+            plain = join_sentences((header, QTextDocumentFragment.fromHtml(text).toPlainText()))
             self.message.setAccessibleName(plain)
             self.setAccessibleName(plain)               # read when the focus rests here
             self.confirm_button.setAccessibleDescription(plain)
