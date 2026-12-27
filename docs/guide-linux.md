@@ -79,8 +79,12 @@ GNOME 不會回報放開單獨的右 Ctrl。錄音模式選「按住錄音」時
 其他桌面沒有測過。快捷鍵沒有作用時，可以在桌面的設定把這個指令綁到一個鍵上：
 
 ```sh
-WhisperNib.AppImage --record toggle
+/home/you/Applications/WhisperNib-版本-x86_64.AppImage --record toggle
 ```
+
+- 請換成你的 AppImage 的完整路徑。只寫檔名沒有作用。
+- 「設定 › 錄音 › Wayland」有時會直接寫出這一行。按旁邊的「複製」就好。
+- 從程式裡更新後，檔名不變，指令不用改。
 
 每執行一次，就開始或結束錄音，見[詳細說明](linux-appimage.md#把錄音綁在桌面自己的快捷鍵上)。
 

@@ -28,6 +28,8 @@ You see the words while you speak. Grey words can still change. When you stop, t
 - It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文) (in Chinese).
 - It writes numbers as digits: 「版本三點二」 becomes 3.2.
 - You can [correct](docs/en/guide-correction.md) a wrong word. The new text goes back into the window of that dictation.
+- To correct a Chinese word, double-click it and [pick one with the same sound](docs/en/guide-correction.md#pick-a-chinese-word-from-a-list) from a list.
+- The words that you taught the input method Chewing can be in this list too. Turn on the [switch](docs/en/guide-dictation.md#words-from-chewing) on the page "Dictionary" first. The program only reads these words, and they stay on your computer.
 - Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
 - You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 
@@ -71,7 +73,7 @@ You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer vers
 
 ## Dictate your first sentence
 
-At the first start, the program loads the model. This takes from a few seconds to tens of seconds. Then the main window opens.
+At the first start, the main window says "Loading the model…". This takes from a few seconds to tens of seconds. When the message goes away, you can start.
 
 1. Open Notepad, or click a place where you can type.
 2. Press the **right Ctrl** key. When the status window comes up, the recording has started.
@@ -81,6 +83,8 @@ At the first start, the program loads the model. This takes from a few seconds t
 
 When you close the main window, the program stays in the tray and waits for the hotkey. On Windows, the tray is at the bottom right of the screen.
 To quit, right-click the WhisperNib icon in the tray and choose "Exit".
+
+GNOME on Debian and Fedora does not show this icon by default. See [what to do](docs/en/guide-dictation.md#no-icon-on-gnome).
 
 Nothing happens, or no text appears? See [Troubleshooting](docs/en/guide-troubleshooting.md).
 

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import homophone_candidates as hc  # noqa: E402
-from whispernib import learned_corrections  # noqa: E402
+from whispernib import learned_corrections, simulate  # noqa: E402
 from whispernib.audio_player import AudioPlayer  # noqa: E402
 from whispernib.terms import Term, TermSource  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
@@ -186,8 +186,7 @@ class BeforeTheIdleQueue(Case):
         self.panel.ask_candidates()
         rows = self.list_open().rows()
         self.assertEqual(rows[0], ('問題', cpn.tr('same sound')))
-        with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
-                mock.patch.object(cpn, 'default_candidate_engine', lambda: self.panel.candidates):
+        with mock.patch.object(cpn, 'default_candidate_engine', lambda: self.panel.candidates):
             cpn.prepare_candidates()
         self.settle()
         self.assertTrue(self.is_open())
@@ -1101,8 +1100,7 @@ class InTheCorrectionWindow(Case):
     own that can take neither the focus nor the activation, and it goes with the Win+Q window."""
 
     def build(self):
-        with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
-                mock.patch.object(cpn, 'default_candidate_engine', self.make_engine):
+        with mock.patch.object(cpn, 'default_candidate_engine', self.make_engine):
             self.window = CorrectionPopup(player=player(), state=self.state)
         self.panel = self.window.panel
         self.window.show()
@@ -1435,26 +1433,28 @@ class Room(unittest.TestCase):
         assert_within(self, lambda: not popup.is_open(), 'the list is gone')
 
 
-class OffByDefault(unittest.TestCase):
-    def test_without_dev_mode_the_panel_has_no_candidates(self):
-        os.environ.pop('WHISPERNIB_DEV', None)
-        self.assertFalse(cpn.candidates_enabled())
-        panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False)
+class ForEverybody(unittest.TestCase):
+    """#275: the list needs no developer mode (the maintainer, 2026-12-27)."""
+
+    def setUp(self):
+        self.assertFalse(simulate.dev_mode(), 'as a user starts the program')
+
+    def test_a_panel_has_the_program_s_own_list(self):
+        made = object()
+        with mock.patch.object(cpn, 'default_candidate_engine', lambda: made):
+            panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False)
+        self.addCleanup(panel.deleteLater)
+        self.assertIs(panel.candidates, made)
+
+    def test_a_panel_that_wants_none_has_none(self):
+        panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False,
+                                    candidates=False)
         self.addCleanup(panel.deleteLater)
         self.assertIsNone(panel.candidates)
         self.assertFalse(panel.eventFilter(panel.edit, QContextMenuEvent(
             QContextMenuEvent.Keyboard, QPoint(1, 1))), "the menu key keeps Qt's own menu")
         panel.ask_candidates()
         self.assertIsNone(panel.candidate_popup)
-
-    def test_false_turns_it_off_even_in_dev_mode(self):
-        os.environ['WHISPERNIB_DEV'] = '1'
-        self.addCleanup(os.environ.pop, 'WHISPERNIB_DEV', None)
-        self.assertTrue(cpn.candidates_enabled())
-        panel = cpn.CorrectionPanel(state=cpn.CorrectionState(), pastes=False, shortcuts=False,
-                                    candidates=False)
-        self.addCleanup(panel.deleteLater)
-        self.assertIsNone(panel.candidates)
 
 
 if __name__ == '__main__':

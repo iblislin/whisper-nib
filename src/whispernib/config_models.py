@@ -1438,7 +1438,8 @@ class PostProcessing(Section):
             'Shift+Enter in the correction window finds the text that was pasted and replaces exactly '
             'that, also after you typed on or moved the cursor. Without this it presses Backspace once '
             'per character, and only while the cursor has not moved.\n\n'
-            'It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.\n\n'
+            'It works in WordPad, Word, Chrome, Edge and the older Notepad, not yet in the new Notepad of '
+            'Windows 11. In other programs nothing changes.\n\n'
             'To find the text, WhisperNib asks the program for the content of the text field, in memory '
             'only: nothing is saved or sent, and password fields are not read.'))
     # #184. A file without it gets the default (no schema step: the default is valid).
