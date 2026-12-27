@@ -39,6 +39,8 @@ Subcommands:
                                      writes a WAV and a FLAC clip of three of them, each keeping
                                      the source's sample rate and channels (#123)
                                      (--no-run: the file checks only, on any OS)
+    check-app-audio DIR --version V  the helper of tools/app-audio (#376): its version, its size, imports only
+                                     system DLLs (any OS, nothing is run)
     decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
                                      folder named with Chinese characters and spaces) decodes with
                                      EXE through media.decode_to_pcm; the one without audio is no_audio
@@ -466,6 +468,14 @@ FFMPEG_FORBIDDEN = ('--enable-gpl', '--enable-nonfree', '--enable-libx264', '--e
 # missing on the user's PC.
 WINDOWS_SYSTEM_DLLS = frozenset(('kernel32.dll', 'msvcrt.dll', 'bcrypt.dll', 'shell32.dll', 'ole32.dll',
                                  'psapi.dll', 'user32.dll', 'advapi32.dll'))
+# #376: the helper that records the sound of one program (tools/app-audio/build.sh), staged as
+# <install>\app-audio\, where src/whispernib/app_capture opens it in the frozen app.
+APP_AUDIO_DIR = 'app-audio'
+APP_AUDIO_EXE = 'app-audio-helper.exe'
+APP_AUDIO_MAX_BYTES = 2 * 1024 * 1024        # 0.35 MB when it came in
+# besides WINDOWS_SYSTEM_DLLS: the audio engine, COM, version resources, Rust's random numbers
+APP_AUDIO_SYSTEM_DLLS = WINDOWS_SYSTEM_DLLS | {'ntdll.dll', 'bcryptprimitives.dll', 'combase.dll', 'mmdevapi.dll',
+                                               'oleaut32.dll', 'version.dll'}
 FFMPEG_FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'transcripts', 'tones.mp4')
 FFMPEG_FIXTURE_SAMPLES = 6 * 16000           # 6 s at 16 kHz (tools/make_transcript_fixtures.py)
 FFMPEG_SAMPLE_TOLERANCE = 800                # 0.05 s, as tests/test_transcript_media.py
@@ -987,6 +997,43 @@ def cmd_check_ffmpeg(args):
     ok(f'{args.folder}: LGPL FFmpeg (decode, WAV and FLAC clips), {measured["bytes"] / 2 ** 20:.2f} MiB'
        + ('' if args.no_run else f', fixture decoded to {measured["samples"]} samples, '
                                  f'{len(measured["clips"])} clips written'))
+
+
+def app_audio_problems(folder, version):
+    """(problems, imports) of the --out of tools/app-audio/build.sh: the exe is there, is small, imports only
+    DLLs of Windows and carries `version` in its version resource. Any OS: nothing is run."""
+    exe = os.path.join(folder, APP_AUDIO_EXE)
+    if not os.path.isfile(exe):
+        return [f'{folder} lacks {APP_AUDIO_EXE}'], []
+    with open(exe, 'rb') as f:
+        data = f.read()
+    problems = []
+    if len(data) >= APP_AUDIO_MAX_BYTES:
+        problems.append(f'{exe} is {len(data)} bytes, not under {APP_AUDIO_MAX_BYTES}')
+    try:
+        imports = pe_imports(data)
+    except ValueError as e:
+        return [*problems, f'{exe}: {e}'], []
+    for dll in sorted({d.lower() for d in imports}):
+        if dll not in APP_AUDIO_SYSTEM_DLLS and not dll.startswith('api-ms-win-'):
+            problems.append(f'{exe} imports {dll}: not a Windows system DLL')
+    # a String of the version resource: key, zero, padding to 4 bytes, value, zero, all UTF-16
+    found = re.search('ProductVersion\0'.encode('utf-16le') + rb'(?:\0\0)?((?:[ -~]\0)+)\0\0', data)
+    carried = found.group(1).decode('utf-16le') if found else None
+    if carried != version:
+        problems.append(f'{exe} carries the version {carried!r}, this build is {version!r}')
+    return problems, imports
+
+
+def cmd_check_app_audio(args):
+    problems, imports = app_audio_problems(args.folder, args.version)
+    print(f'  {APP_AUDIO_EXE} imports {", ".join(imports)}', flush=True)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{args.folder}: {len(problems)} problem(s) with the app-audio helper')
+    ok(f'{args.folder}: {APP_AUDIO_EXE} {args.version}, {os.path.getsize(os.path.join(args.folder, APP_AUDIO_EXE))} '
+       'bytes, imports only DLLs of Windows')
 
 
 def cmd_stage(args):
@@ -4120,6 +4167,11 @@ def main(argv=None):
     p.add_argument('--no-run', action='store_true',
                    help='check the files only (any OS); without it ffmpeg.exe is run (Windows)')
     p.set_defaults(func=cmd_check_ffmpeg)
+
+    p = sub.add_parser('check-app-audio')
+    p.add_argument('folder')
+    p.add_argument('--version', required=True, help='the version the exe must carry')
+    p.set_defaults(func=cmd_check_app_audio)
 
     p = sub.add_parser('decode-fixtures')
     p.add_argument('exe', help='the ffmpeg.exe to decode tests/fixtures/transcripts/ with')

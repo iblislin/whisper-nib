@@ -743,9 +743,10 @@ class Workflow(unittest.TestCase):
         # one Windows job builds every MSI, another tests them in a matrix (#240); #14 added the Linux job that cross-builds
         # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); the first and the last job are the
         # milestone gate and the job that closes the milestone (tests/test_release_milestone.py).
-        # The win-v mirror of a v release (#32) ended with 0.4.0
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'install-tests',
-                                                  'install-gate', 'release', 'milestone-close'])
+        # The win-v mirror of a v release (#32) ended with 0.4.0. #376: app-audio builds the helper
+        # (tests/test_app_audio_package.py), with the version that a job of its own decides
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'version', 'app-audio', 'msi',
+                                                  'install-tests', 'install-gate', 'release', 'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
                          ['msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True

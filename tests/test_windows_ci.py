@@ -863,7 +863,7 @@ class F16Transition(unittest.TestCase):
         decide = self.step('Decide the f16 MSI')
         self.assertEqual(decide['id'], 'f16')
         self.assertIn('ci.py f16-wanted --version $env:VERSION', decide['run'])
-        self.assertEqual(decide['env']['VERSION'], '${{ steps.v.outputs.version }}')
+        self.assertEqual(decide['env']['VERSION'], '${{ needs.version.outputs.version }}')
         self.assertIn('build=', decide['run'])
         self.assertIn('GITHUB_OUTPUT', decide['run'])
         # the version exists before it is used, Python before the script runs
@@ -2423,7 +2423,7 @@ class FFmpegWorkflow(unittest.TestCase):
                 self.assertRegex(s['uses'], r'@[0-9a-f]{40}$', 'actions pinned by commit')
 
     def test_the_msi_job_gets_the_build_and_checks_it_before_staging(self):
-        self.assertEqual(self.jobs['msi']['needs'], ['milestone-gate', 'ffmpeg'])   # the gate: tests/test_release_milestone.py
+        self.assertIn('ffmpeg', self.jobs['msi']['needs'])   # the gate: tests/test_release_milestone.py
         get = self.msi_step('Download the FFmpeg build')
         self.assertRegex(get['uses'], r'^actions/download-artifact@[0-9a-f]{40}$')
         self.assertIn('ci.py check-ffmpeg ffmpeg-out', self.msi_step('Check the bundled FFmpeg')['run'])

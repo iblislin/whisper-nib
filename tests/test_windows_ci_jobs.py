@@ -162,7 +162,7 @@ class Publishing(unittest.TestCase):
         self.assertEqual(triggers['push']['tags'], ['v*', 'win-v*'])
         publish = step(self.jobs['release'], 'Publish the MSIs, source zip, checksums and notes')['run']
         self.assertIn('--title "WhisperNib $env:VERSION"', publish)
-        found = [m for s in self.jobs['msi']['steps']
+        found = [m for s in self.jobs['version']['steps']
                  for m in re.findall(r"\$version = \$env:REF_NAME -replace '([^']+)', ''", s.get('run', ''))]
         self.assertEqual(len(found), 1)
         for ref, version in (('v0.4.0', '0.4.0'), ('v0.4.0-rc.1', '0.4.0-rc.1'),
