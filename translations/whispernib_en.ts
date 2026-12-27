@@ -75,6 +75,13 @@
             <numerusform>%n changes not applied yet</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%n setting(s) need a restart</source>
+        <translation>
+            <numerusform>%n setting needs a restart</numerusform>
+            <numerusform>%n settings need a restart</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>status_page</name>

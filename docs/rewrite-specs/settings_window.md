@@ -85,8 +85,7 @@ parent to keep in step with the rewrite, not behaviours of the window.
 | `MINIMUM_SIZE` | `(560, 420)` | the form's minimum size (same convention) |
 | `FRAME_ALLOWANCE` | `(40, 90)` | room taken out of the screen's available area for the native frame and taskbar margin |
 | `TAB_ICONS` | `model_options → cpu`, `recording_options → microphone`, `post_processing → magic-wand`, `correction_popup → pencil-simple`, `misc → dots-three-circle`, `updates → arrows-clockwise` | Phosphor icon of each settings tab |
-| `RESTART_BADGE`, `RESTART_TITLE` | `'Restart required'` | marked for translation (context `settings_window`) |
-| `RESTART_TEXT` | `'These settings take effect after WhisperWriter restarts: {settings}.'` | same |
+| `RESTART_BADGE` | `'Restart required'` | marked for translation (context `settings_window`) |
 | `UNAPPLIED_TITLE`, `UNAPPLIED_QUESTION` | `'Unapplied changes'`, `'Some changes have not been applied yet. What should happen to them?'` | same |
 
 The five text constants are `QT_TRANSLATE_NOOP('settings_window', …)` marks: the text is translated
@@ -375,7 +374,7 @@ Signals:
 |---|---|---|
 | `settings_closed` | none | emitted when the window is actually closing (§9.2) |
 | `settings_applied` | `str`, `list` | (strongest `apply` level of the settings Apply just changed, their dotted paths) — see §8.2 |
-| `restart_requested` | none | the restart message's 「立即重新啟動」 button was pressed |
+| `restart_requested` | none | the bottom row's 「立即重新啟動」 button was pressed |
 
 `SettingsWindow(environment=None)`:
 
@@ -406,8 +405,8 @@ position: the subclass inserts other tabs in front.
 
 ### 5.2 Layout
 
-`main_layout` (a vertical layout) holds, top to bottom: the `VerticalTabs`; the restart message
-(§8.4); the action bar (§5.4). Nothing else.
+`main_layout` (a vertical layout) holds, top to bottom: the `VerticalTabs`; the action bar (§5.4,
+with the restart notice of §8.4). Nothing else.
 
 **Tabs.** For each category of the schema, in schema order, one tab: a `QScrollArea` (widget
 resizable, no frame, horizontal scroll bar always off) around a plain widget with a vertical layout
@@ -446,8 +445,9 @@ Apply is needed for a setting to hide, grey out or turn red.
 
 ### 5.4 The bottom action bar
 
-A horizontal row below the restart message:
+A horizontal row below the tabs, the same on every tab:
 
+- first, only while something waits for a restart: the restart notice and `Restart now` (§8.4);
 - left: `Revert` (object name `settings_reset_button`, a plain grey button like Apply: no
   variant, no `theme.mark`; its tooltip is `Reset to saved settings`), which runs `reset_settings`;
 - a stretch;
@@ -616,7 +616,7 @@ are one `ConfigManager.saved_change()`, which puts everything back when one of t
    with the error's text and return `None`. A key stored in step 3 stays stored; the same form can be
    applied again.
 6. `mark_clean()` — what is on screen is now what is applied; only later edits are unapplied.
-7. `level = config_models.strongest_apply(changed)`; if it is `'restart'`: `show_restart_needed(changed)`.
+7. `level = config_models.strongest_apply(changed)`. The restart notice follows from `mark_clean()` (§8.4).
 8. Emit `settings_applied(level, changed)`; return `level`.
 
 **[QUIRK, FIXED in rc.5 item 14]** `config_models.strongest_apply` returns `None` when none of the
@@ -624,7 +624,7 @@ changed settings has an `apply` level (only possible for a setting the models do
 real setting declares one, a test enforces it). The old window then emitted the empty string and
 returned `None`, which `ok_clicked` and the close handler read as "invalid", so the window stayed
 open although everything was saved. Now a changed setting with no apply level counts as
-`restart` (it is listed in the restart message), so the result is `'restart'` and never `None`
+`restart` (it is counted by the restart notice), so the result is `'restart'` and never `None`
 for a valid form.
 
 No dialog is shown (rc.4's "saved" box is gone). A `ValueError` from the facade is not caught
@@ -632,25 +632,26 @@ No dialog is shown (rc.4's "saved" box is gone). A `ValueError` from the facade 
 
 ### 8.3 `ok_clicked()`
 
-Applies; then closes — **unless** the result is `None` (invalid) or `'restart'` (the restart message
-has to stay visible). A result of `''`, `'live'` or `'reload_backend'` closes the window. `OK` is
+Applies; then closes — **unless** the result is `None` (invalid), or it is `'restart'` and something
+waits for a restart (the notice has to be seen). A result of `''`, `'live'` or `'reload_backend'` closes the window. `OK` is
 enabled while the form is valid even with nothing to apply, and then just closes.
 
-### 8.4 The restart message
+### 8.4 The restart notice (#486)
 
-`restart_message` is a `ui.widgets.message.Message` of variant `warning`, hidden at the start, in
-`main_layout` above the action bar, with one action: the button `Restart now` (object name
-`settings_restart_now_button`, primary) whose `clicked` re-emits `restart_requested`. The program
-never restarts by itself; `main.py` acts on `restart_requested`.
+`restart_notice` (a Fomantic `ui orange basic label`) and `restart_now_button` (`Restart now`, object
+name `settings_restart_now_button`, primary; `clicked` re-emits `restart_requested`) are the first
+two widgets of the action bar, both hidden while nothing waits. The program never restarts by
+itself; `main.py` acts on `restart_requested` and asks about unapplied changes first.
 
-`pending_restart` (list of dotted paths) starts empty. `show_restart_needed(changed)` appends each
-path of `changed` whose `apply_level` is `'restart'` and that is not yet listed (in order of
-appearance; the list only grows), then sets the header to `Restart required` and the text to `These
-settings take effect after WhisperWriter restarts: {settings}.` with `{settings}` the `label`s of the
-pending settings joined with `config_models.list_separator()` (", " in English, 「、」 in zh-TW),
-and shows the message. Paths that are not restart settings, or that are unknown, are ignored.
-The message stays until the program restarts: a later live apply, a reset, or a discard leave it as
-it is. **[QUIRK]** it is never hidden again.
+What waits is one state of the program, not of a window: `ConfigManager.restart_state()`
+(`restart_state.py`) keeps the configuration as the program was started with it, and the
+administrator switch of Windows as one more entry. `pending_restart` is computed: the dotted paths,
+in the order of the form, whose `apply_level` is `'restart'` and whose stored value differs from the
+start, then `restart_state.ADMIN` when the switch differs. A value put back does not wait any more.
+
+`refresh_restart_notice()` (from `mark_clean()`, `showEvent` and a change of the switch) sets the text
+to `%n setting(s) need a restart`, the tooltip to one `• ` line per name, and the accessible
+description of both widgets to the names joined with `config_models.list_separator()`.
 
 ### 8.5 The API key field
 
@@ -668,8 +669,8 @@ any other address the field does not mention it; 「a key saved here does not ta
 ### 8.6 `reset_settings()` and `update_widgets_from_config()`
 
 `reset_settings()`: `ConfigManager.reload_config()`, `update_widgets_from_config()`, `mark_clean()`.
-It goes back to what was last applied (or loaded), not to the start. It leaves the restart message
-alone.
+It goes back to what was last applied (or loaded), not to the start. It changes nothing that is
+stored, so the restart notice stays as it is.
 
 `update_widgets_from_config()`: for every setting, `set_value` with the value
 `ConfigManager.get_config_value(category, [sub_category,] key)` as stored (**not** passed through
@@ -704,7 +705,7 @@ caller either (§13).
 2. If there are no unapplied edits (`has_unsaved_changes()` false): close.
 3. Otherwise ask `ask_unapplied(window)` (a module-level lookup):
    - `'apply'`: `apply_settings()`; if it returns `None` (invalid: nothing written) or `'restart'`
-     (its message has to be seen), **ignore** the close event — the window stays; otherwise close;
+     with something waiting (its notice has to be seen), **ignore** the close event — the window stays; otherwise close;
    - `'discard'`: `ConfigManager.reload_config()` (back to the last applied configuration),
      `update_widgets_from_config()`, `mark_clean()`, then close;
    - anything else (`'keep'`): ignore the close event; nothing changes.
@@ -785,8 +786,8 @@ Context `settings_window` (all are looked up with `translate('settings_window', 
 | `Reset to saved settings` (tooltip) | 還原成已儲存的設定 |
 | `Apply` | 套用 |
 | `OK` | 確定 |
-| `Restart required` (badge and message header) | 需要重新啟動 |
-| `These settings take effect after WhisperWriter restarts: {settings}.` | 這些設定要等 WhisperWriter 重新啟動後才會生效：{settings}。 |
+| `Restart required` (badge) | 需要重新啟動 |
+| `%n setting(s) need a restart` | %n 項設定需重新啟動 |
 | `Cannot apply: "{setting}" {message}` | 無法套用：「{setting}」{message} |
 | `Enter a number from {low} to {high}` | 請輸入 {low}～{high} 之間的數字 |
 | `Enter a whole number from {low} to {high}` | 請輸入 {low}～{high} 之間的整數 |
@@ -885,7 +886,7 @@ Every rule above has at least one test in `tests/rewrite_specs/test_settings_win
 | 8.1 | dirty tracking | `Unapplied` |
 | 8.2 | apply (all steps, credential store, key removal, levels, signal, no modal) | `Applying` |
 | 8.3 | OK | `OkButton` |
-| 8.4 | restart message | `Applying`, `Structure` |
+| 8.4 | restart notice | `Applying`, `Structure` |
 | 8.5 | API key field | `SecretField`, `Applying`, `Reset` |
 | 8.6 | reset, update from config | `Reset` |
 | 9.1 | keys | `Keys` |

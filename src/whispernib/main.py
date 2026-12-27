@@ -89,6 +89,7 @@ from whispernib import idle_queue  # noqa: E402
 from whispernib import pace_watch  # noqa: E402
 from whispernib import pause_watch  # noqa: E402
 from whispernib import record_delete  # noqa: E402
+from whispernib import restart_state  # noqa: E402
 from whispernib import server_details  # noqa: E402
 from whispernib import server_version  # noqa: E402
 from whispernib import session_lock  # noqa: E402
@@ -932,6 +933,16 @@ def _run_logged(what, function):
         print(f'Startup: {what} failed: {error!r}')
 
 
+def _note_admin_layer():
+    """#486: the administrator switch as it was at the start of the program, before anything changes it."""
+    if sys.platform != 'win32':
+        return
+    from whispernib import run_as_admin
+    exe = run_as_admin.installed_exe()
+    if exe:
+        ConfigManager.restart_state().note(restart_state.ADMIN, run_as_admin.layer_set(exe))
+
+
 def _save_open_text(host):
     """Write the text that is still held back, and what cannot be saved in its place (#351) to another
     one, where the next start finds it. Safe to call again, and to break off (each file is replaced
@@ -1537,6 +1548,7 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        _run_logged('the administrator switch', _note_admin_layer)
         if not guest:       # #252: a whisper.cpp path that points nowhere, before the engine
             _run_logged('the shipped files', shipped_files.repair)
         _prepare_api_key()      # #48: before anything reads the key
@@ -2497,7 +2509,12 @@ class WhisperWriterApp(QObject):
         except OSError as error:
             Modal.message(None, tr(RUN_AS_ADMIN_TITLE), tr(RUN_AS_ADMIN_FAILED).format(reason=error))
             return False
-        block = getattr(getattr(self, 'settings_window', None), 'run_as_admin_block', None)
+        window = getattr(self, 'settings_window', None)
+        _run_logged('the restart notice',       # #486: it waits like a change in the settings
+                    lambda: ConfigManager.restart_state().note(restart_state.ADMIN, True))
+        _run_logged('the restart notice',
+                    lambda: window is not None and window.refresh_restart_notice())
+        block = getattr(window, 'run_as_admin_block', None)
         if block is not None:
             block.refresh()
         if ask(None, tr(RUN_AS_ADMIN_RESTART_TITLE), tr(RUN_AS_ADMIN_RESTART_TEXT),

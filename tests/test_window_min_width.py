@@ -160,6 +160,32 @@ class EveryPageEnglish(unittest.TestCase):
     def test_every_page_of_the_column_fits(self):
         self.check_every_page()
 
+    def test_the_bottom_row_holds_the_restart_notice_at_the_smallest_width(self):
+        """#486: the notice and its button beside Revert, Apply and OK, none squeezed."""
+        from whispernib import restart_state
+        from whispernib.ui import settings_window as sw
+        window = self.window
+        self.use_screen(self.base_width() + sw.FRAME_ALLOWANCE[0], 1080)    # no room to spare
+        state = restart_state.RestartState({})
+        state.note(restart_state.ADMIN, False)
+        state.note(restart_state.ADMIN, True)
+        with mock.patch.object(sw.ConfigManager, 'restart_state', return_value=state):
+            window.refresh_restart_notice()
+            self.show_page(window.tabs.indexOf(window.tab_pages[window.tab_categories[0]]))
+            row = [window.restart_notice, window.restart_now_button, window.reset_button,
+                   window.apply_button, window.ok_button]
+            boxes = [QRect(w.mapTo(window, QPoint(0, 0)), w.size()) for w in row]
+            self.assertEqual(window.width(), self.base_width())
+            for widget, box in zip(row, boxes):
+                self.assertTrue(widget.isVisible(), widget.objectName())
+                self.assertTrue(window.rect().contains(box), f'{widget.objectName()} {box}')
+                self.assertGreaterEqual(widget.width(), widget.sizeHint().width(), widget.objectName())
+            for left, right in zip(boxes, boxes[1:]):
+                self.assertLessEqual(left.right(), right.left(), f'{left} {right}')
+            print(f'\n{self.language}: the row ends at {boxes[-1].right()} of {window.width()} px, the gap '
+                  f'before the group is {boxes[3].left() - boxes[2].right()} px', file=sys.stderr)
+        window.refresh_restart_notice()
+
     def check_every_page(self):
         count = self.window.tabs.count()
         names = [self.window.tabs.tabText(i) for i in range(count)]
