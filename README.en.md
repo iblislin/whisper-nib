@@ -73,7 +73,7 @@ You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer vers
 
 ## Dictate your first sentence
 
-At the first start, the program loads the model. This takes from a few seconds to tens of seconds. Then the main window opens.
+At the first start, the main window says "Loading the model…". This takes from a few seconds to tens of seconds. When the message goes away, you can start.
 
 1. Open Notepad, or click a place where you can type.
 2. Press the **right Ctrl** key. When the status window comes up, the recording has started.
