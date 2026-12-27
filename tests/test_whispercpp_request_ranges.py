@@ -5,13 +5,15 @@
 Both sides are read: the ranges from the patches, the values from the program's own functions, with the smallest and
 the largest value that the settings allow. So neither side can change alone.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import copy
 import http.server
 import json
 import math
-import os
 import re
-import sys
 import threading
 import types
 import unittest
