@@ -388,20 +388,25 @@ def app_audio_probe():
 
 def app_audio_recording():
     """This very process recorded for a second, the way the 「逐字稿」 page records a program: silence, but the
-    whole way through Windows, the pipes and the threads. {'seconds', 'events', 'in_job', 'ended'}; `in_job`:
-    Windows says that the helper is in the program's job object; `ended`: none is left after the stop."""
+    whole way through Windows, the pipes and the threads. {'seconds', 'format' (rate, channels), 'events',
+    'in_job', 'ended'}; `in_job`: Windows says that the helper is in the program's job object; `ended`: none is
+    left after the stop."""
     from whispernib import win_job
     from whispernib.app_capture import windows
-    blocks, events = [], []
+    from whispernib.transcripts.live_session import CaptureEvents
+    blocks, events = [], []         # events: (kind, detail)
     capture = windows.WindowsCapture()
-    capture.start((os.getpid(), None), blocks.append, lambda kind, _detail=None: events.append(kind))
+    capture.start((os.getpid(), None), blocks.append, lambda kind, detail=None: events.append((kind, detail)))
     process, wanted = capture.process(), APP_AUDIO_RECORDS_S * windows.BYTES_PER_S
     end = time.monotonic() + APP_AUDIO_WAIT_S
-    while sum(map(len, blocks)) < wanted and events[1:] == [] and time.monotonic() < end:
+    while (sum(map(len, blocks)) < wanted and time.monotonic() < end
+           and all(kind == CaptureEvents.STARTED for kind, _detail in events)):     # (another one is the end)
         time.sleep(0.05)
     in_job = process is not None and win_job.in_app_job(process)
     capture.stop()
-    return {'seconds': round(sum(map(len, blocks)) / windows.BYTES_PER_S, 2), 'events': events, 'in_job': in_job,
+    sound_format = next((list(detail) for kind, detail in events if kind == CaptureEvents.STARTED), None)
+    return {'seconds': round(sum(map(len, blocks)) / windows.BYTES_PER_S, 2), 'format': sound_format,
+            'events': [kind for kind, _detail in events], 'in_job': in_job,
             'ended': process is not None and process.poll() is not None}
 
 

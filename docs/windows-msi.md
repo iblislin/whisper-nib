@@ -366,6 +366,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - `--selftest` 回報 `app_audio`：小工具的版本，和 `--probe` 的回答。
 - 版本必須和程式相同。「Windows Audio 服務沒有執行」也算是回答。
 - 安裝測試先啟動 Windows Audio 服務，再用安裝好的 exe 錄一個程序 1 秒（`ci.py app-audio-test`）。
+- 服務有執行時，`--selftest` 會用程式自己的錄音方式錄自己 1 秒。
+- 服務啟動後的第一次安裝測試帶 `--needs-audio`。沒有錄到就失敗。
 - runner 沒有音效裝置，所以錄到的是無聲。真的聲音要用手試，見 [`TESTING.md`](../tools/app-audio/TESTING.md)。
 
 ### `--selftest`

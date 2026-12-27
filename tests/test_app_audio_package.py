@@ -9,10 +9,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import inspect
 import io
 import json
 import re
 import tempfile
+import time
 import tomllib
 import unittest
 import zipfile
@@ -308,6 +310,9 @@ elif option == '--probe':
     print(says['probe'])
     sys.exit(says.get('probe_exit', 0))
 else:
+    if 'record_error' in says:
+        print(json.dumps(dict(event='error', code=says['record_error'], message='words')), file=sys.stderr)
+        sys.exit(3)
     assert option == '--pid' and sys.argv[3:4] in ([], ['--seconds']), sys.argv
     print(json.dumps(dict(event='started', **says['format']), separators=(',', ':')), file=sys.stderr, flush=True)
     sys.stdout.buffer.write(bytes(says['bytes']))
@@ -337,19 +342,19 @@ class Answers(unittest.TestCase):
         os.chmod(path, 0o755)
         return path
 
-    def report(self):
+    def report(self, wait_s=3.0):
         report = {'version': '0.5.0'}
         with mock.patch.object(app_paths, 'install_dir', lambda: self.install), \
                 mock.patch.object(win_job, 'in_app_job', return_value=self.in_job), \
-                mock.patch.object(selftest, 'APP_AUDIO_WAIT_S', 3.0), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(selftest, 'APP_AUDIO_WAIT_S', wait_s), contextlib.redirect_stdout(io.StringIO()):
             selftest.add_app_audio(report)
         return report
 
-    def check(self, report):
+    def check(self, report, **over):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             try:
-                ci.check_app_audio(report)
+                ci.check_app_audio(report, **over)
             except SystemExit:
                 return False, said.getvalue()
         return True, said.getvalue()
@@ -387,7 +392,7 @@ class Answers(unittest.TestCase):
         self.assertFalse(self.check(report)[0])
 
     def test_a_program_that_cannot_record_with_it_fails(self):
-        for says in ({'bytes': 0}, {'format': {'rate': 48000}, 'bytes': 100}):
+        for says in ({'bytes': 0}, {'format': {'rate': 48000}}, {'format': {'rate': 16000, 'channels': 1}}):
             with self.subTest(says):
                 self.helper(**says)
                 self.assertFalse(self.check(self.report())[0])
@@ -395,6 +400,36 @@ class Answers(unittest.TestCase):
         self.assertTrue(self.check(self.report())[0], 'control')
         self.in_job = False
         self.assertFalse(self.check(self.report())[0], 'it would outlive a crash of the program')
+
+    def test_a_recording_that_fails_at_once_is_not_waited_for(self):
+        self.helper(record_error='initialize_failed')
+        began = time.monotonic()
+        report = self.report(wait_s=60.0)
+        self.assertLess(time.monotonic() - began, 30.0)
+        self.assertEqual(report['app_audio']['recording']['events'], ['error'])
+        self.assertFalse(self.check(report)[0])
+
+    def test_where_the_service_was_started_a_stopped_one_is_no_answer(self):
+        without = {'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0', service=False)}
+        self.assertTrue(self.check(without)[0], 'control')
+        self.assertFalse(self.check(without, needs_audio=True)[0])
+        self.assertTrue(self.check({'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0')},
+                                   needs_audio=True)[0])
+
+    def test_the_install_after_the_start_of_the_service_needs_a_recording(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            steps = yaml.safe_load(f)['jobs']['install-tests']['steps']
+        ids = [step.get('id') for step in steps]
+        needs = [step.get('id') for step in steps if '--needs-audio' in step.get('run', '')]
+        self.assertEqual(needs, ['app_over_full'])
+        self.assertEqual(ids.index('app_over_full'), ids.index('app_audio') + 1, 'the first self-test after it')
+        # and the option gets as far as the check
+        with mock.patch.object(ci, 'cmd_install_test') as run:
+            for options, wanted in (([], False), (['--needs-audio'], True)):
+                ci.main(['install-test', '--msi', 'x', '--variant', 'app', '--log', 'x', '--wav', 'x', *options])
+                self.assertIs(run.call_args.args[0].needs_audio, wanted)
+        source = inspect.getsource(ci.cmd_install_test)
+        self.assertIn('check_app_audio(rep, needs_audio=args.needs_audio)', source)
 
     def test_both_kinds_of_report_are_checked(self):
         from test_ci_app_only import no_model_report

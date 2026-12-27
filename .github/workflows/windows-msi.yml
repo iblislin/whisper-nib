@@ -977,7 +977,7 @@ jobs:
         if: matrix.suite == 'chain'
         env:
           VERSION: ${{ needs.msi.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-app.msi --variant app --keeps-model q8_0 --load-only --needs-audio --log logs/install-app.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-app.json
 
       # The no-model case and the "model in the models folder" case run with a models folder of
       # their own (a throwaway LOCALAPPDATA), so the permanent model is never deleted or hidden.

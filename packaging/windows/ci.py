@@ -1537,10 +1537,11 @@ def check_packed_model(rep):
     ok('packed models: packed and unpacked')
 
 
-def check_app_audio(rep):
+def check_app_audio(rep, needs_audio=False):
     """#376: the frozen app started the helper that records the sound of one program: the helper carries the
     version of the program, and --probe answered. A runner's Windows Audio service may be off, which is an
-    answer; that this Windows cannot do it would be a fault, every runner can."""
+    answer, but not with `needs_audio`: a step before this one has started it, and a recording has to be there.
+    That this Windows cannot do it would be a fault, every runner can."""
     found = rep.get('app_audio')
     if not isinstance(found, dict):
         fail(f'the frozen app found no {APP_AUDIO_DIR}\\{APP_AUDIO_EXE}: {found!r}')
@@ -1551,10 +1552,13 @@ def check_app_audio(rep):
     if not isinstance(probe, dict) or not (probe.get('supported') is True
                                            or probe.get('hint') == 'audio_service_not_running'):
         fail(f'the app-audio helper cannot work here: {probe!r}')
+    if needs_audio and not probe['supported']:
+        fail('the Windows Audio service was started for this run and does not run: nothing was recorded')
     if probe['supported']:
         # the program recorded itself: the way of the page, with the real helper
         made = found.get('recording') or {}
-        if (made.get('events') != ['started'] or not 1.0 <= made.get('seconds', 0) <= 3.0
+        if (made.get('events') != ['started'] or made.get('format') != [48000, 2]
+                or not 1.0 <= made.get('seconds', 0) <= 3.0
                 or made.get('in_job') is not True or made.get('ended') is not True):
             fail(f'the frozen app could not record itself with the app-audio helper: {made!r}')
     ok(f"app-audio helper {found['version']}: "
@@ -2677,6 +2681,9 @@ def cmd_install_test(args):
             else:
                 rep = run_selftest(exe, args.wav, args.report)
                 check_no_model_report(rep, expect_probe=None, variant=args.variant)
+            check_app_audio(rep, needs_audio=args.needs_audio)
+        elif args.needs_audio:
+            fail('--needs-audio says something about a selftest: give --wav too')
     finally:
         remove_models_marker(marker)
 
@@ -4376,6 +4383,9 @@ def main(argv=None):
     p.add_argument('--fresh', action='store_true',
                    help='the first install of a clean machine: the models folder must hold the '
                         'model under its new name and no legacy name (#42)')
+    p.add_argument('--needs-audio', action='store_true',
+                   help='the Windows Audio service was started before: the selftest must have recorded the '
+                        'program itself (#376)')
     p.set_defaults(func=cmd_install_test)
 
     p = sub.add_parser('check-legacy-models')

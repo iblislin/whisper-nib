@@ -34,7 +34,7 @@ def answers(version, service=True):
              'stage': 'ok' if service else 'initialize'}
     if not service:
         probe |= {'message': 'words of Windows', 'hresult': '0x88890010', 'hint': 'audio_service_not_running'}
-    recording = {'seconds': 1.0, 'events': ['started'], 'in_job': True, 'ended': True} if service else None
+    recording = {'seconds': 1.0, 'format': [48000, 2], 'events': ['started'], 'in_job': True, 'ended': True} if service else None
     return {'version': version, 'probe': probe, 'error': None, 'recording': recording}
 
 
