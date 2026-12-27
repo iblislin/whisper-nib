@@ -219,7 +219,7 @@ class TheSetting(unittest.TestCase):
         fields = [path for kind, path in tab_order(w, 'recording_options') if kind == 'field']
         at = fields.index(PATH)
         self.assertEqual(fields[at - 1:at + 2],
-                         ['misc.status_opacity', PATH, 'misc.transcript_font'])
+                         ['misc.status_size', PATH, 'misc.transcript_font'])
 
 
 class ThePreview(unittest.TestCase):

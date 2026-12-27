@@ -294,6 +294,9 @@ BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (th
 # so a half is the base font itself, the size of every other text of the program.
 LABEL_SCALE_REFERENCE_PX = 1440          # logical px
 LABEL_SCALE_MIN = 0.5
+# The user's size (#487) may take a label below that. No label text is made smaller than this share
+# of its own: 9.1 pt, the size of Windows' interface text.
+LABEL_TEXT_SCALE_MIN = 0.35
 # The cards that choose the label's style (#255, ui/style_cards.py), ours, from the maintainer's
 # draft: a picture of the label on a plain ground, segment.css `.ui.secondary.segment` (his choice of
 # 2026-12-23; the grey blue before it was no colour of the theme).

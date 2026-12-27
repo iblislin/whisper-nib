@@ -140,6 +140,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.transcript_typing_ms', 'New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.\n• 0: the text shows at once, without the typing.\n• Recommended: 20.\n\nA backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.'),
     QT_TRANSLATE_NOOP('config:misc.transcript_box_width', 'Preview box width'),
     QT_TRANSLATE_NOOP('config:misc.transcript_box_width', 'How wide the box that shows what you have said so far may get, as a share of the width of the screen.\n\nA short text makes it only as wide as the text. Beside the bar it is never narrower than the recording label. It shows at most five lines, so a narrower box shows less of the text. The next text shown uses the new width.'),
+    QT_TRANSLATE_NOOP('config:misc.status_size', 'Size'),
+    QT_TRANSLATE_NOOP('config:misc.status_size', 'How large the status window is.\n• 100%: its usual size, which follows the size of the screen.\n• The text box and the messages beside it grow and shrink with it.\n\nThe next label shown uses the new size.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),

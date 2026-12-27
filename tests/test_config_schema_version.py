@@ -47,6 +47,7 @@ SOURCES = {
 ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.playful_status_text': True,   # 0.2.2 #70
                                'misc.status_opacity': 80,          # 0.2.2 #10
+                               'misc.status_size': 100,            # #487
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
                                'post_processing.numerals_to_digits': True,   # #5, 2026-12-18
                                'post_processing.paste_key_hold_ms': 50,      # #184, 2026-12-20

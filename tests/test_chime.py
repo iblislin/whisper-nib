@@ -355,6 +355,7 @@ class TheSetting(unittest.TestCase):
         # (#254 added the preview box width's 「預覽」, under the opacity)
         self.assertEqual(with_buttons, ['model_options.api.base_url', 'misc.noise_on_completion',
                                         'misc.status_position', 'misc.status_opacity',
+                                        'misc.status_size',
                                         'misc.transcript_box_width'])
 
     def test_the_button_plays_the_chime_and_does_not_change_the_setting(self):
