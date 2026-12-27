@@ -1303,6 +1303,33 @@ def check_fomantic(rep):
        f"{found['noto_flags']} flags")
 
 
+def check_fonts(rep):
+    """#483: on the real platform of Windows the frozen app loaded every font file that it brings, and painted
+    a ticked, a dashed and a disabled box with their marks (font_check.py). 0.5.0-rc.1 ended at the first tick
+    with 0xc0000409, and nothing here had painted one."""
+    found = rep.get('fonts')
+    if not isinstance(found, dict):
+        fail(f'the selftest does not say whether the fonts load: {found!r}')
+    problems = [f'Qt does not load the font {name}' for name, font_id in (found.get('fonts') or {}).items()
+                if font_id < 0]
+    problems += [f'an exception that nobody caught: {error}' for error in dict.fromkeys(found.get('errors') or ())]
+    code = found.get('exit')
+    if code != 0 or found.get('step') != 'done':
+        shown = f'{code & 0xffffffff:#x}' if isinstance(code, int) else code
+        problems.append(f"the process that paints ended with {shown} at the step {found.get('step', 'none, no report')!r}")
+    else:
+        if found.get('platform') != 'windows':
+            problems.append(f"it painted on {found.get('platform')!r}, not on the real platform")
+        problems += [f'no font file like {part} among {sorted(found["fonts"])}'
+                     for part in ('WhisperNibLabel', 'FQTLatin', 'Checkbox')
+                     if not any(name.startswith(part) for name in found['fonts'])]
+        problems += [f'a {box} box has no mark' for box in ('ticked', 'dashed', 'disabled')
+                     if not found['boxes'].get(box)]
+    if problems:
+        fail('fonts and ticks on Windows (#483): ' + '; '.join(problems))
+    ok(f"fonts and ticks: {len(found['fonts'])} fonts load, marks of {found['boxes']} points")
+
+
 TRAINING_SKILL = ('tools', 'gpu-train', 'skill', 'whisper-personal-training')
 
 
@@ -1507,6 +1534,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_fonts(rep)
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)
@@ -1583,6 +1611,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_fonts(rep)
     check_skill(rep)
     check_keyring(rep)
     check_accessibility(rep)

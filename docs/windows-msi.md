@@ -324,6 +324,12 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 `WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。自訂詞彙保留（#49 起 prompt token 數由模型檔的詞彙表在本機算，不再是一次 whisper-server 請求），報告多了 `prompt_tokens` 與 `prompt_source`；`prompt_source` 若是 `server probe`（模型檔讀不出來，退回舊的探測請求）CI 判失敗。
 
+`--selftest` 也檢查字型和勾選框（#483）。它在 Windows 真正的畫面平台上，另外開一個程序來做（`--font-check`）：
+
+- 載入程式和 fomantic-qt 帶的每個字型檔。
+- 畫出打勾、橫線和停用的勾選框，看有沒有記號。
+- 字型載不進來、畫的時候出錯，或程序中途結束，CI 就失敗（`ci.check_fonts`）。
+
 ### CI 時間（#12）
 
 whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本與音檔長度無關。實測（run `47760855747`，0.2.1-rc.1，GitHub runner 2 個 vCPU）：載入 0.9 GB 模型 1.3 秒，但 app 啟動時的 prompt 探測（1 秒靜音）46 秒、11 秒的 jfk.wav 轉寫 49 秒、裸 whisper-server 的轉寫 47 秒。因此「換成短音檔」省不了時間，省時間的辦法是少送請求：只有「Install the q8_0 MSI and run it」做完整轉寫（含探測），其餘 smoke 步驟只驗證引擎能從該佈局／該模型啟動（`--load-only`、`--health-only`）。`tests/test_ci_load_only.py` 釘住「預設路徑只有一個步驟送請求」。

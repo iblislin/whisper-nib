@@ -48,6 +48,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import fake_font_check  # noqa: E402
 import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whispernib import models  # noqa: E402
@@ -396,6 +397,7 @@ def full_report(**over):
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
            **training_skill_fields(),
+           'fonts': fake_font_check.GOOD,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'model_source': 'bundled', 'model_file': models.BUNDLED_FILE}
@@ -417,6 +419,7 @@ def no_model_report(**over):
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
            **training_skill_fields(),
+           'fonts': fake_font_check.GOOD,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'update_token': 'absent', 'variant': 'app', 'version': '0.2.0-rc.5'}
