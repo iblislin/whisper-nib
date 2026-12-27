@@ -487,7 +487,10 @@ class Labeled(unittest.TestCase):
         self.group = LabeledButtonGroup(OPTIONS, 'a', gap=10)
         self.changes = []
         self.group.valueChanged.connect(self.changes.append)
-        shown(self, self.group, 600)
+        # The least width at which the columns are equal (RowOrStackLayout), not a number of px: a module before
+        # this one that used the theme leaves fomantic-qt at the program's 17 px instead of its own 14.
+        widest = max(pair.minimumSizeHint().width() for pair in self.group.pairs)
+        shown(self, self.group, 3 * widest + 2 * 10)
 
     def test_it_is_a_button_group(self):
         self.assertIsInstance(self.group, ButtonGroup)
