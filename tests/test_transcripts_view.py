@@ -1083,12 +1083,34 @@ class Lists(Case):
             window.set_checked(tid)
         with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
                 mock.patch.object(tw.error_log, 'report'), \
+                mock.patch.object(tw.Modal, 'message'), \
                 mock.patch.object(self.store, 'delete', side_effect=lambda ids: (
                     order.append(('delete', *ids)), [stays.id])[1]):
             window.delete_selected()
         ids = sorted((gone.id, stays.id))
         self.assertEqual(order, [('release', ids[0]), ('release', ids[1]), ('delete', *ids),
                                  ('keep', stays.id)])
+
+    def test_the_user_is_told_where_their_files_still_are(self):
+        made = self.recording()
+        export = os.path.join(self.store.folder(made.id), 'subtitles.srt')
+        with open(export, 'wb') as f:
+            f.write(b'theirs')
+        window = self.window(None)
+        window.set_checked(made.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.Modal, 'message') as told:
+            self.assertTrue(window.delete_selected())
+        self.assertEqual(self.store.list(), [])
+        self.assertTrue(os.path.exists(export))
+        told.assert_called_once()
+        self.assertIn(self.store.folder(made.id), told.call_args.args[2])
+        plain = self.recording()                       # the control: nothing is left, nothing is said
+        window.set_checked(plain.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.Modal, 'message') as told:
+            self.assertTrue(window.delete_selected())
+        told.assert_not_called()
 
     def test_what_is_being_recorded_is_not_deleted(self):                  # #376
         runs, plain = self.recording(tstore.RECORDING), self.transcript()

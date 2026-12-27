@@ -102,6 +102,9 @@ DELETE = QT_TRANSLATE_NOOP('transcripts', 'Delete')
 DELETE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Delete transcripts')
 DELETE_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Delete the {count} selected transcript(s)? This cannot be undone.')
+OTHERS_STAY_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Some files were not deleted')
+OTHERS_STAY_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'WhisperNib deletes only its own files. The others are still here:\n{folders}')
 QUEUE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Queue')
 COL_FILE = QT_TRANSLATE_NOOP('transcripts', 'File')
 COL_DATE = QT_TRANSLATE_NOOP('transcripts', 'Date')
@@ -1072,6 +1075,12 @@ class TranscriptsView(QWidget):
             for tid in failed:
                 self.set_checked(tid)
             error_log.report(self.store.delete_error, stage=error_log.TRANSCRIPT_DELETE)
+        # a folder that is still there holds files of the user's: an export that was saved into it
+        kept = [self.store.folder(tid) for tid in ids if tid not in failed]
+        kept = [folder for folder in kept if os.path.isdir(folder)]
+        if kept:
+            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE),
+                          translate(CONTEXT, OTHERS_STAY_TEXT).format(folders='\n'.join(kept)))
         return not failed
 
     # -- the review --------------------------------------------------------------------------

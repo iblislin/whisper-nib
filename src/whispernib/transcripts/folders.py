@@ -8,6 +8,10 @@ file is held open, is still in the list and can be deleted again. A file `.delet
 before anything goes, says that the user has deleted it, and which files there were: the next start
 finishes it (`finish`). A folder that has neither is not touched by anybody here.
 
+Only the files that the program itself puts into the folder (`OURS`) are ever deleted. Whatever else
+is there is the user's, an export saved into it for one: it stays, and the folder with it, without the
+transcript.
+
 No Qt here: the start-up worker loads this without the rest of the transcriber.
 """
 import errno
@@ -20,6 +24,10 @@ from whispernib.transcripts import unsaved_copies
 
 FILE_NAME = 'transcript.json'
 MARK = '.deleting'
+# Every name under which the program writes into a transcript's folder: the text, a text that could not
+# be put in its place (store._write), the sound and its conversion (session_audio). A new one goes here,
+# else it stays after the transcript is deleted.
+OURS = (FILE_NAME, f'{FILE_NAME}.tmp', f'{FILE_NAME}.tmp2', 'audio.wav', 'audio.flac', 'audio.flac.part')
 ID_PATTERN = re.compile(r'^[0-9a-f-]+$')
 _LOCK = threading.Lock()        # the start-up worker, and the page that is opened meanwhile
 _looked = set()                 # the folders that a store shows in this run
@@ -107,27 +115,16 @@ def _is_stray(folder):
         return False
 
 
-def _walk(folder):
-    """(the files in `folder` and in the folders in it, without the mark; those folders, each after the one
-    it is in). A link counts as a file, and nobody goes into it: os.walk does go into a junction. OSError when
-    a folder cannot be read."""
-    def stop(error):
-        if not isinstance(error, FileNotFoundError):
-            raise error
-    files, inner = [], []
-    for top, folders, names in os.walk(folder, onerror=stop):
-        links = [name for name in folders if _is_link(os.path.join(top, name))]
-        folders[:] = [name for name in folders if name not in links]
-        files += [os.path.join(top, name) for name in sorted(names + links) if top != folder or name != MARK]
-        inner += [os.path.join(top, name) for name in folders]
-    return files, inner
+def _ours(folder):
+    """The paths that the program's own files have in `folder`, there or not."""
+    return [os.path.join(folder, name) for name in OURS]
 
 
 def _look(folder, tid, copy_places):
-    """{path: [size, time]} of everything there is of `tid`: text, sound, whatever is in its folder, and the
-    copies elsewhere. OSError when something cannot be looked at."""
+    """{path: [size, time]} of everything there is of `tid`: text, sound, and the copies elsewhere.
+    OSError when something cannot be looked at."""
     there = {}
-    for path in _walk(folder)[0] + unsaved_copies.paths(copy_places, tid):
+    for path in _ours(folder) + unsaved_copies.paths(copy_places, tid):
         try:
             info = os.lstat(path)
         except FileNotFoundError:
@@ -184,20 +181,19 @@ def _remove_file(path):
     return None
 
 
-def _remove_folders(folder):
-    """Remove the empty folders in `folder`. The OSError when more than its text and its mark is left."""
-    try:
-        for path in reversed(_walk(folder)[1]):
-            try:
-                os.rmdir(path)
-            except OSError:
-                pass                # seen right below
-        left = [name for name in os.listdir(folder) if name not in (FILE_NAME, MARK)]
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        return error
-    return OSError(errno.ENOTEMPTY, 'something is left in the folder', folder) if left else None
+def _left(folder):
+    """The OSError when more than its text and its mark is left of what is ours."""
+    for path in _ours(folder):
+        if os.path.basename(path) == FILE_NAME:
+            continue
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            return error
+        return OSError(errno.ENOTEMPTY, 'something is left in the folder', folder)
+    return None
 
 
 def _delete(folder, tid, copy_places, there):
@@ -207,12 +203,9 @@ def _delete(folder, tid, copy_places, there):
     if _is_link(folder):                # what it points to is not ours
         return OSError(errno.ENOTDIR, 'the folder is a link', folder)
     text = os.path.join(folder, FILE_NAME)
-    try:
-        paths = _walk(folder)[0] if there is None else [path for path in there if path.startswith(folder + os.sep)]
-    except OSError as error:
-        return error
+    paths = _ours(folder) if there is None else [path for path in there if path.startswith(folder + os.sep)]
     errors = [copy_left] + [_remove_file(path) for path in paths if path != text]
-    errors.append(_remove_folders(folder))
+    errors.append(_left(folder))
     first = next((error for error in errors if error is not None), None) or _remove_file(text)
     if first is not None:
         if there is not None:       # one that has gone and is put back is not what the user deleted
@@ -226,5 +219,6 @@ def _delete(folder, tid, copy_places, there):
     except FileNotFoundError:
         pass
     except OSError as error:
-        return error
+        if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):     # else: the user's own files are in it
+            return error
     return None
