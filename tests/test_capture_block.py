@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
+from work_counter import FrameClock  # noqa: E402
 from whispernib import app_paths  # noqa: E402
 from whispernib.transcripts import live_session as ls  # noqa: E402
 from whispernib.transcripts.program_recording import Room  # noqa: E402
@@ -518,21 +519,29 @@ class TheWayThere(PageCase):
         self.until(lambda: not self.glides(), 'the end of the glide')
 
     def test_the_first_and_the_last_picture_are_the_page(self):
+        # Two things that change by themselves are kept still, or they are what differs: the button for
+        # deleting, which has just been made and still fades to its disabled look (the clock runs that to its
+        # end), and the block's line, which says something else than 「正在開始…」 as soon as sound arrives,
+        # with the first bar of the level (none arrives here)
+        clock = FrameClock(QApplication.instance())
+        clock.__enter__()
+        self.addCleanup(clock.__exit__)
         self.page()
         self.choose()
         self.area.setFocus()
-        QApplication.processEvents()
+        clock.run()
         old = self.area.grab().toImage()
-        self.begin_recording()
+        self.press(self.view.capture_block.start_button)
         glide, = self.glides()
-        glide.animation.pause()
         glide._step(0.0)
         first = self.area.grab().toImage()
         glide._step(1.0)
         last = self.area.grab().toImage()
         glide.finish()
         self.view.capture_block.stop_button.clearFocus()
+        clock.run()
         new = self.area.grab().toImage()
+        self.assertEqual(self.recording.state().phase, ls.STARTING, 'the block still says the same')
         self.assertLess(self.unlike(old, first), 0.01)
         self.assertLess(self.unlike(last, new), 0.01)
         self.assertGreater(self.unlike(old, new), 0.05, 'control: the two pages differ')
