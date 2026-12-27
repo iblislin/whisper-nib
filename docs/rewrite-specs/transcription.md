@@ -271,7 +271,8 @@ does that later.
 2. 2–9 and `兩` with a general measure word stay (`兩個`, `五條`, `三年級`); with a unit of time or
    measurement they become digits (`五分鐘` → `5分鐘`, `三天`, `兩頁`, `三個月`, `八 GB` → `8 GB`).
 3. 10 and above with any measure word or unit become digits (`十九床` → `19床`, `一百二十頁` →
-   `120頁`); a round `萬` / `億` stays (`十五萬塊` → `15萬塊`; `三萬五千筆` → `35000筆`). Without a
+   `120頁`); a round `萬` / `億` stays (`十五萬塊` → `15萬塊`; `三萬五千筆` → `35000筆`), and so do both
+   together (`一億兩千萬人` → `1億2000萬人`, #472). Without a
    measure word nothing changes (`十分重要`, `十萬火急`).
 4. After `第`: a place in a document (`頁章節行列欄段篇冊卷集版`) becomes digits (`第六頁` → `第6頁`,
    `第七第八章` → `第7第8章`); any other ordinal stays (`第一個`, `第二點`, `第十二個`).
