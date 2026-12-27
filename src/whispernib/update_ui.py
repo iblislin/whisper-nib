@@ -1321,7 +1321,7 @@ class ModelController(QObject):
 
     @_tells_checking
     def _on_release_finished(self, key, release, error):
-        if release is not None:
+        if release is not None:     # (there is a listing: `_ask_release` needs one, and it is never taken away)
             self.listing = models.with_release(self.listing, release)
             self._sums = self._sums_token = None        # those of this release are wanted too
             self.listingChanged.emit()

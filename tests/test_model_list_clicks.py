@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import hashlib
+import threading
 import unittest
 from unittest import mock
 
@@ -99,6 +100,34 @@ class AReleaseThatCouldNotBeRead(base.ListCase):
         self.assertEqual(self.state(R6), 'absent')
         assert_within(self, lambda: answers == [R6], 'the answer that was on its way')
         self.assertEqual(self.state(R6), 'absent', 'an answer that nobody waits for is no failure')
+
+    def test_cancelled_and_asked_for_again_two_answers_start_one_download(self):
+        self.show_list()
+        self.publish_r6()
+        gate, answers, started = threading.Event(), [], []
+        self.addCleanup(gate.set)
+        self.ctl._releaseFinished.connect(lambda key, *_rest: answers.append(key))
+        fetch, fetch_file = models.fetch_release_of, models.download_model
+
+        def held(*args):
+            gate.wait(20)
+            return fetch(*args)
+
+        def counted(*args, **kw):
+            started.append(args[2].key)
+            return fetch_file(*args, **kw)
+        with mock.patch.object(models, 'fetch_release_of', held), \
+                mock.patch.object(models, 'download_model', counted):
+            self.list.button(R6).click()
+            self.ctl.cancel()
+            self.list.button(R6).click()
+            self.assertEqual((self.state(R6), answers), ('downloading', []))
+            gate.set()
+            assert_within(self, lambda: answers == [R6, R6] and self.installed, 'both answers and the file')
+        self.assertEqual(started, [R6])
+        self.assertEqual(self.files(), [R6_FILE])
+        self.assertIsNone(self.ctl.download_key)
+        self.assertEqual([r.key for r in self.ctl.listing.models].count(R6), 1)
 
     def test_the_next_one_in_the_queue_starts_all_the_same(self):
         self.show_list()
