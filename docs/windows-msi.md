@@ -369,6 +369,13 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - 服務有執行時，`--selftest` 會用程式自己的錄音方式錄自己 1 秒。
 - 服務啟動後的第一次安裝測試帶 `--needs-audio`。沒有錄到就失敗。
 - runner 沒有音效裝置，所以錄到的是無聲。真的聲音要用手試，見 [`TESTING.md`](../tools/app-audio/TESTING.md)。
+- `app-audio.yml` 用 `ci.py app-audio-close` 請 Restart Manager 關閉執行中的小工具。
+
+**安裝時怎麼關閉它**
+
+- 小工具有一個不顯示的視窗。安裝程式請它結束時，它自己停止。
+- 沒有視窗的程式，Restart Manager 只能強制結束。Windows Installer 預設不強制。
+- 少了這個視窗，按兩下 MSI 會多出一個英文對話框，要使用者自己關閉程式。
 
 ### `--selftest`
 

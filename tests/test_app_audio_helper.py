@@ -47,6 +47,10 @@ class Sources(unittest.TestCase):
         calls = re.findall(r'new_application_loopback_client\(([^)]*)\)', read('src', 'win.rs'))
         self.assertEqual(calls, ['pid, true'])
 
+    def test_the_guide_names_the_end_that_windows_asks_for(self):
+        self.assertIn('Some("asked_to_end")', read('src', 'win.rs'))
+        self.assertIn('`asked_to_end`', read('README.md'))
+
     def test_every_exit_code_is_in_the_guide(self):
         codes = set(re.findall(r'const EXIT_\w+: i32 = (\d+);', read('src', 'win.rs')))
         self.assertEqual(len(codes), 7, 'control')

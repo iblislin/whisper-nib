@@ -87,3 +87,9 @@ jobs:
       - name: Every way to stop it
         shell: powershell
         run: .\tools\app-audio\error-paths.ps1 -Exe .\dist\app-audio-helper.exe -Version $env:APP_VERSION -NeedAudio
+
+      - name: An installer can close it
+        shell: powershell
+        run: |
+          python packaging/windows/ci.py app-audio-close .\dist\app-audio-helper.exe
+          exit $LASTEXITCODE

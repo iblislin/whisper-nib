@@ -59,6 +59,7 @@ Subcommands:
                                      and --keeps-model: still there after the app-only MSI
     app-audio-test                   the installed helper records a process for 1 s (#376); needs the
                                      Windows Audio service
+    app-audio-close                  an installer can close the running helper (#376): the Restart Manager
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
@@ -113,6 +114,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import wave
@@ -2109,9 +2111,9 @@ def app_log_since(offset):
     return data[offset:].decode('utf-8', 'replace'), len(data)
 
 
-def ask_to_close(app):
-    """Ask the Restart Manager to close the process `app` (Popen) without force, as Windows Installer
-    does by default (MSIRMSHUTDOWN 0): (what it takes the program for, RM_KINDS; what RmShutdown
+def ask_to_close(app, file=None):
+    """Ask the Restart Manager to close the process `app` (Popen), or who has `file` in use, `app` alone,
+    without force, as Windows Installer does by default (MSIRMSHUTDOWN 0): (what it takes the program for, RM_KINDS; what RmShutdown
     returned; the seconds RmShutdown took)."""
     import ctypes
     from ctypes import wintypes
@@ -2136,7 +2138,11 @@ def ask_to_close(app):
         fail(f'RmStartSession gave {code}')
     try:
         process = UniqueProcess(app.pid, started)
-        code = rm.RmRegisterResources(session, 0, None, 1, ctypes.byref(process), 0, None)
+        if file is None:
+            code = rm.RmRegisterResources(session, 0, None, 1, ctypes.byref(process), 0, None)
+        else:
+            files = (wintypes.LPCWSTR * 1)(os.path.abspath(file))
+            code = rm.RmRegisterResources(session, 1, files, 0, None, 0, None)
         if code:
             fail(f'RmRegisterResources gave {code}')
         needed, count, reason = wintypes.UINT(0), wintypes.UINT(4), wintypes.DWORD(0)
@@ -2695,7 +2701,6 @@ APP_AUDIO_TOLERANCE_S = 0.2
 def app_audio_recording_problems(helper, pid, seconds=1, limit_s=60):
     """Record `seconds` of process `pid` with `helper` (the command as a list): it has to say `started` with the
     format, write that many seconds, silence included, and end by itself with 0. Returns [problem]."""
-    import threading
     with tempfile.TemporaryFile() as said:
         # stdin stays open: closing it stops the helper
         with subprocess.Popen([*helper, '--pid', str(pid), '--seconds', str(seconds)], stdin=subprocess.PIPE,
@@ -2732,6 +2737,53 @@ def cmd_app_audio_test(args):
     if problems:
         fail(f'{len(problems)} problem(s) with the installed app-audio helper')
     ok('the installed app-audio helper records a process')
+
+
+def judge_audio_close(rows):
+    """What is wrong with `rows`: (name, whether it has to end, RmShutdown's answer, the exit code or None)."""
+    problems = []
+    for name, ends, answer, code in rows:
+        if ends and (answer != 0 or code != 0):
+            problems.append(f'{name}: the Restart Manager gave {answer}, '
+                            + ('it still runs' if code is None else f'it ended with {code}'))
+        elif not ends and (answer == 0 or code is not None):
+            problems.append(f'{name}: it was closed ({answer}, {code}): this test sees no fault')
+    return problems
+
+
+def cmd_app_audio_close(args):
+    """#376: the Restart Manager, asked for the file as Windows Installer does, closes the running helper.
+    It could not while the helper had no window: a second, English dialog then asked the user to close it.
+    The control has no window either and must stay. stdin stays open, so nothing else ends the helper."""
+    exe, rows = os.path.abspath(args.exe), []
+    forever = [sys.executable, '-c', 'import time; print("runs", flush=True); time.sleep(300)']
+    for name, command, file in (
+            ('the control without a window', forever, None),
+            ('--list --watch', [exe, '--list', '--watch'], exe),
+            ('--pid', [exe, '--pid', str(os.getpid())], exe)):
+        # (as app_capture/windows.py starts it)
+        app = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            if not app.stdout.read(1):      # it runs and has its window; nobody reads the rest
+                fail(f'{name}: it ended with {app.wait(30)} before it was asked')
+            reading = threading.Thread(target=app.stdout.read, daemon=True)
+            reading.start()
+            kind, answer, took = ask_to_close(app, file)
+            try:
+                code = app.wait(5)
+            except subprocess.TimeoutExpired:
+                code = None
+            print(f'  {name}: {RM_KINDS.get(kind, kind)}; the answer {answer} after {took} s; '
+                  f'{"still runs" if code is None else f"ended with {code}"}', flush=True)
+            rows.append((name, file is not None, answer, code))
+        finally:
+            app.kill()
+            app.wait(30)
+    problems = judge_audio_close(rows)
+    if problems:
+        fail('closing the app-audio helper from outside:\n  ' + '\n  '.join(problems))
+    ok('an installer can close the running app-audio helper')
 
 
 def cmd_no_model_test(args):
@@ -4429,6 +4481,10 @@ def main(argv=None):
 
     p = sub.add_parser('app-audio-test')
     p.set_defaults(func=cmd_app_audio_test)
+
+    p = sub.add_parser('app-audio-close')
+    p.add_argument('exe')
+    p.set_defaults(func=cmd_app_audio_close)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):

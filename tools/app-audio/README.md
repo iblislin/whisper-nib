@@ -17,6 +17,8 @@ app-audio-helper --probe
   `warn`, `error`, `target_exited`, `stopped`. The `code` of an error is a fixed word; its `message` is
   for people and may be in the language of Windows.
 - **It stops** when stdin closes, when nobody reads stdout, after `--seconds`, or when the process ends.
+  It also stops when Windows asks it to (`asked_to_end` in `stopped`): an installer that replaces the exe,
+  or the end of the session. A window that is never shown hears that; `--list --watch` has one too.
   So the caller keeps stdin open. A stdin of `NUL` stops it at once.
 - **`--started T`** refuses the process when it did not begin at T, the number that `--list` gave.
   Windows gives the number of a process that has ended to another one. While the helper runs it holds

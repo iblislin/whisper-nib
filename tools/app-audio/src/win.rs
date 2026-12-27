@@ -15,7 +15,9 @@ use wasapi::{
     initialize_mta,
 };
 use windows::Wdk::System::SystemServices::RtlGetVersion;
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -25,7 +27,11 @@ use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
-use windows::core::{HSTRING, PWSTR};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, RegisterClassW, WM_CLOSE, WM_ENDSESSION,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use crate::cli::{Args, Mode};
 use crate::jsonl::{Obj, array};
@@ -54,8 +60,19 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 static STDIN_CLOSED: AtomicBool = AtomicBool::new(false);
 
-fn stopped() -> bool {
-    STDIN_CLOSED.load(Ordering::SeqCst)
+/// Windows has asked the helper to end: `hear_the_end`.
+static ASKED_TO_END: AtomicBool = AtomicBool::new(false);
+const END_WINDOW: PCWSTR = w!("WhisperNib.AppAudio.End");
+
+/// Why it has to stop, None while it has not.
+fn stopped() -> Option<&'static str> {
+    if STDIN_CLOSED.load(Ordering::SeqCst) {
+        Some("stdin_closed")
+    } else if ASKED_TO_END.load(Ordering::SeqCst) {
+        Some("asked_to_end")
+    } else {
+        None
+    }
 }
 
 fn eprint_json(o: Obj) {
@@ -133,8 +150,16 @@ fn open_client(pid: u32) -> Result<AudioClient, (&'static str, WasapiError)> {
 pub fn run(args: Args) -> i32 {
     match args.mode {
         Mode::Probe => probe(),
-        Mode::List { watch, ref without } => list(watch, without),
-        Mode::Capture { pid, started } => capture(pid, started, &args),
+        Mode::List { watch, ref without } => {
+            if watch {
+                hear_the_end();
+            }
+            list(watch, without)
+        }
+        Mode::Capture { pid, started } => {
+            hear_the_end();
+            capture(pid, started, &args)
+        }
         Mode::Help | Mode::Version => EXIT_OK,
     }
 }
@@ -361,7 +386,7 @@ fn list(watch: bool, without: &[u32]) -> i32 {
             return if told.is_some() { EXIT_RUNTIME } else { EXIT_OK };
         }
         while began.elapsed() < WATCH_EVERY {
-            if stopped() {
+            if stopped().is_some() {
                 return EXIT_OK;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -419,6 +444,58 @@ fn spawn_stdin_watch() {
         while matches!(stdin.read(&mut buf), Ok(1..)) {}
         STDIN_CLOSED.store(true, Ordering::SeqCst);
     });
+}
+
+/// A top-level window that is never shown, so that Windows can ask the helper to end. An installer does it
+/// through the Restart Manager, which sends WM_QUERYENDSESSION and WM_ENDSESSION to the windows of a program.
+/// One without a window "can only be shut down by a forced shutdown" (RM_APP_TYPE, RmUnknownApp), and Windows
+/// Installer does not force: it asked the user to close the helper, which has nothing to close. The end of a
+/// session says the same. A message-only window would not hear it: it gets no broadcast messages.
+/// Returns when the window is there.
+fn hear_the_end() {
+    let (made, there) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let class = WNDCLASSW { lpfnWndProc: Some(end_window), lpszClassName: END_WINDOW, ..Default::default() };
+        let window = unsafe {
+            RegisterClassW(&class);
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, END_WINDOW, PCWSTR::null(), WS_POPUP, 0, 0, 0, 0, None, None,
+                None, None,
+            )
+        };
+        if let Err(e) = &window {
+            eprint_json(
+                Obj::new()
+                    .str("event", "warn")
+                    .str("code", "end_window_unavailable")
+                    .str("message", &e.message())
+                    .str("hresult", &format!("0x{:08X}", e.code().0 as u32)),
+            );
+        }
+        let _ = made.send(());
+        if window.is_err() {
+            return;
+        }
+        let mut message = MSG::default();
+        // (0: WM_QUIT, which nobody sends; -1: an error)
+        while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+            unsafe { DispatchMessageW(&message) };
+        }
+    });
+    let _ = there.recv();
+}
+
+/// WM_QUERYENDSESSION goes to DefWindowProc, which says yes; wParam of WM_ENDSESSION is 0 when another
+/// program said no.
+extern "system" fn end_window(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_ENDSESSION if wparam.0 == 0 => LRESULT(0),
+        WM_ENDSESSION | WM_CLOSE => {
+            ASKED_TO_END.store(true, Ordering::SeqCst);
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
 }
 
 /// Open the target to learn when it ends. While the handle is open, no other process gets its number.
@@ -528,8 +605,8 @@ fn capture(pid: u32, started: Option<u64>, args: &Args) -> i32 {
     };
 
     let (reason, code) = loop {
-        if stopped() {
-            break ("stdin_closed", EXIT_OK);
+        if let Some(why) = stopped() {
+            break (why, EXIT_OK);
         }
         if limit.is_some_and(|l| start.elapsed() >= l) {
             break ("duration_reached", EXIT_OK);
@@ -624,6 +701,20 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!((seen, started), ((me(), "cmd.exe".to_string(), true), (true, true)));
+    }
+
+    #[test]
+    fn it_ends_when_windows_asks_and_not_when_that_was_taken_back() {
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SendMessageW, WM_QUERYENDSESSION};
+        const CLOSEAPP: LPARAM = LPARAM(1);
+        hear_the_end();
+        // FindWindow finds top-level windows only
+        let window = unsafe { FindWindowW(END_WINDOW, PCWSTR::null()) }.unwrap();
+        assert!(!unsafe { IsWindowVisible(window) }.as_bool());
+        let send = |message, wparam| unsafe { SendMessageW(window, message, Some(WPARAM(wparam)), Some(CLOSEAPP)) }.0;
+        assert_eq!((send(WM_QUERYENDSESSION, 0), stopped()), (1, None));
+        assert_eq!((send(WM_ENDSESSION, 0), stopped()), (0, None));
+        assert_eq!((send(WM_ENDSESSION, 1), stopped()), (0, Some("asked_to_end")));
     }
 
     #[test]

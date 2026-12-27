@@ -457,6 +457,18 @@ class Answers(unittest.TestCase):
         run = next(s['run'] for s in steps if s.get('id') == 'app_audio')
         self.assertLess(run.index('Start-Service Audiosrv'), run.index('ci.py app-audio-test'))
 
+    def test_an_installer_closes_the_helper(self):
+        wrong = ci.judge_audio_close
+        control = ('control', False, 351, None)
+        self.assertEqual(wrong([control, ('--pid', True, 0, 0)]), [])
+        self.assertIn('351, it still runs', wrong([control, ('--pid', True, 351, None)])[0])     # rc.1
+        self.assertIn('ended with 1', wrong([control, ('--pid', True, 0, 1)])[0])
+        self.assertIn('sees no fault', wrong([('control', False, 0, 1)])[0])
+        with open(os.path.join(REPO, '.github', 'workflows', 'app-audio.yml'), encoding='utf-8') as f:
+            runs = [step.get('run', '') for step in yaml.safe_load(f)['jobs']['windows']['steps']]
+        started = next(i for i, run in enumerate(runs) if 'Start-Service Audiosrv' in run)
+        self.assertGreater(next(i for i, run in enumerate(runs) if 'ci.py app-audio-close' in run), started)
+
 
 if __name__ == '__main__':
     unittest.main()
