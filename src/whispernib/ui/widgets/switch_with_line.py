@@ -121,13 +121,13 @@ class SwitchWithLine(InkRoom):
         parts.addWidget(self.switch)
         parts.addWidget(self.line)
         if actions:
-            self.actions = QWidget()
-            row = QHBoxLayout(self.actions)
+            self.actions_widget = QWidget()     # (`actions` is a method of QWidget)
+            row = QHBoxLayout(self.actions_widget)
             row.setContentsMargins(0, 0, 0, 0)
             row.setSpacing(beside)
             for widget in actions:
                 row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
-            parts.addWidget(self.actions)
+            parts.addWidget(self.actions_widget)
         self.say('')
 
     def say(self, text, level='normal'):

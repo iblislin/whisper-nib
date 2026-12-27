@@ -1790,7 +1790,7 @@ class ExportedWords(Case):
                 self.assertAlmostEqual(gaps[0], gaps[1], delta=1)
                 self.assertEqual(block.line.font(), page.taught_block.line.font())
                 self.assertEqual(block.switch.x(), page.taught_block.switch.x())
-                actions = block.actions.geometry()
+                actions = block.actions_widget.geometry()
                 if wide:
                     middle = block.switch.box_rect().translated(block.switch.pos()).center().y()
                     self.assertAlmostEqual(actions.center().y(), middle, delta=2)
