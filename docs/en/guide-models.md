@@ -37,7 +37,7 @@ The model cards have all numbers, the training data and the licences. They are i
 
 1. Find the list "Available models".
 2. Press "Download" in a row. The blue button is the recommended file.
-3. When the download is done, press "Use" in that row.
+3. When the download is done, press the check mark in that row (Use this model).
 4. Press "Apply".
 
 - r8.1 is below "Another choice". It appears after the program has read its release, which needs the network.
@@ -126,9 +126,19 @@ Some servers have a sign-in. Press "Sign in" below "Account" and finish in the b
 
 Your own server also gets the dictionary words that are told to the model. OpenAI does not get them, because its API has no field for them.
 
+The server also gets the "Initial prompt", and so does OpenAI. In the mode "Continuous", it can also get the text of the segments before. If a server says that it does not use these texts, it does not get them.
+
 ### Set up your own server
 
 The program includes a skill, a set of instructions for a coding agent. The agent sets up the server for you.
+
+First find the buttons:
+
+1. Open Settings › Model options.
+2. Choose "API" in "Recognition".
+3. The buttons are at "Base URL".
+
+The page "Correction" also has a button "Install for Claude Code". That one is for training a model.
 
 With Claude Code:
 

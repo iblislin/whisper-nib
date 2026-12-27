@@ -285,7 +285,8 @@ class TheSetIsClosed(Set):
 
     def test_every_program_of_the_list_is_here(self):
         """A new one in tools/ has to refuse too, or to be named here with its reason."""
-        without = {'reading_count': 'the one that may read it'}
+        without = {'reading_count': 'the one that may read it',
+                   'readme_screenshots': 'shows the list for four sentences of its own, reads no recordings'}
         for name in sorted(os.listdir(os.path.join(REPO, 'tools'))):
             if name.endswith('.py') and name[:-3] not in without:
                 with open(os.path.join(REPO, 'tools', name), encoding='utf-8') as f:

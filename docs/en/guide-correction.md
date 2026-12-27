@@ -16,6 +16,8 @@ You can correct a wrong word in WhisperNib. The program pastes the right text an
 - After you move the cursor, the program cannot replace the text. It pastes the new text, and you delete the old text yourself.
 - A click on the taskbar or on the correction window does not count as a move, and Alt+Tab does not. A click on another window does. With a touch screen, use Win+Q.
 - On Windows, "Find the pasted text and replace it" in Settings › Correction also works after you move the cursor.
+  - It works only in WordPad, Word, Chrome, Edge and the older Notepad. The new Notepad of Windows 11 does not work yet.
+  - "Input method" must be `clipboard`, the default of the installed program.
 
 To correct an older dictation, select it in the list, change the text and press Enter. The text goes into the window of that dictation.
 
@@ -34,12 +36,15 @@ A wrong Chinese word often has the same sound as the right one. You can pick the
 1. Double-click the wrong word in the text box. The list opens.
 2. Press the number of the right word, or click it.
 
+![The correction window: 在 was double-clicked, and the first word in the list is 再, which has the same sound](../images/en-candidates.png)
+
+- The list is for words with the same sound. If the right word has another sound, you usually have to type it.
 - If you do not want the list, type. The list closes.
 - If two or more characters are wrong, drag over them first.
 - Ctrl+Z brings the old word back.
 - With a Zhuyin input method, press Alt and the number.
 
-The words 1 to 9 have the same sound or almost the same sound.
+The words 1 to 9 have the same sound or almost the same sound. "Run together" means two characters that sound like one when somebody speaks fast.
 
 Sometimes there is one more, with the number **0** and a line before it. The text beside it says what it is:
 
@@ -80,7 +85,7 @@ Correct all the segments first, then press the key one time. Each segment that y
 
 - A segment with the label "No speech in this segment" is not sent.
 - If the text has more than 1000 characters, or if a segment is missing, the program pastes the corrected text beside the old text. It deletes nothing, and it tells you so.
-- With "Find the pasted text and replace it", there is no limit for the length.
+- With "Find the pasted text and replace it", there is no limit for the length in the programs where it works.
 
 On Windows you can change the size of the window. The program remembers its size and place.
 
@@ -185,7 +190,7 @@ To start:
 4. Start a new session of your agent.
 5. Ask it to "train a personal model from my corrections".
 
-The skill checks your labels and your graphics card. Then it asks where to train: this computer, your own remote computer, or a [notebook](../colab-training.md).
+The skill checks your labels and your graphics card. Then it asks where to train: this computer, your own remote computer, or a [notebook](../colab-training.md) (in Chinese).
 
 **Your recordings stay on your own computers.** Only the notebook uploads them, and the skill tells you first.
 

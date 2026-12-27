@@ -815,6 +815,34 @@ that were heard correctly; and the set can judge each later speech model too. Th
 What stays weak: it is one person, so it says what the list is worth to that person, not to everybody. And what counts is read from a page,
 so it is nearer to the public data than a dictation is; the free speech, shown apart, is the nearest to one.
 
+### The list is opened, and the rule is changed openly (2026-12-27)
+
+**The maintainer's answer on 2026-12-27: yes, the list is for everybody in 0.5.0, and it is judged by the errors of the same sound.** That is
+what it is made for. The rule above, all wrong Han places in texts read aloud, was not carried out and is no longer waited for.
+
+**Said openly.** The rule was changed *after* the figures below were seen. By the older measure, all Han places, the list lies just below the
+limit of 50 %, so by that one it could not have been opened. Whoever quotes 83.5 % says "errors of the same sound" with it.
+
+Counted on 2026-12-27 in the maintainer's own corrections, by a rule that was written before the count: only places where the wrong and the
+right text have the same length, 1 to 4 Han characters, and the same sound; the wrong characters selected; no earlier corrections and no
+personal words, as for a new user.
+
+| | Places | The right word in the first five |
+|---|---:|---:|
+| **Errors of the same sound (this judges; limit 50 %, at least 100 places)** | 103 | **83.5 %** [76.0, 90.4] |
+| Control: a random other word of the same sound | 98 | 13.3 % [7.1, 20.0] |
+| All wrong Han places, any sound, the mean of the double clicks (does not judge) | 171 | 49.4 % [41.3, 57.8] |
+
+What is weak:
+
+- **One person**, and only the errors that this person corrected.
+- **Older models.** Only 12 of the 103 places come from r7.1, the model that the program recommends.
+- **No unseen test.** About 93 of the errors were used as a measure while the list was built. How much that helps is not known.
+- 103 places is only just enough.
+
+So the texts for users promise no more than this: the list is for characters that **sound the same**, and it never changes a text by itself.
+There is no developer mode for it any more, and no setting that turns it off.
+
 ## Open questions for the maintainer
 
 1. **Where does the compact dictionary come from?** (A) Shipped in the program: 2.3 MB, works without a network, one version for everybody;
@@ -827,8 +855,8 @@ so it is nearer to the public data than a dictation is; the free speech, shown a
 3. **Condition 1 counts all wrong places, and on public data it will probably stay unmet**, with the costs of #229 too. (A) The list ships
    when conditions 2 to 4 hold and the maintainer's own corrections, all Han places counted, reach 50 % in the first five. That changes a
    condition after public figures were seen. (B) It waits for condition 1. **Answered on 2026-12-24: A,** and later that day, by the
-   maintainer's own idea, with texts read aloud in the place of the corrections. The rule stands above, before these questions. Blocks step
-   8 only.
+   maintainer's own idea, with texts read aloud in the place of the corrections. The rule stands above, before these questions. **Changed on
+   2026-12-27: the errors of the same sound judge, and the list is opened** (the part before these questions). Closed.
 4. **May we write to the National Academy for Educational Research** and ask for its word list for measuring? (A) Yes. (B) No, the
    Ministry's dictionary is enough. *Advice: B now, A when the check leaves doubts.* Blocks nothing.
 5. **May the speeches of the Legislative Yuan be counted for the word frequencies?** They are the spoken Taiwan Chinese that Wikipedia

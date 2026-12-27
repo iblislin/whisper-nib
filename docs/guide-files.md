@@ -3,12 +3,15 @@
 
 # 檔案的位置
 
-設定、錄音和記錄都存在你的電腦，不會上傳。
+設定、錄音、逐字稿和記錄都存在你的電腦。
 
-| 系統 | 設定、錄音、記錄 | 模型 |
-|---|---|---|
-| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` |
-| Linux 的 AppImage | `~/.config/WhisperNib-AppImage` | 同一個資料夾的 `models` |
+- 用本機模型時，程式不會上傳它們。
+- **用 [API 模式](guide-api.md)時，口述的錄音會送到你填的伺服器。** 有些文字會一起送出。
+
+| 系統 | 設定、錄音、記錄 | 模型 | 逐字稿 |
+|---|---|---|---|
+| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` | `%LOCALAPPDATA%\WhisperNib\transcripts` |
+| Linux 的 AppImage | `~/.config/WhisperNib-AppImage` | 同一個資料夾的 `models` | 同一個資料夾的 `transcripts` |
 
 「診斷」頁列出實際使用的路徑。
 在系統匣選「開啟記錄資料夾」，可以打開 `logs`。
@@ -19,6 +22,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 
 - 設定、錄音、記錄的舊資料夾：`%APPDATA%\WhisperWriter`
 - 模型的舊資料夾：`%LOCALAPPDATA%\WhisperWriter\models`
+- 逐字稿的舊資料夾：`%LOCALAPPDATA%\WhisperWriter\transcripts`
 
 程式不會搬移或複製它們。在這種電腦上，請把說明裡的 `WhisperNib` 資料夾讀成舊名 `WhisperWriter`。
 
@@ -28,6 +32,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 |---|---|
 | `config.yaml` | 你的設定。裡面有詞庫的提示詞和固定替換 |
 | `recordings` | 最近的錄音、你說的話的文字和標註 |
+| `transcripts` | 你的[逐字稿](guide-transcripts.md)。裡面有錄影和錄音裡說的話 |
 | `personal-dictionary.json` | 你在「詞庫」頁手動加入或不收錄的詞。和 `config.yaml` 一樣是私人資料 |
 | `whisperwriter.log` | 程式的記錄，見下面 |
 | `logs` | 辨識引擎和更新的記錄 |

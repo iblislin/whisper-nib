@@ -198,11 +198,7 @@ class TheWorkersUseIt(Case):
         engine, pool = self.engine(), mock.Mock()
         with mock.patch.object(self.panel, '_candidate_pool', lambda: pool), \
                 mock.patch.object(self.panel, 'default_candidate_engine', lambda: engine):
-            with mock.patch.object(self.panel, 'candidates_enabled', lambda: False):
-                self.assertIsNone(self.panel.prepare_candidates())
-            pool.submit.assert_not_called()
-            with mock.patch.object(self.panel, 'candidates_enabled', lambda: True):
-                self.assertIsNone(self.panel.prepare_candidates(), 'one piece: no generator')
+            self.assertIsNone(self.panel.prepare_candidates(), 'one piece: no generator')
         (function, *args), _ = pool.submit.call_args
         function(*args)
         self.assertEqual(self.seen, ['calm'])

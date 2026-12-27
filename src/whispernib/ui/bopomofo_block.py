@@ -42,8 +42,8 @@ STATES = {
 GUIDE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/'
 # the page under docs/ and its heading; the translation names the Chinese page
 GUIDE_PAGE = QT_TRANSLATE_NOOP('bopomofo_block', 'en/guide-dictation.md#words-from-microsoft-bopomofo')
-# While no file is chosen: True, one line (the title, the link and 「瀏覽」); False, the whole block. Most people on
-# Windows see it and never use this input method. The maintainer has not chosen yet (#439).
+# While no file is chosen: True, one line (the title, the link and 「瀏覽」); False, the whole block. The maintainer
+# has not chosen yet (#439).
 ONE_LINE = True
 SOON_MS, LATER_MS = 100, 1000       # until the next question: at first, and when the disk is slow
 SOON = 10                           # so many quick ones

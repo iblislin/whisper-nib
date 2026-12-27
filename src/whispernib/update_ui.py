@@ -74,7 +74,7 @@ def tr(text):
 NEW_MODEL_TITLE = QT_TRANSLATE_NOOP('update_ui', 'New model')
 NEW_MODEL_TEXT = QT_TRANSLATE_NOOP(
     'update_ui', 'There is a new model: <b>{name}</b>.<br><br>'
-                 'Download it here, then switch to it with 「Use」 in the model list.')
+                 'Download it here. Then press the check mark (Use this model) in the model list.')
 NEW_MODEL_CARD = QT_TRANSLATE_NOOP('update_ui', 'Model card')
 
 
