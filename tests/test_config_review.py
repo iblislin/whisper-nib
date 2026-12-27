@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from test_model_overrides import R32_FILE, as_configured  # noqa: E402
 from whispernib import config_models  # noqa: E402
 from whispernib import config_review  # noqa: E402
+from whispernib import config_transfer  # noqa: E402
 import make_windows_default_config as mk  # noqa: E402
 from whispernib import model_recommendations  # noqa: E402
 from whispernib import models  # noqa: E402
@@ -284,6 +285,43 @@ class TheImportReview(unittest.TestCase):
     def test_an_imported_override_equal_to_the_local_one_gives_no_row(self):
         self.assertEqual(self.rows(with_values(), with_values(), {R32: {PROMPT: ''}},
                                    {R32: {PROMPT: None}}), [])
+
+
+class AShippedValueIsNotAChange(unittest.TestCase):
+    """#495: a new installation begins with a shipped file, which differs from the built-in defaults
+    on purpose (test_shipped_differences.py). Such a value is no change of the user's."""
+
+    SHIPPED = [{'post_processing': {'add_trailing_space': False}}]
+
+    def row(self, current, proposed):
+        rows = config_review.import_rows(
+            with_values(post_processing__add_trailing_space=current),
+            with_values(post_processing__add_trailing_space=proposed), DEFAULTS, {}, {}, self.SHIPPED)
+        return [(r.path, r.base, r.expanded, r.checked) for r in rows]
+
+    def test_the_shipped_value_is_folded_and_shown_as_the_base(self):
+        self.assertEqual(self.row(False, True),
+                         [('post_processing.add_trailing_space', False, False, True)])
+
+    def test_the_built_in_default_is_not_a_change_either(self):
+        self.assertEqual(self.row(True, False),
+                         [('post_processing.add_trailing_space', False, False, True)])
+
+    def test_a_value_that_is_neither_is_laid_out_beside_what_was_shipped(self):
+        rows = config_review.import_rows(
+            with_values(misc__save_recordings=3), with_values(misc__save_recordings=7), DEFAULTS,
+            {}, {}, [{'misc': {'save_recordings': 500}}])
+        self.assertEqual([(r.base, r.expanded) for r in rows], [(500, True)])
+
+    def test_the_review_of_an_import_reads_the_shipped_files(self):
+        """A new installation of the Linux AppImage or of the Windows installer: its file as built."""
+        manager = mock.Mock(_overrides={})
+        manager.file_data.return_value = {'post_processing': {'add_trailing_space': False}}
+        prepared = config_review.prepare_import({'post_processing': {'add_trailing_space': True}})
+        with mock.patch.object(config_review, 'shipped_configs', return_value=self.SHIPPED):
+            rows = config_transfer.import_review_rows(manager, prepared)
+        self.assertEqual([(r.path, r.expanded) for r in rows],
+                         [('post_processing.add_trailing_space', False)])
 
 
 class AntiMergemaster(unittest.TestCase):

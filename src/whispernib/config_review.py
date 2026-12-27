@@ -230,9 +230,11 @@ def prepare_import(data, answers=None):
     return Prepared(values, overrides, outcome.questions, outcome.newer)
 
 
-def import_rows(local, imported, defaults, local_overrides, imported_overrides):
+def import_rows(local, imported, defaults, local_overrides, imported_overrides, shipped=()):
     """The rows of an import. `local` / `imported` are nested settings dicts (local: this
-    computer's GLOBAL values); the overrides are {id: {keys: value}}."""
+    computer's GLOBAL values); the overrides are {id: {keys: value}}. `shipped`: the shipped
+    configurations (#495): a new installation begins with one of them, which differs from the
+    built-in defaults on purpose, so its value is the one to compare with and to show."""
     rows = []
     for keys in portable_paths():
         proposed = config_models.lookup(imported, keys, MISSING)
@@ -242,9 +244,12 @@ def import_rows(local, imported, defaults, local_overrides, imported_overrides):
         current = config_models.lookup(local, keys, default)
         if same(keys, current, proposed):
             continue
-        unchanged = same(keys, current, default)
-        rows.append(Row(keys=keys, base=default, current=current, proposed=proposed,
-                        expanded=not unchanged, checked=True))
+        shipped_values = [value for value in (config_models.lookup(c, keys, MISSING) for c in shipped)
+                          if value is not MISSING]
+        # (the default too: a file of an older version may have it where today's shipped one differs)
+        unchanged = any(same(keys, current, value) for value in [default, *shipped_values])
+        rows.append(Row(keys=keys, base=shipped_values[0] if shipped_values else default,
+                        current=current, proposed=proposed, expanded=not unchanged, checked=True))
     for model in sorted(imported_overrides):
         mine = local_overrides.get(model, {})
         for keys, proposed in imported_overrides[model].items():

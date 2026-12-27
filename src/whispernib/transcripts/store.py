@@ -136,8 +136,9 @@ class Transcript:
     reviewed_s: float = 0.0     # how far the second pass is done
     # [[start_s, end_s, first_cue, end_cue], ...]: sentences not reviewed; end_cue is exclusive
     pending: list = field(default_factory=list)
-    # An update ended the program while this waited for an engine: the queue takes it up again by itself
-    # (queue.go_on_from_before). In the file only when it is true; any new status ends it.
+    # This waits for an engine that does not come by itself (no model, API mode, a failed engine): the next
+    # program takes it up again by itself (queue.go_on_from_before). In the file only when it is true; any
+    # new status ends it.
     goes_on: bool = False
 
     def to_json(self):
@@ -613,12 +614,13 @@ class TranscriptStore(QObject):
         self.transcriptChanged.emit(tid)
         self.listChanged.emit()
 
-    def let_go_on(self, tid):
-        """The program ends for an update while this transcript waits for an engine (see `goes_on`)."""
+    def let_go_on(self, tid, goes_on=True):
+        """Whether this transcript only waits for an engine (see `goes_on`); written when it changes."""
         gui_thread.assert_gui_thread('TranscriptStore.let_go_on')
         transcript = self.load(tid)
-        transcript.goes_on = True
-        self._save(transcript, immediate=True)
+        if transcript.goes_on != goes_on:
+            transcript.goes_on = goes_on
+            self._save(transcript, immediate=True)
 
     def set_edit(self, tid, index, text):
         """The user's text for cue `index`; the recognised text when it is the same (the edit
