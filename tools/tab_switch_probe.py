@@ -242,6 +242,9 @@ def still_recording(names=PROGRAM_NAMES, live=False, silent_s=None, elapsed_s=75
             return [live_session.AudioSource(f'program-{n}', name, n + 1 < len(names))
                     for n, name in enumerate(names)]
 
+        def why_unknown(self):
+            return None
+
         def recording(self):
             return self.live
 
