@@ -29,7 +29,7 @@ import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 import notices  # noqa: E402
 from test_windows_ci import fake_pe_imports  # noqa: E402
-from whispernib import app_paths, selftest  # noqa: E402
+from whispernib import app_capture, app_paths, selftest, win_job  # noqa: E402
 
 IMPORTS = ('KERNEL32.dll', 'msvcrt.dll', 'mmdevapi.dll', 'api-ms-win-core-synch-l1-2-0.dll')
 
@@ -308,9 +308,12 @@ elif option == '--probe':
     print(says['probe'])
     sys.exit(says.get('probe_exit', 0))
 else:
-    assert option == '--pid' and sys.argv[3] == '--seconds', sys.argv
+    assert option == '--pid' and sys.argv[3:4] in ([], ['--seconds']), sys.argv
     print(json.dumps(dict(event='started', **says['format']), separators=(',', ':')), file=sys.stderr, flush=True)
     sys.stdout.buffer.write(bytes(says['bytes']))
+    sys.stdout.buffer.flush()
+    if not sys.argv[3:]:        # until stdin closes, as for the program itself
+        sys.stdin.buffer.read()
     sys.exit(says['exit'])
 """
 FORMAT = {'rate': 48000, 'channels': 2, 'bits': 16}
@@ -324,9 +327,10 @@ class Answers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.install = tmp.name
+        self.in_job = True          # (Linux has no job objects)
 
     def helper(self, **says):
-        path = os.path.join(self.install, *selftest.APP_AUDIO_HELPER)
+        path = os.path.join(self.install, *app_capture.HELPER)
         says = {'version': '0.5.0', 'probe': json.dumps(fake_app_audio.answers('0.5.0')['probe']),
                 'format': FORMAT, 'bytes': 192000, 'exit': 0} | says
         write(path, STAND_IN.format(python=sys.executable, says=json.dumps(says)).encode())
@@ -336,7 +340,8 @@ class Answers(unittest.TestCase):
     def report(self):
         report = {'version': '0.5.0'}
         with mock.patch.object(app_paths, 'install_dir', lambda: self.install), \
-                contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(win_job, 'in_app_job', return_value=self.in_job), \
+                mock.patch.object(selftest, 'APP_AUDIO_WAIT_S', 3.0), contextlib.redirect_stdout(io.StringIO()):
             selftest.add_app_audio(report)
         return report
 
@@ -350,13 +355,13 @@ class Answers(unittest.TestCase):
         return True, said.getvalue()
 
     def test_the_place_is_the_one_that_is_staged(self):
-        self.assertEqual(selftest.APP_AUDIO_HELPER, (ci.APP_AUDIO_DIR, ci.APP_AUDIO_EXE))
+        self.assertEqual(app_capture.HELPER, (ci.APP_AUDIO_DIR, ci.APP_AUDIO_EXE))
 
     def test_a_helper_that_answers_passes_and_a_stopped_service_is_an_answer(self):
         self.helper()
         report = self.report()
         self.assertEqual(report['app_audio'], fake_app_audio.answers('0.5.0'))
-        self.assertIn('ready', self.check(report)[1])
+        self.assertIn('recorded, and ended', self.check(report)[1])
         without = fake_app_audio.answers('0.5.0', service=False)
         self.helper(probe=json.dumps(without['probe']), probe_exit=3)
         report = self.report()
@@ -378,8 +383,18 @@ class Answers(unittest.TestCase):
     def test_a_file_that_cannot_be_started_is_reported_and_raises_nothing(self):
         os.chmod(self.helper(), 0o644)
         report = self.report()
-        self.assertIn('PermissionError', report['app_audio']['error'])
+        self.assertEqual(report['app_audio']['error'], 'capture_blocked')
         self.assertFalse(self.check(report)[0])
+
+    def test_a_program_that_cannot_record_with_it_fails(self):
+        for says in ({'bytes': 0}, {'format': {'rate': 48000}, 'bytes': 100}):
+            with self.subTest(says):
+                self.helper(**says)
+                self.assertFalse(self.check(self.report())[0])
+        self.helper()
+        self.assertTrue(self.check(self.report())[0], 'control')
+        self.in_job = False
+        self.assertFalse(self.check(self.report())[0], 'it would outlive a crash of the program')
 
     def test_both_kinds_of_report_are_checked(self):
         from test_ci_app_only import no_model_report

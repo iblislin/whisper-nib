@@ -1551,8 +1551,14 @@ def check_app_audio(rep):
     if not isinstance(probe, dict) or not (probe.get('supported') is True
                                            or probe.get('hint') == 'audio_service_not_running'):
         fail(f'the app-audio helper cannot work here: {probe!r}')
+    if probe['supported']:
+        # the program recorded itself: the way of the page, with the real helper
+        made = found.get('recording') or {}
+        if (made.get('events') != ['started'] or not 1.0 <= made.get('seconds', 0) <= 3.0
+                or made.get('in_job') is not True or made.get('ended') is not True):
+            fail(f'the frozen app could not record itself with the app-audio helper: {made!r}')
     ok(f"app-audio helper {found['version']}: "
-       + ('ready' if probe['supported'] else 'the Windows Audio service does not run'))
+       + ('recorded, and ended' if probe['supported'] else 'the Windows Audio service does not run'))
 
 
 def check_library_not_held(rep):
@@ -2713,8 +2719,7 @@ def cmd_app_audio_test(args):
     if not os.path.isfile(exe):
         fail(f'{exe} is not installed')
     problems = app_audio_recording_problems([exe], os.getpid())
-    # PART A OF #376: here the installed WhisperNib.exe records ITSELF through app_capture/windows.py, and
-    # reports the length and win_job.in_app_job of the helper that it started.
+    # (That the program itself can record with it is shown by the self-tests after this step: check_app_audio.)
     for problem in problems:
         print(f'  {problem}', flush=True)
     if problems:

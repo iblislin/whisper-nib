@@ -367,38 +367,54 @@ def add_library_held(report):
     print(f'selftest: {install_files.LIBRARY} held open: {report["library_held"]}', flush=True)
 
 
-APP_AUDIO_HELPER = ('app-audio', 'app-audio-helper.exe')     # below the install folder (ci.APP_AUDIO_DIR)
-APP_AUDIO_TIMEOUT_S = 30.0          # its own limit for an answer of Windows is 15 s
+APP_AUDIO_RECORDS_S = 1.0
+APP_AUDIO_WAIT_S = 20.0
 
 
-def app_audio_probe(exe):
-    """#376: what the helper that records the sound of one program says: {'version', 'probe', 'error'}.
-    `probe` is its JSON line: whether this Windows can do it, or why not. A Windows Audio service that does
-    not run is such an answer. Never raises."""
-    import subprocess
+def app_audio_probe():
+    """#376: what the helper that records the sound of one program says: {'version', 'probe', 'error'}, asked as
+    the program asks it. `probe` is its JSON line: whether this Windows can do it, or why not. A Windows Audio
+    service that does not run is such an answer. Never raises."""
+    from whispernib.app_capture import windows
+    from whispernib.transcripts.live_session import CaptureUnavailable
     result = {'version': None, 'probe': None, 'error': None}
-
-    def answer(option):
-        done = subprocess.run([exe, option], stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8',
-                              errors='replace', timeout=APP_AUDIO_TIMEOUT_S,
-                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        return done.stdout.strip()
-    # PART A OF #376: when app_capture/windows.py is there, ask through its functions, not through these lines
     try:
-        result['version'] = answer('--version').removeprefix('app-audio-helper ')
-        result['probe'] = json.loads(answer('--probe'))
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        result['error'] = f'{type(e).__name__}: {e}'
+        result['version'] = windows.ask('--version').removeprefix('app-audio-helper ')
+        result['probe'] = windows.probe()
+    except CaptureUnavailable as e:
+        result['error'] = e.code
     return result
 
 
+def app_audio_recording():
+    """This very process recorded for a second, the way the 「逐字稿」 page records a program: silence, but the
+    whole way through Windows, the pipes and the threads. {'seconds', 'events', 'in_job', 'ended'}; `in_job`:
+    Windows says that the helper is in the program's job object; `ended`: none is left after the stop."""
+    from whispernib import win_job
+    from whispernib.app_capture import windows
+    blocks, events = [], []
+    capture = windows.WindowsCapture()
+    capture.start((os.getpid(), None), blocks.append, lambda kind, _detail=None: events.append(kind))
+    process, wanted = capture.process(), APP_AUDIO_RECORDS_S * windows.BYTES_PER_S
+    end = time.monotonic() + APP_AUDIO_WAIT_S
+    while sum(map(len, blocks)) < wanted and events[1:] == [] and time.monotonic() < end:
+        time.sleep(0.05)
+    in_job = process is not None and win_job.in_app_job(process)
+    capture.stop()
+    return {'seconds': round(sum(map(len, blocks)) / windows.BYTES_PER_S, 2), 'events': events, 'in_job': in_job,
+            'ended': process is not None and process.poll() is not None}
+
+
 def add_app_audio(report):
-    """The answers of the helper beside the program, None where there is none (from source, on Linux). It is
-    asked whether the function is shown or not: the file is in every Windows package (ci.check_app_audio)."""
-    from whispernib import app_paths
-    exe = os.path.join(app_paths.install_dir(), *APP_AUDIO_HELPER)
-    report['app_audio'] = app_audio_probe(exe) if os.path.isfile(exe) else None
-    print(f'selftest: app-audio helper: {report["app_audio"]}', flush=True)
+    """The answers of the helper beside the program, None where there is none (from source, on Linux), and with
+    a running audio service a recording. It is asked whether the function is shown or not: the file is in every
+    Windows package (ci.check_app_audio)."""
+    from whispernib import app_capture
+    found = report['app_audio'] = app_audio_probe() if os.path.isfile(app_capture.helper_path()) else None
+    if found is not None:
+        can = (found['probe'] or {}).get('supported') is True
+        found['recording'] = app_audio_recording() if can else None
+    print(f'selftest: app-audio helper: {found}', flush=True)
 
 
 def add_tokenizer(report):
