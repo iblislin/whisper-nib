@@ -11,7 +11,6 @@
 [![Beta release](https://img.shields.io/github/v/release/iblislin/whisper-nib?filter=v*&include_prereleases&label=beta&color=orange)](https://github.com/iblislin/whisper-nib/releases)
 [![License](https://img.shields.io/github/license/iblislin/whisper-nib)](LICENSE)
 [![HF: ggml](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ggml-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)
-[![HF: CTranslate2](https://img.shields.io/badge/%F0%9F%A4%97%20HF-whisper--turbo--zhtw--ct2-yellow)](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2)
 
 WhisperNib is **voice typing for Traditional Chinese (Taiwan)**.
 Press a hotkey and speak. The text goes into the window that you are using.
@@ -27,6 +26,8 @@ You see the words while you speak. Grey words can still change. When you stop, t
 - It runs on Windows and Linux.
 - You can mix Chinese and English in one sentence.
 - It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文) (in Chinese).
+- It writes numbers as digits: 「版本三點二」 becomes 3.2.
+- You can [correct](docs/en/guide-correction.md) a wrong word. The new text goes back into the window of that dictation.
 - Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
 - You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 
@@ -38,7 +39,7 @@ While you record, the status window comes up at the top of the screen. This smal
 
 <p align="center"><img src="docs/images/en-round-label.png" alt="The round status window: recording, transcribing, done" width="480"></p>
 
-The picture shows the style "Ring spectrum". The default style is "Bar". You can [change the style](docs/en/guide-dictation.md#status-window).
+The picture shows the style "Ring spectrum". The default style is "Bar". You can [change the style and the place](docs/en/guide-dictation.md#status-window).
 
 ## Install
 
