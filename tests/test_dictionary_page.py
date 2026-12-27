@@ -39,13 +39,14 @@ from shiboken6 import isValid  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from wait_support import assert_within, picture_at_rest  # noqa: E402
+from wait_support import assert_within, picture_at_rest, wait_out_timers  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib import model_details, prompt_budget, server_details, simulate, utils, word_lists  # noqa: E402
 from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
+from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -1639,7 +1640,7 @@ class ExportedWords(Case):
         patch.start()
         self.addCleanup(patch.stop)
         self.now = 0.0
-        self.exported = be.BopomofoWords(be.chosen_file, clock=lambda: self.now)
+        self.exported = be.BopomofoWords(be.file_in_use, clock=lambda: self.now)
         self.addCleanup(self.join)
 
     def join(self):
@@ -1660,76 +1661,154 @@ class ExportedWords(Case):
         assert_within(self, lambda: block.line.text() == text, text)
 
     def pick(self, block, path):
-        block.field._picker = lambda *_: path
-        block.field.browse_button.click()
+        block._picker = lambda *_: path
+        block.browse_button.click()
 
-    def in_view(self, page, *widgets):
-        return [w.isVisibleTo(page) for w in widgets]
+    def stored(self):
+        """(the path, the switch) in the file and in force."""
+        saved, on = self.saved(), at(self.saved(), be.SWITCH)
+        found = at(saved, be.SETTING), True if on is None else on       # (a file without it has the default)
+        self.assertEqual(tuple(ConfigManager.get_config_value(*setting) for setting in (be.SETTING, be.SWITCH)), found)
+        return found
 
-    def test_no_file_chosen_is_one_line(self):
+    def test_without_a_file_it_is_off_and_says_how_to_get_one(self):
         page, block = self.block(chosen=False)
-        self.assertEqual(self.in_view(page, block.title, block.how, block.choose, block.field, block.line),
-                         [True, True, True, False, False])
-        APP.processEvents()
-        self.assertEqual(block.height(), block.choose.height(), 'the height of its button')
-        middles = [w.geometry().center().y() for w in (block.title, block.how, block.choose)]
-        self.assertLessEqual(max(middles) - min(middles), 1)
-        self.assertLess(block.title.x(), block.how.x())
-        self.assertLess(block.how.geometry().right(), block.choose.x())
-        self.assertGreaterEqual(block.choose.geometry().right(), block.width() - 1)
-        self.assertIn('>怎麼匯出</a>', block.how.text())
-        self.assertEqual(block.choose.text(), '瀏覽')
-        self.assertEqual(block.choose.accessibleName(), '候選字也用我教過微軟注音的詞：還沒有選檔案')
-        for widget in (block.how, block.choose):
-            self.assertEqual(widget.toolTip(), '在微軟注音的設定匯出一次，再選那個檔案。')
-        self.assertLess(self.table_top(page, 1), self.table_top(page, 0), 'control: the other form takes more')
-
-    def table_top(self, page, one_line):
-        with mock.patch.object(bopomofo_block, 'ONE_LINE', bool(one_line)):
-            page.bopomofo.look()
-            APP.processEvents()
-            return page.table.mapTo(page.area.widget(), QPoint()).y()
-
-    def test_the_form_changes_at_once_and_the_keyboard_stays_on_its_button(self):
-        self.put(self.LINE)
-        page, block = self.block(chosen=False)
-        window = page.window()
-        block.field._picker = lambda *_: self.file
-        block.choose.setFocus()
-        QTest.keyClick(block.choose, Qt.Key_Space)
-        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
-                         [False, False, True, True])
-        self.assertIs(window.focusWidget(), block.field.browse_button)
-        block.field.clear_button.setFocus()
-        QTest.keyClick(block.field.clear_button, Qt.Key_Space)
-        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
-                         [True, True, False, False])
-        self.assertIs(window.focusWidget(), block.choose)
-
-    def test_the_form_changes_and_a_keyboard_that_is_elsewhere_stays_there(self):
-        page, block = self.block(chosen=False)
-        page.search.field.setFocus()
-        for path in (self.file, None):
-            with ConfigManager.saved_change():
-                ConfigManager.set_config_value(path, *be.SETTING)
-            block.look()
-            self.assertIs(block.field.isVisibleTo(page), path is not None)
-            self.assertIs(page.window().focusWidget(), page.search.field)
-
-    @mock.patch.object(bopomofo_block, 'ONE_LINE', False)
-    def test_no_file_chosen_in_the_other_form(self):
-        page, block = self.block(chosen=False)
-        self.assertEqual(self.in_view(page, block.how, block.choose, block.field, block.line),
-                         [False, False, True, True])
         with mock.patch.object(be.os, 'stat', wraps=os.stat) as asked:
             block.look()
         self.assertNotIn(mock.call(self.file), asked.mock_calls)
-        display = block.field.display
-        self.assertEqual((display.text(), display.placeholderText()), ('', '還沒有選檔案'))
-        self.assertEqual(display.field.accessibleName(), '候選字也用我教過微軟注音的詞：還沒有選檔案')
-        self.assertIn('在微軟注音的設定匯出一次，再選那個檔案。', block.line.text())
-        self.assertIn('>怎麼匯出</a>', block.line.text())
+        self.assertEqual((block.switch.isChecked(), block.switch.text(), block.line.text()),
+                         (False, '候選字也用我教過微軟注音的詞', '在微軟注音的設定匯出一次，再選那個檔案。'))
+        self.assertIn('>怎麼匯出</a>', block.how.text())
+        self.assertEqual((block.browse_button.text(), block.browse_button.accessibleName()),
+                         ('瀏覽', '微軟注音匯出的檔案：還沒有選檔案'))
         self.assertFalse(block._timer.isActive())
+
+    def test_switched_on_without_a_file_it_asks_for_one(self):
+        self.put(self.LINE)
+        page, block = self.block(chosen=False)
+        asked = []
+        for answer, on in (('', False), (self.file, True)):
+            block._picker = lambda *_, answer=answer: asked.append(1) or answer
+            block.switch.click()
+            self.assertEqual((block.switch.isChecked(), self.stored()), (on, (answer or None, True)))
+        self.assertEqual(len(asked), 2)
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+
+    def test_off_keeps_the_file_and_opens_nothing(self):
+        self.put(self.LINE)
+        page, block = self.block()
+        block._picker = mock.Mock(side_effect=AssertionError('it has a file'))
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+        block.switch.click()
+        self.assertEqual((self.stored(), self.exported.terms()), ((self.file, False), ()))
+        self.assertEqual(block.line.text(), '已選擇檔案 words.txt。目前沒有讀取。')
+        with mock.patch.object(be, 'open_shared') as opened, mock.patch.object(be.os, 'stat', wraps=os.stat) as stat:
+            block.look()
+            self.exported.terms()
+        opened.assert_not_called()
+        self.assertNotIn(mock.call(self.file), stat.mock_calls)
+        block.switch.click()
+        self.assertEqual(self.stored(), (self.file, True))
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+
+    def test_switched_on_with_a_file_that_is_gone_it_stays_on_and_asks_for_nothing(self):
+        page = self.page({'misc': {'bopomofo_export': self.file, 'bopomofo_words': False}}, exported=self.exported)
+        block = page.bopomofo
+        block._picker = mock.Mock(return_value='')
+        block.switch.click()
+        self.says(block, '找不到檔案 words.txt。請按「瀏覽」重新選擇檔案。')
+        self.assertEqual((block.switch.isChecked(), self.stored()), (True, (self.file, True)))
+        block._picker.assert_not_called()
+
+    def test_a_path_from_before_the_switch_counts_as_on(self):
+        self.put(self.LINE)
+        page, block = self.block()          # its file has the path only
+        self.assertIsNone(at(self.saved(), be.SWITCH))
+        self.assertTrue(block.switch.isChecked())
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+
+    def test_while_it_is_off_the_file_is_not_watched(self):
+        self.put(self.LINE, cut=4)          # one that is not complete is asked again and again, while it is on
+        page, block = self.block()
+        with mock.patch.object(bopomofo_block, 'LATER_MS', 20):
+            block.look()
+            self.says(block, '這個檔案還沒有寫完，等一下會再讀。')
+            assert_within(self, block._timer.isActive, 'control: the block asks again')
+            block.switch.click()
+            assert_within(self, lambda: not block._timer.isActive(), 'the block rests')
+            with mock.patch.object(be.os, 'stat', wraps=os.stat) as stat:
+                APP.sendEvent(page, QEvent(QEvent.WindowActivate))
+                wait_out_timers(self, 20)
+            self.assertNotIn(mock.call(self.file), stat.mock_calls)
+            self.assertFalse(block._timer.isActive())
+
+    def test_who_chooses_a_file_while_it_is_off_switches_it_on(self):
+        self.put(self.LINE)
+        page = self.page({'misc': {'bopomofo_export': '/old.txt', 'bopomofo_words': False}}, exported=self.exported)
+        self.assertFalse(page.bopomofo.switch.isChecked())
+        self.pick(page.bopomofo, self.file)
+        self.assertEqual((page.bopomofo.switch.isChecked(), self.stored()), (True, (self.file, True)))
+
+    def test_the_picker_starts_at_the_file_and_else_in_the_documents(self):
+        page, block = self.block(chosen=False)
+        for path, folder in ((None, self.path('')), (self.file, os.path.dirname(self.file))):
+            with ConfigManager.saved_change():
+                ConfigManager.set_config_value(path, *be.SETTING)
+            block._picker = mock.Mock(return_value='')
+            with mock.patch.object(bopomofo_block, '_documents', return_value=self.path('')):
+                block.browse_button.click()
+            _parent, mode, title, start, _filter = block._picker.call_args.args
+            self.assertEqual((mode, title, start), ('file', '微軟注音匯出的檔案', os.path.normpath(folder)))
+
+    def test_a_file_that_cannot_be_used_is_an_error_with_its_name_and_what_to_do(self):
+        page, block = self.block()
+        again = '請按「瀏覽」重新選擇檔案。'
+        self.says(block, '找不到檔案 words.txt。' + again)
+        self.assertEqual((block.switch.isChecked(), block.line.property(NOTE_LEVEL)), (True, 'error'))
+        self.assertTrue(block.switch.accessibleDescription().startswith('找不到檔案 words.txt。'))
+        self.assertEqual((block.line.toolTip(), block.browse_button.toolTip()), (self.file, self.file))
+        self.put(self.LINE)
+        block.look()
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+        self.assertEqual(block.line.property(NOTE_LEVEL), 'normal')
+
+    def test_both_input_methods_have_the_same_form(self):
+        """The line is as far from its switch with the actions as without; and where they do not fit beside the
+        switch they stand under the line."""
+        self.put(self.LINE)
+        self.addCleanup(i18n.install, 'zh_TW', APP, TRANSLATIONS)
+        for language, wide in (('zh_TW', True), ('en', True), ('en', False)):
+            i18n.install(language, APP, TRANSLATIONS)
+            page, block = self.block()
+            page.taught_block.say('湛' * 10)
+            page.taught_block.show()
+            page.resize(900 if wide else 560, 700)
+            APP.processEvents()
+            with self.subTest(language=language, wide=wide):
+                gaps = [b.line.y() - b.switch.box_rect().translated(b.switch.pos()).bottom()
+                        for b in (page.taught_block, block)]
+                self.assertAlmostEqual(gaps[0], gaps[1], delta=1)
+                self.assertEqual(block.line.font(), page.taught_block.line.font())
+                self.assertEqual(block.switch.x(), page.taught_block.switch.x())
+                actions = block.actions.geometry()
+                if wide:
+                    middle = block.switch.box_rect().translated(block.switch.pos()).center().y()
+                    self.assertAlmostEqual(actions.center().y(), middle, delta=2)
+                    self.assertLess(block.line.geometry().right(), actions.left())
+                else:
+                    self.assertGreater(actions.top(), block.line.geometry().bottom())
+                self.assertFalse(actions.intersects(block.line.geometry()))
+                self.assertLessEqual(actions.right(), block.width())
+
+    def test_the_keyboard_goes_from_the_switch_to_the_link_and_the_button(self):
+        page, block = self.block(chosen=False)
+        block.switch.setFocus()
+        order = [block.switch]
+        for _ in range(3):          # (a label with a link takes two: itself, then its link)
+            QTest.keyClick(page.window().focusWidget(), Qt.Key_Tab)
+            order.append(page.window().focusWidget())
+        self.assertEqual(order, [block.switch, block.how, block.how, block.browse_button])
+        self.assertEqual(block.how.accessibleName(), '怎麼匯出')
 
     def test_the_link_leads_to_a_heading_of_the_guide(self):
         from urllib.parse import unquote
@@ -1742,44 +1821,44 @@ class ExportedWords(Case):
                 headings = [line.lstrip('#').strip().lower().replace(' ', '-') for line in f if line.startswith('#')]
             self.assertIn(anchor, headings, language)
 
-    def test_a_file_is_chosen_stored_and_read_and_then_cleared(self):
+    def test_a_file_is_chosen_stored_and_read(self):
         self.put(self.LINE)
         page, block = self.block(chosen=False)
         changed = []
         page.listsChanged.connect(lambda: changed.append(1))
         self.pick(block, self.file)
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
-        self.assertEqual(at(self.saved(), be.SETTING), self.file)
-        display = block.field.display
-        self.assertEqual((display.text(), display.placeholderText(), display.field.accessibleName()),
-                         (self.file, '', '候選字也用我教過微軟注音的詞'))
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+        self.assertEqual(self.stored(), (self.file, True))
+        self.assertTrue(block.switch.isChecked())
+        self.assertEqual(block.browse_button.accessibleName(), '微軟注音匯出的檔案：words.txt')
         shown = ' '.join(label.text() for label in page.findChildren(QLabel)) + ' '.join(self.words(page))
         self.assertNotIn('湛予禾', shown, 'how many, never which')
         self.assertEqual([t.text for t in self.exported.terms()], ['湛予禾'])
-        block.field.clear_button.click()
-        self.assertIsNone(at(self.saved(), be.SETTING))
-        self.assertEqual((display.text(), self.exported.terms()), ('', ()))
-        self.assertIn('怎麼匯出', block.line.text())
         self.assertEqual(changed, [], 'the lists of the settings pages did not change')
 
     def test_what_the_line_says(self):
         State = be.State
-        for state, text in (
-                (State('reading'), '正在讀這個檔案…'),
-                (State('read', 128), '已讀取這個檔案，有 128 個詞可以提供。'),
-                (State('read', 128, 3), '已讀取這個檔案，有 128 個詞可以提供。有 3 行看不懂，沒有使用。'),
-                (State('read'), '這個檔案裡沒有可以提供的詞。'),
-                (State('cut'), '這個檔案還沒有寫完，等一下會再讀。'),
-                (State('cut', 5), '這個檔案還沒有寫完，等一下會再讀。先用上次讀到的 5 個詞。'),
-                (State('gone', 5), '找不到這個檔案。先用上次讀到的 5 個詞。'),
-                (State('unreadable', 5), '剛才讀不到這個檔案。先用上次讀到的 5 個詞。'),
-                (State('unknown'), '這個檔案不像微軟注音匯出的檔案，沒有使用。')):
-            self.assertEqual(bopomofo_block.line_of(state), text)
-        with mock.patch.object(i18n, 'current_language', return_value='en'), \
-                mock.patch.object(bopomofo_block, 'translate', side_effect=lambda _c, text: text):
-            self.assertEqual(bopomofo_block.line_of(State('read', 128, 3)),
-                             'Read from this file: 128 words that can be offered. '
-                             '3 lines were not understood and are not used.')
+        again = '請按「瀏覽」重新選擇檔案。'
+        for state, text, level in (
+                (State('none'), '已選擇檔案 words.txt。目前沒有讀取。', 'normal'),
+                (State('reading'), '正在讀這個檔案…', 'normal'),
+                (State('read', 128), '已讀取 words.txt，有 128 個詞可以提供。', 'normal'),
+                (State('read', 128, 3), '已讀取 words.txt，有 128 個詞可以提供。有 3 行看不懂，沒有使用。', 'normal'),
+                (State('read'), 'words.txt 裡沒有可以提供的詞。', 'normal'),
+                (State('cut'), '這個檔案還沒有寫完，等一下會再讀。', 'normal'),
+                (State('cut', 5), '這個檔案還沒有寫完，等一下會再讀。先用上次讀到的 5 個詞。', 'normal'),
+                (State('gone', 5), '找不到檔案 words.txt。先用上次讀到的 5 個詞。' + again, 'error'),
+                (State('unreadable', 5), '剛才讀不到檔案 words.txt。先用上次讀到的 5 個詞。' + again, 'error'),
+                (State('unknown'), '檔案 words.txt 不像微軟注音匯出的檔案，沒有使用。' + again, 'error')):
+            self.assertEqual(bopomofo_block.line_of(state, self.file), (text, level))
+        self.assertEqual(bopomofo_block.line_of(State('none')), ('在微軟注音的設定匯出一次，再選那個檔案。', 'normal'))
+        self.assertEqual(bopomofo_block.short_name('/a/' + 'b' * 40 + 'c' * 40 + '.txt'),
+                         'b' * 24 + '…' + 'c' * 8 + '.txt')
+        self.addCleanup(i18n.install, 'zh_TW', APP, TRANSLATIONS)
+        i18n.install('en', APP, TRANSLATIONS)
+        self.assertEqual(bopomofo_block.line_of(State('gone', 5), self.file)[0],
+                         'The file words.txt was not found. The 5 words read last are still offered. '
+                         'Press "Browse" and choose the file again.')
 
     def test_half_a_file_is_read_again_by_itself(self):
         self.put(self.LINE, cut=4)
@@ -1788,16 +1867,16 @@ class ExportedWords(Case):
             block.look()
             self.says(block, '這個檔案還沒有寫完，等一下會再讀。')
             self.put(self.LINE, self.LINE, self.ODD)
-            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。有 1 行看不懂，沒有使用。')
+            self.says(block, '已讀取 words.txt，有 1 個詞可以提供。有 1 行看不懂，沒有使用。')
         self.assertFalse(block._timer.isActive(), 'and then it rests')
 
     def test_a_new_export_shows_when_the_person_comes_back_to_the_window(self):
         self.put(self.ODD)
         page, block = self.block()
-        self.says(block, '這個檔案不像微軟注音匯出的檔案，沒有使用。')
+        self.says(block, '檔案 words.txt 不像微軟注音匯出的檔案，沒有使用。請按「瀏覽」重新選擇檔案。')
         self.put(self.LINE)
         APP.sendEvent(page, QEvent(QEvent.WindowActivate))
-        self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
 
     def test_a_path_that_hangs_does_not_hold_up_the_window(self):
         release, waits = threading.Event(), []
@@ -1826,7 +1905,7 @@ class ExportedWords(Case):
                 self.assertIn(look, waits, 'control: a wait would be seen')
             self.assertEqual(self.words(page), ['Kafka'], 'the other words are there')
             release.set()
-            self.says(block, '已讀取這個檔案，有 1 個詞可以提供。')
+            self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
 
     def test_a_hidden_page_does_not_go_on_asking(self):
         release = threading.Event()
@@ -1843,11 +1922,15 @@ class ExportedWords(Case):
         page, block = self.block(chosen=False)
         with mock.patch.object(ConfigManager, 'save_config', side_effect=PermissionError()):
             self.pick(block, self.file)
-        self.assertEqual((block.field.value(), page.strip.text()), (None, dp.tr(dp.CONFIG_IO)))
+        self.assertEqual((self.stored(), page.strip.text()), ((None, True), dp.tr(dp.CONFIG_IO)))
         with mock.patch.object(ConfigManager, 'profile_setting', return_value='work'):
             self.pick(block, self.file)
-        self.assertIsNone(block.field.value())
+        self.assertEqual((self.stored(), block.switch.isChecked()), ((None, True), False))
         self.assertIn('work', page.strip.text())
+        page, block = self.block()
+        with mock.patch.object(ConfigManager, 'save_config', side_effect=PermissionError()):
+            block.switch.click()
+        self.assertTrue(block.switch.isChecked(), 'still on')
 
     def test_without_the_source_there_is_no_block(self):
         self.assertIsNone(self.page().bopomofo)

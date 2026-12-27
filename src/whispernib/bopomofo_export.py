@@ -5,8 +5,8 @@ The words a person has taught Microsoft Bopomofo (微軟注音), from the file t
 of candidates (#439). A `terms.TermSource` beside input_method_words.ChewingWords. The input method itself is never
 asked: that disturbed the person's own typing.
 
-**Only a file that the person chose** (`misc.bopomofo_export`, none by default), on Windows. Nothing is written, and
-no word, sound, line or path goes into a log or an error text.
+**Only a file that the person chose** (`misc.bopomofo_export`, none by default), while the switch
+`misc.bopomofo_words` is on, on Windows. Nothing is written, and no word, sound, line or path goes into a log or an error text.
 
 **The form** is not documented by Microsoft. It was read from exports of invented words, made with the tool of
 Windows Server 2022 (10.0.20348): UTF-16 LE with its mark, CRLF, and in a line the word, two spaces, the sound, two
@@ -320,7 +320,8 @@ class BopomofoWords(TermSource):
         return file is not None and file.busy()
 
 
-SETTING = ('misc', 'bopomofo_export')
+SETTING = ('misc', 'bopomofo_export')       # the path
+SWITCH = ('misc', 'bopomofo_words')         # whether it is used; on by itself, so a chosen file is on
 _DEFAULT = []
 
 
@@ -336,8 +337,15 @@ def chosen_file():
     return (ConfigManager.get_config_value(*SETTING) or None) if offered_here() else None
 
 
+def file_in_use():
+    """The chosen file while the switch is on, or None: then no file is opened."""
+    from whispernib.utils import ConfigManager
+    path = chosen_file()
+    return path if path and ConfigManager.get_config_value(*SWITCH) else None
+
+
 def default_words():
     """The app's one source: the engine and the page share it."""
     if not _DEFAULT:
-        _DEFAULT.append(BopomofoWords(chosen_file))
+        _DEFAULT.append(BopomofoWords(file_in_use))
     return _DEFAULT[0]

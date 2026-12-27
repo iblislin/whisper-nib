@@ -1919,16 +1919,21 @@ class Misc(Section):
             'method Chewing, with the key 0.\n\n'
             "While this is on, WhisperNib reads Chewing's dictionary on this computer. It changes nothing "
             'there, and the words are sent nowhere. While it is off, that file is not opened.'))
-    # #439. On the same page, and as the one above. It has no switch: a chosen file is on (bopomofo_export.py).
-    bopomofo_export: str | None = Field(
-        None, title='Also offer the words I taught Microsoft Bopomofo',
-        json_schema_extra=ui(apply='live', portability=MACHINE, path='file', hidden=True, platforms=['win32']),
+    # #439. On the same page, and as the one above. The default is on, but without a file there is nothing to
+    # use: the page shows the switch off, and a file that somebody chooses is on (bopomofo_export.file_in_use).
+    bopomofo_words: bool = Field(
+        True, title='Also offer the words I taught Microsoft Bopomofo',
+        json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught Microsoft '
             'Bopomofo, with the key 0.\n\n'
             'WhisperNib only reads the file that you choose. It does not change it, and the words are sent '
-            'nowhere.\n\n'
+            'nowhere. While this is off, the file is not opened.\n\n'
             'Export to the same file again later, and the words are updated by themselves.'))
+    bopomofo_export: str | None = Field(
+        None, title='File exported from Microsoft Bopomofo',
+        json_schema_extra=ui(apply='live', portability=MACHINE, path='file', hidden=True, platforms=['win32']),
+        description='The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.')
 
 
 class CorrectionPopup(Section):

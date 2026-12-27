@@ -55,9 +55,10 @@ from whispernib.ui.widgets.flow_layout import FlowLayout
 from whispernib.ui.widgets.inputs import TextInput
 from whispernib.ui.widgets.left_click_menu import left_click_only
 from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.switch_with_line import SwitchWithLine
 from whispernib.ui.widgets.tab_menu import TabMenu
 from whispernib.ui.widgets.table import Table
-from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle, toggle_ink_margins
+from whispernib.ui.widgets.toggle import Toggle, toggle_ink_margins
 from whispernib.ui.widgets.usage_bar import UsageBar
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 from whispernib.utils import (
@@ -356,6 +357,7 @@ class DictionaryPage(QWidget):
         self.bopomofo = None if exported is None else BopomofoBlock(exported)
         if self.bopomofo is not None:
             self.bopomofo.chosen.connect(self._bopomofo_chosen)
+            self.bopomofo.switched.connect(self._bopomofo_switched)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
@@ -493,21 +495,12 @@ class DictionaryPage(QWidget):
         stay away where there is nothing of Chewing and the switch is off."""
         field = config_models.Misc.model_fields[input_method_words.SETTING[1]]
         context = 'config:' + '.'.join(input_method_words.SETTING)
-        tip = translate(context, field.description)
-        self.taught_block = InkRoom()
+        self.taught_block = SwitchWithLine(translate(context, field.title), translate(context, field.description))
         self.taught_block.setObjectName('dictionary_taught')
-        block = InkColumn(self.taught_block)        # (the line under the switch wraps)
-        block.setContentsMargins(0, 0, 0, 0)
-        block.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
-        self.taught = Toggle(translate(context, field.title))
+        self.taught, self.taught_line = self.taught_block.switch, self.taught_block.line
         self.taught.setObjectName('dictionary_taught_switch')
-        self.taught.setToolTip(tip)
-        self.taught.setAccessibleDescription(tip)
         self.taught.toggled.connect(self._taught_toggled)
-        block.addWidget(self.taught, 0, Qt.AlignLeft)
-        self.taught_line = _text()
         self.taught_line.setObjectName('dictionary_taught_line')
-        block.addWidget(self.taught_line)
         self.taught_block.hide()
         layout.addWidget(self.taught_block)
 
@@ -870,7 +863,7 @@ class DictionaryPage(QWidget):
         state = self.answer.taught if self.answer is not None else None
         if state is None:
             return
-        self.taught_line.setText(tr(INPUT_METHOD[state.kind]).format(count=state.count))
+        self.taught_block.say(tr(INPUT_METHOD[state.kind]).format(count=state.count))
         self.taught_block.setVisible(on or state.kind != 'none')
 
     def _taught_toggled(self, on):
@@ -889,18 +882,25 @@ class DictionaryPage(QWidget):
             ConfigManager.set_config_value(on, *input_method_words.SETTING)
 
     def _bopomofo_chosen(self, path):
-        """A file was chosen in the block, or None for no file (#439)."""
-        profile = ConfigManager.profile_setting(bopomofo_export.SETTING)
+        """A file was chosen in the block (#439): it is used from now on."""
+        self._store_bopomofo({bopomofo_export.SETTING: path, bopomofo_export.SWITCH: True})
+
+    def _bopomofo_switched(self, on):
+        self._store_bopomofo({bopomofo_export.SWITCH: on})
+
+    def _store_bopomofo(self, values):
+        profile = next(filter(None, map(ConfigManager.profile_setting, values)), None)
         if profile:
             self._say(tr(PROFILE_SWITCH).format(profile=profile))
         else:
-            self._store(functools.partial(self._set_bopomofo, path), lists=False)
+            self._store(functools.partial(self._set_values, values), lists=False)
         self.bopomofo.look()        # what is stored now, also when it could not be
 
     @staticmethod
-    def _set_bopomofo(path):
+    def _set_values(values):
         with ConfigManager.saved_change():
-            ConfigManager.set_config_value(path, *bopomofo_export.SETTING)
+            for setting, value in values.items():
+                ConfigManager.set_config_value(value, *setting)
 
     def _filter_changed(self, *_):
         self._limit = ROWS

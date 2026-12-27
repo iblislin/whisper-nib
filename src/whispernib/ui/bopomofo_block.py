@@ -1,8 +1,12 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The file with the words that a person taught Microsoft Bopomofo, on the page 「詞庫」 (#439; bopomofo_export.py):
-its title, the field for the file, and a line that says what is there. How many words, never which.
+The switch for the words that a person taught Microsoft Bopomofo, on the page 「詞庫」 (#439; bopomofo_export.py),
+in the form of the one for Chewing. They come from a file, so beside it are how to make one and 「瀏覽」. The line
+says how many words, never which.
+
+Without a file the switch is off, and switching it on asks for one. Off keeps the file that was chosen; choosing
+one switches it on. `browse` is the only way to a file.
 
 The file is read by the source's own thread. The block asks for a look without waiting (`look`), and while that
 runs, or while the file is not complete, it asks again by a timer; a hidden block does not.
@@ -11,14 +15,14 @@ import os
 from urllib.parse import quote
 
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel
 
 from whispernib import bopomofo_export, config_models
 from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
-from whispernib.ui import theme
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
-from whispernib.ui.widgets.path_field import FILE, PathField
+from whispernib.ui.widgets.path_field import FILE, native_picker, start_dir
+from whispernib.ui.widgets.switch_with_line import SwitchWithLine
 
 C = 'bopomofo_block'
 NO_FILE = QT_TRANSLATE_NOOP('bopomofo_block', 'No file chosen')
@@ -26,131 +30,125 @@ NAME = QT_TRANSLATE_NOOP('bopomofo_block', '{title}: {state}')     # for a scree
 FILES = QT_TRANSLATE_NOOP('bopomofo_block', 'Text files (*.txt);;All files (*)')
 NONE = QT_TRANSLATE_NOOP(
     'bopomofo_block', 'Export your words once in the settings of Microsoft Bopomofo, then choose that file.')
+OFF = QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} is chosen. It is not read now.')
 HOW = QT_TRANSLATE_NOOP('bopomofo_block', 'How to export')
-READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from this file: {count} words that can be offered.')
-EMPTY = QT_TRANSLATE_NOOP('bopomofo_block', 'This file has no words that can be offered.')
+READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from {file}: {count} words that can be offered.')
+EMPTY = QT_TRANSLATE_NOOP('bopomofo_block', 'There are no words in {file} that can be offered.')
 LINES = QT_TRANSLATE_NOOP('bopomofo_block', '{lines} lines were not understood and are not used.')
 HELD = QT_TRANSLATE_NOOP('bopomofo_block', 'The {count} words read last are still offered.')
 STATES = {
     'reading': QT_TRANSLATE_NOOP('bopomofo_block', 'Reading this file…'),
     'cut': QT_TRANSLATE_NOOP('bopomofo_block', 'This file is not complete yet. It is read again shortly.'),
-    'gone': QT_TRANSLATE_NOOP('bopomofo_block', 'This file was not found.'),
-    'unreadable': QT_TRANSLATE_NOOP('bopomofo_block', 'This file could not be read just now.'),
-    'unknown': QT_TRANSLATE_NOOP(
-        'bopomofo_block', 'This does not look like a file exported by Microsoft Bopomofo. It is not used.'),
 }
+# These are errors: which file, and what to do
+FAULTS = {
+    'gone': QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} was not found.'),
+    'unreadable': QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} could not be read just now.'),
+    'unknown': QT_TRANSLATE_NOOP(
+        'bopomofo_block', 'The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.'),
+}
+AGAIN = QT_TRANSLATE_NOOP('bopomofo_block', 'Press "Browse" and choose the file again.')
 GUIDE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/'
 # the page under docs/ and its heading; the translation names the Chinese page
 GUIDE_PAGE = QT_TRANSLATE_NOOP('bopomofo_block', 'en/guide-dictation.md#words-from-microsoft-bopomofo')
-# While no file is chosen: True, one line (the title, the link and 「瀏覽」); False, the whole block. The maintainer
-# has not chosen yet (#439).
-ONE_LINE = True
 SOON_MS, LATER_MS = 100, 1000       # until the next question: at first, and when the disk is slow
 SOON = 10                           # so many quick ones
+NAME_HEAD, NAME_TAIL = 24, 12       # characters of a long file name; it is whole in the tooltip
 
 
 def guide_url():
     return GUIDE + quote(translate(C, GUIDE_PAGE), safe='/#')
 
 
-def line_of(state):
-    """What the block says of a bopomofo_export.State, as rich text."""
+def short_name(path):
+    name = os.path.basename(path)
+    return name if len(name) <= NAME_HEAD + NAME_TAIL else f'{name[:NAME_HEAD]}…{name[-NAME_TAIL:]}'
+
+
+def line_of(state, path=None):
+    """(what the line says of a bopomofo_export.State, its level); `path`: the chosen file, also while the switch
+    is off."""
+    name = short_name(path or '')
     if state.kind == 'none':
-        return '{text} <a href="{url}">{how}</a>'.format(
-            text=translate(C, NONE), url=guide_url(), how=translate(C, HOW))
+        return (translate(C, OFF).format(file=name) if path else translate(C, NONE)), 'normal'
     if state.kind == 'read':
-        said = [translate(C, READ if state.count else EMPTY).format(count=state.count)]
+        said = [translate(C, READ if state.count else EMPTY).format(file=name, count=state.count)]
         if state.lines:
             said.append(translate(C, LINES).format(lines=state.lines))
-    else:
-        said = [translate(C, STATES[state.kind])]
-        if state.count:
-            said.append(translate(C, HELD).format(count=state.count))
-    return join_sentences(said)
-
-
-class FileField(PathField):
-    """A path that has no default: an empty field says so with its placeholder."""
-
-    def _refresh(self):
-        empty = self.value() is None
-        if empty and self.window().focusWidget() is self.clear_button:
-            # `super` disables it, and Qt would send the keyboard on to whatever comes next
-            self.browse_button.setFocus(Qt.FocusReason.OtherFocusReason)
-        super()._refresh()
-        if empty:
-            self.display.setText('')
-            self.display.field.setToolTip('')
-        self.display.setPlaceholderText(translate(C, NO_FILE) if empty else '')
+        return join_sentences(said), 'normal'
+    fault = state.kind in FAULTS
+    said = [translate(C, FAULTS[state.kind]).format(file=name) if fault
+            else translate(C, STATES[state.kind])]
+    if state.count:
+        said.append(translate(C, HELD).format(count=state.count))
+    if fault:
+        said.append(translate(C, AGAIN))
+    return join_sentences(said), 'error' if fault else 'normal'
 
 
 def _documents():
     return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
 
 
-def _link_label(text=''):
-    label = QLabel(text)
-    label.setTextFormat(Qt.TextFormat.RichText)
-    label.setProperty(ROLE, 'count')
-    label.setOpenExternalLinks(True)
-    label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
-                                  | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-    return label
+def _guide_link():
+    return f'<a href="{guide_url()}">{translate(C, HOW)}</a>'
 
 
-class BopomofoBlock(QWidget):
-    """`source`: the bopomofo_export.BopomofoWords. The page stores the choice: `chosen` carries the path, or None
-    for 「清除」, and `look` shows what is stored then. With no file chosen it is one line (ONE_LINE)."""
-    chosen = Signal(object)
+def _text_of(setting):
+    """(title, description) of a setting of `Misc`, translated."""
+    field, context = config_models.Misc.model_fields[setting[1]], 'config:' + '.'.join(setting)
+    return translate(context, field.title), translate(context, field.description)
+
+
+class BopomofoBlock(SwitchWithLine):
+    """`source`: the bopomofo_export.BopomofoWords. The page stores what the person does, and calls `look`, which
+    shows what is stored then."""
+    switched = Signal(bool)         # with a file chosen
+    chosen = Signal(str)            # the path
 
     def __init__(self, source, parent=None):
-        super().__init__(parent)
+        actions = QLabel(_guide_link()), Button(translate('widgets', 'Browse'))
+        super().__init__(*_text_of(bopomofo_export.SWITCH), actions=actions, parent=parent)
+        self.how, self.browse_button = actions
         self.setObjectName('dictionary_bopomofo')
         self._source = source
         self._running = False       # a look had not ended at the last question
         self._asked = 0             # the questions since the last `look`
         self._showing = False
-        field = config_models.Misc.model_fields[bopomofo_export.SETTING[1]]
-        context = 'config:' + '.'.join(bopomofo_export.SETTING)
-        self._title, tip = translate(context, field.title), translate(context, field.description)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(theme.px(theme.LABELS_GAP_EM, max(1, self.fontInfo().pixelSize())))
-        self.title = QLabel(self._title)
-        self.title.setProperty(ROLE, 'field-label')
-        self.title.setWordWrap(True)        # beside the two others, in a narrow window
-        self.title.setToolTip(tip)
-        self.title.setCursor(Qt.CursorShape.WhatsThisCursor)
-        head = QHBoxLayout()
-        head.setSpacing(theme.px(theme.ACTION_GAP_EM, max(1, self.fontInfo().pixelSize())))
-        head.addWidget(self.title, 1)
-        # Only in the form of one line:
-        self.how = _link_label(f'<a href="{guide_url()}">{translate(C, HOW)}</a>')
-        self.how.setObjectName('dictionary_bopomofo_how')
-        head.addWidget(self.how)
-        self.choose = Button(translate('widgets', 'Browse'))
-        self.choose.setObjectName('dictionary_bopomofo_choose')
-        self.choose.setAccessibleName(translate(C, NAME).format(title=self._title, state=translate(C, NO_FILE)))
-        for widget in (self.how, self.choose):
-            widget.setToolTip(translate(C, NONE))
-            widget.setAccessibleDescription(translate(C, NONE))
-            widget.hide()
-        head.addWidget(self.choose)
-        layout.addLayout(head)
-        self.field = FileField(mode=FILE, file_filter=translate(C, FILES), start_folder=_documents)
-        self.field.setObjectName('dictionary_bopomofo_file')
-        self.field.display.field.setAccessibleDescription(tip)
-        self.field.changed.connect(self._changed)
-        self.choose.clicked.connect(self.field.browse)
-        layout.addWidget(self.field)
-        self.line = _link_label()
+        self._picker = native_picker
+        self._file_title = _text_of(bopomofo_export.SETTING)[0]
+        self.switch.setObjectName('dictionary_bopomofo_switch')
+        self.switch.toggled.connect(self._toggled)
         self.line.setObjectName('dictionary_bopomofo_line')
-        self.line.setWordWrap(True)
-        layout.addWidget(self.line)
+        self.how.setObjectName('dictionary_bopomofo_how')
+        self.how.setProperty(ROLE, 'count')
+        self.how.setOpenExternalLinks(True)
+        self.how.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                         | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.how.setAccessibleName(translate(C, HOW))
+        self.how.setToolTip(translate(C, NONE))
+        self.browse_button.setObjectName('dictionary_bopomofo_browse')
+        self.browse_button.clicked.connect(self.browse)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._ask)
         self._show(source.held())
+
+    def browse(self):
+        """Ask for the file; whether one was chosen."""
+        path = self._picker(self, FILE, self._file_title,
+                            start_dir(bopomofo_export.chosen_file(), FILE, _documents), translate(C, FILES))
+        if path:
+            self.chosen.emit(os.path.normpath(path))
+        return bool(path)
+
+    def _toggled(self, on):
+        if self._showing:
+            return
+        if bopomofo_export.chosen_file() is not None:
+            self.switched.emit(on)
+        elif not (on and self.browse()):
+            self._show(self._source.held())         # off again
 
     def look(self):
         """Show what is stored now, and have the file looked at. Never waits for the disk."""
@@ -177,34 +175,14 @@ class BopomofoBlock(QWidget):
             self._timer.stop()
 
     def _show(self, state):
-        self._showing = True
+        path = bopomofo_export.chosen_file()
+        self._showing = True        # never with the signals blocked: the knob moves on `toggled`
         try:
-            self.field.set_value(bopomofo_export.chosen_file())
+            self.switch.setChecked(bopomofo_export.file_in_use() is not None)
         finally:
             self._showing = False
-        self.field.display.field.setAccessibleName(
-            self._title if state.kind != 'none'
-            else translate(C, NAME).format(title=self._title, state=translate(C, NO_FILE)))
-        self.line.setText(line_of(state))
-        self._lay(ONE_LINE and self.field.value() is None)
-
-    def _lay(self, one_line):
-        """Take one of the two forms. The keyboard goes from a button to 「瀏覽」 of the other form."""
-        if self.field.isHidden() == one_line:
-            return
-        now, before = (self.how, self.choose), (self.field, self.line)
-        browse = self.choose
-        if not one_line:
-            now, before, browse = before, now, self.field.browse_button
-        for widget in now:
-            widget.show()
-        focus = self.window().focusWidget()
-        if focus is not None and self.isAncestorOf(focus):      # before its widget is hidden
-            browse.setFocus(Qt.FocusReason.OtherFocusReason)
-        for widget in before:
-            widget.hide()
-
-    def _changed(self):
-        if not self._showing:
-            path = self.field.value()
-            self.chosen.emit(os.path.normpath(path) if path else None)
+        self.say(*line_of(state, path))
+        self.line.setToolTip(path or '')
+        self.browse_button.setToolTip(path or translate(C, NONE))
+        self.browse_button.setAccessibleName(translate(C, NAME).format(
+            title=self._file_title, state=os.path.basename(path) if path else translate(C, NO_FILE)))

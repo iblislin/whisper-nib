@@ -29,7 +29,8 @@ You see the words while you speak. Grey words can still change. When you stop, t
 - It writes numbers as digits: 「版本三點二」 becomes 3.2.
 - You can [correct](docs/en/guide-correction.md) a wrong word. The new text goes back into the window of that dictation.
 - To correct a Chinese word, double-click it and [pick one with the same sound](docs/en/guide-correction.md#pick-a-chinese-word-from-a-list) from a list.
-- The words that you taught the input method Chewing can be in this list too. Turn on the [switch](docs/en/guide-dictation.md#words-from-chewing) on the page "Dictionary" first. The program only reads these words, and they stay on your computer.
+- The words that you taught [Microsoft Bopomofo](docs/en/guide-dictation.md#words-from-microsoft-bopomofo) or [Chewing](docs/en/guide-dictation.md#words-from-chewing) can be in this list too. Turn on the switch on the page "Dictionary" first. The words stay on your computer.
+  - Microsoft Bopomofo: only on Windows, from a file that you export once.
 - Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
 - You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 

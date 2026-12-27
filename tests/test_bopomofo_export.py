@@ -519,17 +519,24 @@ class BothSources(unittest.TestCase):
 class TheSetting(unittest.TestCase):
     def test_it_is_a_place_on_this_computer_and_empty_at_first(self):
         self.assertIsNone(config_models.Misc().bopomofo_export)
-        meta = config_models.field_meta(be.SETTING)
-        self.assertEqual((meta['apply'], meta['portability'], meta['hidden'], meta['platforms']),
-                         ('live', config_models.MACHINE, True, ['win32']))
+        for setting in (be.SETTING, be.SWITCH):
+            meta = config_models.field_meta(setting)
+            self.assertEqual((meta['apply'], meta['portability'], meta['hidden'], meta['platforms']),
+                             ('live', config_models.MACHINE, True, ['win32']))
 
     def test_it_counts_on_windows_only(self):
-        values = {be.SETTING: 'C:\\words.txt'}
-        with mock.patch('whispernib.utils.ConfigManager.get_config_value', side_effect=lambda *k: values[k]):
-            for platform, path in (('win32', 'C:\\words.txt'), ('linux', None)):
-                with mock.patch.object(config_models, 'current_environment',
-                                       return_value=config_models.Environment(platform)):
-                    self.assertEqual((be.offered_here(), be.chosen_file()), (path is not None, path))
+        path = 'C:\\words.txt'
+        for platform, on, chosen, used in (('win32', True, path, path), ('win32', False, path, None),
+                                           ('linux', True, None, None)):
+            values = {be.SETTING: path, be.SWITCH: on}
+            with mock.patch('whispernib.utils.ConfigManager.get_config_value', side_effect=lambda *k: values[k]), \
+                    mock.patch.object(config_models, 'current_environment',
+                                      return_value=config_models.Environment(platform)):
+                self.assertEqual((be.offered_here(), be.chosen_file(), be.file_in_use()),
+                                 (platform == 'win32', chosen, used))
+
+    def test_a_file_that_was_chosen_before_there_was_a_switch_is_used(self):
+        self.assertIs(config_models.Misc.model_validate({'bopomofo_export': 'C:\\words.txt'}).bopomofo_words, True)
 
 
 class ALargeFile(Files):
