@@ -5,6 +5,14 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.2
+
+### 修正
+
+- **Windows：打勾不會再讓程式結束**（#483）。0.5.0-rc.1 有這個問題，0.4.3 沒有。
+  - 在「逐字稿」的清單打勾時，勾選框會消失，程式可能會結束。
+  - 「檢視變更」視窗用同一種勾選框，也一起修好了。
+
 ## 0.5.0-rc.1
 
 ### 移除

@@ -96,7 +96,7 @@ class InstalledPackage(unittest.TestCase):
         root = package_dir()
         for rel in ('assets/fonts/lato/FQTLatin-Regular.ttf',
                     'assets/fonts/lato/FQTLatin-Bold.ttf',
-                    'assets/fonts/fomantic/Checkbox.woff',
+                    'assets/fonts/fomantic/Checkbox.ttf',
                     'assets/images/fomantic/divider-horizontal.png'):
             self.assertTrue((root / rel).is_file(), rel)
         self.assertTrue(list((root / 'icons' / 'phosphor').rglob('*.svg')),
