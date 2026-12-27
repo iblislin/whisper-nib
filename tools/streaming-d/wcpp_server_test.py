@@ -127,7 +127,12 @@ int posix_memalign(void ** p, size_t align, size_t size) {
 
 class Checks:
     def __init__(self):
-        self.n = self.failed = 0
+        self.n = self.failed = self.skipped = 0
+
+    def skip(self, what, why):
+        """A part that does not run, with the reason: counted apart, never as passed."""
+        self.skipped += 1
+        print(f'SKIP {what}: {why}', flush=True)
 
     def __call__(self, ok, what, got=None):
         self.n += 1
@@ -442,10 +447,17 @@ class Suite:
         with self.server('fields') as s:
             # the first answer of a fresh engine differs from the later ones (from 0.4.2 on, also with temperature_inc 0):
             # the request is asked twice, and the second answer is the one that must come again at the end
+            # no_speech_prob of a segment moves in its last digits with the requests before (from 0.4.2 on, e.g.
+            # 2.58e-08 -> 2.00e-08): it is left out of the comparison, everything else must be the same
+            def steady(answer):
+                status, r = answer
+                if isinstance(r, dict):
+                    r = {**r, 'segments': [{k: v for k, v in g.items() if k != 'no_speech_prob'} for g in r.get('segments', [])]}
+                return status, r
             c.same(s.infer(sound, NO_VAD)[0], 200, 'the request as the program sends it, first on this engine')
-            want = s.infer(sound, NO_VAD)
+            want = steady(s.infer(sound, NO_VAD))
             c.same(want[0], 200, 'the request as the program sends it (control)')
-            c.same(s.infer(sound, NO_VAD), want, 'the same request a third time (control)')
+            c.same(steady(s.infer(sound, NO_VAD)), want, 'the same request a third time (control)')
             for field, (refused, taken) in ranges.items():
                 for value in refused:
                     before = len(s.log())
@@ -482,9 +494,11 @@ class Suite:
             c(words[:20] not in s.log() and last[-20:] not in s.log(), 'the log holds none of the prompt')
             c.same(answer(words)[0], 200, 'a long prompt again')
             c.same(s.log()[before:].count('its last 65536 bytes are used'), 1, 'and the log does not say it again')
-            c.same(s.infer(sound, NO_VAD), want, 'the answer after all that')
+            c.same(steady(s.infer(sound, NO_VAD)), want, 'the answer after all that')
         if self.a.vad:
-            self.vad_edges()
+            # vad_edges stays for a sound that reaches the case; this patch is checked by reading only
+            self.check.skip('voice detection at the last window (patch 0022)',
+                            'the case was never met, with real speech as well, so it shows nothing')
             with self.server('fields-parallel-silence', extra=['-p', '2']) as s:
                 # no speech with two processors: no text, not the text of the request before (patch 0022)
                 speech = s.infer(self.clip[:6 * SAMPLE_RATE], [*dict(FIELDS, response_format='json').items()])
@@ -812,6 +826,7 @@ def main():
             print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
         s.sanitizers()
         print(json.dumps({'api_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed,
+                          'skipped': s.check.skipped,
                           'feed_ended_after_cancel_ms': s.cancel_ms, 'feed_ended_after_disconnect_ms': s.leave_ms,
                           **s.alloc}))
         return 1 if s.check.failed else 0
