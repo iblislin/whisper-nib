@@ -40,6 +40,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whispernib import install_files as files  # noqa: E402
 from whispernib import update_ui  # noqa: E402
 from whispernib import updater  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from updater_support import end_controller  # noqa: E402
 
 FOLDER = r'C:\Users\someone\AppData\Local\Programs\WhisperNib'
@@ -603,9 +604,8 @@ class TheUpdater(unittest.TestCase):
 
 class TheTray(unittest.TestCase):
     def setUp(self):
-        # the warning is a modal of fomantic-qt whose box scales in and out over 500 ms
-        from fomantic_qt import modal as fomantic_modal
-        patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        # the warning is a modal whose box scales in and out over 300 ms
+        patch = mock.patch.object(tokens, 'DURATION_FAST_MS', 0)
         patch.start()
         self.addCleanup(patch.stop)
 

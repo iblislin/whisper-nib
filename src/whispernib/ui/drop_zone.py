@@ -31,7 +31,7 @@ CONTEXT = 'transcripts'
 IDLE, OVER, REFUSED = 'idle', 'over', 'refused'
 REFUSED_MS = 4000          # how long 「不支援這種檔案」 stays after a drop that held such files
 
-HEADER = QT_TRANSLATE_NOOP('transcripts', 'Drop recordings here, or press + below')
+HEADER = QT_TRANSLATE_NOOP('transcripts', 'Drop audio or video files here')
 HEADER_OVER = QT_TRANSLATE_NOOP('transcripts', 'Release to add them to the queue')
 HEADER_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This file type is not supported')
 TYPES = QT_TRANSLATE_NOOP('transcripts', 'Audio and video files: {types}')

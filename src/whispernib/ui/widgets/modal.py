@@ -34,16 +34,17 @@ The options the program chose (the defaults of fomantic-qt are Fomantic's)
   closes, also after such a click: while a blocking modal waits, its window gets no key (`eventFilter`).
 - `blocking=True` (the default) for what blocked before; `blocking=False` for the two notices
   that never blocked (the restart warning and the Wayland notice).
-- `duration` stays 500 ms, the dimmer's fade time of the program and Fomantic's; with the system's
-  animations off it is 0. `exec()` returns when the box starts to scale OUT, so the answer does not
-  wait 500 ms; `confirm` and `message` delete the modal when it has gone (`dispose()`).
+- `duration` is 300 ms (`tokens.DURATION_FAST_MS`), the maintainer's wish of 2026-12-27; Fomantic's
+  own is 500 ms. With the system's animations off it is 0. `exec()` returns when the box starts to
+  scale OUT, so the answer does not wait 300 ms; `confirm` and `message` delete the modal when it has
+  gone (`dispose()`).
 - `selectable=True`: every text can be selected and copied (an error message), as before.
 - `width_follows_em=True`: the box grows with the program's larger text (3 actions fit).
 - The primary action takes the keyboard (`default_button`), so Enter chooses it.
 
 While the box scales and the dimmer fades, a picture of the page lies between them and the page
 (`page_picture.PageBackdrop`, #345): without it Qt paints the whole page again for each frame. What
-changes in the page during these 500 ms shows when they are over.
+changes in the page during these 300 ms shows when they are over.
 """
 import math
 
@@ -54,7 +55,7 @@ from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in th
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
-from whispernib.ui import motion
+from whispernib.ui import motion, tokens
 from whispernib.ui.rec_indicator import needs_mask, x11_compositor_running
 from whispernib.ui.widgets.colour import qcolor
 from whispernib.ui.widgets.page_picture import WindowPicture, fade_over_picture, to_window_pixels
@@ -100,7 +101,7 @@ class Modal(fomantic_modal.Modal):
         super().__init__(
             self._standalone or window, title, text, (), 'tiny', content=content,
             text_format='rich' if rich or QtGuiNamespace.mightBeRichText(text) else 'plain', selectable=True, open_links=True,
-            closable=False, duration=0 if motion.motion_reduced() else None,
+            closable=False, duration=0 if motion.motion_reduced() else tokens.DURATION_FAST_MS,
             dimmer=self._standalone is None, blocking=blocking,
             scrolling=self._standalone is None, width_follows_em=True)
         if self._standalone is not None:

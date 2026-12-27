@@ -185,7 +185,7 @@ extend this section rather than styling a page by hand.
   clearly more against light, all above 3:1.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
-  (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
+  (toggle 300 ms, popup 200 ms …); the program's modal takes `DURATION_FAST_MS` instead of Fomantic's 500 ms. An animation Fomantic does not define takes a
   step of WhisperNib's own scale in `ui/tokens.py`: `DURATION_FAST_MS` 300,
   `DURATION_BASE_MS` 600, `DURATION_SLOW_MS` 1200, `DURATION_EXTRA_SLOW_MS` 2400 (rc.5 item 18;
   the recording pulse is one 2400 ms breath). Never a bare millisecond literal in a widget.
@@ -608,7 +608,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   with `exec()`, `content=` for a widget, `rich=True` for links, `blocking=False` and `show_modal()`
   for a notice that stops nothing. It reads fomantic-qt's public API only (`tests/test_widgets_modal.py`
   scans for a private name). The program chose: a click beside the box does not close it, every text
-  is selectable, the box takes 500 ms in and out (0 when the system's animations are off), `exec()`
+  is selectable, the box takes 300 ms in and out (`DURATION_FAST_MS`, the maintainer's wish of 2026-12-27; Fomantic's is 500 ms; 0 when the system's animations are off), `exec()`
   returns as the box starts to go, the width follows the program's text size, a parent that is not on
   screen (or no parent) gives a frameless window of its own without a dimmer.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets

@@ -43,6 +43,7 @@ from whispernib.config_review import Row  # noqa: E402
 from whispernib.ui.widgets.table import Table  # noqa: E402
 from whispernib.ui import review_dialog  # noqa: E402
 from whispernib.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from whispernib.ui.status_page import StatusPage  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -64,9 +65,8 @@ def model_rows():
 
 class TheDialog(unittest.TestCase):
     def setUp(self):
-        # the box scales in over 500 ms: a test that looks inside it does not wait for that
-        from fomantic_qt import modal as fomantic_modal
-        patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        # the box scales in over 300 ms: a test that looks inside it does not wait for that
+        patch = mock.patch.object(tokens, 'DURATION_FAST_MS', 0)
         patch.start()
         self.addCleanup(patch.stop)
 

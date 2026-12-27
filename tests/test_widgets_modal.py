@@ -35,6 +35,7 @@ from fomantic_qt.config import css_px  # noqa: E402
 
 from test_theme import themed  # noqa: E402
 from wait_support import wait_for  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal  # noqa: E402
 from whispernib.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
 
@@ -82,8 +83,8 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         themed(self)        # the application's em first: fomantic-qt freezes it at its first widget
-        if not self.animated:       # the scale-in and scale-out are 500 ms each: only `Animation` waits
-            patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        if not self.animated:       # the scale-in and scale-out are 300 ms each: only `Animation` waits
+            patch = mock.patch.object(tokens, 'DURATION_FAST_MS', 0)
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -568,9 +569,10 @@ class Animation(Base):
         self.assertEqual(phases, ['in', 'shown', 'out'])
         loop_until(lambda: m.phase() == 'hidden')
 
-    def test_it_takes_the_500_ms_of_fomantic_and_of_the_programs_dimmer(self):
+    def test_it_takes_300_ms_for_the_box_and_the_dimmer_not_fomantics_500(self):
         m = self.modal('t', 'x', self.window())
-        self.assertEqual([a.duration() for a in m.animations()], [500, 500])
+        self.assertEqual(tokens.DURATION_FAST_MS, 300)
+        self.assertEqual([a.duration() for a in m.animations()], [tokens.DURATION_FAST_MS] * 2)
 
     def test_with_motion_reduced_it_appears_and_goes_at_once(self):
         with mock.patch('whispernib.ui.widgets.modal.motion.motion_reduced', return_value=True):

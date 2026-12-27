@@ -335,7 +335,7 @@ class DropZoneOfThePage(Case):
         zone = window.drop_zone
         self.assertTrue(zone.isVisible())
         self.assertFalse(zone.compact())
-        self.assertEqual(zone.header.text(), '把影音檔拖到這裡，或按下面的「＋」')
+        self.assertEqual(zone.header.text(), '拖曳影音檔到這裡')
         self.assertTrue(zone.header.isVisible())
         for extension in tw.MEDIA_EXTENSIONS:
             self.assertIn(extension, zone.header.sub_text())

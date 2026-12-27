@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QScrollArea, QWid
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_theme import themed  # noqa: E402
-from whispernib.ui import motion  # noqa: E402
+from whispernib.ui import motion, tokens  # noqa: E402
 from whispernib.ui.widgets.dimmer import Dimmer  # noqa: E402
 from whispernib.ui.widgets.modal import ACCEPT, Modal  # noqa: E402
 from whispernib.ui.widgets.page_picture import PageBackdrop  # noqa: E402
@@ -100,8 +100,8 @@ class Question(Base):
                     act()
                     frames = self.clock.run()
                     self.assertEqual(modal.phase(), end)
-                    self.assertGreaterEqual(frames, 30, 'control: 500 ms of frames')
-                    self.assertGreaterEqual(work.counts['paints', 'Modal'], 30)
+                    self.assertGreaterEqual(frames, 19, 'control: 300 ms of 16 ms frames')
+                    self.assertGreaterEqual(work.counts['paints', 'Modal'], 19)     # a paint for each frame
                     # the picture, the first or last frame, and once more when the picture goes
                     self.assertLessEqual(work.counts['paints', 'PageLabel'], 4 * len(window.labels))
                 self.assertEqual(self.backdrops(window), [])
@@ -136,7 +136,7 @@ class Question(Base):
         window = self.window()
         modal = self.question(window)
         modal.show_modal()
-        self.clock.frame(496)
+        self.clock.frame(tokens.DURATION_FAST_MS - 4)       # nearly the end of the scale-in
         self.assertEqual(modal.phase(), 'in')
         nearly = self.picture(window)
         self.clock.run()
@@ -155,7 +155,7 @@ class Question(Base):
         modal.finish_with(ACCEPT)
         window.labels[0].hide()             # who asked acts on the answer, in the same turn
         self.clock.settle()
-        self.clock.frame(480)
+        self.clock.frame(tokens.DURATION_FAST_MS - 4)       # nearly the end of the scale-out
         self.assertEqual(modal.phase(), 'out')
         nearly = self.picture(window)
         self.clock.run()
