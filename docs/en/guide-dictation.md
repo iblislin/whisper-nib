@@ -97,7 +97,9 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 4. Press "Done".
 5. Press "Apply".
 
-The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
+- The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
+- Drag the left or right side of the text box to change its width.
+- "Restore default" brings back the default place and width.
 
 | Key | What it does |
 |---|---|
