@@ -18,6 +18,10 @@ The options the program chose (the defaults of fomantic-qt are Fomantic's)
   the owner shows or hides it with `actions_widget.setVisible(...)`; a hidden row takes no place.
 - The text is plain unless `rich`: a text that looks like HTML is shown as it is typed.
 - The variants are fomantic-qt's kinds: `None` is `default`, then `info`, `warning`, `positive`.
+- `close_name='Close'` (translated): a message that is only to be read gets the close icon in place of a
+  button, for the mouse and the keyboard, and a screen reader says that name (#460). Store that it was read on
+  `closeClicked`: `closed` comes after the fade, and the program can have ended by then. Show it again with
+  `show_now()`: after a fade `show()` alone shows nothing.
 """
 from fomantic_qt.message import Message as FomanticMessage
 from PySide6.QtWidgets import QHBoxLayout, QWidget
@@ -29,16 +33,17 @@ VARIANTS = (None, 'info', 'warning', 'positive')
 
 class Message(FomanticMessage):
     def __init__(self, header=None, text='', variant=None, parent=None, *, rich=False,
-                 open_links=True):
+                 open_links=True, close_name=None):
         row = QWidget()
         actions = QHBoxLayout(row)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(tokens.px(tokens.MODAL_ACTION_GAP_EM, max(1, row.fontInfo().pixelSize())))
         actions.addStretch(1)
         row.hide()
+        closing = {} if close_name is None else dict(closable=True, focusable_close=True, close_name=close_name)
         super().__init__(header or '', text or '', kind=_kind(variant), width=None, parent=parent,
                          content=row, text_format='rich' if rich else 'plain', selectable=True,
-                         open_links=open_links)
+                         open_links=open_links, **closing)
         self.actions_widget, self.actions, self._variant = row, actions, variant
         self._is_rich, self._links_open = bool(rich), bool(open_links)
 

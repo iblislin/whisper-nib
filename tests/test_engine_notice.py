@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
 import shutil
 import tempfile
 import unittest
@@ -26,11 +27,15 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
+from whispernib.ui import status_page  # noqa: E402
 from whispernib.ui.status_page import StatusPage  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -157,9 +162,68 @@ class NoMessagesOnThisDesktop(Case):
         for start in (lambda: self.start(OLD), self.start_again):
             self.assertEqual(start(), [CHANGED + ' ' + USED])
             self.assertEqual(self.said(), CHANGED + ' ' + USED)
-        self.page.engine_read_button.click()
-        self.assertIsNone(self.said())
+        self.click()
+        assert_within(self, lambda: self.said() is None, 'the message to be gone')
         self.assertEqual(self.start_again(), [])
+
+    def click(self):
+        """The mouse on the close icon."""
+        message = self.page.engine_message
+        QTest.mouseClick(message, Qt.MouseButton.LeftButton,
+                         pos=message.part_rects()['close'].center().toPoint())
+
+    def shown(self):
+        """The message on the page in a window; its close icon for the keyboard."""
+        self.start(OLD)
+        self.page.resize(700, 900)
+        self.page.show()
+        self.page.activateWindow()
+        APP.processEvents()
+        return self.icon()
+
+    def icon(self):
+        icon, = self.page.engine_message.findChildren(QAbstractButton)
+        return icon
+
+    def test_it_was_read_although_the_program_ends_while_the_message_fades(self):
+        """The program can end at any time after the click: what counts is the file, before one more event."""
+        self.shown()
+        state = os.path.join(self.tmp, 'ui-state.json')
+        self.assertTrue(engine_notice.pending(), 'control')
+        self.click()
+        self.assertEqual(self.page.engine_message.phase(), 'out', 'control: it is still to be seen')
+        with open(state, encoding='utf-8') as f:
+            self.assertEqual(json.load(f)[engine_notice.STATE_KEY], [engine_notice.WHAT])
+        self.assertEqual(self.start_again(), [])
+
+    def test_tab_reaches_the_icon_and_enter_and_space_close(self):
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            with self.subTest(key=key):
+                if os.path.exists(os.path.join(self.tmp, 'ui-state.json')):
+                    os.remove(os.path.join(self.tmp, 'ui-state.json'))
+                icon = self.shown()
+                self.assertEqual(self.page.engine_message.phase(), 'visible', 'seen again after a fade')
+                self.page.setFocus()
+                for _ in range(30):
+                    if icon.hasFocus():
+                        break
+                    QTest.keyClick(QApplication.focusWidget() or self.page, Qt.Key.Key_Tab)
+                self.assertTrue(icon.hasFocus(), 'Tab reaches it')
+                QTest.keyClick(icon, key)
+                self.assertFalse(engine_notice.pending())
+                assert_within(self, lambda: self.said() is None, 'the message to be gone')
+                after = QApplication.focusWidget()
+                self.assertIsNotNone(after, 'the keyboard is somewhere')
+                self.assertTrue(after.isVisible() and self.page.isAncestorOf(after))
+                self.assertFalse(self.page.engine_message.isAncestorOf(after))
+
+    def test_a_screen_reader_says_what_the_icon_does(self):
+        self.assertEqual(self.icon().accessibleName(), '關閉')
+        with mock.patch.object(status_page, 'translate', lambda _context, text, *_rest: text):
+            page = StatusPage()
+        self.addCleanup(page.deleteLater)
+        icon, = page.engine_message.findChildren(QAbstractButton)
+        self.assertEqual(icon.accessibleName(), 'Close')
 
     def test_a_window_that_is_built_later_has_it(self):
         self.host.settings_window = None
