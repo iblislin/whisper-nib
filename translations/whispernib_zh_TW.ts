@@ -6142,7 +6142,7 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     </message>
     <message>
         <source>Configuration (*.yaml *.yml)</source>
-        <translation>設定檔（*.yaml *.yml）</translation>
+        <translation>設定檔 (*.yaml *.yml)</translation>
     </message>
     <message>
         <source>The imported file holds the same settings as this computer.</source>

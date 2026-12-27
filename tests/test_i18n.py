@@ -81,6 +81,7 @@ TRANSLATIONS = os.path.join(REPO, 'translations')
 ZH_TS = os.path.join(TRANSLATIONS, 'whispernib_zh_TW.ts')
 EN_TS = os.path.join(TRANSLATIONS, 'whispernib_en.ts')
 PLACEHOLDER = re.compile(r'\{[a-z_]+\}|%n|%\d')
+FILE_PATTERN = re.compile(r'\(\*[^)]*\)')      # a file filter's pattern group, e.g. (*.yaml *.yml)
 
 
 def ts_messages(path):
@@ -125,6 +126,21 @@ class A_Catalogue(unittest.TestCase):
             for form in forms:
                 if sorted(set(PLACEHOLDER.findall(form))) != want:
                     bad.append((context, source, form))
+        self.assertEqual(bad, [])
+
+    def test_a_file_pattern_keeps_its_ascii_parentheses(self):
+        # Qt reads a file filter's patterns only between ASCII '(' and ')': a full-width （ ）
+        # in a translation hides every pattern from the file dialog (#490, Windows).
+        bad, found = [], 0
+        for context, source, forms, _attrs in ts_messages(ZH_TS):
+            want = FILE_PATTERN.findall(source)
+            if not want:
+                continue
+            found += 1
+            for form in forms:
+                if FILE_PATTERN.findall(form) != want:
+                    bad.append((context, source, form))
+        self.assertGreaterEqual(found, 5)     # control: the file filters were found
         self.assertEqual(bad, [])
 
     def test_the_committed_qm_is_current(self):
