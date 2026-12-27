@@ -600,13 +600,13 @@ class TheSecondClick(PageCase):
         with mock.patch.object(self.queue, '_pump'):
             self.press(view.capture_block.stop_button)
             # how much of it lies under 「停止錄製」 depends on the font and the language: press it itself
-            self.press(view.drop_zone.choose_button)
+            self.press(view.add_button)
 
     def test_stop_does_not_open_the_file_dialog(self):
         self.stop_and_press_again()
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(self.view.drop_zone.choose_button)
+        self.press(self.view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: a new click does')
 
     def test_nor_does_a_click_on_stop_that_comes_when_it_has_just_ended_by_itself(self):
@@ -618,10 +618,10 @@ class TheSecondClick(PageCase):
         with mock.patch.object(self.queue, '_pump'):
             self.capture.event(E.TARGET_EXITED)
             self.until(lambda: not view.capture_block.is_live(), 'the end')
-            self.press(view.drop_zone.choose_button)        # (as in stop_and_press_again)
+            self.press(view.add_button)        # (as in stop_and_press_again)
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(view.drop_zone.choose_button)
+        self.press(view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: a new click does')
 
     def test_nor_with_less_motion(self):
@@ -649,12 +649,12 @@ class TheSecondClick(PageCase):
             pressed = []
             second = QTimer()                   # (a timer comes after what is only queued)
             second.setSingleShot(True)
-            second.timeout.connect(lambda: pressed.append(self.press(view.drop_zone.choose_button)))
+            second.timeout.connect(lambda: pressed.append(self.press(view.add_button)))
             second.start(1)
             self.until(lambda: pressed, 'the second press')
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(view.drop_zone.choose_button)
+        self.press(view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: later it does')
 
     def test_enter_twice_does_not_stop(self):

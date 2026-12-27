@@ -737,11 +737,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
-  (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`
-  and a `ui icon header`): full while the queue is empty, a slim strip over the queue when it has
-  items, built once and re-arranged, never rebuilt. The WHOLE page is the drop target; the zone
-  shows the drag (a colour, a solid border and 「放開以加入佇列」; 「不支援這種檔案」 for files it does
-  not take). 「選擇檔案」, 「加入檔案」 and a drop all end in `TranscriptsView.add_files`, which is the
+  (`ui/drop_zone.py`, fomantic-qt's `ui placeholder segment` with its `ui icon header`, Phosphor
+  `file-arrow-up`; #459, maintainer 2026-12-27: the library's solid border and inner shadow, no
+  background of our own): full while the queue is empty, a slim strip over the queue when it has
+  items (a plain `Segment`, Fomantic has no form for it), both built once. **It has no button**: its words
+  name the 「＋」 below. The WHOLE page is the drop target; the zone shows the drag (a blue segment, a blue
+  header and 「放開以加入佇列」; red and 「不支援這種檔案」 for files it does not take; a disabled header while
+  the page cannot start). 「加入檔案」 and a drop both end in `TranscriptsView.add_files`, which is the
   one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group of two
   **icon-only** buttons (maintainer, 2026-12-14: no text, the words are the tooltip and the accessible
   name): 「加入檔案」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the

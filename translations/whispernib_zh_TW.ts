@@ -7020,8 +7020,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>聲音檔在 WhisperNib 之外被刪除或移走了。文字還在，可以修正，也可以匯出字幕，但是不能再播放。</translation>
     </message>
     <message>
-        <source>Drop recordings here to start transcribing</source>
-        <translation>把影音檔拖到這裡開始轉寫</translation>
+        <source>Drop recordings here, or press + below</source>
+        <translation>把影音檔拖到這裡，或按下面的「＋」</translation>
     </message>
     <message>
         <source>Release to add them to the queue</source>
@@ -7034,10 +7034,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Audio and video files: {types}</source>
         <translation>支援的影音檔：{types}</translation>
-    </message>
-    <message>
-        <source>Choose files</source>
-        <translation>選擇檔案</translation>
     </message>
     <message>
         <source>Choose one or more recordings to transcribe</source>

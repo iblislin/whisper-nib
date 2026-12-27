@@ -12,7 +12,7 @@ The file names in the picture are examples. In a wide window, the subtitles are 
 ## Transcribe a file
 
 1. Open the page "Transcripts".
-2. Drop the file on the dashed box, or press "Choose files".
+2. Drop the file on the box at the top, or press "+" below it.
 3. Wait. The page shows the progress and the time left.
 4. Click the transcript in the list to read it.
 

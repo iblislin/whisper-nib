@@ -6,7 +6,7 @@ in #80).
 
 The drop zone (#98, `ui.drop_zone`) is the top of the queue column: the whole page takes dropped
 recordings, and the zone says so, full while the queue is empty and a slim strip over the queue
-when it is not. 「選擇檔案」 in it, the page's 「加入檔案」 button and a drop all go through
+when it is not. The page's 「加入檔案」 button, which the zone's words name (#459), and a drop both go through
 `add_files`, which takes the types in `MEDIA_EXTENSIONS` and says 「不支援這種檔案」 about the rest.
 
 Two areas. One holds the drop zone, the queue and the list: a `ui buttons` group of two icon-only
@@ -43,7 +43,7 @@ zone, dropping files and 「繼續」 are disabled, with the reason and the acti
 import os
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QFileDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -333,7 +333,6 @@ class TranscriptsView(QWidget):
                  recording=None, at_once=True):
         super().__init__(parent)
         self._begun = False
-        self.drop_zone = None       # (`event` asks for it, also of a view that is half made)
         self.queue = queue
         self.store = store
         self.keeper = keeper
@@ -401,7 +400,6 @@ class TranscriptsView(QWidget):
         # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
         # so a wide page has it over the queue only and a narrow one over everything
         self.drop_zone = DropZone(MEDIA_EXTENSIONS)
-        self.drop_zone.chooseRequested.connect(self.choose_files)
         yield
 
         self.requirement = Message(variant='warning')
@@ -568,23 +566,10 @@ class TranscriptsView(QWidget):
         """Whether the queue and the detail are side by side at the width the page has now."""
         return self.columns.side_by_side()
 
-    # -- icons -------------------------------------------------------------------------------
-
-    def render_icons(self, dpr=None):
-        ratio = self.devicePixelRatioF() if dpr is None else dpr
-        self.drop_zone.render_icons(ratio)
-
-    def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange and self.drop_zone is not None:
-            self.render_icons()
-        return super().event(event)
-
     def showEvent(self, event):
-        """The icons are redrawn (the screen, and so its pixel ratio, is known only now), and the
-        lists are looked at if the queue or the store went on meanwhile. That builds only what
+        """The lists are looked at if the queue or the store went on meanwhile. That builds only what
         changed, so showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
         super().showEvent(event)
-        self.render_icons()
         if self._begun:
             self._shown()
 
@@ -998,7 +983,7 @@ class TranscriptsView(QWidget):
         return os.path.splitext(path)[1].lower().lstrip('.') in MEDIA_EXTENSIONS
 
     def add_files(self, paths):
-        """The one way into the queue: 「選擇檔案」, 「加入檔案」 and a drop all end here. Queues
+        """The one way into the queue: 「加入檔案」 and a drop both end here. Queues
         the files of `paths` of a supported type when we may start and returns the new transcript
         ids; a file of another type is left out and the drop zone says 「不支援這種檔案」."""
         files = [p for p in paths if os.path.isfile(p)]

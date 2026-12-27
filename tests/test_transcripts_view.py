@@ -36,12 +36,13 @@ from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import (  # noqa: E402
     QAccessible, QDesktopServices, QDragEnterEvent, QDropEvent, QImage, QRegion)
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication, QFileDialog, QLabel, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.checkbox import Checkbox  # noqa: E402
+from fomantic_qt.header import IconHeader  # noqa: E402
 from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
@@ -334,12 +335,39 @@ class DropZoneOfThePage(Case):
         zone = window.drop_zone
         self.assertTrue(zone.isVisible())
         self.assertFalse(zone.compact())
-        self.assertEqual(zone.header_text(), '把影音檔拖到這裡開始轉寫')
-        self.assertTrue(zone.types_label.isVisible())
+        self.assertEqual(zone.header.text(), '把影音檔拖到這裡，或按下面的「＋」')
+        self.assertTrue(zone.header.isVisible())
         for extension in tw.MEDIA_EXTENSIONS:
-            self.assertIn(extension, zone.types_label.text())
-        self.assertEqual(zone.choose_button.text(), '選擇檔案')
+            self.assertIn(extension, zone.header.sub_text())
         self.assertEqual(zone.state(), dz.IDLE)
+
+    def test_the_zone_is_fomantics_placeholder_segment_and_has_no_button(self):
+        """#459: nothing of it is drawn by the program."""
+        zone = self.window(None).drop_zone
+        self.assertTrue(zone.segment.placeholder)
+        self.assertIsInstance(zone.header, IconHeader)
+        self.assertEqual(zone.styleSheet(), '')
+        self.assertEqual(zone.findChildren(QAbstractButton), [])
+
+    def test_the_plus_that_the_words_name_is_below_and_a_keyboard_and_a_screen_reader_reach_it(self):
+        window = self.window(None)
+        add, zone = window.add_button, window.drop_zone
+        self.assertGreaterEqual(add.mapTo(window, QPoint(0, 0)).y(),
+                                zone.mapTo(window, QPoint(0, zone.height())).y())
+        self.assertTrue(add.focusPolicy() & Qt.TabFocus)
+        said = QAccessible.queryAccessibleInterface(add)
+        self.assertEqual((said.role(), said.text(QAccessible.Text.Name)), (QAccessible.Role.Button, '加入檔案'))
+        with mock.patch.object(QFileDialog, 'getOpenFileNames', return_value=([], '')) as asked:
+            QTest.keyClick(add, Qt.Key_Space)
+        asked.assert_called_once()
+        named = QAccessible.queryAccessibleInterface(zone.header).text(QAccessible.Text.Name)
+        self.assertEqual(named, zone.header_text())
+
+    def colours(self, zone):
+        """The colours of the four parts: the box, its header, the strip and the strip's header."""
+        strip, = [h for h in zone.strip_headers.values() if not h.isHidden()]
+        self.assertEqual(strip.text(), zone.header.text())
+        return zone.segment.colour(), zone.header.colour(), zone.strip.colour(), strip.colour()
 
     def test_a_drag_over_the_page_changes_the_zone_and_leaving_puts_it_back(self):
         window = self.window(None)
@@ -347,28 +375,30 @@ class DropZoneOfThePage(Case):
         idle_header = zone.header_text()
         self.assertTrue(self.enter(window, [self.media_file('a.mp4')]))
         self.assertEqual(zone.state(), dz.OVER)
-        self.assertEqual(zone.property('dropState'), 'over', 'the colours and the solid border')
+        self.assertEqual(self.colours(zone), ('blue',) * 4)
         self.assertEqual(zone.header_text(), '放開以加入佇列')
         self.leave(window)
         self.assertEqual(zone.state(), dz.IDLE)
-        self.assertEqual(zone.property('dropState'), 'idle')
+        self.assertEqual(self.colours(zone), (None,) * 4)
         self.assertEqual(zone.header_text(), idle_header)
 
-    def test_the_drag_state_is_painted_not_only_a_property(self):
+    def test_the_drag_state_is_painted_and_moves_nothing(self):
         window = self.window(None)
         zone = window.drop_zone
         window.resize(em(tw.COLUMN_EM * 3), 900)
         APP.processEvents()
 
-        def corner_and_edge():
-            image = zone.grab().toImage()
-            return image.pixelColor(zone.width() // 2, 4).name(), image.pixelColor(
-                zone.width() // 2, zone.height() // 2).name()
-        idle = corner_and_edge()
-        self.enter(window, [self.media_file('a.mp4')])
-        over = corner_and_edge()
-        self.assertNotEqual(idle[1], over[1], 'the box changes colour while a drag is over it')
-        self.assertEqual(over[1].upper(), '#CCE2FF')
+        def top_line():
+            APP.processEvents()
+            return zone.grab().toImage().pixelColor(zone.width() // 2, 0).name()
+        heights = [zone.height()]
+        self.assertNotIn(top_line(), ('#2185d0', '#db2828'))
+        for name, colour in (('a.mp4', '#2185d0'), ('a.txt', '#db2828')):
+            self.enter(window, [self.media_file(name)])
+            self.assertEqual(top_line(), colour)
+            heights.append(zone.height())
+            self.leave(window)
+        self.assertEqual(len(set(heights)), 1, heights)
 
     def test_a_drag_of_files_it_does_not_take_says_so_and_is_refused(self):
         window = self.window(None)
@@ -430,15 +460,14 @@ class DropZoneOfThePage(Case):
         with mock.patch.object(tw.TranscriptsView, 'add_files', autospec=True,
                                return_value=[]) as add:
             with mock.patch.object(QFileDialog, 'getOpenFileNames', return_value=([good], '')):
-                window.drop_zone.choose_button.click()
                 window.add_button.click()
             self.drop(window, [good])
-        self.assertEqual(add.call_count, 3, 'zone button, page button and a drop')
+        self.assertEqual(add.call_count, 2, 'the button and a drop')
         for call in add.call_args_list:
             self.assertEqual(call.args[1], [good])
         # and the filter is that one path's: a file of another type is left out of a choice too
         with mock.patch.object(QFileDialog, 'getOpenFileNames', return_value=([good, bad], '')):
-            window.drop_zone.choose_button.click()
+            window.add_button.click()
         self.assertEqual(self.queue.added, [[good]])
 
     def test_the_zone_shrinks_to_a_strip_while_the_queue_has_items(self):
@@ -454,9 +483,8 @@ class DropZoneOfThePage(Case):
         APP.processEvents()
         self.assertTrue(zone.compact())
         self.assertLess(zone.height(), full_height / 2, 'a slim strip')
-        self.assertFalse(zone.types_label.isVisible())
-        self.assertTrue(zone.choose_button.isVisible(), 'the button stays')
-        self.assertTrue(zone.header_label.isVisible())
+        self.assertFalse(zone.header.isVisible())
+        self.assertEqual([h.text() for h in zone.strip_headers.values() if h.isVisible()], [zone.header_text()])
         self.assertTrue(window.queue_item(running.id).isVisible())
         self.assertLess(zone.mapTo(window, QPoint(0, 0)).y(),
                         window.queue_item(running.id).mapTo(window, QPoint(0, 0)).y(),
@@ -494,13 +522,15 @@ class DropZoneOfThePage(Case):
         window = self.window('api')
         zone = window.drop_zone
         self.assertFalse(zone.isEnabled())
-        self.assertFalse(zone.choose_button.isEnabled())
+        headers = [zone.header, *zone.strip_headers.values()]
+        self.assertEqual([h.state() for h in headers], ['disabled'] * 4)
         self.assertIn('本機', zone.toolTip())
         self.assertFalse(self.enter(window, [self.media_file('a.mp4')]))
         self.assertEqual(zone.state(), dz.IDLE)
         self.engine['status'] = None
         window.refresh_engine()
         self.assertTrue(zone.isEnabled())
+        self.assertEqual([h.state() for h in headers], ['default'] * 4)
         self.assertEqual(zone.toolTip(), '')
 
     def test_the_zone_is_built_once_and_a_revisit_creates_nothing(self):

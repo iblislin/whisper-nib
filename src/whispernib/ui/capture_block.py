@@ -173,7 +173,7 @@ class CaptureBlock(QWidget):
     def _column(self, host):
         column = QVBoxLayout(host)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(_px(tokens.DROP_ZONE_ICON_GAP_EM, self))
+        column.setSpacing(_px(tokens.CAPTURE_GAP_EM, self))
         return column
 
     def _row(self, gap_em):
@@ -218,7 +218,7 @@ class CaptureBlock(QWidget):
 
     def _build_recorder(self):
         column = self._column(self.recorder)
-        head = self._row(tokens.DROP_ZONE_ICON_GAP_EM)
+        head = self._row(tokens.CAPTURE_GAP_EM)
         self.sign = QLabel()
         self.name_label = _label(role='field-label')
         self.time_label = _label(role='field-label', wrap=False)

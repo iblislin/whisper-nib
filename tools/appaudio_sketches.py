@@ -239,7 +239,7 @@ def places(window, view):
     from PySide6.QtCore import QPoint, QRect
     block = view.capture_block
     things = {'start': block.start_button, 'stop': block.stop_button,
-              'choose files': view.drop_zone.choose_button, 'the programs': block.dropdown,
+              'the programs': block.dropdown,
               'add files': view.add_button, 'delete selected': view.delete_button,
               'the list of transcripts': view.past_table}
     return {name: QRect(thing.mapTo(window, QPoint(0, 0)), thing.size())
