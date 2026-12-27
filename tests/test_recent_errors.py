@@ -84,7 +84,7 @@ class Listing(Base):
         self.assertEqual(block.row_count(), 0)
         self.assertEqual(block.empty_label.text(), '沒有錯誤紀錄')
         self.assertFalse(block.empty_label.isHidden())
-        self.assertEqual(block.title_label.text(), '最近的錯誤')
+        self.assertEqual(block.heading.text(), '最近的錯誤')
         self.assertTrue(block.table.isHidden())
 
     def test_a_row_is_the_time_the_category_and_one_plain_line(self):

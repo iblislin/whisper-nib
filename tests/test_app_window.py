@@ -62,13 +62,15 @@ def tab_titles(w):
 
 
 def texts(widget):
-    """Every label's text and every table cell's text under `widget` (#205: a table paints its
-    cells, so they are no QLabels)."""
+    """The text of every label, heading and table cell under `widget` (#205, #460: a table and a
+    heading paint theirs, so they are no QLabels)."""
+    from whispernib.ui.widgets.header import DividingHeader
     from whispernib.ui.widgets.table import Table
     cells = [str(t.cell(r, c)) for t in widget.findChildren(Table)
              for r in range(t.row_count()) for c in range(t.column_count())
              if isinstance(t.cell(r, c), str)]
-    return '\n'.join([label.text() for label in widget.findChildren(QLabel)] + cells)
+    painted = [header.text() for header in widget.findChildren(DividingHeader)] + cells
+    return '\n'.join([label.text() for label in widget.findChildren(QLabel)] + painted)
 
 
 class StatusGroup(unittest.TestCase):

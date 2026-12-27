@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.left_click_menu import left_click_only
 from whispernib import error_log, simulate
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
@@ -344,8 +345,8 @@ class RecentErrorsBlock(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        self.title_label = _label(tr(TITLE), 'field-label')
-        layout.addWidget(self.title_label)
+        self.heading = DividingHeader(tr(TITLE))
+        layout.addWidget(self.heading)
         buttons = QHBoxLayout()
         self.clear_button = Button(tr(CLEAR), 'red')
         self.clear_button.setObjectName('recent_errors_clear_button')

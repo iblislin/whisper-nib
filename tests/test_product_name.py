@@ -28,6 +28,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import app_info, tray, updater, update_ui  # noqa: E402
 from whispernib.ui import app_window, correction_popup, status_page  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 
 PACKAGE = os.path.join(REPO, 'src', 'whispernib')
 OLD, NEW = 'WhisperWriter', 'WhisperNib'
@@ -196,7 +197,7 @@ class Names(unittest.TestCase):
 
     def test_the_about_page_shows_the_new_name(self):
         page = app_window.AboutPage([('Version', '1')])
-        labels = [w.text() for w in page.findChildren(QLabel)]
+        labels = [w.text() for w in page.findChildren(QLabel) + page.findChildren(DividingHeader)]
         self.assertIn('WhisperNib', labels)
         for text in labels:
             if OLD in text:

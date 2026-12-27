@@ -320,6 +320,9 @@ value — translating them is i18n, deferred by the user — except where a sett
 `option_labels` (short labels for the same stored values, translated like titles; rc.5 item 8's
 recording mode, whose stored values are too long for one row).
 
+**The heading over a section of any page is a `ui dividing header`** too (`ui/widgets/header.DividingHeader`,
+#460: 診斷, 關於, the suggested words of 詞庫), never the label of a form field.
+
 **Settings that belong together are grouped under a Fomantic `ui dividing header`** (bold title,
 thin rule under it): a model field gives `ui(section='<English title>')`, the settings of one
 section are shown together under one header, and a header none of whose settings is shown is hidden.
