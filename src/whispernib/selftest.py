@@ -367,6 +367,40 @@ def add_library_held(report):
     print(f'selftest: {install_files.LIBRARY} held open: {report["library_held"]}', flush=True)
 
 
+APP_AUDIO_HELPER = ('app-audio', 'app-audio-helper.exe')     # below the install folder (ci.APP_AUDIO_DIR)
+APP_AUDIO_TIMEOUT_S = 30.0          # its own limit for an answer of Windows is 15 s
+
+
+def app_audio_probe(exe):
+    """#376: what the helper that records the sound of one program says: {'version', 'probe', 'error'}.
+    `probe` is its JSON line: whether this Windows can do it, or why not. A Windows Audio service that does
+    not run is such an answer. Never raises."""
+    import subprocess
+    result = {'version': None, 'probe': None, 'error': None}
+
+    def answer(option):
+        done = subprocess.run([exe, option], stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8',
+                              errors='replace', timeout=APP_AUDIO_TIMEOUT_S,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return done.stdout.strip()
+    # PART A OF #376: when app_capture/windows.py is there, ask through its functions, not through these lines
+    try:
+        result['version'] = answer('--version').removeprefix('app-audio-helper ')
+        result['probe'] = json.loads(answer('--probe'))
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        result['error'] = f'{type(e).__name__}: {e}'
+    return result
+
+
+def add_app_audio(report):
+    """The answers of the helper beside the program, None where there is none (from source, on Linux). It is
+    asked whether the function is shown or not: the file is in every Windows package (ci.check_app_audio)."""
+    from whispernib import app_paths
+    exe = os.path.join(app_paths.install_dir(), *APP_AUDIO_HELPER)
+    report['app_audio'] = app_audio_probe(exe) if os.path.isfile(exe) else None
+    print(f'selftest: app-audio helper: {report["app_audio"]}', flush=True)
+
+
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
@@ -452,6 +486,7 @@ def run(args):
     add_packed_model(report)
     add_dictionary(report)
     add_library_held(report)
+    add_app_audio(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

@@ -472,6 +472,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,
+                'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0'),      # #376
                 # #68: the personal model training skill
                 'training_skill_files': ci.repo_skill_files(ci.TRAINING_SKILL),
                 'training_skill_export_ok': True, 'training_skill_export_error': None,

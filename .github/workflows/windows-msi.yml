@@ -960,6 +960,16 @@ jobs:
           VERSION: ${{ needs.msi.outputs.version }}
         run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh --sums models/SHA256SUMS.txt
 
+      # #376: a server does not start the audio service by itself, and without it nothing can be recorded.
+      # The selftests after this step meet a running service, the one before it a stopped one.
+      - name: The installed app-audio helper records a process
+        id: app_audio
+        if: matrix.suite == 'chain'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Start-Service Audiosrv
+          python packaging/windows/ci.py app-audio-test
+
       # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
       # manual app-only install keeps it and the app still selects it (the selftest runs on it).
       - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
@@ -1077,7 +1087,7 @@ jobs:
           F16: ${{ needs.msi.outputs.f16 }}
         run: |
           $want = @{
-            'chain' = 'deps', 'models','install_q8', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
+            'chain' = 'deps', 'models','install_q8', 'app_audio', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
             'desktop-shortcut' = @('desktop')
             'first-install' = @('pages')
             'previous-upgrade' = @('upgrade')

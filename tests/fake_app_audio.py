@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The folder that tools/app-audio/build.sh leaves (#376), for the tests that stage a Windows package or
-write its notices: neither goes on without it. Synthetic only: the exe is a few bytes, and each licence
-text is one line that names its crate.
+write its notices: neither goes on without it. Also what the helper answers in a self-test. Synthetic only:
+the exe is a few bytes, and each licence text is one line that names its crate.
 """
 import os
 
@@ -26,6 +26,15 @@ def write_folder(root):
     with open(os.path.join(root, EXE), 'wb') as f:
         f.write(CONTENT)
     return root
+
+
+def answers(version, service=True):
+    """What a passing self-test says of the helper: on a Windows with or without the audio service."""
+    probe = {'os_major': 10, 'os_minor': 0, 'os_build': 20348, 'supported': service,
+             'stage': 'ok' if service else 'initialize'}
+    if not service:
+        probe |= {'message': 'words of Windows', 'hresult': '0x88890010', 'hint': 'audio_service_not_running'}
+    return {'version': version, 'probe': probe, 'error': None}
 
 
 def write_licences(root, crates):

@@ -398,6 +398,7 @@ def full_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0'),      # #376
            **training_skill_fields(),
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
@@ -419,6 +420,7 @@ def no_model_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           'app_audio': fake_app_audio.answers('0.2.0-rc.5'),
            **training_skill_fields(),
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},

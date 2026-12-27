@@ -10,22 +10,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
 import io
+import json
 import re
 import tempfile
 import tomllib
 import unittest
 import zipfile
+from unittest import mock
 
 import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
+sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import ci  # noqa: E402
 import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 import notices  # noqa: E402
 from test_windows_ci import fake_pe_imports  # noqa: E402
+from whispernib import app_paths, selftest  # noqa: E402
 
 IMPORTS = ('KERNEL32.dll', 'msvcrt.dll', 'mmdevapi.dll', 'api-ms-win-core-synch-l1-2-0.dll')
 
@@ -254,6 +258,117 @@ class Notices(unittest.TestCase):
         with open(os.path.join(REPO, 'tools', 'app-audio', 'pins.env'), encoding='utf-8') as f:
             self.assertIn('\nRUST_VERSION=1.100.1\n', f.read(),
                           'another Rust: library-crates.txt has to follow its library/Cargo.lock')
+
+
+# speaks as the helper does; what it says of itself comes from `SAYS` (tools/app-audio/README.md)
+STAND_IN = """#!{python}
+import json, sys
+says = json.loads({says!r})
+option = sys.argv[1]
+if option == '--version':
+    print('app-audio-helper ' + says['version'])
+elif option == '--probe':
+    print(says['probe'])
+    sys.exit(says.get('probe_exit', 0))
+else:
+    assert option == '--pid' and sys.argv[3] == '--seconds', sys.argv
+    print(json.dumps(dict(event='started', **says['format']), separators=(',', ':')), file=sys.stderr, flush=True)
+    sys.stdout.buffer.write(bytes(says['bytes']))
+    sys.exit(says['exit'])
+"""
+FORMAT = {'rate': 48000, 'channels': 2, 'bits': 16}
+
+
+@unittest.skipIf(sys.platform == 'win32', 'the stand-in is a script with a #! line')
+class Answers(unittest.TestCase):
+    """The frozen app's self-test starts the helper, and CI reads what it said."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.install = tmp.name
+
+    def helper(self, **says):
+        path = os.path.join(self.install, *selftest.APP_AUDIO_HELPER)
+        says = {'version': '0.5.0', 'probe': json.dumps(fake_app_audio.answers('0.5.0')['probe']),
+                'format': FORMAT, 'bytes': 192000, 'exit': 0} | says
+        write(path, STAND_IN.format(python=sys.executable, says=json.dumps(says)).encode())
+        os.chmod(path, 0o755)
+        return path
+
+    def report(self):
+        report = {'version': '0.5.0'}
+        with mock.patch.object(app_paths, 'install_dir', lambda: self.install), \
+                contextlib.redirect_stdout(io.StringIO()):
+            selftest.add_app_audio(report)
+        return report
+
+    def check(self, report):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            try:
+                ci.check_app_audio(report)
+            except SystemExit:
+                return False, said.getvalue()
+        return True, said.getvalue()
+
+    def test_the_place_is_the_one_that_is_staged(self):
+        self.assertEqual(selftest.APP_AUDIO_HELPER, (ci.APP_AUDIO_DIR, ci.APP_AUDIO_EXE))
+
+    def test_a_helper_that_answers_passes_and_a_stopped_service_is_an_answer(self):
+        self.helper()
+        report = self.report()
+        self.assertEqual(report['app_audio'], fake_app_audio.answers('0.5.0'))
+        self.assertIn('ready', self.check(report)[1])
+        without = fake_app_audio.answers('0.5.0', service=False)
+        self.helper(probe=json.dumps(without['probe']), probe_exit=3)
+        report = self.report()
+        self.assertEqual(report['app_audio'], without)
+        passed, said = self.check(report)
+        self.assertTrue(passed)
+        self.assertIn('the Windows Audio service does not run', said)
+
+    def test_a_report_without_an_answer_fails(self):
+        self.assertIsNone(self.report()['app_audio'], 'no helper beside the program')
+        self.assertFalse(self.check(self.report())[0])
+        self.assertFalse(self.check({'version': '0.5.0'})[0], 'a self-test that does not say')
+        for says in ({'version': '0.4.9'}, {'probe': ''}, {'probe': '[]'},
+                     {'probe': '{"supported":false,"stage":"activate"}', 'probe_exit': 3}):
+            with self.subTest(says):
+                self.helper(**says)
+                self.assertFalse(self.check(self.report())[0])
+
+    def test_a_file_that_cannot_be_started_is_reported_and_raises_nothing(self):
+        os.chmod(self.helper(), 0o644)
+        report = self.report()
+        self.assertIn('PermissionError', report['app_audio']['error'])
+        self.assertFalse(self.check(report)[0])
+
+    def test_both_kinds_of_report_are_checked(self):
+        from test_ci_app_only import no_model_report
+        from test_ci_load_only import load_only_report
+        for check, make in ((ci.check_no_model_report, no_model_report),
+                            (lambda rep: ci.check_selftest_report(rep, load_only=True), load_only_report)):
+            with contextlib.redirect_stdout(io.StringIO()):
+                check(make())                                                               # control
+                with self.assertRaises(SystemExit):
+                    check(make(app_audio=None))
+
+    def test_the_recording_of_the_install_test(self):
+        def problems(**says):
+            with contextlib.redirect_stdout(io.StringIO()):
+                return ci.app_audio_recording_problems([self.helper(**says)], os.getpid())
+        self.assertEqual(problems(), [])
+        self.assertEqual(len(problems(bytes=0)), 1)
+        self.assertEqual(len(problems(bytes=192002)), 1, 'half a frame')
+        self.assertEqual(len(problems(exit=5)), 1)
+        self.assertEqual(len(problems(format={'rate': 16000, 'channels': 1, 'bits': 16})), 1)
+
+    def test_the_install_test_starts_the_audio_service_first(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            steps = yaml.safe_load(f)['jobs']['install-tests']['steps']
+        run = next(s['run'] for s in steps if s.get('id') == 'app_audio')
+        self.assertLess(run.index('Start-Service Audiosrv'), run.index('ci.py app-audio-test'))
 
 
 if __name__ == '__main__':

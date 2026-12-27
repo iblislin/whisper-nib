@@ -56,6 +56,8 @@ Subcommands:
     install-test                     install the MSI per-user, run it, check the variant; a full
                                      install's model must be in the models folder (rc.6 item 1),
                                      and --keeps-model: still there after the app-only MSI
+    app-audio-test                   the installed helper records a process for 1 s (#376); needs the
+                                     Windows Audio service
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
@@ -1527,6 +1529,24 @@ def check_packed_model(rep):
     ok('packed models: packed and unpacked')
 
 
+def check_app_audio(rep):
+    """#376: the frozen app started the helper that records the sound of one program: the helper carries the
+    version of the program, and --probe answered. A runner's Windows Audio service may be off, which is an
+    answer; that this Windows cannot do it would be a fault, every runner can."""
+    found = rep.get('app_audio')
+    if not isinstance(found, dict):
+        fail(f'the frozen app found no {APP_AUDIO_DIR}\\{APP_AUDIO_EXE}: {found!r}')
+    if found.get('error') or not found.get('version') or found['version'] != rep.get('version'):
+        fail(f"the app-audio helper is {found.get('version')!r}, the program {rep.get('version')!r}; "
+             f"error {found.get('error')!r}")
+    probe = found.get('probe')
+    if not isinstance(probe, dict) or not (probe.get('supported') is True
+                                           or probe.get('hint') == 'audio_service_not_running'):
+        fail(f'the app-audio helper cannot work here: {probe!r}')
+    ok(f"app-audio helper {found['version']}: "
+       + ('ready' if probe['supported'] else 'the Windows Audio service does not run'))
+
+
 def check_library_not_held(rep):
     """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
     can then replace that file only at a restart, and the queued replace outlives later updates:
@@ -1568,6 +1588,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_app_audio(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if load_only:
@@ -1644,6 +1665,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_app_audio(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")
@@ -2643,6 +2665,53 @@ def cmd_install_test(args):
                 check_no_model_report(rep, expect_probe=None, variant=args.variant)
     finally:
         remove_models_marker(marker)
+
+
+APP_AUDIO_BYTES_PER_S = 48000 * 2 * 2         # 48 kHz, stereo, 16 bit (tools/app-audio/README.md)
+APP_AUDIO_TOLERANCE_S = 0.2
+
+
+def app_audio_recording_problems(helper, pid, seconds=1, limit_s=60):
+    """Record `seconds` of process `pid` with `helper` (the command as a list): it has to say `started` with the
+    format, write that many seconds, silence included, and end by itself with 0. Returns [problem]."""
+    import threading
+    with tempfile.TemporaryFile() as said:
+        # stdin stays open: closing it stops the helper
+        with subprocess.Popen([*helper, '--pid', str(pid), '--seconds', str(seconds)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=said) as proc:
+            guard = threading.Timer(limit_s, proc.kill)
+            guard.start()
+            try:
+                size = len(proc.stdout.read())
+                code = proc.wait()
+            finally:
+                guard.cancel()
+        said.seek(0)
+        lines = said.read().decode('utf-8', 'replace').splitlines()
+    print(f'  exit {code}, {size} bytes', *lines, sep='\n  ', flush=True)
+    problems = [] if code == 0 else [f'the helper ended with {code}']
+    started = [line for line in lines if '"event":"started"' in line]
+    if len(started) != 1 or '"rate":48000,"channels":2,"bits":16' not in started[0]:
+        problems.append(f'no single `started` with 48 kHz, stereo, 16 bit: {started}')
+    if abs(size / APP_AUDIO_BYTES_PER_S - seconds) > APP_AUDIO_TOLERANCE_S or size % 4:
+        problems.append(f'{size} bytes, not {seconds} s')
+    return problems
+
+
+def cmd_app_audio_test(args):
+    """#376, with the Windows Audio service on: the INSTALLED helper records this very process for 1 s. Nothing
+    plays, so it is silence, but the whole way through Windows. A runner has no real sound."""
+    exe = os.path.join(install_dir(), APP_AUDIO_DIR, APP_AUDIO_EXE)
+    if not os.path.isfile(exe):
+        fail(f'{exe} is not installed')
+    problems = app_audio_recording_problems([exe], os.getpid())
+    # PART A OF #376: here the installed WhisperNib.exe records ITSELF through app_capture/windows.py, and
+    # reports the length and win_job.in_app_job of the helper that it started.
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{len(problems)} problem(s) with the installed app-audio helper')
+    ok('the installed app-audio helper records a process')
 
 
 def cmd_no_model_test(args):
@@ -4334,6 +4403,9 @@ def main(argv=None):
     p.add_argument('--load-only', action='store_true',
                    help='stop once the engine is up: no transcription (#12)')
     p.set_defaults(func=cmd_smoke_portable)
+
+    p = sub.add_parser('app-audio-test')
+    p.set_defaults(func=cmd_app_audio_test)
 
     p = sub.add_parser('no-model-test')
     for name in ('--wav', '--report', '--variant'):
