@@ -38,8 +38,9 @@ from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPainterPath, QPen,
 )
 from PySide6.QtWidgets import (
-    QFileDialog, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
+from fomantic_qt.segment import Segment
 
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons
 from whispernib import ui_state
@@ -362,7 +363,7 @@ class _Cell(QWidget):
         return QSize(max(hint.width(), wanted), hint.height())
 
 
-class ExportToolbox(QFrame):
+class ExportToolbox(QWidget):
     """See the module docstring. `set_source(name, cues, selected, start_dir, numbers=None)`:
     `cues()` and `selected()` return the `subtitles.Cue`s of the transcript and of the rows picked
     in its list, `numbers()` the 1-based place in the transcript of each selected row (the number
@@ -389,9 +390,10 @@ class ExportToolbox(QFrame):
         self._exported = []
         self.setObjectName('transcripts_export_toolbox')
         base = max(1, self.fontInfo().pixelSize())
-        self.setStyleSheet(
-            f'QFrame#transcripts_export_toolbox {{ background: {tokens.PAGE_BACKGROUND};'
-            f' border: 1px solid {tokens.BORDER_SEGMENT}; border-radius: {tokens.RADIUS_PX}px; }}')
+        around = QVBoxLayout(self)
+        around.setContentsMargins(0, 0, 0, 0)
+        self.segment = Segment(width=None, flush=True)
+        around.addWidget(self.segment)
         self._source_name = ''
         self._start_dir = ''
         self._cues = lambda: []
@@ -415,10 +417,8 @@ class ExportToolbox(QFrame):
 
     def _build(self, base):
         """The widgets, a yield after each piece."""
-        pad = tokens.px(tokens.SEGMENT_PADDING_EM, base)
         gap = tokens.px(tokens.FIELD_MARGIN_EM, base)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(pad, pad, pad, pad)
+        layout = self.segment.content_layout
         layout.setSpacing(gap)
 
         # row one: what to export ----------------------------------------------------------------

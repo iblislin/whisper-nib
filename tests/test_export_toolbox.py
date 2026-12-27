@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from fomantic_qt.segment import Segment  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -86,6 +87,13 @@ class Case(unittest.TestCase):
 
 
 class Choices(Case):
+    def test_it_is_a_segment(self):
+        """#460: fomantic-qt's `ui segment`, no frame of our own."""
+        box = self.toolbox(show=True)
+        self.assertIsInstance(box.segment, Segment)
+        self.assertTrue(box.segment.isAncestorOf(box.export_button))
+        self.assertEqual(box.styleSheet(), '')
+
     def test_whole_export_each_format_bytes(self):
         for fmt, _label in export_toolbox.FORMAT_LABELS:
             with self.subTest(fmt=fmt):
@@ -326,6 +334,7 @@ class Preview(Case):
         box = self.toolbox(show=True)
         box.set_format('ass')
         box.set_style(Style('#00FF00', '#FF0000', 100, 'medium'))
+        box.set_advanced(True)          # the preview is shown, so it has its place
         box.resize(box.sizeHint())
         APP.processEvents()
         image = box.preview.grab().toImage()

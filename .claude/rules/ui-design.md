@@ -700,7 +700,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
   with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
   While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
-  arrives, at the very TOP of the page, with the red edge; the drop zone is its slim strip then, the
+  arrives, at the very TOP of the page, as a `ui red segment` (a red line on top; without a recording it is a
+  plain `ui segment`, as the export toolbox is: fomantic-qt's `Segment`, #460); the drop zone is its slim strip then, the
   tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.
   - **The first recording asks once** (a `Message` with 「我知道了」 under the chosen program), kept in
     `ui-state.json` (`capture_notice_seen`). A program that leaves the list empties the choice; the
