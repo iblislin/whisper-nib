@@ -88,7 +88,8 @@ jobs:
         shell: powershell
         run: .\tools\app-audio\error-paths.ps1 -Exe .\dist\app-audio-helper.exe -Version $env:APP_VERSION -NeedAudio
 
-      - name: An installer can close it
+      # not a proof that Windows Installer can close it: see cmd_app_audio_close
+      - name: It ends by its window when the Restart Manager asks
         shell: powershell
         run: |
           python packaging/windows/ci.py app-audio-close .\dist\app-audio-helper.exe

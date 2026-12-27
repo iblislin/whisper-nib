@@ -457,13 +457,19 @@ class Answers(unittest.TestCase):
         run = next(s['run'] for s in steps if s.get('id') == 'app_audio')
         self.assertLess(run.index('Start-Service Audiosrv'), run.index('ci.py app-audio-test'))
 
-    def test_an_installer_closes_the_helper(self):
-        wrong = ci.judge_audio_close
-        control = ('control', False, 351, None)
-        self.assertEqual(wrong([control, ('--pid', True, 0, 0)]), [])
-        self.assertIn('351, it still runs', wrong([control, ('--pid', True, 351, None)])[0])     # rc.1
-        self.assertIn('ended with 1', wrong([control, ('--pid', True, 0, 1)])[0])
-        self.assertIn('sees no fault', wrong([('control', False, 0, 1)])[0])
+    def test_the_helper_ends_by_its_window(self):
+        def wrong(*rows, control=ci.ENDED_BY_CTRL_C):
+            return ci.judge_audio_close([('control', False, 0, control, ''), *rows])
+        said = '{"event":"stopped","reason":"asked_to_end"}'
+        good = ('--list --watch', True, 0, 0, ''), ('--pid', True, 0, 0, said)
+        self.assertEqual(wrong(*good), [])
+        self.assertEqual(wrong(*good, control=None), [], 'it stayed')
+        self.assertIn('does not tell', wrong(*good, control=0)[0])
+        self.assertIn('351, it still runs', wrong(('--pid', True, 351, None, ''))[0])
+        for name in ('--list --watch', '--pid'):        # closed as the control is
+            self.assertIn('ended with 3221225786', wrong((name, True, 0, ci.ENDED_BY_CTRL_C, ''))[0])
+        other = said.replace('asked_to_end', 'stdin_closed')
+        self.assertIn('not because its window', wrong(('--pid', True, 0, 0, other))[0])
         with open(os.path.join(REPO, '.github', 'workflows', 'app-audio.yml'), encoding='utf-8') as f:
             runs = [step.get('run', '') for step in yaml.safe_load(f)['jobs']['windows']['steps']]
         started = next(i for i, run in enumerate(runs) if 'Start-Service Audiosrv' in run)

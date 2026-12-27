@@ -19,6 +19,9 @@ app-audio-helper --probe
 - **It stops** when stdin closes, when nobody reads stdout, after `--seconds`, or when the process ends.
   It also stops when Windows asks it to (`asked_to_end` in `stopped`): an installer that replaces the exe,
   or the end of the session. A window that is never shown hears that; `--list --watch` has one too.
+  The CI shows that the helper ends by this window when the Restart Manager asks. It does **not** show that
+  Windows Installer can close it: on a CI machine a program without a window is closed too, by Ctrl+C. That
+  has to be tried with a real MSI, started by hand while the helper runs.
   So the caller keeps stdin open. A stdin of `NUL` stops it at once.
 - **`--started T`** refuses the process when it did not begin at T, the number that `--list` gave.
   Windows gives the number of a process that has ended to another one. While the helper runs it holds

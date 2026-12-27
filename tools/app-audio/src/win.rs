@@ -448,9 +448,10 @@ fn spawn_stdin_watch() {
 
 /// A top-level window that is never shown, so that Windows can ask the helper to end. An installer does it
 /// through the Restart Manager, which sends WM_QUERYENDSESSION and WM_ENDSESSION to the windows of a program.
-/// One without a window "can only be shut down by a forced shutdown" (RM_APP_TYPE, RmUnknownApp), and Windows
-/// Installer does not force: it asked the user to close the helper, which has nothing to close. The end of a
-/// session says the same. A message-only window would not hear it: it gets no broadcast messages.
+/// Without this window it has only Ctrl+C for the helper, a console program. That worked on a CI machine; on a
+/// test machine Windows Installer did not get the helper closed (event 10006, #376) and asked the user to do
+/// it. Why the two differ is not known. The end of a session sends the same messages.
+/// A message-only window would not hear them: it gets no broadcast messages.
 /// Returns when the window is there.
 fn hear_the_end() {
     let (made, there) = std::sync::mpsc::channel();
