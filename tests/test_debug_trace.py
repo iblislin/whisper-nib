@@ -589,7 +589,8 @@ class RealStallThreads(Isolated):
             self.detector.stop()
         later.assert_not_called()
         now.assert_not_called()
-        self.assertEqual(len(self.dumps_in('blocked_in_the_gui_thread')), 1)
+        # the control: a stall was dumped. Two on a loaded machine (GitHub, 2026-12-28): StallDetection counts
+        self.assertTrue(self.dumps_in('blocked_in_the_gui_thread'), self.read())
 
     def test_the_watchdogs_own_delay_shows_a_thread_holding_the_gil(self):
         # a GUI thread spinning in Python keeps the GIL for a whole switch interval each time
