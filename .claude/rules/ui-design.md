@@ -584,6 +584,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`ui message`: info, warning, positive or the grey default) with a row of buttons inside the box
   (`add_action`), selectable text, and links when `rich=True`. A new message uses it; never a framed
   `QLabel`. It reads fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
+  - **The message on 「狀態」 that the engine was changed has the close icon, not an "OK" button** (#460, number
+    10): `close_name=` the translated 「關閉」, Tab reaches it. That it was read is stored on `closeClicked`, not
+    after the fade. A message that asks for something keeps its button; the two of the recording block keep
+    「我知道了」 (below).
 - **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
   fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
   primary.

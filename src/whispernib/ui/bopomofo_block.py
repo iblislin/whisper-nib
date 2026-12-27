@@ -13,8 +13,8 @@ from urllib.parse import quote
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from whispernib import bopomofo_export, config_models, i18n
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib import bopomofo_export, config_models
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui import theme
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
@@ -66,8 +66,7 @@ def line_of(state):
         said = [translate(C, STATES[state.kind])]
         if state.count:
             said.append(translate(C, HELD).format(count=state.count))
-    # no space between two Chinese sentences
-    return ('' if i18n.current_language() == 'zh_TW' else ' ').join(said)
+    return join_sentences(said)
 
 
 class FileField(PathField):

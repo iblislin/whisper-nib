@@ -7,14 +7,14 @@ Said once to somebody whose configuration ran faster-whisper: the engine is whis
 The configuration knows it (`ConfigManager.replaced_engine`, from the file as it was before the
 upgrade steps). The file keeps its old version until the next save, so that the notice was shown is
 kept in ui-state.json, as for the new-model notice (model_notice.py). It is a balloon of the tray; on a
-desktop that shows none it is a line on the 「狀態」 page, until 「確定」 there.
+desktop that shows none it is a line on the 「狀態」 page, until it is closed there.
 """
 import os
 
 from whispernib import model_notice
 from whispernib import models
 from whispernib import shipped_files
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.utils import ConfigManager
 
 STATE_KEY = 'engine_notice_shown'
@@ -48,4 +48,4 @@ def text(model_options, environ=None):
         parts.append(translate('engine_notice', MODEL_MISSING))
     else:
         parts.append(translate('engine_notice', MODEL_NOW).format(model=os.path.basename(model)))
-    return ' '.join(parts)
+    return join_sentences(parts)

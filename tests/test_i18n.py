@@ -285,6 +285,45 @@ class E_Plurals(unittest.TestCase):
         self.assertEqual(editor.count_label.text(), '共 3 條規則')
 
 
+class SentencesOneAfterTheOther(unittest.TestCase):
+    def tearDown(self):
+        i18n.uninstall()
+
+    def test_english_has_a_blank_between_them(self):
+        from i18n_support import use_language
+        for language in ('en', None):
+            with self.subTest(language=language):
+                use_language(language) if language else i18n.uninstall()
+                self.assertEqual(i18n.join_sentences(['One.', 'Two…', 'Three?', 'Four.']),
+                                 'One. Two… Three? Four.')
+
+    def test_chinese_has_none(self):
+        from i18n_support import use_language
+        use_language('zh_TW')
+        self.assertEqual(i18n.join_sentences(['一。', '二…', '三？', '四！', '五。']), '一。二…三？四！五。')
+
+    def test_a_chinese_heading_does_not_run_into_the_text(self):
+        from i18n_support import use_language
+        use_language('zh_TW')
+        self.assertEqual(i18n.join_sentences(['更新沒有成功', '安裝的版本不變。']), '更新沒有成功 安裝的版本不變。')
+
+    def test_an_empty_part_is_left_out(self):
+        self.assertEqual(i18n.join_sentences([None, 'One.', '', 'Two.']), 'One. Two.')
+        self.assertEqual(i18n.join_sentences(part for part in ()), '')
+
+    def test_the_notification_about_two_missing_files(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from i18n_support import use_language
+        from whispernib import main
+        use_language('zh_TW')
+        host = SimpleNamespace(notify=mock.Mock())
+        main._notify_missing_files(host, ['server_path', 'vad_model_path'])
+        said = host.notify.call_args.args[1]
+        self.assertGreater(said.count('。'), 1, 'control: more than one sentence')
+        self.assertNotIn('。 ', said)
+
+
 class ApplyAtStart(unittest.TestCase):
     def tearDown(self):
         i18n.uninstall()

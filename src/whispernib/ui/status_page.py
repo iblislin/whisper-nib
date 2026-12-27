@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from whispernib.ui.widgets.buttons import Button
 from whispernib import config_models
 from whispernib import resources
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.key_capture import chord_labels
 from whispernib import transcription_timing
 from whispernib.ui.widgets.message import Message
@@ -401,12 +401,9 @@ class StatusPage(QWidget):
         self.no_model_message.hide()
         layout.addWidget(self.no_model_message)
         # #272: the engine is another one now; only where no balloon could say it
-        self.engine_message = Message(None, '', variant='info')
+        self.engine_message = Message(None, '', variant='info', close_name=translate('status_page', 'Close'))
         self.engine_message.setObjectName('status_engine_notice')
-        self.engine_read_button = Button(translate('status_page', 'OK'))
-        self.engine_read_button.setObjectName('status_engine_notice_read')
-        self.engine_read_button.clicked.connect(self._engine_notice_read)
-        self.engine_message.add_action(self.engine_read_button)
+        self.engine_message.closeClicked.connect(self._engine_notice_read)
         self.engine_message.hide()
         layout.addWidget(self.engine_message)
         # #307: the processor is faster than the integrated graphics; built when it is first asked
@@ -493,14 +490,14 @@ class StatusPage(QWidget):
         self.review_message.show()
 
     def set_engine_notice(self, text):
-        """engine_notice.text(), until 「確定」 is pressed."""
+        """engine_notice.text(), until it is closed with its icon."""
         self.engine_message.setText(text)
-        self.engine_message.show()
+        self.engine_message.show_now()
 
     def _engine_notice_read(self):
+        """Stored at once: the message still fades, and the program can end meanwhile."""
         from whispernib import engine_notice
         engine_notice.dismiss()
-        self.engine_message.hide()
 
     def set_device_question(self, question):
         """device_advice.question(): the text and two buttons, or None (#307)."""
@@ -697,7 +694,7 @@ class StatusPage(QWidget):
             self._sync()
         self.no_model_message.setVisible(missing)
         problems = facts.get('path_problems') or []
-        self.path_message.setText(' '.join(problems))
+        self.path_message.setText(join_sentences(problems))
         self.path_message.setVisible(bool(problems))
         preview = facts.get('preview_problem') or ''
         self.preview_message.setText(preview)

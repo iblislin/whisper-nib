@@ -247,7 +247,7 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 levels '
                                 'of DISABLED_TEXT over white'}),
     # -- feedback --------------------------------------------------------------------------------
-    element('Message', ['fomantic_qt.message.Message'],
+    element('Message', ['fomantic_qt.message.Message', 'fomantic_qt.message._CloseButton'],
             'collections/message: ui info / warning / positive message', STYLED, None, S(), 'painted',
             notes='#16 F5 (#202): every message of the program (`ui/widgets/message.py`) is '
                   'fomantic-qt\'s `Message` (0.10.0, public API only): the box, the header and the '

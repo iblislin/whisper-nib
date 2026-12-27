@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
 import shutil
 import tempfile
 import unittest
@@ -22,15 +23,19 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
-from i18n_support import zh_tw_module  # noqa: E402
+from i18n_support import use_language, zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import app_paths, engine_notice, main, models, shipped_files  # noqa: E402
+from whispernib.ui import status_page  # noqa: E402
 from whispernib.ui.status_page import StatusPage  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -99,7 +104,7 @@ OLD = {'backend': 'ctranslate2', 'model': 'small', 'device': 'cuda'}
 class WhoSeesIt(Case):
     def test_once_and_never_again(self):
         self.everything_is_there()
-        self.assertEqual(self.start(OLD), [CHANGED + ' ' + USED])
+        self.assertEqual(self.start(OLD), [CHANGED +USED])
         self.assertEqual(self.start_again(), [])            # the file is still the old one
 
     def test_it_names_the_model_that_is_used_now(self):
@@ -114,13 +119,13 @@ class WhoSeesIt(Case):
                 told = self.start(dict(OLD, model_path='/models/ct2/whisper-turbo-zhtw-r4'),
                                   whispercpp={'model_path': path})
                 name = 'ggml-mine.bin' if path else NEWEST_FILE
-                self.assertEqual(told, [f'{CHANGED} 現在使用的模型是 {name}。'])
+                self.assertEqual(told, [f'{CHANGED}現在使用的模型是 {name}。'])
 
     def test_a_file_that_names_no_engine(self):
         """config.zh-TW.yaml named none: faster-whisper was the default."""
         self.everything_is_there()
         self.assertEqual(self.start({'model': 'large-v3-turbo', 'device': 'cuda'}),
-                         [CHANGED + ' ' + USED])
+                         [CHANGED +USED])
 
     def test_nobody_else(self):
         self.everything_is_there()
@@ -155,18 +160,77 @@ class NoMessagesOnThisDesktop(Case):
     def test_the_line_stays_until_it_was_read(self):
         self.assertIsNone(self.said())
         for start in (lambda: self.start(OLD), self.start_again):
-            self.assertEqual(start(), [CHANGED + ' ' + USED])
-            self.assertEqual(self.said(), CHANGED + ' ' + USED)
-        self.page.engine_read_button.click()
-        self.assertIsNone(self.said())
+            self.assertEqual(start(), [CHANGED +USED])
+            self.assertEqual(self.said(), CHANGED +USED)
+        self.click()
+        assert_within(self, lambda: self.said() is None, 'the message to be gone')
         self.assertEqual(self.start_again(), [])
+
+    def click(self):
+        """The mouse on the close icon."""
+        message = self.page.engine_message
+        QTest.mouseClick(message, Qt.MouseButton.LeftButton,
+                         pos=message.part_rects()['close'].center().toPoint())
+
+    def shown(self):
+        """The message on the page in a window; its close icon for the keyboard."""
+        self.start(OLD)
+        self.page.resize(700, 900)
+        self.page.show()
+        self.page.activateWindow()
+        APP.processEvents()
+        return self.icon()
+
+    def icon(self):
+        icon, = self.page.engine_message.findChildren(QAbstractButton)
+        return icon
+
+    def test_it_was_read_although_the_program_ends_while_the_message_fades(self):
+        """The program can end at any time after the click: what counts is the file, before one more event."""
+        self.shown()
+        state = os.path.join(self.tmp, 'ui-state.json')
+        self.assertTrue(engine_notice.pending(), 'control')
+        self.click()
+        self.assertEqual(self.page.engine_message.phase(), 'out', 'control: it is still to be seen')
+        with open(state, encoding='utf-8') as f:
+            self.assertEqual(json.load(f)[engine_notice.STATE_KEY], [engine_notice.WHAT])
+        self.assertEqual(self.start_again(), [])
+
+    def test_tab_reaches_the_icon_and_enter_and_space_close(self):
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            with self.subTest(key=key):
+                if os.path.exists(os.path.join(self.tmp, 'ui-state.json')):
+                    os.remove(os.path.join(self.tmp, 'ui-state.json'))
+                icon = self.shown()
+                self.assertEqual(self.page.engine_message.phase(), 'visible', 'seen again after a fade')
+                self.page.setFocus()
+                for _ in range(30):
+                    if icon.hasFocus():
+                        break
+                    QTest.keyClick(QApplication.focusWidget() or self.page, Qt.Key.Key_Tab)
+                self.assertTrue(icon.hasFocus(), 'Tab reaches it')
+                QTest.keyClick(icon, key)
+                self.assertFalse(engine_notice.pending())
+                assert_within(self, lambda: self.said() is None, 'the message to be gone')
+                after = QApplication.focusWidget()
+                self.assertIsNotNone(after, 'the keyboard is somewhere')
+                self.assertTrue(after.isVisible() and self.page.isAncestorOf(after))
+                self.assertFalse(self.page.engine_message.isAncestorOf(after))
+
+    def test_a_screen_reader_says_what_the_icon_does(self):
+        self.assertEqual(self.icon().accessibleName(), '關閉')
+        with mock.patch.object(status_page, 'translate', lambda _context, text, *_rest: text):
+            page = StatusPage()
+        self.addCleanup(page.deleteLater)
+        icon, = page.engine_message.findChildren(QAbstractButton)
+        self.assertEqual(icon.accessibleName(), 'Close')
 
     def test_a_window_that_is_built_later_has_it(self):
         self.host.settings_window = None
         self.start(OLD)
         self.host.settings_window = SimpleNamespace(set_engine_notice=self.page.set_engine_notice)
         main._show_engine_notice_line(self.host)
-        self.assertEqual(self.said(), CHANGED + ' ' + USED)
+        self.assertEqual(self.said(), CHANGED +USED)
 
     def test_control_a_message_that_was_shown_needs_no_line(self):
         self.host.notify.return_value = True
@@ -185,17 +249,26 @@ class NoMessagesOnThisDesktop(Case):
 class WhatIsMissing(Case):
     def test_a_model(self):
         self.put('data', 'whispernib', 'whisper.cpp-fork', 'whisper.cpp', 'whisper-server')
-        self.assertEqual(self.start(OLD), [CHANGED + ' ' + MODEL])
+        self.assertEqual(self.start(OLD), [CHANGED +MODEL])
 
     def test_the_server_is_told_once_and_not_as_a_failure_too(self):
         self.put('models', models.assets_of(models.NEWEST.key)[0].file)
         self.assertEqual(self.start(OLD, failure=OSError('cannot start')),
-                         [' '.join((CHANGED, SERVER, USED))])
+                         [CHANGED + SERVER + USED])
         # the next start tells the failure as always
         self.assertEqual(len(self.start_again(failure=OSError('cannot start'))), 1)
 
     def test_both_one_step_in_a_sentence(self):
-        self.assertEqual(self.start(OLD), [' '.join((CHANGED, SERVER, MODEL))])
+        self.assertEqual(self.start(OLD), [CHANGED + SERVER + MODEL])
+
+    def test_a_blank_between_english_sentences_and_none_between_chinese_ones(self):
+        self.addCleanup(use_language, 'zh_TW')
+        for language, model in (('en', ' Download a model in the model settings.'), ('zh_TW', MODEL)):
+            with self.subTest(language):
+                use_language(language)
+                told = engine_notice.text({})
+                self.assertTrue(told.endswith(('.' if language == 'en' else '。') + model), told)
+                self.assertNotIn('。 ', told)
 
     def test_a_click_opens_the_model_settings(self):
         window = mock.Mock()
