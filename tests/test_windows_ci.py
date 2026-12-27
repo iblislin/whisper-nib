@@ -354,7 +354,14 @@ class Licences(unittest.TestCase):
             write(os.path.join(ff, 'COPYING.LGPLv2.1'), b'GNU LESSER GENERAL PUBLIC LICENSE text')
             write(os.path.join(ff, 'CONFIGURE.txt'), b'--disable-gpl --disable-nonfree\n')
             write(os.path.join(ff, 'SOURCE.txt'), b'FFmpeg 9.1\nsource: https://ffmpeg.org/releases/'
-                  b'ffmpeg-9.1.tar.xz\nsha256: ' + b'0' * 64 + b'\n')
+                  b'ffmpeg-9.1.tar.xz\nsha256: ' + b'0' * 64 + b'\n'
+                  b'mingw-w64: 11.0.1 mingw-w64/11.0.1\ngcc: 13.2.0 gcc-mingw-w64/26.1\n')
+            write(os.path.join(ff, 'MINGW-W64-RUNTIME.txt'), b'text of the MinGW-w64 runtime')
+            # #471: nor without the runtimes that the compiler links into it
+            with self.assertRaises(SystemExit):
+                self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                            '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
+            write(os.path.join(ff, 'GCC-RUNTIME-EXCEPTION.txt'), b'GCC RUNTIME LIBRARY EXCEPTION')
             self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
                         '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
             with open(out, encoding='utf-8') as f:
@@ -364,6 +371,8 @@ class Licences(unittest.TestCase):
         self.assertIn('MIT License whisper.cpp text', text)
         self.assertIn('Phosphor Icons', text)
         self.assertIn('GNU LESSER GENERAL PUBLIC LICENSE text', text)
+        self.assertIn('text of the MinGW-w64 runtime', text)
+        self.assertIn('GCC RUNTIME LIBRARY EXCEPTION', text)
 
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
@@ -2010,6 +2019,8 @@ def fake_ffmpeg_dir(root, exe_imports=None, extra=None):
     write(os.path.join(root, 'CONFIGURE.txt'), b'--disable-gpl --disable-nonfree\n')
     write(os.path.join(root, 'COPYING.LGPLv2.1'), b'GNU LESSER GENERAL PUBLIC LICENSE\n')
     write(os.path.join(root, 'SOURCE.txt'), b'FFmpeg 9.1\n')
+    write(os.path.join(root, 'MINGW-W64-RUNTIME.txt'), b'mingw-w64\n')
+    write(os.path.join(root, 'GCC-RUNTIME-EXCEPTION.txt'), b'GCC RUNTIME LIBRARY EXCEPTION\n')
     for name, data in (extra or {}).items():
         write(os.path.join(root, name), data)
     return root
@@ -2130,7 +2141,8 @@ class FFmpegInTheBuild(unittest.TestCase):
         self.assertTrue(any('MiB' in p for p in problems), problems)
 
     def test_a_missing_library_or_text_is_a_problem(self):
-        for gone in ('avcodec-63.dll', 'swresample-7.dll', 'COPYING.LGPLv2.1', 'SOURCE.txt', 'CONFIGURE.txt'):
+        for gone in ('avcodec-63.dll', 'swresample-7.dll', 'COPYING.LGPLv2.1', 'SOURCE.txt', 'CONFIGURE.txt',
+                     'MINGW-W64-RUNTIME.txt', 'GCC-RUNTIME-EXCEPTION.txt'):
             with self.subTest(gone=gone):
                 folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, gone))
                 os.remove(os.path.join(folder, gone))

@@ -31,7 +31,9 @@
 #
 # Output (--out): ffmpeg.exe, avcodec-*.dll, avformat-*.dll, avutil-*.dll, swresample-*.dll,
 # avfilter-*.dll (stripped), CONFIGURE.txt, COPYING.LGPLv2.1 (from the tarball), SOURCE.txt
-# (version, tarball URL, SHA-256).
+# (version, tarball URL, SHA-256; package version and source of the two runtimes),
+# MINGW-W64-RUNTIME.txt and GCC-RUNTIME-EXCEPTION.txt: the compiler links parts of its runtimes into
+# each file (#471), so their notices go with them, from the packages of the compiler that is used here.
 #
 # Any change to this file changes the cache key of the build in windows-msi.yml.
 set -euo pipefail
@@ -66,6 +68,24 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
+
+# The runtimes of the compiler (#471), first: a package without its text stops here, not after the build.
+# Another option that links something (--extra-ldflags, threads) may need another text:
+# tests/test_notices.py, CompilerRuntime.
+docs=/usr/share/doc
+package_of() {     # <binary package>: its version, then its source package as Launchpad names it
+    dpkg-query -W -f '${Version} ${source:Package}/${source:Version}\n' "$1"
+}
+mingw_package="$(package_of mingw-w64-x86-64-dev)"
+gcc_package="$(package_of gcc-mingw-w64-base)"
+cp "${docs}/mingw-w64-x86-64-dev/copyright" "${out}/MINGW-W64-RUNTIME.txt"
+last='requirements of the license of GCC.'
+sed -n "/^GCC RUNTIME LIBRARY EXCEPTION\$/,/^${last}\$/p" "${docs}/gcc-mingw-w64-base/copyright" \
+    > "${out}/GCC-RUNTIME-EXCEPTION.txt"
+if [ "$(tail -n 1 "${out}/GCC-RUNTIME-EXCEPTION.txt")" != "$last" ]; then
+    echo "the GCC Runtime Library Exception is not in ${docs}/gcc-mingw-w64-base/copyright" >&2
+    exit 1
+fi
 
 echo "== download ${url}"
 curl -sSfL --retry 3 -o "${work}/${tarball}" "$url"
@@ -115,6 +135,8 @@ cp "${src}/COPYING.LGPLv2.1" "${out}/COPYING.LGPLv2.1"
     echo "FFmpeg ${version}"
     echo "source: ${url}"
     echo "sha256: ${sha256}"
+    echo "mingw-w64: ${mingw_package}"
+    echo "gcc: ${gcc_package}"
 } > "${out}/SOURCE.txt"
 
 echo "== ${out}"

@@ -455,7 +455,8 @@ CPU_BASELINE = 'ggml-cpu-x64.dll'
 FFMPEG_DIR = 'ffmpeg'
 FFMPEG_EXE = 'ffmpeg.exe'
 FFMPEG_LIBS = ('avcodec', 'avformat', 'avutil', 'swresample', 'avfilter')   # <name>-<major>.dll
-FFMPEG_TEXTS = ('CONFIGURE.txt', 'SOURCE.txt', 'COPYING.LGPLv2.1')
+FFMPEG_TEXTS = ('CONFIGURE.txt', 'SOURCE.txt', 'COPYING.LGPLv2.1', 'MINGW-W64-RUNTIME.txt',
+                'GCC-RUNTIME-EXCEPTION.txt')
 FFMPEG_MAX_BYTES = 20 * 1024 * 1024          # the MSI must not double in size (spec estimate ~10 MB)
 FFMPEG_FORBIDDEN = ('--enable-gpl', '--enable-nonfree', '--enable-libx264', '--enable-libx265')
 # What the bundled FFmpeg may import besides its own DLLs: DLLs every supported Windows has in
@@ -535,8 +536,8 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
         models\\ggml-silero-v6.0.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
         ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
-                                                libav* DLLs, CONFIGURE.txt, SOURCE.txt and
-                                                COPYING.LGPLv2.1 (build-ffmpeg.sh; `--ffmpeg`)
+                                                libav* DLLs and the FFMPEG_TEXTS
+                                                (build-ffmpeg.sh; `--ffmpeg`)
         licenses\\                              Apache text and NOTICE of this app, the GPL-3.0 text
                                                 the LGPL texts build on, whisper.cpp's MIT,
                                                 THIRD_PARTY_NOTICES.txt
@@ -898,7 +899,7 @@ def clip_problems(exe, cut=None, info=None):
 def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True, clips=None):
     """
     (problems, measured) of a decode-first FFmpeg folder (build-ffmpeg.sh's output, or the staged
-    <install>\\ffmpeg\\). The files: ffmpeg.exe, one DLL of each FFMPEG_LIBS, the three texts, under
+    <install>\\ffmpeg\\). The files: ffmpeg.exe, one DLL of each FFMPEG_LIBS, the FFMPEG_TEXTS, under
     FFMPEG_MAX_BYTES, every import a Windows system DLL or a DLL of the folder. With `run_it`
     (Windows only, it executes ffmpeg.exe): `-buildconf` printed a configuration without any of
     FFMPEG_FORBIDDEN, `-L` names the GNU Lesser General Public License, the fixture decodes
@@ -2220,6 +2221,7 @@ def cmd_notices(args):
     entries, problems = notices.collect(packages)
     hand = notices.hand_entries(args.whispercpp_licence, args.whispercpp_version,
                                 notices.python_licence_path(), REPO, ffmpeg_dir=args.ffmpeg_dir)
+    hand += notices.runtime_entries(args.ffmpeg_dir)
     problems += notices.hand_problems(hand)
     text = notices.render(entries, hand)
     problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
