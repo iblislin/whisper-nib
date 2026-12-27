@@ -49,6 +49,7 @@ sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
 import windows_workflow  # noqa: E402
+import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whispernib import models  # noqa: E402
 
@@ -101,7 +102,8 @@ class Staging(unittest.TestCase):
         t = self.tmp.name
         out = os.path.join(t, 'stage')
         quiet(ci.main, ['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
-                        '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out])
+                        '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out,
+                        '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         return out
 
     def test_the_app_only_package_has_no_model_but_keeps_the_vad(self):
@@ -130,7 +132,8 @@ class Staging(unittest.TestCase):
     def test_an_unknown_variant_is_refused(self):
         with self.assertRaises(SystemExit):
             quiet(ci.stage, os.path.join(self.tmp.name, 'app'), os.path.join(self.tmp.name, 'wcpp'),
-                  os.path.join(self.tmp.name, 'models'), 'bogus', os.path.join(self.tmp.name, 's'))
+                  os.path.join(self.tmp.name, 'models'), 'bogus', os.path.join(self.tmp.name, 's'),
+                  fake_app_audio.write_folder(os.path.join(self.tmp.name, 'app-audio')))
 
     def test_the_package_layout_matches_what_the_app_reads(self):
         # variant.txt is what updater.installed_variant and selftest read

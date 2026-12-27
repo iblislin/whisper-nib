@@ -27,7 +27,8 @@ Subcommands:
                                      no other MSI or zip is beside them (#240)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model);
-                                     --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14)
+                                     --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14);
+                                     --app-audio (required) the helper as app-audio\\ (#376)
     smoke-server                     bundled whisper-server.exe on the CPU answers jfk.wav
     smoke-selftest                   the frozen app's --selftest (config, backend, OpenCC)
     smoke-kill                       killing the app also kills its whisper-server child
@@ -533,7 +534,7 @@ def check_fork_build(whispercpp, expected_tree=None):
     return trees[0]
 
 
-def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
+def stage(app, whispercpp, models_src, variant, out, app_audio, notices=None, ffmpeg=None):
     """
     The folder the MSI installs:
 
@@ -548,12 +549,17 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
         ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
                                                 libav* DLLs and the FFMPEG_TEXTS
                                                 (build-ffmpeg.sh; `--ffmpeg`)
-        licenses\\                              Apache text and NOTICE of this app, the GPL-3.0 text
+        app-audio\\app-audio-helper.exe         records the sound of one program (#376; `--app-audio`);
+                                                its licence texts are in THIRD_PARTY_NOTICES.txt
+        licenses\\                             Apache text and NOTICE of this app, the GPL-3.0 text
                                                 the LGPL texts build on, whisper.cpp's MIT,
                                                 THIRD_PARTY_NOTICES.txt
     """
     if variant != APP_VARIANT and variant not in MODEL_NAME:
         fail(f'unknown variant {variant!r}')
+    helper = os.path.join(app_audio, APP_AUDIO_EXE)
+    if not os.path.isfile(helper):
+        fail(f'{app_audio} lacks {APP_AUDIO_EXE} (tools/app-audio/build.sh)')
     check_fork_build(whispercpp)
     if os.path.exists(out):
         shutil.rmtree(out)
@@ -580,6 +586,8 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     if ffmpeg:
         # where src/whispernib/transcripts/media.py looks in the frozen app (BUNDLED_FFMPEG)
         shutil.copytree(ffmpeg, os.path.join(out, FFMPEG_DIR))
+    os.makedirs(os.path.join(out, APP_AUDIO_DIR))
+    shutil.copyfile(helper, os.path.join(out, APP_AUDIO_DIR, APP_AUDIO_EXE))
     ldir = os.path.join(out, 'licenses')
     os.makedirs(ldir)
     # the program's own licence (Apache-2.0 since 0.2.0-rc.8) and NOTICE, and the GPL-3.0 text
@@ -1037,7 +1045,7 @@ def cmd_check_app_audio(args):
 
 
 def cmd_stage(args):
-    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices, args.ffmpeg)
+    stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.app_audio, args.notices, args.ffmpeg)
 
 
 # --- PyInstaller bootloader without COMCTL32 (#148) ---------------------------------------
@@ -1810,7 +1818,7 @@ def portable_entries(stage_dir, with_model):
         fail(f'{stage_dir} holds {bundled_adapter_name()}: not the program-only package')
     for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe'),
                      os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME),
-                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE), os.path.join(APP_AUDIO_DIR, APP_AUDIO_EXE)):
         if not os.path.isfile(os.path.join(stage_dir, required)):
             fail(f'{stage_dir} lacks {required}')
     entries = []
@@ -1865,7 +1873,7 @@ def check_portable_layout(folder, with_model):
     the licences, and the model exactly when it is the full one."""
     for required in (APP_EXE, '_internal', os.path.join('whisper.cpp', 'whisper-server.exe'),
                      os.path.join('models', VAD_NAME), os.path.join('licenses', 'THIRD_PARTY_NOTICES.txt'),
-                     os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
+                     os.path.join(FFMPEG_DIR, FFMPEG_EXE), os.path.join(APP_AUDIO_DIR, APP_AUDIO_EXE)):
         if not os.path.exists(os.path.join(folder, required)):
             fail(f'the unzipped portable folder lacks {required}')
     with open(os.path.join(folder, 'models', 'variant.txt'), encoding='utf-8') as f:
@@ -4132,6 +4140,8 @@ def main(argv=None):
     p.add_argument('--variant', required=True, choices=sorted(MODEL_NAME) + [APP_VARIANT])
     p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
     p.add_argument('--ffmpeg', help='the decode-only FFmpeg (build-ffmpeg.sh --out) to install as ffmpeg\\ (#14)')
+    p.add_argument('--app-audio', required=True,
+                   help='the --out of tools/app-audio/build.sh; its exe goes to app-audio\\ (#376)')
     p.set_defaults(func=cmd_stage)
 
     p = sub.add_parser('patch-bootloader')

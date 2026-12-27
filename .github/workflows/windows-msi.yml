@@ -523,7 +523,7 @@ jobs:
 
       # ---- q8_0: stage, smoke, MSI, install --------------------------------------------------
       - name: Stage q8_0
-        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant q8_0 --out build/stage --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out --app-audio app-audio-out
 
       # #14: the staged ffmpeg.exe (what the MSI and the zips ship) decodes every media fixture
       # through the app's media.decode_to_pcm on real Windows, also from a folder named with
@@ -681,7 +681,7 @@ jobs:
       # transcribe; then the full MSI goes back over the app-only one, the other direction of
       # the upgrade.
       - name: Stage the app-only package
-        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant app --out build/stage-app --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
+        run: python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant app --out build/stage-app --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out --app-audio app-audio-out
 
       - name: Build the app-only MSI
         env:
@@ -731,7 +731,7 @@ jobs:
           MSI_VERSION: ${{ needs.version.outputs.msi_version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out
+          python packaging/windows/ci.py stage --app build/dist/WhisperNib --whispercpp wcpp-out --models models --variant f16 --out build/stage-f16 --notices build/cfg/THIRD_PARTY_NOTICES.txt --ffmpeg ffmpeg-out --app-audio app-audio-out
           Remove-Item "models/$(python packaging/windows/ci.py model-file --variant f16)"
           $msi = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $icon = (Resolve-Path assets/whispernib-logo.ico).Path

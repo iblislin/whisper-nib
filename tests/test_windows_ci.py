@@ -34,6 +34,7 @@ sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
 import windows_workflow  # noqa: E402
+import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 
 
@@ -94,7 +95,8 @@ class Staging(unittest.TestCase):
         out = os.path.join(t, 'stage')
         with contextlib.redirect_stdout(io.StringIO()):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
-                     '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out])
+                     '--models', os.path.join(t, 'models'), '--variant', variant, '--out', out,
+                     '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         return out
 
     def test_layout_matches_the_default_config(self):
@@ -313,6 +315,7 @@ class Licences(unittest.TestCase):
             out = os.path.join(t, 'stage')
             self.run_ci('stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                         '--models', os.path.join(t, 'models'), '--variant', 'q8_0', '--out', out,
+                        '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio')),
                         '--notices', os.path.join(t, 'NOTICES.txt'))
             ldir = os.path.join(out, 'licenses')
             self.assertEqual(sorted(os.listdir(ldir)), [
@@ -2082,7 +2085,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                      '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
-                     '--ffmpeg', ff])
+                     '--ffmpeg', ff, '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
         self.assertEqual(sorted(os.listdir(os.path.join(out, 'ffmpeg'))), sorted(os.listdir(ff)))
         with open(os.path.join(out, 'ffmpeg', 'ffmpeg.exe'), 'rb') as f:
             self.assertEqual(f.read()[:2], b'MZ')
@@ -2091,7 +2094,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             ci.main(['stage', '--app', os.path.join(t, 'app'), '--whispercpp', os.path.join(t, 'wcpp'),
                      '--models', os.path.join(t, 'models'), '--variant', 'app', '--out', out,
-                     '--ffmpeg', ff])
+                     '--ffmpeg', ff, '--app-audio', fake_app_audio.write_folder(os.path.join(t, 'app-audio'))])
 
     def test_pe_imports_reads_the_import_and_delay_load_tables(self):
         data = fake_pe_imports(('KERNEL32.dll', 'avutil-61.dll'), delay_imports=('bcrypt.dll',))

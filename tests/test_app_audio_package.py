@@ -13,6 +13,7 @@ import io
 import re
 import tempfile
 import unittest
+import zipfile
 
 import yaml
 
@@ -20,6 +21,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 
 import ci  # noqa: E402
+import fake_app_audio  # noqa: E402
+import fake_wcpp_fork  # noqa: E402
 from test_windows_ci import fake_pe_imports  # noqa: E402
 
 IMPORTS = ('KERNEL32.dll', 'msvcrt.dll', 'mmdevapi.dll', 'api-ms-win-core-synch-l1-2-0.dll')
@@ -109,6 +112,87 @@ class Check(unittest.TestCase):
             ci.main(['check-app-audio', '--version', '0.5.0', folder])
         self.assertTrue(any('not under' in p for p in self.problems(helper_exe() + bytes(ci.APP_AUDIO_MAX_BYTES))))
         self.assertTrue(re.search('no MZ header', self.problems(b'text')[0]))
+
+
+class Packages(unittest.TestCase):
+    """<install>\\app-audio\\app-audio-helper.exe in both MSIs and both zips, and no package without it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        write(self.path('app', 'WhisperNib.exe'))
+        write(self.path('wcpp', 'whisper-server.exe'))
+        fake_wcpp_fork.write_marker(self.path('wcpp'))
+        for name in (ci.MODEL_NAME[ci.FULL_VARIANT], ci.VAD_NAME, os.path.join('adapter', ci.bundled_adapter_name())):
+            write(self.path('models', name))
+        write(self.path('ffmpeg', ci.FFMPEG_EXE))
+        write(self.path('NOTICES.txt'))
+        self.helper = fake_app_audio.write_folder(self.path('app-audio-out'))
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def stage(self, variant='app', helper=True):
+        out = self.path('stage')
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            try:
+                ci.main(['stage', '--app', self.path('app'), '--whispercpp', self.path('wcpp'), '--models',
+                         self.path('models'), '--variant', variant, '--out', out, '--ffmpeg', self.path('ffmpeg'),
+                         '--notices', self.path('NOTICES.txt'), *(['--app-audio', self.helper] if helper else [])])
+            except SystemExit:
+                return None, said.getvalue()
+        return out, said.getvalue()
+
+    def test_every_package_has_the_exe_and_nothing_else_of_its_folder(self):
+        for variant, with_model in (('app', False), ('q8_0', True)):
+            out, said = self.stage(variant)
+            self.assertIsNotNone(out, said)
+            self.assertEqual(os.listdir(os.path.join(out, 'app-audio')), ['app-audio-helper.exe'])
+            zipped = self.path(variant + '.zip')
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.make_portable_zip(out, zipped, with_model)
+            with zipfile.ZipFile(zipped) as z:
+                self.assertEqual(z.read('WhisperNib/app-audio/app-audio-helper.exe'), fake_app_audio.CONTENT)
+
+    def test_nothing_is_staged_without_the_helper(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(self.stage(helper=False)[0])
+        os.remove(os.path.join(self.helper, ci.APP_AUDIO_EXE))
+        out, said = self.stage()
+        self.assertIsNone(out)
+        self.assertIn('app-audio-helper.exe', said)
+        self.assertFalse(os.path.exists(self.path('stage')))
+
+    def test_a_zip_without_the_helper_is_refused_when_made_and_when_unzipped(self):
+        out, _said = self.stage()
+        write(os.path.join(out, 'models', 'variant.txt'), b'portable\n')
+        os.makedirs(os.path.join(out, '_internal'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_portable_layout(out, False)                                                # control
+            os.remove(os.path.join(out, 'app-audio', 'app-audio-helper.exe'))
+            for refused in (lambda: ci.check_portable_layout(out, False),
+                            lambda: ci.make_portable_zip(out, self.path('x.zip'), False)):
+                with self.assertRaises(SystemExit):
+                    refused()
+
+    def test_the_msi_takes_the_whole_staged_folder(self):
+        """WhisperWriter.wxs needs no line for the helper: it harvests everything but the models."""
+        with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
+            text = re.sub(r'(?s)<!--.*?-->', '', f.read())
+        self.assertIn('<Files Include="!(bindpath.App)\\**" Directory="INSTALLFOLDER">', text)
+        excluded = re.findall(r'<Exclude Files="([^"]+)"', text)
+        self.assertTrue(excluded)
+        for pattern in excluded:
+            self.assertTrue(pattern.startswith('!(bindpath.App)\\models\\'), pattern)
+
+    def test_every_stage_of_the_workflow_carries_it(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            stages = [line for line in f if 'ci.py stage ' in line]
+        self.assertEqual(len(stages), 3, 'control: q8_0, app-only, f16')
+        for line in stages:
+            self.assertIn('--app-audio app-audio-out', line)
 
 
 if __name__ == '__main__':
