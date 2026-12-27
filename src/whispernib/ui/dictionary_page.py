@@ -74,6 +74,7 @@ NARROW_EM = 40.0            # a page less wide than this shows one row of them, 
 SWAPS = 2                  # words offered to switch off when one does not fit
 WORD_EM = 9.0               # a wider word is cut in the table, whole in the tooltip
 MIN_LIST_EM = 10.0          # the least height of the part that scrolls
+COUNTS_KEPT = 8192          # lengths of word lists kept; more than the dictionary's candidates (2000)
 
 C = 'dictionary_page'
 MY_WORDS = QT_TRANSLATE_NOOP('dictionary_page', 'My words')
@@ -390,6 +391,7 @@ class DictionaryPage(QWidget):
         self._scoped = 0            # the same for the whole list: the switch for one model
         self._lost = []             # the words named by NOT_KEPT since the user's last change
         self._config_stamp = None
+        self._counted_for, self._counted = None, {}     # `_count`: the lengths by text, for one model
         self._rules = []            # the replacements the editor shows
 
         self._base = max(1, self.fontInfo().pixelSize())
@@ -820,8 +822,15 @@ class DictionaryPage(QWidget):
         when they cannot be counted (then no limit is known either)."""
         if not self._can_count():
             return 0
-        return prompt_budget.length_in(self._limit_of_words(), text, self.answer.tokenizer,
-                                       self.answer.leading_space)
+        # #489: a count runs on the GUI thread and `_show_suggestions` needs one for each candidate, at every
+        # visit; with a full list and 200 candidates that was 160 ms. What was counted once is kept.
+        basis = self._limit_of_words(), self.answer.tokenizer, self.answer.leading_space
+        if basis != self._counted_for or len(self._counted) > COUNTS_KEPT:
+            self._counted_for, self._counted = basis, {}
+        found = self._counted.get(text)
+        if found is None:
+            found = self._counted[text] = prompt_budget.length_in(basis[0], text, basis[1], basis[2])
+        return found
 
     def _show_usage(self):
         if self.answer is None:

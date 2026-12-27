@@ -1498,6 +1498,37 @@ class Suggestions(Case):
         self.write(lists(['Work']), 'profiles/work.yaml')
         self.assertEqual(self.suggested(self.page(profile='work')), [])
 
+    def test_a_visit_that_brings_nothing_new_counts_no_tokens(self):
+        """#489: each count runs on the GUI thread, one for each word that could be suggested."""
+        self.corrections(('用cloud寫', '用Claude寫'), ('用瑞迪斯寫', '用Redis寫'), times=2)
+        with mock.patch.object(prompt_budget, 'length_in', side_effect=prompt_budget.length_in) as counted:
+            page = self.page()
+            self.assertGreater(counted.call_count, 0, 'the control: the first look counts')
+            counted.reset_mock()
+            page.hide()
+            page.show()
+            self.answered(page)
+            self.assertEqual(counted.call_count, 0)
+            self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
+            self.click(page, page.suggestion_buttons[1])
+            self.assertGreater(counted.call_count, 0, 'a list not counted before: counted now')
+            self.assertEqual(self.suggested(page), ['Claude'])
+
+    def test_another_tokenizer_counts_again(self):
+        """#489: the counts are those of one model."""
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        page = self.page()
+        before = page.bar.line()
+
+        class Twice(FakeTokenizer):
+            def encode(self, text, add_special_tokens):
+                return types.SimpleNamespace(ids=text[1:] * 2)
+
+        self.tokenizer_for.return_value = Twice()
+        page.refresh()
+        self.answered(page)
+        self.assertNotEqual(page.bar.line(), before)
+
     def test_nothing_to_suggest_takes_no_room(self):
         page = self.page()
         self.assertTrue(page.suggestions.isHidden())
