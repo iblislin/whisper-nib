@@ -342,6 +342,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 - 快取的 key 是版本加上 `tools/app-audio/` 的雜湊。
 - 正式發佈時沒有快取可用，因為版本是新的。那時需要 Docker Hub、crates.io、Debian 和 Rust 的網站。
+- 網路一時出錯時，`build.sh` 會重試，最多約五次。下載的東西仍然要和釘住的雜湊相同。
+- 小工具建置失敗，整個發佈就失敗。不會有少了它的套件。
 - 「兩次建置得到相同的檔案」由 `app-audio.yml` 檢查，不在這裡。
 - exe 沒有簽章，和我們的其他檔案一樣。
 

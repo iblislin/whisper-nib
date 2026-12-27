@@ -90,6 +90,18 @@ class Workflow(unittest.TestCase):
         self.assertLess(get, check)
         self.assertLess(check, self.index('msi', 'ci.py notices'))
 
+    def test_every_download_is_tried_again(self):
+        """At a release nothing is cached: the version is new."""
+        for name in ('build.sh', 'licenses.sh'):
+            with open(os.path.join(REPO, 'tools', 'app-audio', name), encoding='utf-8') as f:
+                text = f.read()
+            curls = [line for line in text.splitlines() if line.lstrip().startswith('curl ')]
+            self.assertEqual(len(curls), 1, name)
+            self.assertIn('--retry 5 --retry-all-errors', curls[0])
+            if name == 'build.sh':
+                for part in ('|| docker pull', '-e CARGO_NET_RETRY=5', 'Acquire::Retries'):
+                    self.assertIn(part, text)
+
     def test_the_tests_of_the_helper_are_not_handed_on(self):
         run = self.job['steps'][self.index('app-audio', 'tools/app-audio/build.sh')]['run']
         self.assertRegex(run, r'(?s)build\.sh app-audio-out\n.*rm app-audio-out/app-audio-helper-tests\.exe')

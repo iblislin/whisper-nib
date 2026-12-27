@@ -63,7 +63,7 @@ done
 mkdir /tmp/library-crates
 while read -r name version sha256; do
     crate=/tmp/library-crates/$name-$version
-    curl -sSfL --retry 3 -o "$crate.crate" "https://static.crates.io/crates/$name/$name-$version.crate"
+    curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$crate.crate" "https://static.crates.io/crates/$name/$name-$version.crate"
     echo "$sha256  $crate.crate" | sha256sum -c --quiet -
     tar xzf "$crate.crate" -C /tmp/library-crates
     keep_crate "$name" "$version" "$crate"
