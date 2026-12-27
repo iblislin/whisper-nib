@@ -172,7 +172,7 @@ class EveryPageEnglish(unittest.TestCase):
         with mock.patch.object(sw.ConfigManager, 'restart_state', return_value=state):
             window.refresh_restart_notice()
             self.show_page(window.tabs.indexOf(window.tab_pages[window.tab_categories[0]]))
-            row = [window.restart_notice, window.restart_now_button, window.reset_button,
+            row = [window.reset_button, window.restart_notice, window.restart_now_button,
                    window.apply_button, window.ok_button]
             boxes = [QRect(w.mapTo(window, QPoint(0, 0)), w.size()) for w in row]
             self.assertEqual(window.width(), self.base_width())

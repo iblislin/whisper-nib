@@ -1539,16 +1539,17 @@ class SettingsWindow(Window):
         # #486: what waits for a restart, said once for the whole window, whatever tab is in front
         self.restart_notice = FomanticLabel('', 'orange', basic=True)
         self.restart_notice.setObjectName('settings_restart_notice')
-        self.restart_now_button = Button(translate('settings_window', 'Restart now'), 'primary')
+        # grey: one main action in a row, and that is OK
+        self.restart_now_button = Button(translate('settings_window', 'Restart now'))
         self.restart_now_button.setObjectName('settings_restart_now_button')
         self.restart_now_button.setAutoDefault(True)
         self.restart_now_button.clicked.connect(self.restart_requested)
         self.restart_notice.hide()
         self.restart_now_button.hide()
         row = QHBoxLayout()
+        row.addWidget(self.reset_button)    # in the corner: a notice never moves it
         row.addWidget(self.restart_notice, 0, Qt.AlignVCenter)     # its own height, not a button's
         row.addWidget(self.restart_now_button)
-        row.addWidget(self.reset_button)
         row.addStretch(1)
         row.addWidget(group)
         self.main_layout.addLayout(row)

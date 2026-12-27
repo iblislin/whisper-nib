@@ -1317,14 +1317,14 @@ class Structure(Case):
         self.assertEqual([h.text() for h, _ in w.sections], ['Only'])
         self.assertEqual([s.path for s in w.sections[0][1]], ['misc.a', 'misc.b'])
 
-    def test_the_action_bar_is_below_the_tabs_the_restart_notice_first_in_it(self):
+    def test_the_action_bar_is_below_the_tabs_the_restart_notice_after_revert(self):
         w = self.make()
         layout = w.main_layout
         self.assertIs(layout.itemAt(0).widget(), w.tabs)
         row = layout.itemAt(1).layout()
-        self.assertIs(row.itemAt(0).widget(), w.restart_notice)
-        self.assertIs(row.itemAt(1).widget(), w.restart_now_button)
-        self.assertIs(row.itemAt(2).widget(), w.reset_button)
+        self.assertIs(row.itemAt(0).widget(), w.reset_button)     # never moved by the notice
+        self.assertIs(row.itemAt(1).widget(), w.restart_notice)
+        self.assertIs(row.itemAt(2).widget(), w.restart_now_button)
         self.assertIsNotNone(row.itemAt(3).spacerItem())
         self.assertEqual(layout.count(), 2)
         group = row.itemAt(4).widget()
@@ -1349,7 +1349,7 @@ class Structure(Case):
         self.assertEqual(w.reset_button.kind, 'default')     # plain grey, like Apply (not basic)
         self.assertEqual(w.apply_button.kind, 'default')
         self.assertEqual(w.ok_button.kind, PRIMARY_VARIANT)
-        self.assertEqual(w.restart_now_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.restart_now_button.kind, 'default')     # one main action in a row: OK
         self.assertEqual(w.apply_button.corners, (True, False, False, True))
         self.assertEqual(w.ok_button.corners, (False, True, True, False))
 

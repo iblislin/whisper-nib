@@ -293,7 +293,20 @@ class TheRestartNotice(Base):
         self.assertEqual(self.w.restart_now_button.accessibleDescription(), label)
         now = self.w.restart_now_button
         self.assertEqual(now.text(), '立即重新啟動')
-        self.assertEqual(now.kind, PRIMARY_VARIANT)
+        self.assertEqual(now.kind, 'default')            # one main action in a row: OK
+        self.assertEqual(self.button('ok').kind, PRIMARY_VARIANT)
+
+    def test_revert_does_not_move_when_the_notice_comes(self):
+        APP = QApplication.instance()
+        APP.processEvents()
+        before = self.button('reset').geometry()
+        self.apply_language()
+        APP.processEvents()
+        self.assertTrue(self.shown())
+        self.assertEqual(self.button('reset').geometry(), before)
+        notice, now = self.w.restart_notice.geometry(), self.w.restart_now_button.geometry()
+        self.assertLess(before.right(), notice.left())
+        self.assertLess(notice.right(), now.left())
 
     def test_two_settings_are_counted_and_both_named(self):
         start = self.w.settings[RECORDINGS].value()

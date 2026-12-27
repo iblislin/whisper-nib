@@ -447,9 +447,10 @@ Apply is needed for a setting to hide, grey out or turn red.
 
 A horizontal row below the tabs, the same on every tab:
 
-- first, only while something waits for a restart: the restart notice and `Restart now` (§8.4);
 - left: `Revert` (object name `settings_reset_button`, a plain grey button like Apply: no
   variant, no `theme.mark`; its tooltip is `Reset to saved settings`), which runs `reset_settings`;
+- after it, only while something waits for a restart: the restart notice and `Restart now` (§8.4).
+  `Revert` stays in the corner: a button does not move because a notice comes;
 - a stretch;
 - right: one `ui.widgets.buttons.Buttons` group (a Semantic `ui buttons`: the buttons look like one
   segmented control) with `Apply` (`settings_apply_button`, grey / no variant; runs
@@ -639,8 +640,9 @@ enabled while the form is valid even with nothing to apply, and then just closes
 ### 8.4 The restart notice (#486)
 
 `restart_notice` (a Fomantic `ui orange basic label`) and `restart_now_button` (`Restart now`, object
-name `settings_restart_now_button`, primary; `clicked` re-emits `restart_requested`) are the first
-two widgets of the action bar, both hidden while nothing waits. The program never restarts by
+name `settings_restart_now_button`, a plain grey button, because a row has one main action and that
+is `OK`; `clicked` re-emits `restart_requested`) follow `Revert` in the action bar, both hidden while
+nothing waits. The program never restarts by
 itself; `main.py` acts on `restart_requested` and asks about unapplied changes first.
 
 What waits is one state of the program, not of a window: `ConfigManager.restart_state()`
