@@ -2132,6 +2132,89 @@ class OneBox(Case):
         self.assertEqual(pd.key_of('ＧｉｔＨｕｂ') == pd.key_of('GitHub'), page.add_button.isEnabled() is False)
 
 
+class OneWordInTheStrip(Case):
+    """The word in the box and a clicked row: sentence, mark and buttons are about one word, the newer wish."""
+    HOTWORDS = ()
+
+    def two(self, state='blocked'):
+        self.dictionary.hands.change('Git', state)
+        self.dictionary.hands.change('GitHub', 'added')
+        return self.page()
+
+    def assertAbout(self, page, word, *shown):
+        """The sentence, the mark and the chosen word are `word`; `shown`: the buttons of the strip."""
+        self.assertIn(f'「{word}」', self.said(page))
+        row = page.table.active_row()
+        self.assertEqual(None if row is None else page.table.cell(row, 1), word)
+        self.assertEqual(page.chosen().text, word)
+        buttons = {'include': page.include_button, 'exclude': page.exclude_button,
+                   'respell': page.respell_button, 'elsewhere': page.show_all_button}
+        self.assertEqual({name for name, b in buttons.items() if not b.isHidden()}, set(shown))
+
+    def state(self):
+        return {h.text: h.state for h in self.dictionary.hands.read()}
+
+    def test_a_click_takes_over_from_the_excluded_word_in_the_box(self):
+        page = self.two()
+        page.word_box.setText('Git')
+        self.assertIn('「Git」', self.said(page))       # the control: before the click the box speaks
+        self.choose(page, 'GitHub')
+        self.assertAbout(page, 'GitHub', 'exclude')
+        self.click(page, page.exclude_button)
+        self.assertEqual(self.state(), {'Git': 'blocked', 'GitHub': 'blocked'})
+        self.assertEqual(page.word_box.text(), 'Git')
+
+    def test_a_click_takes_over_from_a_word_that_is_in_the_list(self):
+        page = self.two('added')
+        page.word_box.setText('Git')
+        self.choose(page, 'GitHub')
+        self.assertAbout(page, 'GitHub', 'exclude')
+
+    def test_a_click_takes_over_from_the_offer_of_a_spelling(self):
+        page = self.two('added')
+        page.word_box.setText('git')
+        self.assertFalse(page.respell_button.isHidden())
+        self.choose(page, 'GitHub')
+        self.assertAbout(page, 'GitHub', 'exclude')
+        self.choose(page, 'Git')                        # its own row: the offer is back
+        self.assertAbout(page, 'Git', 'respell')
+
+    def test_a_click_takes_over_from_a_word_of_another_kind(self):
+        self.HOTWORDS = ('GitHub',)
+        page = self.two('added')
+        page.view.buttons[1].click()                    # the words the model is told
+        page.word_box.setText('Git')
+        self.assertFalse(page.show_all_button.isHidden())
+        self.choose(page, 'GitHub')
+        self.assertAbout(page, 'GitHub', 'exclude')
+
+    def test_another_kind_hides_the_clicked_row_and_the_word_in_the_box_is_back(self):
+        page = self.two()
+        page.word_box.setText('Git')
+        self.choose(page, 'GitHub')
+        page.view.buttons[2].click()                    # the excluded ones: GitHub is not among them
+        self.assertAbout(page, 'Git', 'include')
+        self.click(page, page.include_button)
+        self.assertEqual(self.state(), {'GitHub': 'added', 'Git': 'added'})
+
+    def test_an_answer_of_the_worker_does_not_undo_the_click(self):
+        page = self.two()
+        page.word_box.setText('Git')
+        self.choose(page, 'GitHub')
+        page.refresh()                                  # a visit, or the server has answered
+        self.answered(page)
+        self.assertAbout(page, 'GitHub', 'exclude')
+
+    def test_enter_speaks_of_the_word_in_the_box_again(self):
+        page = self.two()
+        page.word_box.setText('Git')
+        self.choose(page, 'GitHub')
+        QTest.keyClick(page.word_box.field, Qt.Key_Return)
+        self.assertIn('「Git」', self.said(page))
+        self.assertFalse(page.include_button.isHidden())
+        self.assertEqual(page.chosen().text, 'Git')
+
+
 class TheWorker(Case):
     def test_the_page_dropped_during_a_read_dies_at_once(self):
         self.start()
