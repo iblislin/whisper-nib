@@ -44,7 +44,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
-| Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 8 scenes |  |
+| Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Table group title with a note | modules/accordion: the summary of fomantic-qt's title (0.875em, muted) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
@@ -66,7 +66,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
-| Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 10 scenes |  |
+| Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 9 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | harness | segment | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 21 scenes |  |
@@ -151,7 +151,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
 - **main window / 修正**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Leaving rows (correction list), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 詞庫**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Download row, Error prompt (editors), List editor rows, Message, Plain line edit (list editor), Plain text, Scroll bar, Table, Tabs of a page, Text input, Toggle
+- **main window / 詞庫**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Error prompt (editors), Field wrapper (whole-row hover, bar, hint), List editor rows, Message, Plain line edit (list editor), Plain text, Scroll bar, Table, Tabs of a page, Text input, Toggle
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic, red), Dividing header, Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic, red), Dividing header, Message, Page logo, Plain text, Scroll bar, Table
@@ -185,7 +185,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QLabel` | 39 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 30 more |
+| `QLabel` | 40 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 31 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/dictionary_page.py DictionaryPage.__init__, ui/settings_window.py new_page |

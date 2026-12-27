@@ -321,7 +321,9 @@ value — translating them is i18n, deferred by the user — except where a sett
 recording mode, whose stored values are too long for one row).
 
 **The heading over a section of any page is a `ui dividing header`** too (`ui/widgets/header.DividingHeader`,
-#460: 診斷, 關於, the suggested words of 詞庫), never the label of a form field.
+#460: 診斷, 關於), never the label of a form field. The exception is a heading over a small part whose line
+would seem to take in what comes after it: the suggested words of 詞庫 stand over the page's table, so they
+have a label.
 
 **Settings that belong together are grouped under a Fomantic `ui dividing header`** (bold title,
 thin rule under it): a model field gives `ui(section='<English title>')`, the settings of one
