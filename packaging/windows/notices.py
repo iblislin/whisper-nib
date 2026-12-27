@@ -16,7 +16,7 @@ Two parts:
    text kept in packaging/windows/licenses/), else generation fails.
 2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the decode-only
    FFmpeg (#14; LGPL-2.1-or-later, its configure line and the exact source tarball), the Phosphor
-   icons, the Semantic UI / Fomantic-UI values of the theme, the logo, the floating label's
+   icons, the helper that records one program's sound (#376), the Semantic UI / Fomantic-UI values of the theme, the logo, the floating label's
    font (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
    repository states it; what is not settled (the fine-tuned weights' own licence) is said to
@@ -332,21 +332,92 @@ RUNTIMES = (
 )
 
 
-def runtime_entries(folder):
-    """The entries of RUNTIMES, for Windows only (the AppImage's FFmpeg has another compiler). `folder` is the
-    --out of build-ffmpeg.sh, which takes text, version and source from the compiler's Ubuntu packages. What is
-    missing there stays empty, and hand_problems() fails the build."""
+# #376: the same two in the helper, from the Debian packages of the compiler in its build image
+HELPER_RUNTIMES = tuple((name, *rest) for name, (_name, *rest) in zip(
+    ('MinGW-w64 runtime (parts of it are linked into app-audio-helper.exe)',
+     'GCC runtime library libgcc (parts of it may be linked into app-audio-helper.exe)'), RUNTIMES, strict=True))
+
+
+def runtime_entries(folder, runtimes=RUNTIMES, source_url='https://launchpad.net/ubuntu/+source/'):
+    """The entries of `runtimes`, for Windows only (the AppImage's FFmpeg has another compiler). `folder` is the
+    --out of build-ffmpeg.sh, which takes text, version and source from the compiler's Ubuntu packages (for
+    HELPER_RUNTIMES what licenses.sh writes). What is missing there stays empty, and hand_problems() fails the
+    build."""
     def read(name):
         return (_read(os.path.join(folder, name)) if folder else None) or ''
 
     packages = dict(re.findall(r'^([\w-]+): (\S+ \S+/\S+)$', read('SOURCE.txt'), re.M))
     entries = []
-    for name, key, licence, text_file in RUNTIMES:
+    for name, key, licence, text_file in runtimes:
         version, source = packages.get(key, ' ').split(' ')
         text = read(text_file)
         entries.append(Entry(name, version, licence, [(text_file, text)] if text else [],
-                             f'https://launchpad.net/ubuntu/+source/{source}' if source else ''))
+                             f'{source_url}{source}' if source else ''))
     return entries
+
+
+# #376: the texts of Rust's own library that licenses.sh keeps in rust/
+RUST_TEXTS = ('COPYRIGHT', 'LICENSE-MIT', 'LICENSE-APACHE', 'IN-TREE-FILES.txt', 'Unicode-3.0.txt',
+              'LLVM-exception.txt')
+
+
+def helper_crates(repo):
+    """([(name, version)] of our crates, the same of those inside Rust's standard library): what
+    app-audio-helper.exe is made of, by tools/app-audio/Cargo.lock and library-crates.txt."""
+    source = os.path.join(repo, 'tools', 'app-audio')
+    ours = re.findall(r'^name = "(.+)"\nversion = "(.+)"\nsource = ', _read(os.path.join(source, 'Cargo.lock')) or '',
+                      re.M)
+    library = re.findall(r'^([\w-]+) (\S+) [0-9a-f]{64}$', _read(os.path.join(source, 'library-crates.txt')) or '',
+                         re.M)
+    return ours, library
+
+
+def app_audio_entries(folder, repo):
+    """(entries, problems) for app-audio-helper.exe (#376): its crates, Rust's standard library with the crates
+    inside it, and the runtimes of its compiler. `folder` is the licenses/ that tools/app-audio/licenses.sh
+    makes. Equal texts are quoted once, with the crates they came with."""
+    def read(*parts):
+        return (_read(os.path.join(folder, *parts)) if folder else None) or ''
+
+    ours, library = helper_crates(repo)
+    rust = ''.join(re.findall(r'^rust: (\S+)$', read('SOURCE.txt'), re.M))
+    licences = {(name, version): licence for name, version, licence in
+                re.findall(r'^(\S+) (\S+) (.+)$', read('crates.txt'), re.M)}
+    problems = [f'app-audio-helper.exe: {what}' for what, there in (
+        ('no crates in tools/app-audio/Cargo.lock', ours), ('no crates in library-crates.txt', library),
+        ('the version of Rust (SOURCE.txt) not found', rust)) if not there]
+
+    def crate_texts(crates):
+        listed, texts = [], {}
+        for name, version in crates:
+            crate = os.path.join(folder or '', 'crates', f'{name}-{version}')
+            bodies = [(n, read('crates', f'{name}-{version}', n))
+                      for n in (sorted(os.listdir(crate)) if folder and os.path.isdir(crate) else ())]
+            bodies = [(n, body) for n, body in bodies if body.strip()]
+            licence = licences.get((name, version))
+            if not licence or not bodies:
+                problems.append(f'app-audio-helper.exe: {name} {version}: licence or licence text not found')
+            listed.append(f'{name} {version}: {licence}')
+            for file_name, body in bodies:
+                users = texts.setdefault(' '.join(body.split()), (file_name, body, []))[2]
+                if f'{name} {version}' not in users:         # miniz_oxide has its MIT text twice
+                    users.append(f'{name} {version}')
+        return [('crates and licences', '\n'.join(listed))] + [
+            (f'{file_name} of {", ".join(users)}', body) for file_name, body, users in texts.values()]
+
+    own = [(name, read('rust', name)) for name in RUST_TEXTS]
+    problems += [f'app-audio-helper.exe: {name} of the Rust standard library not found' for name, body in own
+                 if not body]
+    entries = [
+        Entry('Rust crates in app-audio-helper.exe (records the sound of one program)', '',
+              'MIT or Apache-2.0 for most; the list below names the licence of each',
+              crate_texts(ours), 'https://crates.io/'),
+        Entry('Rust standard library, with the crates inside it (in app-audio-helper.exe)', rust,
+              'MIT OR Apache-2.0; the list below names the licence of each crate',
+              [(name, body) for name, body in own if body] + crate_texts(library),
+              f'https://github.com/rust-lang/rust/tree/{rust}/library' if rust else ''),
+        *runtime_entries(folder, HELPER_RUNTIMES, 'https://snapshot.debian.org/package/')]
+    return entries, problems
 
 
 DICTIONARY_CHANGES = (
@@ -495,7 +566,7 @@ def hand_problems(entries):
             problems.append(f'{e.name}: configure line (CONFIGURE.txt) not found')
         if not e.source or not e.version:
             problems.append(f'{e.name}: version and source tarball (SOURCE.txt) not found')
-    for e in (e for e in entries if e.name in {name for name, *_rest in RUNTIMES}):
+    for e in (e for e in entries if e.name in {name for name, *_rest in RUNTIMES + HELPER_RUNTIMES}):
         if not e.texts:
             problems.append(f'{e.name}: licence text not found')
         if not e.source or not e.version:

@@ -12,7 +12,8 @@
 # with `--locked`, so a Cargo.toml that disagrees with Cargo.lock FAILS the build instead of being
 # re-resolved. Changing the dependencies is its own step, --update-lock, whose diff a person reads.
 #
-# OUT_DIR defaults to tools/app-audio/dist. RUST_IMAGE_REPO (env) overrides the image name, for a
+# OUT_DIR defaults to tools/app-audio/dist. Beside the exe it gets licenses/, the texts of all that is
+# inside the exe (licenses.sh); packaging/windows/notices.py reads them. RUST_IMAGE_REPO (env) overrides the image name, for a
 # mirror of Docker Hub that serves the same digest. SRC_DIR (env) builds another copy of this folder.
 # APP_VERSION (env), x.y.z or x.y.z-rc.N, is the version that the exe carries; 0.0.0 without it.
 # DOCKER_RUN_ARGS (env) goes to docker run, for example "--cpus 4 --memory 8g".
@@ -81,6 +82,9 @@ EOF
             exit 0
         fi
         cp /src/Cargo.lock .
+        # first the licence texts of all that goes into the exe: one that is missing stops the build
+        sh /src/licenses.sh /src "/std/rust-std-$RUST_VERSION-x86_64-pc-windows-gnu" /out/licenses
+        chown -R "$HOST_UID:$HOST_GID" /out/licenses
         cargo test --locked --quiet
         # No build time in the PE header and no build paths in the binary, so the same inputs give
         # the same bytes (the Windows target only: GNU ld on Linux does not know the first flag).

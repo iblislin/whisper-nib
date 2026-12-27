@@ -365,8 +365,16 @@ class Licences(unittest.TestCase):
                 self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
                             '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
             write(os.path.join(ff, 'GCC-RUNTIME-EXCEPTION.txt'), b'GCC RUNTIME LIBRARY EXCEPTION')
+            # #376: nor without what is inside the app-audio helper
+            with self.assertRaises(SystemExit):
+                self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
+                            '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
+            import notices
+            ours, library = notices.helper_crates(REPO)
+            helper = fake_app_audio.write_licences(os.path.join(t, 'helper'), dict.fromkeys(ours + library))
             self.run_ci('notices', '--requirements', lock, '--whispercpp-licence', wlic,
-                        '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--out', out)
+                        '--whispercpp-version', 'v1.9.6', '--ffmpeg-dir', ff, '--app-audio-licences', helper,
+                        '--out', out)
             with open(out, encoding='utf-8') as f:
                 text = f.read()
         for n, v in versions.items():
@@ -376,6 +384,7 @@ class Licences(unittest.TestCase):
         self.assertIn('GNU LESSER GENERAL PUBLIC LICENSE text', text)
         self.assertIn('text of the MinGW-w64 runtime', text)
         self.assertIn('GCC RUNTIME LIBRARY EXCEPTION', text)
+        self.assertIn('wasapi 0.28.0', text)
 
     def test_spec_imports_the_one_window_modules(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:

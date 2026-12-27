@@ -69,15 +69,18 @@ APP_VERSION=0.5.0 tools/app-audio/build.sh [OUT_DIR]
 tools/app-audio/build.sh --update-lock   # the only way the dependencies change; read the diff
 ```
 
-It needs Docker. It runs the tests, builds for `x86_64-pc-windows-gnu` and puts two files into OUT_DIR
+It needs Docker. It runs the tests, builds for `x86_64-pc-windows-gnu` and puts this into OUT_DIR
 (default `tools/app-audio/dist`, ignored by git):
 
 - `app-audio-helper.exe`, the program;
-- `app-audio-helper-tests.exe`, all tests, for Windows. It is not shipped.
+- `app-audio-helper-tests.exe`, all tests, for Windows. It is not shipped;
+- `licenses/`, the licence texts of all that is inside the exe (`licenses.sh`).
 
 All inputs are pinned in `pins.env` and `Cargo.lock`. Two builds give the same bytes. The exe needs only
 DLLs of Windows. `build.rs` gives it a manifest and a version resource with the names of WhisperNib.exe.
 
+`.github/workflows/windows-msi.yml` builds the exe that ships, with the version of the program
+([`docs/windows-msi.md`](../../docs/windows-msi.md)).
 `.github/workflows/app-audio.yml` builds it twice, and runs the tests and `error-paths.ps1` on Windows.
 Real sound is tried by hand: [`TESTING.md`](TESTING.md).
 
@@ -94,13 +97,22 @@ Through them: Microsoft's `windows-*` crates, `log`, `num-integer`, `num-traits`
 | What | Version | Licence |
 |---|---|---|
 | The Rust standard library | 1.100.1 | MIT OR Apache-2.0 |
-| Crates inside it: `addr2line` 0.27.1, `gimli` 0.34.0, `object` 0.39.1, `hashbrown` 0.17.1, `cfg-if` 1.0.4, `libc` 0.2.189, `rustc-demangle` 0.1.28 | with the library | MIT OR Apache-2.0 |
-| `miniz_oxide` 0.9.1, `adler2` 2.0.1, `memchr` 2.8.3 | with the library | MIT, one of several to choose from |
+| The 13 crates inside it | `library-crates.txt` | MIT for all, as one of several to choose from |
 | The MinGW-w64 runtime | 10.0.0-3 of Debian | ZPL-2.1, and others for single files |
 | libgcc, possibly | 12.2.0-14 of Debian | GPL-3.0-or-later WITH GCC-exception-3.1 |
 
-The crates inside the library are those of `library/Cargo.lock` of that Rust release. Not every one was
-seen in the exe itself. **The full texts of all of this still have to be shipped with the exe.**
+Not every crate of the library was seen in the exe itself; all are named, which does no harm.
+
+**The texts ship with the exe**, in `THIRD_PARTY_NOTICES.txt` of the Windows packages:
+
+1. `licenses.sh` takes them from the crates, the pinned Rust library and the packages of the compiler. A
+   part without a text stops the build.
+2. `packaging/windows/notices.py` compares them with `Cargo.lock` and `library-crates.txt`, and puts them in.
+
+**When Rust changes** (`pins.env`): take name, version and checksum for `library-crates.txt` from
+`library/Cargo.lock` of that release. The build stops when the library holds a crate that is not in the list.
+Rust's own `COPYRIGHT-library.html` is not enough: in 1.100.1 it leaves out `addr2line`, `object`,
+`miniz_oxide` and `adler2`.
 
 ## What was measured
 

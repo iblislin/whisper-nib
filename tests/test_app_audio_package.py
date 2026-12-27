@@ -12,6 +12,7 @@ import contextlib
 import io
 import re
 import tempfile
+import tomllib
 import unittest
 import zipfile
 
@@ -23,6 +24,7 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 import ci  # noqa: E402
 import fake_app_audio  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
+import notices  # noqa: E402
 from test_windows_ci import fake_pe_imports  # noqa: E402
 
 IMPORTS = ('KERNEL32.dll', 'msvcrt.dll', 'mmdevapi.dll', 'api-ms-win-core-synch-l1-2-0.dll')
@@ -193,6 +195,65 @@ class Packages(unittest.TestCase):
         self.assertEqual(len(stages), 3, 'control: q8_0, app-only, f16')
         for line in stages:
             self.assertIn('--app-audio app-audio-out', line)
+
+
+class Notices(unittest.TestCase):
+    """Everything that is inside the exe is named in THIRD_PARTY_NOTICES.txt, with its text."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ours, self.library = notices.helper_crates(REPO)
+        self.folder = fake_app_audio.write_licences(os.path.join(tmp.name, 'licenses'),
+                                                    dict.fromkeys(self.ours + self.library))
+
+    def result(self):
+        entries, problems = notices.app_audio_entries(self.folder, REPO)
+        return entries, problems + notices.hand_problems(entries)
+
+    def test_the_crates_are_those_of_the_lock_file_and_of_the_library(self):
+        with open(os.path.join(REPO, 'tools', 'app-audio', 'Cargo.lock'), encoding='utf-8') as f:
+            locked = tomllib.loads(f.read())['package']
+        self.assertEqual(self.ours, [(p['name'], p['version']) for p in locked if 'source' in p])
+        self.assertEqual(len(self.ours), 23)
+        self.assertLessEqual({'addr2line', 'object', 'miniz_oxide', 'adler2', 'memchr'}, {n for n, _v in self.library})
+
+    def test_every_part_is_named_with_its_text(self):
+        entries, problems = self.result()
+        self.assertEqual(problems, [])
+        text = notices.render([], entries)
+        for name, version in self.ours + self.library:
+            self.assertIn(f'\n{name} {version}: MIT OR Apache-2.0\n', text)
+            self.assertIn(f'(c) the author of {name} {version}\n', text)
+        for name in notices.RUST_TEXTS:
+            self.assertIn(f'{name} of the standard library', text)
+        self.assertIn("the notice of the helper's MinGW-w64", text)
+        self.assertIn("the exception of the helper's GCC", text)
+        self.assertEqual([e.version for e in entries], ['', '1.100.1', '10.0.0-3', '12.2.0-14+deb12u1+25.2+b1'])
+        self.assertEqual(entries[2].source, 'https://snapshot.debian.org/package/mingw-w64/10.0.0-3')
+        self.assertEqual(text.count('one Apache text for all crates'), 2, 'once for ours, once for the library')
+
+    def test_a_part_without_its_text_fails_the_build(self):
+        gone = [os.path.join('crates', f'{n}-{v}') for n, v in (self.ours[0], self.library[-2])]
+        gone += [os.path.join('rust', n) for n in notices.RUST_TEXTS]
+        gone += ['MINGW-W64-RUNTIME.txt', 'GCC-RUNTIME-EXCEPTION.txt', 'crates.txt', 'SOURCE.txt']
+        for name in gone:
+            with self.subTest(name):
+                here, there = os.path.join(self.folder, name), self.folder + '-kept'
+                os.rename(here, there)
+                self.assertTrue(self.result()[1])
+                os.rename(there, here)
+        self.assertEqual(self.result()[1], [], 'control: all are back')
+        self.folder = None
+        self.assertGreater(len(self.result()[1]), len(self.ours + self.library))
+
+    def test_the_build_takes_the_texts_before_it_compiles(self):
+        with open(os.path.join(REPO, 'tools', 'app-audio', 'build.sh'), encoding='utf-8') as f:
+            build = f.read()
+        self.assertLess(build.index('sh /src/licenses.sh'), build.index('cargo test --locked'))
+        with open(os.path.join(REPO, 'tools', 'app-audio', 'pins.env'), encoding='utf-8') as f:
+            self.assertIn('\nRUST_VERSION=1.100.1\n', f.read(),
+                          'another Rust: library-crates.txt has to follow its library/Cargo.lock')
 
 
 if __name__ == '__main__':

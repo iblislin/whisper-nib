@@ -469,7 +469,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force build/cfg | Out-Null
-          python packaging/windows/ci.py notices --requirements packaging/windows/requirements.txt --whispercpp-licence wcpp-out/LICENSE --whispercpp-version $env:WHISPER_CPP_TAG --ffmpeg-dir ffmpeg-out --out build/cfg/THIRD_PARTY_NOTICES.txt
+          python packaging/windows/ci.py notices --requirements packaging/windows/requirements.txt --whispercpp-licence wcpp-out/LICENSE --whispercpp-version $env:WHISPER_CPP_TAG --ffmpeg-dir ffmpeg-out --app-audio-licences app-audio-out/licenses --out build/cfg/THIRD_PARTY_NOTICES.txt
 
       # The interface translation (rc.4 wave F): compile translations/*.ts to the .qm files the
       # spec bundles, with the locked PySide6's own lrelease. The .qm files are committed too;

@@ -1,20 +1,43 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The folder that tools/app-audio/build.sh leaves (#376), for the tests that stage a Windows package:
-`ci.py stage` refuses to go on without it. Synthetic only: the exe is a few bytes.
+The folder that tools/app-audio/build.sh leaves (#376), for the tests that stage a Windows package or
+write its notices: neither goes on without it. Synthetic only: the exe is a few bytes, and each licence
+text is one line that names its crate.
 """
 import os
 
 EXE = 'app-audio-helper.exe'
 CONTENT = b'MZ app-audio helper'
+SOURCE = ('rust: 1.100.1\nmingw-w64: 10.0.0-3 mingw-w64/10.0.0-3\n'
+          'gcc: 12.2.0-14+deb12u1+25.2+b1 gcc-mingw-w64/25.2\n')
+RUST = ('COPYRIGHT', 'LICENSE-MIT', 'LICENSE-APACHE', 'IN-TREE-FILES.txt', 'Unicode-3.0.txt', 'LLVM-exception.txt')
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
 
 
 def write_folder(root):
-    """Makes `root` and returns it."""
-    os.makedirs(os.path.join(root, 'licenses'), exist_ok=True)
+    """Makes `root`, with the exe, and returns it."""
+    os.makedirs(root, exist_ok=True)
     with open(os.path.join(root, EXE), 'wb') as f:
         f.write(CONTENT)
-    with open(os.path.join(root, 'licenses', 'SOURCE.txt'), 'w', encoding='utf-8') as f:
-        f.write('rust: 1.100.1\n')
+    return root
+
+
+def write_licences(root, crates):
+    """Makes `root` as tools/app-audio/licenses.sh does, for `crates` [(name, version)], and returns it."""
+    _write(os.path.join(root, 'SOURCE.txt'), SOURCE)
+    _write(os.path.join(root, 'MINGW-W64-RUNTIME.txt'), 'the notice of the helper\'s MinGW-w64\n')
+    _write(os.path.join(root, 'GCC-RUNTIME-EXCEPTION.txt'), 'the exception of the helper\'s GCC\n')
+    for name in RUST:
+        _write(os.path.join(root, 'rust', name), f'{name} of the standard library\n')
+    _write(os.path.join(root, 'crates.txt'), ''.join(f'{n} {v} MIT OR Apache-2.0\n' for n, v in crates))
+    for name, version in crates:
+        folder = os.path.join(root, 'crates', f'{name}-{version}')
+        _write(os.path.join(folder, 'LICENSE-APACHE'), 'one Apache text for all crates\n')
+        _write(os.path.join(folder, 'LICENSE-MIT'), f'(c) the author of {name} {version}\n')
     return root

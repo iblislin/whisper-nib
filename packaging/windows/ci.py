@@ -2277,7 +2277,9 @@ def cmd_notices(args):
     hand = notices.hand_entries(args.whispercpp_licence, args.whispercpp_version,
                                 notices.python_licence_path(), REPO, ffmpeg_dir=args.ffmpeg_dir)
     hand += notices.runtime_entries(args.ffmpeg_dir)
-    problems += notices.hand_problems(hand)
+    helper, helper_problems = notices.app_audio_entries(args.app_audio_licences, REPO)
+    hand += helper
+    problems += helper_problems + notices.hand_problems(hand)
     text = notices.render(entries, hand)
     problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
     for problem in problems:
@@ -4243,6 +4245,7 @@ def main(argv=None):
         p.add_argument(name, required=True)
     p.add_argument('--ffmpeg-dir', help='the FFmpeg build (build-ffmpeg.sh --out): its licence, '
                                          'configure line and source (#14); required by the check')
+    p.add_argument('--app-audio-licences', help='licenses/ of tools/app-audio/build.sh (#376); required by the check')
     p.set_defaults(func=cmd_notices)
 
     p = sub.add_parser('update-check')
