@@ -1033,6 +1033,53 @@ class ATextNobodyReads(Case):
         self.assertEqual(self.windows.text(), 'NEW')
 
 
+class SomebodyHoldsItWhenTheOldContentShouldGoBack(Case):
+    """The paste is good; then another program has the clipboard open for longer than one try lasts."""
+
+    def held(self, seconds, meanwhile=lambda: None):
+        """From the first give_back() on, for `seconds` (None: until the test ends), and then meanwhile()."""
+        real, first = win_clipboard.Loan.give_back, [True]
+        let_go = threading.Event()
+
+        def holder():
+            let_go.wait(seconds)
+            meanwhile()
+            self.windows.opened = None
+
+        def give_back(loan):
+            if first:
+                first.clear()
+                self.windows.opened = MANAGER
+                self.threads.append(threading.Thread(target=holder))
+                self.threads[-1].start()
+            return real(loan)
+        patch = mock.patch.object(win_clipboard.Loan, 'give_back', give_back)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(let_go.set)         # (before finish(), which joins the holder)
+
+    def test_it_goes_back_once_the_clipboard_is_free(self):
+        self.held(3 * win_clipboard.OPEN_S)
+        result, error = self.type()
+        self.finish()
+        self.assertEqual((result.pasted, error), (True, None))
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_what_is_copied_meanwhile_stays(self):
+        self.held(3 * win_clipboard.OPEN_S, meanwhile=lambda: self.windows.copy('newer'))
+        self.assertIsNone(self.type()[1])
+        self.finish()
+        self.assertEqual(self.windows.text(), 'newer')
+
+    def test_one_that_never_lets_go_is_given_up(self):
+        self.held(None)
+        with mock.patch.object(input_simulation, 'WINDOWS_GIVE_BACK_S', 2 * win_clipboard.OPEN_S):
+            result, error = self.type()
+        self.assertEqual((result.pasted, error), (True, None))
+        self.assertEqual(self.windows.text(), 'NEW')
+        self.assertTrue(any('stays on the clipboard' in line for line in self.printed), self.printed)
+
+
 class AClipboardThatDoesNotAnswer(Case):
     def setUp(self):
         super().setUp()
