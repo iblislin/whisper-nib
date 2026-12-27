@@ -41,8 +41,10 @@ BUDGETS = {
                  'refreshes': 1, 'resizes': 342, 'table_layouts': 2},
     'first 逐字稿': {'file_calls': 111, 'layouts': 53, 'painted_px': 19695203, 'paints': 265, 'polishes': 634,
                   'refreshes': 1, 'resizes': 632, 'table_layouts': 2},
-    'first 診斷': {'file_calls': 24, 'layouts': 26, 'painted_px': 28279505, 'paints': 264, 'polishes': 40,
-                 'refreshes': 2, 'resizes': 134, 'rows_made': 46, 'table_layouts': 21},
+    # #460: each heading of 「診斷」 is two widgets, the library's header and the one that holds its margins,
+    # where it was one label: 30 resizes, 20 polishes and 8 layouts more, and not one pass more over the page
+    'first 診斷': {'file_calls': 24, 'layouts': 34, 'painted_px': 28279505, 'paints': 264, 'polishes': 60,
+                 'refreshes': 2, 'resizes': 162, 'rows_made': 46, 'table_layouts': 21},
     'first 關於': {'layouts': 8, 'painted_px': 9109083, 'paints': 200, 'resizes': 15, 'table_layouts': 1},
     # (one painting of the page more than with the late scroll bar, but a third fewer resizes; the 28 file
     # calls are those of 'open 模型')
@@ -69,7 +71,7 @@ BUDGETS = {
     'open 模型': {'field_heights': 18, 'file_calls': 28, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
     'open 錄音': {'field_heights': 14, 'layouts': 7, 'painted_px': 9431082, 'paints': 271},
-    'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
+    'open 後處理': {'field_heights': 16, 'layouts': 11, 'painted_px': 8604059, 'paints': 251},
     'open 其他': {'field_heights': 6, 'layouts': 11, 'painted_px': 7924881, 'paints': 224},
     'open 更新': {'layouts': 7, 'painted_px': 7715538, 'paints': 199},
     # one opening or closing, 23 frames; the resizes are those of the hidden pages, once in a window
@@ -118,6 +120,9 @@ SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'pol
          'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0}
 
 FINDINGS = {    # (interaction, kind): what is wrong
+    ('open 後處理', 'layouts'): 'an Input of fomantic-qt 0.24.0 with a button asks for a new layout each time '
+                             'it is shown; 4 without that',
+    ('open 後處理', 'field_heights'): 'the same; 0 without that',
 }
 GROWS = {
     ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
