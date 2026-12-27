@@ -1123,7 +1123,7 @@ class ModelController(QObject):
     stateChanged = Signal()
     checkingChanged = Signal()
     _listFinished = Signal(object, object)          # listing, error
-    _releaseFinished = Signal(str, object, object)  # key, the Listing of its release, error (#473)
+    _releaseFinished = Signal(str, object, object, object)  # key, the question, its release's Listing, error (#473)
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
     _downloadRetrying = Signal(str)                 # key: its connection broke (#274)
     _downloadFellBack = Signal(str)                 # key: its packed copy is of no use (#274)
@@ -1163,6 +1163,7 @@ class ModelController(QObject):
         self._errors = {}                   # key -> why its last download failed
         self._failed_beside = {}            # key -> the files of the row at that moment (#473)
         self._queued = None                 # (key, replace) waiting for the listing
+        self._question = None               # which call of _ask_release() the queued key waits for (#477)
         # #233: the checks
         self._stores = None                 # None, 'loading', 'loaded'
         self._expected = None               # {name: sha256}: fetched, else stored; None: none yet
@@ -1313,23 +1314,24 @@ class ModelController(QObject):
         self.download_key = key
         self._progress[key] = (0, 0)
         self._queued = (key, replace)
+        self._question = question = object()    # a cancelled one's answer is still to come (#477)
         self.stateChanged.emit()
         self.rowChanged.emit(key)
         client, spec, cache = self.client, models.asset_by_key(key), self._release_cache()
         updater.Worker(lambda: models.fetch_release_of(client, spec, cache),
-                       functools.partial(self._relay.send, '_releaseFinished', key)).start()
+                       functools.partial(self._relay.send, '_releaseFinished', key, question)).start()
 
     @_tells_checking
-    def _on_release_finished(self, key, release, error):
+    def _on_release_finished(self, key, question, release, error):
         if release is not None:     # (there is a listing: `_ask_release` needs one, and it is never taken away)
             self.listing = models.with_release(self.listing, release)
             self._sums = self._sums_token = None        # those of this release are wanted too
             self.listingChanged.emit()
             self.start_checks()
-        if self._queued is None or self._queued[0] != key:
-            return                              # cancelled meanwhile
+        if self._queued is None or question is not self._question:
+            return                              # cancelled meanwhile, or asked again
         (key, replace), self._queued = self._queued, None
-        if error is None and self.remote(key) is not None:
+        if self.remote(key) is not None:        # by this answer, or an earlier question's when this one failed
             self._start(key, replace)
             return
         if error is not None:

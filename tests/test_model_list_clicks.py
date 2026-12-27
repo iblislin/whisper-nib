@@ -129,6 +129,52 @@ class AReleaseThatCouldNotBeRead(base.ListCase):
         self.assertIsNone(self.ctl.download_key)
         self.assertEqual([r.key for r in self.ctl.listing.models].count(R6), 1)
 
+    def two_questions(self, first_answer, second_answer):
+        """Cancel while the release is asked for, and ask again (#477): both questions are under way. Each
+        function is called in place of the one question's fetch_release_of; then the two answers come in turn."""
+        self.show_list()
+        self.publish_r6()
+        gates, answers, asked = [threading.Event(), threading.Event()], [], []
+        for gate in gates:
+            self.addCleanup(gate.set)
+        self.ctl._releaseFinished.connect(lambda key, *_rest: answers.append(key))
+        fetch = models.fetch_release_of
+
+        def held(*args):
+            number = len(asked)
+            asked.append(number)
+            gates[number].wait(20)
+            return (first_answer, second_answer)[number](fetch, *args)
+        patch = mock.patch.object(models, 'fetch_release_of', held)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.list.button(R6).click()
+        assert_within(self, lambda: asked == [0], 'the first question')
+        self.ctl.cancel()
+        self.list.button(R6).click()
+        assert_within(self, lambda: asked == [0, 1], 'the second question')
+        gates[0].set()
+        assert_within(self, lambda: answers == [R6], 'the first answer')
+        return gates[1], answers
+
+    def test_the_error_of_a_cancelled_question_does_not_end_the_next_download(self):
+        def fails(_fetch, *_args):
+            raise OSError('the first question failed')
+        gate, _answers = self.two_questions(fails, lambda fetch, *args: fetch(*args))
+        self.assertEqual(self.state(R6), 'downloading')
+        self.assertIsNone(self.ctl.error(R6))
+        gate.set()
+        assert_within(self, lambda: self.installed, 'the download of the second click')
+        self.assertEqual(self.files(), [R6_FILE])
+
+    def test_the_release_of_a_cancelled_question_serves_when_the_next_one_fails(self):
+        def fails(_fetch, *_args):
+            raise OSError('the second question failed')
+        gate, answers = self.two_questions(lambda fetch, *args: fetch(*args), fails)
+        gate.set()
+        assert_within(self, lambda: answers == [R6, R6] and self.installed, 'the file')
+        self.assertIsNone(self.ctl.error(R6))
+
     def test_the_next_one_in_the_queue_starts_all_the_same(self):
         self.show_list()
         self.list.button(R6).click()

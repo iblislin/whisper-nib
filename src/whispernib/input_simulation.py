@@ -87,6 +87,9 @@ WINDOWS_VIEWER_DELAY_S = 5.0
 # Windows (#278): how long after V a copy in our own window waits for the program in front to read the text
 # first. Longer than an ordinary program takes, and short enough for a window that stands still meanwhile.
 WINDOWS_OWN_COPY_WAITS_S = 0.5
+# Windows: how long the old content is tried again after a paste, while another program keeps the clipboard open.
+# Each try waits for it for win_clipboard.OPEN_S; a copy that is made meanwhile stays (Loan.give_back).
+WINDOWS_GIVE_BACK_S = 5.0
 # Windows: how long the end of the program waits for a paste, so that the user's old content goes back by the
 # same rules as ever: WINDOWS_READ_TIMEOUT_S, and 0.4 s until the reader is through
 # (win_clipboard.QUIET_S), with some room. Shorter than the 5 s after which Windows calls a window hung.
@@ -1271,7 +1274,7 @@ class WindowsRoute(X11Route):
                 time.sleep(max(loan.key_at + WINDOWS_VIEWER_DELAY_S - time.monotonic(), 0))
                 # lost: said once, by the last of several pastes, whose text stays
                 lost = loan.lost
-                back = not lost and loan.give_back()
+                back = not lost and WindowsRoute._give_back(loan)
                 stays = loan.keep() if lost else not back and loan.lost     # (it can get lost at that moment)
                 WindowsRoute._say(loan, back, stays)
                 if stays:
@@ -1281,7 +1284,7 @@ class WindowsRoute(X11Route):
             if verdict == win_clipboard.UNSURE and not sure and not loan.lost:
                 return False
             if verdict != win_clipboard.UNREAD:
-                back = loan.give_back()
+                back = WindowsRoute._give_back(loan)
                 stays = not back and loan.lost and loan.ours()
                 WindowsRoute._say(loan, back, stays)
                 if stays:
@@ -1300,6 +1303,18 @@ class WindowsRoute(X11Route):
         except win_clipboard.Busy as error:
             ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
         return True
+
+    @staticmethod
+    def _give_back(loan):
+        """Loan.give_back(), tried again for WINDOWS_GIVE_BACK_S while another program keeps the clipboard open;
+        then Busy. Each try looks first whether the clipboard is still ours."""
+        end = time.monotonic() + WINDOWS_GIVE_BACK_S
+        while True:
+            try:
+                return loan.give_back()
+            except win_clipboard.Busy:
+                if time.monotonic() >= end:
+                    raise
 
     @staticmethod
     def _say(loan, back, stays):
