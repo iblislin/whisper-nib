@@ -409,7 +409,7 @@ ELEMENTS = [
              'WinHotkeyPanel',
              'WaitingNote',     # #296: the Message and the button in it are elements of their own
              'widgets.AudioTimeline', 'widgets.ChipEditor',
-             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
+             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.SwitchWithLine', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
              'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

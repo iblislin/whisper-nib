@@ -301,6 +301,8 @@ personal dictionary.
 **Words that somebody taught Microsoft Bopomofo** (#439; `bopomofo_export.py`, `ui/bopomofo_block.py`). Beside Chewing's, joined by `input_method_words.TaughtWords`. Windows only.
 
 - **From a file that the person exported and chose.** The input method is never asked: that disturbed the person's own typing. No file chosen: nothing is read.
+- **A switch, as for Chewing** (maintainer, 2026-12-27: both alike, no heading; `ui/widgets/switch_with_line.py`). On without a file asks for one, and cancelling leaves it off. Off keeps the path and
+  opens nothing. The setting `misc.bopomofo_words` is on by itself, so a path that was stored before there was a switch is used. A file that is missing, cannot be read or has another form is a red line with its name.
 - **The form is known from one version** (the tool of Windows Server 2022, in the text of the module). A line that does not fit is counted and shown as a number, never guessed at.
 - **The sound of the file stands alone** (`Term.sounds_only_so`), for the person taught it. Other terms keep the sounds of their characters too.
 - **The tool writes into the old file.** While that looks cut, the words read before stay, until nothing has moved for 10 s. They also stay when the file is gone or cannot be opened.

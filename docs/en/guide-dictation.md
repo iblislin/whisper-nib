@@ -196,13 +196,15 @@ Export them from Microsoft Bopomofo:
 Then choose the file in WhisperNib:
 
 1. Open the page "Dictionary", then "My words".
-2. At "Also offer the words I taught Microsoft Bopomofo", click "Browse".
+2. Turn on "Also offer the words I taught Microsoft Bopomofo".
 3. Choose the file that you exported.
 
-The line under the field says how many words can be offered.
+The line under the switch says how many words can be offered.
 
 - After you teach new words, export again. Use the same file name, and WhisperNib updates the words by itself.
-- "Clear" stops the use of the file.
+- To use another file, click "Browse" at the right.
+- While the switch is off, the file is not opened. WhisperNib remembers which one you chose.
+- When the file is not found, the line gives its name in red. Click "Browse" and choose it again.
 - They are only for the candidate list. The model is not told these words.
 - A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
 - The sound of a word is the one in the file.

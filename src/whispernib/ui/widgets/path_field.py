@@ -35,6 +35,37 @@ def native_picker(parent, mode, caption, start, file_filter):
     return path
 
 
+def start_dir(value, mode, fallback):
+    """The absolute folder a picker opens in (0.2.1 #63), never the working directory (a relative
+    start is resolved against it, and a frozen build's is its `_internal`):
+    1. the value is an existing file (a folder, for a folder field) -> its folder (itself);
+    2. the value's folder exists -> that folder;
+    3. otherwise (no value, a missing folder, a relative path) -> what the callable `fallback`
+       gives, when that is an absolute path;
+    a start that does not exist becomes its nearest existing parent, and the home folder
+    is the last resort."""
+    value = os.path.expanduser(value) if value else ''
+    if value and os.path.isabs(value):
+        if os.path.isdir(value) and mode == DIRECTORY:
+            return os.path.normpath(value)
+        folder = os.path.dirname(os.path.normpath(value))
+        if os.path.isdir(folder):
+            return folder
+    start = fallback()
+    if start:
+        start = os.path.expanduser(str(start))
+    if start and os.path.isabs(start):
+        folder = os.path.normpath(start)
+        while not os.path.isdir(folder):
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
+        if os.path.isdir(folder):
+            return folder
+    return os.path.expanduser('~')
+
+
 # The display can get as narrow as this beside its buttons (rem); a longer path scrolls in it.
 MIN_DISPLAY_REM = 8
 
@@ -124,36 +155,11 @@ class PathField(QWidget):
             self.changed.emit()
 
     def start_dir(self):
-        """The absolute folder 「瀏覽」 opens in (0.2.1 #63), never the working directory (a
-        relative start is resolved against it, and a frozen build's is its `_internal`):
-        1. the value is an existing file (a folder, for a folder field) -> its folder (itself);
-        2. the value's folder exists -> that folder;
-        3. otherwise (no value, a missing folder, a relative path) -> the declared
-           `start_folder`, or else the resolved default when that is an absolute path;
-        a start that does not exist becomes its nearest existing parent, and the home folder
-        is the last resort."""
-        value = os.path.expanduser(self._value) if self._value else ''
-        if value and os.path.isabs(value):
-            if os.path.isdir(value) and self.mode == DIRECTORY:
-                return os.path.normpath(value)
-            folder = os.path.dirname(os.path.normpath(value))
-            if os.path.isdir(folder):
-                return folder
-        fallback = self._start_folder() if self._start_folder else None
-        if not fallback and self._default_text:
-            fallback = self._default_text()
-        if fallback:
-            fallback = os.path.expanduser(str(fallback))
-        if fallback and os.path.isabs(fallback):
-            folder = os.path.normpath(fallback)
-            while not os.path.isdir(folder):
-                parent = os.path.dirname(folder)
-                if parent == folder:
-                    break
-                folder = parent
-            if os.path.isdir(folder):
-                return folder
-        return os.path.expanduser('~')
+        """The absolute folder 「瀏覽」 opens in: `start_dir`, with the declared `start_folder`, or else
+        the resolved default, for a value that does not say."""
+        return start_dir(self._value, self.mode, lambda: (
+            (self._start_folder() if self._start_folder else None)
+            or (self._default_text() if self._default_text else None)))
 
     def browse(self):
         start = self.start_dir()

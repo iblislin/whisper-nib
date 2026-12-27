@@ -652,6 +652,10 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>在微軟注音的設定匯出一次，再選那個檔案。</translation>
     </message>
     <message>
+        <source>The file {file} is chosen. It is not read now.</source>
+        <translation>已選擇檔案 {file}。目前沒有讀取。</translation>
+    </message>
+    <message>
         <source>How to export</source>
         <translation>怎麼匯出</translation>
     </message>
@@ -680,16 +684,20 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>這個檔案還沒有寫完，等一下會再讀。</translation>
     </message>
     <message>
-        <source>This file was not found.</source>
-        <translation>找不到這個檔案。</translation>
+        <source>The file {file} was not found.</source>
+        <translation>找不到檔案 {file}。</translation>
     </message>
     <message>
-        <source>This file could not be read just now.</source>
-        <translation>剛才讀不到這個檔案。</translation>
+        <source>The file {file} could not be read just now.</source>
+        <translation>剛才讀不到檔案 {file}。</translation>
     </message>
     <message>
-        <source>This does not look like a file exported by Microsoft Bopomofo. It is not used.</source>
-        <translation>這個檔案不像微軟注音匯出的檔案，沒有使用。</translation>
+        <source>The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.</source>
+        <translation>檔案 {file} 不像微軟注音匯出的檔案，沒有使用。</translation>
+    </message>
+    <message>
+        <source>Press &quot;Browse&quot; and choose the file again.</source>
+        <translation>請按「瀏覽」重新選擇檔案。</translation>
     </message>
     <message>
         <source>en/guide-dictation.md#words-from-microsoft-bopomofo</source>
@@ -729,18 +737,29 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
 <context>
     <name>config:misc.bopomofo_export</name>
     <message>
+        <source>File exported from Microsoft Bopomofo</source>
+        <translation>微軟注音匯出的檔案</translation>
+    </message>
+    <message>
+        <source>The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.</source>
+        <translation>這個檔案裡有你教過微軟注音的詞。在「詞庫」頁選擇它。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.bopomofo_words</name>
+    <message>
         <source>Also offer the words I taught Microsoft Bopomofo</source>
         <translation>候選字也用我教過微軟注音的詞</translation>
     </message>
     <message>
         <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo, with the key 0.
 
-WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere.
+WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere. While this is off, the file is not opened.
 
 Export to the same file again later, and the words are updated by themselves.</source>
         <translation>名字寫錯時，候選清單可以提供你教過微軟注音的詞，按 0 就能選。
 
-WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。
+WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。關閉時，不會打開那個檔案。
 
 以後匯出到同一個檔案，就會自動更新。</translation>
     </message>
