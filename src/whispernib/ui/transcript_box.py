@@ -42,7 +42,7 @@ from PySide6.QtCore import QPointF, QRectF, QTextBoundaryFinder, QTimer, Qt
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QFontMetricsF, QPainter, QTextLayout, QTextOption,
 )
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication
 
 from whispernib.ui import motion
 from whispernib.ui.label_place import box_left, widest_box
@@ -59,6 +59,7 @@ from whispernib.ui.tokens import (
 # closes. WhisperNib's own choice (the scale's base step), so the last settled character is seen.
 CLOSE_DWELL_MS = DURATION_BASE_MS
 from whispernib.ui.widgets.colour import qcolor
+from whispernib.ui.widgets.own_font import OwnFontWidget
 from whispernib.ui.widgets.screen_beat import ScreenBeat
 from whispernib.ui.widgets.spinner import NibSpinnerPainter
 
@@ -154,7 +155,7 @@ def grapheme_ends(text):
     return ends
 
 
-class TranscriptBox(QWidget):
+class TranscriptBox(OwnFontWidget):
     def __init__(self, masked, opacity_source):
         """masked: the window is opaque and cut to the box's shape (X11 without a compositor, as
         the label decides it); opacity_source: a callable returning the fill's opacity, 0..1."""

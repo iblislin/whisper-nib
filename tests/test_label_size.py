@@ -47,6 +47,7 @@ from test_label_editor import Case as EditorCase, flush  # noqa: E402
 from test_label_scale import SCREENS, Screen  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 PATH = 'misc.status_size'
 SIZES = (70, 100, 200)
@@ -264,6 +265,36 @@ class BesideTheLabel(Case):
                 small = measures(area, full, False).scale
                 self.assertLessEqual(small, full, (width, height, percent))
                 self.assertGreaterEqual(small, min(0.5, full), (width, height, percent))
+
+
+class TheStyleIsAppliedAgain(Case):
+    """Seen on Windows in the trial of 0.5.0-rc.3: the window at 200 %, its text and wave at the size the
+    label was made with. Qt puts the font a polished widget had back when the style is applied again."""
+
+    def setUp(self):
+        apply_theme_fresh(APP, self.addCleanup)
+        super().setUp()
+        self.badge.ensurePolished()
+        self.box.ensurePolished()
+
+    def test_the_label_that_is_shown_keeps_its_font(self):
+        for percent in SIZES:
+            with self.subTest(percent=percent):
+                self.show(percent)
+                font, width = self.badge.font(), self.badge.width()
+                self.assertEqual(self.badge.sizeHint().width(), width)      # the control
+                apply_theme_fresh(APP, self.addCleanup)
+                self.assertEqual(self.badge.font(), font)
+                self.assertEqual(self.badge.sizeHint().width(), width)
+
+    def test_the_text_box_keeps_its_font(self):
+        self.show(200)
+        self.badge.set_session_text('今天天氣很好')
+        self.assertTrue(self.box.isVisible())
+        font = self.box.font()
+        self.assertAlmostEqual(font.pointSizeF(), self.badge.font().pointSizeF(), places=1)     # the control
+        apply_theme_fresh(APP, self.addCleanup)
+        self.assertEqual(self.box.font(), font)
 
 
 class TheSmallLabelOfARecordedWindow(CaptureCase):

@@ -110,7 +110,7 @@ from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
     QGuiApplication, QImage, QPainter, QRegion,
 )
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication
 import shiboken6
 
 from whispernib import app_paths
@@ -136,6 +136,7 @@ from whispernib.ui.tokens import (
 )
 from whispernib.ui.widgets import groove
 from whispernib.ui.widgets.live_animation import live_animation, while_alive
+from whispernib.ui.widgets.own_font import OwnFontWidget
 from whispernib.ui.widgets.screen_beat import ScreenBeat
 from whispernib.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whispernib.ui import status_phrases
@@ -385,7 +386,7 @@ def _delete_later(widget):
         widget.deleteLater()
 
 
-class RecIndicator(QWidget):
+class RecIndicator(OwnFontWidget):
     placed = Signal()       # it has appeared, taken another place or size, or gone (#376)
     company_placed = Signal()       # the same of the small label of a window's recording (set_company)
 
