@@ -11,6 +11,7 @@ SCENARIO is a JSON object: `do` (see below), `log` (a file that gets one line fo
 """
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -90,6 +91,10 @@ def capture(do):
         started()
         pcm(1, 0.2)
         time.sleep(600)
+    elif do == 'asked':                 # Windows asks it to end: an installer, or the end of the session
+        started()
+        pcm(1, 0.2)
+        say(event='stopped', reason='asked_to_end')
     elif do == 'nonsense':
         sys.stderr.write('not json\n[1]\n{"event":"warn","code":"target_exit_watch_unavailable"}\n')
         started()
@@ -121,6 +126,11 @@ def list_programs(do):
 
 def probe(do):
     base = dict(os_major=10, os_minor=0, os_build=19045)
+    if do.__class__ is list:            # ['probe_held', file]: it does not answer, and its pipe stays open
+        holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        with open(do[1], 'w', encoding='ascii') as f:
+            f.write(str(holder.pid))
+        time.sleep(60)
     if do == 'probe_service':
         line(**base, supported=False, stage='initialize', message='SECRET', hresult=SERVICE,
              hint='audio_service_not_running')

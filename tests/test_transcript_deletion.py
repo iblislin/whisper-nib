@@ -41,8 +41,7 @@ class DeletionCase(StoreCase):
                      os.path.join(self.elsewhere, f'{self.gone}.json')):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             shutil.copy2(self.path(self.gone, 'transcript.json'), path)
-        os.mkdir(self.path(self.gone, 'a folder'))
-        self.write(self.path(self.gone, 'a folder', 'a file'), TEXT.encode())
+        self.write(self.path(self.gone, 'audio.flac'), SOUND)     # as a program that died while converting
         for path in self.tree():        # written a while ago, as every transcript that is deleted
             os.utime(path, (os.stat(path).st_mtime - 60,) * 2)
         self.neighbour = {name: data for name, data in self.tree().items() if self.keep in name}
@@ -101,6 +100,33 @@ class Deleted(DeletionCase):
         self.assertEqual(self.store.delete([self.gone]), [])
         self.assertEqual(self.left(), [])
         self.check_the_neighbour()
+
+    def test_what_the_program_did_not_put_there_stays(self):
+        """An export saved into the folder is the user's: the transcript goes, the file does not."""
+        theirs = [self.path(self.gone, name) for name in ('subtitles.srt', 'x_0001.wav')]
+        theirs.append(self.path(self.gone, 'a folder', 'a clip.wav'))
+        os.makedirs(os.path.dirname(theirs[-1]), exist_ok=True)
+        for path in theirs:
+            self.write(path, b'theirs')
+        for how in ('at once', 'finished by the next start'):
+            with self.subTest(how):
+                if how == 'at once':
+                    self.assertEqual(self.store.delete([self.gone]), [])
+                else:
+                    with self.held('audio.wav'):
+                        self.assertEqual(self.store.delete([self.gone]), [self.gone])
+                    self.make_store().list()
+                self.assertEqual([path for path in theirs if not os.path.exists(path)], [])
+                self.assertEqual([t.id for t in self.make_store().list()], [self.keep])
+                for name in ('audio.wav', 'transcript.json', 'transcript.json.tmp', folders.MARK):
+                    self.assertFalse(os.path.exists(self.path(self.gone, name)), name)
+            self.store = self.make_store()
+            self.gone = self.recording(TEXT)
+            theirs = [self.path(self.gone, 'subtitles.srt')]
+            self.write(theirs[0], b'theirs')
+
+    def test_the_names_the_program_writes_are_the_ones_it_deletes(self):
+        self.assertEqual(set(store._AUDIO_NAMES) - set(folders.OURS), set())
 
     def test_what_is_held_open_keeps_it_in_the_list_with_its_text(self):
         for name in ('audio.wav', 'transcript.json'):
@@ -246,7 +272,7 @@ class Deleted(DeletionCase):
 
     def test_a_junction_in_the_folder_goes_and_what_it_leads_to_stays(self):
         theirs = self.theirs()
-        with self.junction(theirs, self.path(self.gone, 'elsewhere')):
+        with self.junction(theirs, self.path(self.gone, 'audio.flac.part')):
             self.assertEqual(self.store.delete([self.gone]), [])
         self.assertEqual(self.left(), [])
         self.assertEqual(sorted(os.listdir(theirs)), sorted(['transcript.json', folders.MARK]))
@@ -258,7 +284,7 @@ class Deleted(DeletionCase):
         os.makedirs(os.path.join(theirs, 'folder', 'an empty one'))
         self.write(os.path.join(theirs, 'folder', 'a file'), b'their file, as long as nothing here')
         before = sorted((top, tuple(sorted(names)), tuple(sorted(inner))) for top, inner, names in os.walk(theirs))
-        path, real = self.path(self.gone, 'elsewhere'), os.remove
+        path, real = self.path(self.gone, 'audio.flac.part'), os.remove
 
         def remove(target, *args, **kwargs):
             if target == path:
@@ -361,7 +387,7 @@ class TheNextStart(DeletionCase):
 
     def test_a_sound_that_was_put_back_is_kept(self):
         """Any file more than the deletion had seen, or one that had gone already."""
-        for name, same in (('audio.wav', False), ('audio.wav', True), ('other.flac', False)):
+        for name, same in (('audio.wav', False), ('audio.wav', True), ('audio.flac.part', False)):
             with self.subTest(name, same=same):
                 kept = os.path.join(self.tmp, 'backup.wav')
                 shutil.copy2(self.path(self.gone, 'audio.wav'), kept)
@@ -376,7 +402,7 @@ class TheNextStart(DeletionCase):
                 shutil.copy2(kept, self.path(self.gone, 'audio.wav'))
 
     def test_what_comes_while_the_deletion_runs_is_not_taken_along(self):
-        real, late = os.remove, self.path(self.gone, 'a folder', 'late.wav')
+        real, late = os.remove, self.path(self.gone, 'audio.flac.part')
 
         def remove(path, *args, **kwargs):
             if path == self.path(self.gone, 'audio.wav'):
@@ -389,7 +415,7 @@ class TheNextStart(DeletionCase):
         self.assertTrue(os.path.exists(late))
 
     def test_what_comes_right_after_the_look_is_not_taken_along(self):
-        real, late = unsaved_copies.remove, self.path(self.gone, 'late.wav')
+        real, late = unsaved_copies.remove, self.path(self.gone, 'audio.flac.part')
         opened = self.store.load(self.gone)     # noqa: F841 -- puts the text beside it in its place
         text = os.stat(self.path(self.gone, 'transcript.json')).st_ino
 

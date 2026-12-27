@@ -102,6 +102,9 @@ DELETE = QT_TRANSLATE_NOOP('transcripts', 'Delete')
 DELETE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Delete transcripts')
 DELETE_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Delete the {count} selected transcript(s)? This cannot be undone.')
+OTHERS_STAY_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Some files were not deleted')
+OTHERS_STAY_TEXT = QT_TRANSLATE_NOOP(
+    'transcripts', 'WhisperNib deletes only its own files. The others are still here:\n{folders}')
 QUEUE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Queue')
 COL_FILE = QT_TRANSLATE_NOOP('transcripts', 'File')
 COL_DATE = QT_TRANSLATE_NOOP('transcripts', 'Date')
@@ -1072,6 +1075,13 @@ class TranscriptsView(QWidget):
             for tid in failed:
                 self.set_checked(tid)
             error_log.report(self.store.delete_error, stage=error_log.TRANSCRIPT_DELETE)
+        # a folder that is still there holds files of the user's: an export that was saved into it
+        kept = [self.store.folder(tid) for tid in ids if tid not in failed]
+        kept = [folder for folder in kept if os.path.isdir(folder)]
+        if kept:
+            # (as the unreadable path below: Qt breaks no line after `\`, and the box cuts the end off)
+            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE), translate(CONTEXT, OTHERS_STAY_TEXT).format(
+                folders='\n'.join(kept).replace('\\', '\\\u200b')))
         return not failed
 
     # -- the review --------------------------------------------------------------------------
@@ -1139,10 +1149,8 @@ class TranscriptsView(QWidget):
             self.panel.empty_label.setText(translate(CONTEXT, NO_SUBTITLES))
             self.source.labelChanged.connect(self._row_label_changed)
             transcript = self.source.transcript()
-            start = os.path.dirname(transcript.source_path)
             self.toolbox.set_source(transcript.source_name, self._all_cues, self._selected_cues,
-                                    start if os.path.isdir(start) else '',
-                                    self._selected_numbers)
+                                    self.store.dialog_start(transcript), self._selected_numbers)
             self.toolbox.set_exported(self._exports.get(tid, []))
             self.panel.list.itemSelectionChanged.connect(self.toolbox.refresh)
             self.review_host.addWidget(self.panel)
@@ -1275,7 +1283,7 @@ class TranscriptsView(QWidget):
         transcript = self.source.transcript()
         paths = QFileDialog.getOpenFileName(
             self, translate(CONTEXT, RELOCATE_CAPTION),
-            dialog_folder.folder('relocate', own=os.path.dirname(transcript.source_path)),
+            dialog_folder.folder('relocate', own=self.store.dialog_start(transcript)),
             _filter_text())
         path = paths[0] if isinstance(paths, tuple) else paths
         if not path:

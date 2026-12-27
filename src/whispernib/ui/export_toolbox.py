@@ -44,6 +44,7 @@ from fomantic_qt.segment import Segment
 
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons
 from whispernib import ui_state
+from whispernib.file_names import valid_name
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.ui.widgets.labelled_progress import LabelledProgress
 from whispernib.ui.widgets.modal import Modal
@@ -657,8 +658,8 @@ class ExportToolbox(QWidget):
         return self._cues() if self.whole() else self._selected()
 
     def suggested_name(self):
-        return subtitles.default_export_name(self._source_name, self.format(), self.chosen_cues(),
-                                             self.whole())
+        return valid_name(subtitles.default_export_name(self._source_name, self.format(),
+                                                        self.chosen_cues(), self.whole()))
 
     def encoded(self):
         """The bytes the file will hold."""
@@ -760,12 +761,12 @@ class ExportToolbox(QWidget):
 
     def suggested_audio_name(self, clip):
         """`<media stem>_<NNNN>_<HH-MM-SS.mmm>.<ext>`, for a one-line export."""
-        return audio_export.single_name(os.path.splitext(self._source_name)[0], clip,
-                                        self.audio_format())
+        return valid_name(audio_export.single_name(os.path.splitext(self._source_name)[0], clip,
+                                                   self.audio_format()))
 
     def audio_folder_name(self):
         """The folder an export of several lines makes: `<media stem> 音訊片段`."""
-        return tr(AUDIO_FOLDER_NAME).format(name=os.path.splitext(self._source_name)[0])
+        return valid_name(tr(AUDIO_FOLDER_NAME).format(name=os.path.splitext(self._source_name)[0]))
 
     def ask_audio_target(self, clips):
         """One line: the platform's save dialog, named after the line, and the file it names; more

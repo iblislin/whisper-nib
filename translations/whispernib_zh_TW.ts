@@ -7047,6 +7047,16 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>要刪除選取的 {count} 份逐字稿嗎？刪除後無法復原。</translation>
     </message>
     <message>
+        <source>Some files were not deleted</source>
+        <translation>有些檔案沒有刪除</translation>
+    </message>
+    <message>
+        <source>WhisperNib deletes only its own files. The others are still here:
+{folders}</source>
+        <translation>WhisperNib 只刪除自己的檔案。其他檔案還在這裡：
+{folders}</translation>
+    </message>
+    <message>
         <source>Queue</source>
         <translation>佇列</translation>
     </message>

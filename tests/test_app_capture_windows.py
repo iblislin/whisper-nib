@@ -16,6 +16,7 @@ import contextlib
 import io
 import json
 import re
+import signal
 import tempfile
 import threading
 import time
@@ -124,6 +125,21 @@ class TheEnd(Case):
                 self.sound, self.events = [], []
                 self.ended.clear()
                 self.assertEqual(self.end(do), wanted)
+
+    def test_a_question_that_gets_no_answer_ends_even_when_the_pipe_stays_open(self):
+        note = self.log + '.holder'
+        capture = self.capture(['probe_held', note])
+
+        def let_go():
+            with contextlib.suppress(OSError, ValueError), open(note, encoding='ascii') as f:
+                os.kill(int(f.read()), signal.SIGTERM)
+        self.addCleanup(let_go)
+        began = time.monotonic()
+        with mock.patch.object(windows, 'PROBE_S', 3.0), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(CaptureUnavailable):
+                windows.probe(capture._command)
+        self.assertTrue(os.path.exists(note), 'the control: the pipe was held')
+        self.assertLess(time.monotonic() - began, 30.0)
 
     def test_a_helper_that_sends_nothing_any_more_is_ended(self):
         with mock.patch.object(windows, 'QUIET_S', 0.5), mock.patch.object(windows, 'LOOK_S', 0.1):
@@ -248,9 +264,9 @@ class TheList(Case):
 class ARecording(tq.QueueCase):
     """The whole way: the helper, the session, the file."""
 
-    def record(self, do):
+    def record(self, do, log=None):
         ended = []
-        capture = windows.WindowsCapture([sys.executable, HELPER, json.dumps({'do': do})])
+        capture = windows.WindowsCapture([sys.executable, HELPER, json.dumps({'do': do, 'log': log})])
         session = ls.LiveSession(self.store, capture, source=KEY, name='x', log=lambda line: self.lines.append(line))
         session.finished.connect(lambda *args: ended.append(args))
         self.addCleanup(session.interrupt)
@@ -267,6 +283,18 @@ class ARecording(tq.QueueCase):
         self.assertEqual(session.state().stop_reason, ls.STOP_TARGET)
         sound = audio_clip.read_original(self.store.load(tid).source_path).samples
         self.assertEqual(int(np.count_nonzero(sound[:, 0] == 3)), round(0.13 * 48000))
+
+    def test_a_helper_that_windows_asked_to_end_is_not_started_again(self):
+        """An installer replaces the exe: a second helper would be in its way again."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        log = os.path.join(folder.name, 'starts.txt')
+        session, tid, ended = self.record('asked', log)
+        assert_within(self, lambda: ended, 'the end')
+        with open(log, encoding='utf-8') as f:
+            self.assertEqual(len(f.read().splitlines()), 1)
+        self.assertEqual(session.state().stop_reason, ls.STOP_CAPTURE)
+        self.assertGreater(len(audio_clip.read_original(self.store.load(tid).source_path).samples), 0)
 
     def test_no_word_of_windows_gets_into_the_log(self):
         for do in ('read_error', 'service', 'gone'):

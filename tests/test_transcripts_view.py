@@ -1083,12 +1083,34 @@ class Lists(Case):
             window.set_checked(tid)
         with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
                 mock.patch.object(tw.error_log, 'report'), \
+                mock.patch.object(tw.Modal, 'message'), \
                 mock.patch.object(self.store, 'delete', side_effect=lambda ids: (
                     order.append(('delete', *ids)), [stays.id])[1]):
             window.delete_selected()
         ids = sorted((gone.id, stays.id))
         self.assertEqual(order, [('release', ids[0]), ('release', ids[1]), ('delete', *ids),
                                  ('keep', stays.id)])
+
+    def test_the_user_is_told_where_their_files_still_are(self):
+        made = self.recording()
+        export = os.path.join(self.store.folder(made.id), 'subtitles.srt')
+        with open(export, 'wb') as f:
+            f.write(b'theirs')
+        window = self.window(None)
+        window.set_checked(made.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.Modal, 'message') as told:
+            self.assertTrue(window.delete_selected())
+        self.assertEqual(self.store.list(), [])
+        self.assertTrue(os.path.exists(export))
+        told.assert_called_once()
+        self.assertIn(self.store.folder(made.id), told.call_args.args[2].replace('\u200b', ''))
+        plain = self.recording()                       # the control: nothing is left, nothing is said
+        window.set_checked(plain.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.Modal, 'message') as told:
+            self.assertTrue(window.delete_selected())
+        told.assert_not_called()
 
     def test_what_is_being_recorded_is_not_deleted(self):                  # #376
         runs, plain = self.recording(tstore.RECORDING), self.transcript()
@@ -1822,6 +1844,45 @@ class Exporting(Case):
             self.assertNotIn(outside, text)
         dialog.set_whole(True)
         self.assertEqual(len(dialog.chosen_cues()), 6)
+
+    def test_no_dialog_proposes_the_folder_that_the_program_deletes(self):
+        """The export of a recording started in the folder of the transcript, and deleting the
+        transcript deleted what was exported."""
+        made = Lists.recording(self)
+        self.store.append_cues(made.id, cues(2), 3725.0)
+        inside = self.store.create(self.store.load(made.id).source_path, 10.0, 'model.bin', 'whisper.cpp')
+        self.store.set_status(inside.id, tstore.DONE)
+        window = self.window(None)
+        dialog = window.toolbox
+        asked = []
+
+        def save(_parent, _caption, start, *_rest):
+            asked.append(os.path.dirname(start))
+            return '', ''
+
+        def folder(_parent, _caption, start, *_rest):
+            asked.append(start)
+            return ''
+        clips = [mock.Mock(number=1, start=0.0, end=1.0, text='a', total=1, duration=1.0)]
+        for what, tid in (('a recording', made.id), ('a file that lies in the store', inside.id)):
+            with self.subTest(what), mock.patch.object(QFileDialog, 'getSaveFileName', save), \
+                    mock.patch.object(QFileDialog, 'getExistingDirectory', folder), \
+                    mock.patch.object(export_toolbox.ExportToolbox, 'suggested_audio_name',
+                                      return_value='x.wav'):
+                window.open_transcript(tid)
+                asked.clear()
+                dialog.ask_path()
+                dialog.ask_audio_target(clips)
+                dialog.ask_audio_target(clips * 2)
+                self.assertEqual(len(asked), 3)
+                root = os.path.realpath(self.store.root)
+                self.assertEqual([path for path in asked if os.path.realpath(path).startswith(root)], [])
+        own = self.transcript(name='theirs.mp4')       # the control: the user's own file
+        window.open_transcript(own.id)
+        with mock.patch.object(QFileDialog, 'getSaveFileName', save):
+            asked.clear()
+            dialog.ask_path()
+        self.assertEqual(asked, [self.tmp])
 
     def test_export_carries_the_edited_text(self):
         record = self.transcript(n=2)

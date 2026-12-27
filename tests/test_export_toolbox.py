@@ -1056,6 +1056,17 @@ class AudioExport(Case):
         finally:
             back_to_source()
 
+    def test_every_name_it_proposes_is_one_that_windows_takes(self):
+        """A recording is named after the program and the time: `14:05`."""
+        box = self.toolbox()
+        box.set_source('AC/DC "Player" 2026-12-28 14:05', lambda: CUES, lambda: CUES[:1])
+        clip = box.audio_clips()[0]
+        for name in (box.suggested_name(), box.suggested_audio_name(clip), box.audio_folder_name()):
+            with self.subTest(name):
+                self.assertIn('14-05', name)
+                self.assertEqual([c for c in '<>:"/\\|?*' if c in name], [])
+        self.assertTrue(box.audio_folder_name().startswith('AC-DC -Player-'), box.audio_folder_name())
+
 
 class ManyFilesTip(Case):
     """#123: the folder button's tooltip names the first files of a long list and counts the rest."""
