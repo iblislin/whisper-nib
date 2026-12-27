@@ -71,7 +71,7 @@ BUDGETS = {
     'open 模型': {'field_heights': 18, 'file_calls': 28, 'layouts': 15, 'painted_px': 10988302,
                 'paints': 240, 'refreshes': 1},
     'open 錄音': {'field_heights': 14, 'layouts': 7, 'painted_px': 9431082, 'paints': 271},
-    'open 後處理': {'field_heights': 16, 'layouts': 11, 'painted_px': 8604059, 'paints': 251},
+    'open 後處理': {'layouts': 4, 'painted_px': 8604059, 'paints': 251},
     'open 其他': {'field_heights': 6, 'layouts': 11, 'painted_px': 7924881, 'paints': 224},
     'open 更新': {'layouts': 7, 'painted_px': 7715538, 'paints': 199},
     # one opening or closing, 23 frames; the resizes are those of the hidden pages, once in a window
@@ -120,9 +120,6 @@ SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'pol
          'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0}
 
 FINDINGS = {    # (interaction, kind): what is wrong
-    ('open 後處理', 'layouts'): 'an Input of fomantic-qt 0.24.0 with a button asks for a new layout each time '
-                             'it is shown; 4 without that',
-    ('open 後處理', 'field_heights'): 'the same; 0 without that',
 }
 GROWS = {
     ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
