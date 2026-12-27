@@ -72,7 +72,8 @@ def import_review_rows(manager, prepared):
     local_overrides = {name: dict(flat) for name, flat in manager._overrides.items()}
     return config_review.import_rows(manager.file_data(), prepared.values,
                                      config_models.Config().model_dump(),
-                                     local_overrides, prepared.overrides)
+                                     local_overrides, prepared.overrides,
+                                     config_review.shipped_configs())
 
 
 def apply_import(manager, rows):
