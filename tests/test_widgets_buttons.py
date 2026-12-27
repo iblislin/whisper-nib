@@ -37,7 +37,6 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.button import Button as FomanticButton  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from theme_support import reset_for_theme  # noqa: E402
 from fomantic_qt.button import EXTRA_TOKENS  # noqa: E402
 from whispernib.ui import tokens  # noqa: E402
 from whispernib.ui.widgets.buttons import (  # noqa: E402
@@ -485,14 +484,12 @@ class Choosing(unittest.TestCase):
 
 class Labeled(unittest.TestCase):
     def setUp(self):
-        # A module before this one that applied the theme left fomantic-qt at the program's 17 px; the
-        # widest pair then needs more than a third of these 600 px. (The runner resets it between
-        # modules, `python -m unittest a b` does not.)
-        reset_for_theme()
         self.group = LabeledButtonGroup(OPTIONS, 'a', gap=10)
         self.changes = []
         self.group.valueChanged.connect(self.changes.append)
-        shown(self, self.group, 600)
+        # the least width at which the columns are equal (RowOrStackLayout), whatever the size of the text is
+        widest = max(pair.minimumSizeHint().width() for pair in self.group.pairs)
+        shown(self, self.group, 3 * widest + 2 * 10)
 
     def test_it_is_a_button_group(self):
         self.assertIsInstance(self.group, ButtonGroup)

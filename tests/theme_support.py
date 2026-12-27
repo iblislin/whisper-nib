@@ -18,7 +18,8 @@ widget an earlier module left alive can freeze it again inside the next one).
 It deletes what an earlier test scheduled with `deleteLater()` (restyling such a window lays out
 its fomantic-qt widgets, which freezes the configuration before `configure_fomantic` runs), puts
 fomantic-qt's configuration back to its defaults, unfrozen, and then applies the theme. Undoing
-the theme afterwards stays the caller's job (font, palette, stylesheet, `remove_theme_helpers`).
+the theme afterwards stays the caller's job (font, palette, stylesheet, `remove_theme_helpers`, and
+fomantic-qt's size with `library_state` and `put_library_back`): `test_theme.themed` does all of it.
 
 `tests/test_theme_apply_scan.py` fails for a test module that calls `apply_theme`,
 `configure_fomantic` or `fomantic_qt.configure` itself. A probe that runs in a child process
@@ -39,6 +40,25 @@ def reset_for_theme():
     fomantic-qt's configuration at its defaults and unfrozen."""
     flush_deferred_deletes()
     reset_fomantic_config()
+
+
+def library_state():
+    """fomantic-qt's process-wide configuration as it is now, for `put_library_back`."""
+    from fomantic_qt import config
+    return (config._em_px, config._families, dict(config._variables), config._easing, dict(config._animations),
+            config._frozen)
+
+
+def put_library_back(state):
+    """Undo what applying the theme did to fomantic-qt. Otherwise a later module in the same process finds it at
+    the program's 17 px (the runner resets it between modules, `python -m unittest a b` does not)."""
+    from fomantic_qt import config
+    flush_deferred_deletes()
+    em_px, families, variables, easing, animations, frozen = state
+    config._em_px, config._families = em_px, families
+    config._easing, config._animations = easing, dict(animations)
+    config._apply_variables(variables)
+    config._frozen = frozen
 
 
 def configure_fomantic_fresh(app):
