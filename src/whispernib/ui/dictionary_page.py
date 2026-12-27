@@ -52,6 +52,7 @@ from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, app_icon
 from whispernib.ui.widgets.field_row import FieldRow
 from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.inputs import TextInput
 from whispernib.ui.widgets.left_click_menu import left_click_only
 from whispernib.ui.widgets.message import Message
@@ -520,11 +521,11 @@ class DictionaryPage(QWidget):
         block = QVBoxLayout(self.suggestions)
         block.setContentsMargins(0, 0, 0, 0)
         block.setSpacing(theme.px(theme.LABELS_GAP_EM, self._base))
-        title = QLabel(tr(SUGGESTIONS))
-        title.setProperty(ROLE, 'field-label')
-        title.setToolTip(tr(SUGGESTIONS_TIP))
-        title.setCursor(Qt.WhatsThisCursor)
-        block.addWidget(title, 0, Qt.AlignLeft)
+        heading = DividingHeader(tr(SUGGESTIONS))
+        heading.header.setToolTip(tr(SUGGESTIONS_TIP))
+        heading.header.setAccessibleDescription(tr(SUGGESTIONS_TIP))
+        heading.header.setCursor(Qt.WhatsThisCursor)
+        block.addWidget(heading)
         words = FlowLayout(spacing=self._gap)
         for index in range(SUGGESTED):      # built once, filled by `_show_suggestions`
             button = Button('', icon='plus')

@@ -145,7 +145,7 @@ class Walk(unittest.TestCase):
         self.assertTrue(any('Scroll bar' in line and 'disabled=yes' in line for line in found), found)
 
     def test_a_missing_state_the_stylesheet_has_is_reported(self):
-        name = 'Plain line edit (list and chip editors)'     # a row the stylesheet draws
+        name = 'Plain line edit (list editor)'   # a row the stylesheet draws
         entries = [e._replace(states=dict(e.states, focus=reg.N)) if e.name == name else e
                    for e in reg.ELEMENTS]
         found = gap.problems(self.rows, entries)

@@ -24,8 +24,10 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from fomantic_qt.input import Input  # noqa: E402
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QCursor, QDropEvent, QFontInfo, QHoverEvent, QIcon, QPixmap  # noqa: E402
+from PySide6.QtGui import (  # noqa: E402
+    QAccessible, QCursor, QDropEvent, QFontInfo, QHoverEvent, QIcon, QPixmap)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
@@ -249,9 +251,31 @@ class DeleteAndAdd(Base):
         e.set_text('')
         edit = e.add_inputs[0][1]
         edit.setText('Kafka')
-        QTest.keyClick(edit, Qt.Key_Return)
+        QTest.keyClick(edit.field, Qt.Key_Return)
         self.assertEqual(e.items(), ['Kafka'])
         self.assertEqual(edit.text(), '')
+
+    def test_the_field_and_its_button_are_one_bar(self):
+        """#460: `ui action input`, as the word field of the 「詞庫」 page (#276)."""
+        e = self.shown(self.editor())
+        edit = e.add_inputs[0][1]
+        self.assertIsInstance(edit, Input)
+        self.assertEqual(edit.actions(), (e.add_button,))
+        field, button = edit.field_rect(), e.add_button.geometry()
+        self.assertEqual((round(field.right()), button.right() + 1), (button.left(), edit.width()))
+        self.assertEqual(button.height(), round(field.height()))
+
+    def test_the_bar_by_keyboard_and_screen_reader(self):
+        e = self.shown(self.editor(placeholder='Add a word', add_tooltip='Add'))
+        edit = e.add_inputs[0][1]
+        self.assertIs(edit.field.nextInFocusChain(), e.add_button)
+        self.assertTrue(e.add_button.focusPolicy() & Qt.TabFocus)
+        names = [QAccessible.queryAccessibleInterface(w).text(QAccessible.Text.Name)
+                 for w in (edit.field, e.add_button)]
+        self.assertEqual(names, ['Add a word', 'Add'])
+        edit.setText('Docker')
+        QTest.keyClick(e.add_button, Qt.Key_Space)
+        self.assertEqual(e.items(), ['Docker'])
 
     def test_plus_button_adds_and_is_an_icon_button(self):
         e = self.editor()

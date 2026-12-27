@@ -20,6 +20,7 @@ from i18n_support import zh_tw_module
 zh_tw_module(globals())
 
 import shiboken6  # noqa: E402
+from fomantic_qt.segment import Segment  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
@@ -73,6 +74,33 @@ class BlockCase(tpr.RecordingCase, RememberedChoices):
     @staticmethod
     def note(label):
         return label.text() if label.isVisible() else None
+
+
+class ItsFrame(BlockCase):
+    """#460: `ui segment`, and `ui red segment` while it records (a red line on top)."""
+
+    def test_a_segment_that_is_red_while_it_records(self):
+        block = self.block()
+        self.assertIsInstance(block.segment, Segment)
+        self.assertTrue(block.segment.isAncestorOf(block.start_button))
+        self.assertTrue(block.segment.isAncestorOf(block.stop_button))
+        said = [block.segment.colour()]
+        for source in (MEETING, PLAYER, None):
+            block.set_live(source)
+            said.append(block.segment.colour())
+        self.assertEqual(said, [None, 'red', 'red', None])
+
+    def test_the_red_line_is_on_top_of_the_whole_width(self):
+        block = self.block()
+        block.set_live(MEETING)
+        QApplication.processEvents()
+        box = block.segment.box_rect().toRect()
+        picture = block.segment.grab().toImage()
+        red = [x for x in range(box.left(), box.right() + 1)
+               if picture.pixelColor(x, box.top()).name() == '#db2828']
+        self.assertGreaterEqual(len(red), box.width() - 12, 'all but the round corners')
+        self.assertNotEqual(picture.pixelColor(box.left(), box.center().y()).name(), '#db2828')
+        self.assertLessEqual(block.width() - box.width(), 4, 'the shadow has 2 px at each side')
 
 
 class ToChoose(BlockCase):
@@ -572,13 +600,13 @@ class TheSecondClick(PageCase):
         with mock.patch.object(self.queue, '_pump'):
             self.press(view.capture_block.stop_button)
             # how much of it lies under 「停止錄製」 depends on the font and the language: press it itself
-            self.press(view.drop_zone.choose_button)
+            self.press(view.add_button)
 
     def test_stop_does_not_open_the_file_dialog(self):
         self.stop_and_press_again()
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(self.view.drop_zone.choose_button)
+        self.press(self.view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: a new click does')
 
     def test_nor_does_a_click_on_stop_that_comes_when_it_has_just_ended_by_itself(self):
@@ -590,10 +618,10 @@ class TheSecondClick(PageCase):
         with mock.patch.object(self.queue, '_pump'):
             self.capture.event(E.TARGET_EXITED)
             self.until(lambda: not view.capture_block.is_live(), 'the end')
-            self.press(view.drop_zone.choose_button)        # (as in stop_and_press_again)
+            self.press(view.add_button)        # (as in stop_and_press_again)
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(view.drop_zone.choose_button)
+        self.press(view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: a new click does')
 
     def test_nor_with_less_motion(self):
@@ -621,12 +649,12 @@ class TheSecondClick(PageCase):
             pressed = []
             second = QTimer()                   # (a timer comes after what is only queued)
             second.setSingleShot(True)
-            second.timeout.connect(lambda: pressed.append(self.press(view.drop_zone.choose_button)))
+            second.timeout.connect(lambda: pressed.append(self.press(view.add_button)))
             second.start(1)
             self.until(lambda: pressed, 'the second press')
         self.assertEqual(self.dialogs, [])
         self.out_of_the_guard()
-        self.press(view.drop_zone.choose_button)
+        self.press(view.add_button)
         self.assertEqual(self.dialogs, [1], 'control: later it does')
 
     def test_enter_twice_does_not_stop(self):

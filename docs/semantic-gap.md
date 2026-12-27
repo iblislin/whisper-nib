@@ -37,14 +37,14 @@ States still **missing** where Fomantic defines them and the application can rea
 | Tabs of a page | collections/menu: ui tabular menu | styled |  | yes | yes | yes | n/a | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 8 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
-| Text input | elements/input: ui input | harness | input | n/a | n/a | yes | yes | n/a | seen in 4 scenes |  |
-| Plain line edit (list and chip editors) | elements/input: ui input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
+| Text input | elements/input: ui input | harness | input | n/a | n/a | yes | yes | n/a | seen in 6 scenes |  |
+| Plain line edit (list editor) | elements/input: ui input | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
 | Number input | elements/input: ui input (type=number) | harness | number-input | n/a | n/a | yes | yes | n/a | seen in 6 scenes |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
 | Field (label above its control) | collections/form: ui form .field | harness | form-field | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
-| Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 11 scenes |  |
+| Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 8 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Table group title with a note | modules/accordion: the summary of fomantic-qt's title (0.875em, muted) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
@@ -66,7 +66,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
-| Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
+| Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 10 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | harness | segment | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 21 scenes |  |
@@ -92,8 +92,8 @@ Notes per element:
 - **Tabs of a page**: ui/widgets/tab_menu.py (#224, the 「詞庫」 page): fomantic-qt's `Menu` as one tab stop with Left / Right / Home / End and a focus frame (an extension: an `a.item` without an href takes no focus)
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: #198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` adapter that keeps `Toggle(text, checked)`; the list editor's toggle cells are `checkbox.paint_toggle`. The label text .95 black while pressed or on (checkbox.css `input:active ~ label`) is the module's own. One deviation in the adapter: Enter is not taken (the window's default button gets it; the module toggles on it)
-- **Text input**: #16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is `Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` `StatInput` is the same input with a label on each side (#207, the statistics of the 修正 page, fomantic-qt 0.14.0). Fomantic's input has no hover rule (the stylesheet input darkened its border under the pointer); `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible. The path field and 詞庫's field for a new word are `ui action input`: the same `Input` with `Button`s attached (`set_action`, #276)
-- **Plain line edit (list and chip editors)**: the add row of a list editor and the chip editor's edit box stay on the stylesheet (fomantic-qt's `Input` has no icon-and-button row to put in a table cell)
+- **Text input**: #16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is `Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` `StatInput` is the same input with a label on each side (#207, the statistics of the 修正 page, fomantic-qt 0.14.0). Fomantic's input has no hover rule (the stylesheet input darkened its border under the pointer); `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible. The path field, 詞庫's field for a new word (#276) and the chip editor's (#460) are `ui action input`: the same `Input` with `Button`s attached (`set_action`)
+- **Plain line edit (list editor)**: the add row of a list editor stays on the stylesheet (fomantic-qt's `Input` has no icon-and-button row to put in a table cell)
 - **Number input**: #207 (fomantic-qt row `number-input`): `ui/widgets/number_input.py` `NumberInput` and `DecimalInput` keep the names of a `QSpinBox`; the unit is the module's right label (`ui right labeled input`). Fomantic's input has no hover rule, so the border no longer darkens under the pointer
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
 - **Dropdown**: #16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` and `EditableDropdown` hold fomantic-qt's box and add the items with any value, the wheel that edits only while focused and the cut-off of a long label. Everything else is the box's: the scrolling menu of the languages, the menu opening upward inside the window, disabled and hidden items with their tooltip, the error state, type-ahead, `search` with `allow_additions` (the API model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); `active` is the open look
@@ -151,13 +151,13 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
 - **main window / 修正**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Leaving rows (correction list), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 詞庫**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Error prompt (editors), Field wrapper (whole-row hover, bar, hint), List editor rows, Message, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Tabs of a page, Text input, Toggle
+- **main window / 詞庫**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Download row, Error prompt (editors), List editor rows, Message, Plain line edit (list editor), Plain text, Scroll bar, Table, Tabs of a page, Text input, Toggle
 - **main window / 逐字稿**: Scroll bar
-- **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
-- **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Page logo, Plain text, Scroll bar, Table
+- **main window / 診斷**: Button (grey, primary, basic, red), Dividing header, Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
+- **main window / 關於**: Button (grey, primary, basic, red), Dividing header, Message, Page logo, Plain text, Scroll bar, Table
 - **main window / 模型**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain text, Scroll bar, Table, Table group title with a note, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Label style cards, Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Slider, Toggle
-- **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
+- **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Number input, Plain text, Scroll bar, Text input, Toggle
 - **main window / 其他**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Text input, Toggle
 - **main window / 修正**: Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Leaving rows (correction list), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table, Toggle
@@ -173,7 +173,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **updates page / installing**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **updates page / download failed**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **modal over a window (dimmer)**: Button (grey, primary, basic, red), Modal, Page picture under a fading modal, Plain text, Scroll bar
-- **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Number input, Plain line edit (list and chip editors), Plain text
+- **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Number input, Plain text, Text input
 - **eval tool / listen**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **eval tool / read**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **recording badge**: Recording badge
@@ -185,8 +185,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py WrappedCheck.__init__, ui/transcripts_view.py TranscriptsView._check_box |
-| `QLabel` | 41 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 30 more |
+| `QLabel` | 39 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 30 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/dictionary_page.py DictionaryPage.__init__, ui/settings_window.py new_page |

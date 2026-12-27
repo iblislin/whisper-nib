@@ -16,6 +16,7 @@ from whispernib.ui import theme
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.clipboard_calls import copy_text
+from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.table import Table
 
 CONTEXT = 'event_counter_block'
@@ -77,7 +78,7 @@ class EventCounterBlock(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        layout.addWidget(_label(tr(TITLE), 'field-label'))
+        layout.addWidget(DividingHeader(tr(TITLE)))
         row = QHBoxLayout()
         self.start_button = self._button(row, START, 'event_counter_start_button', self.start)
         self.stop_button = self._button(row, STOP, 'event_counter_stop_button', self.counter.stop)

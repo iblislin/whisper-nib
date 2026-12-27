@@ -441,9 +441,9 @@ class StatusPage(QWidget):
         # heading and table) does. The item column takes only the width its labels need, the
         # same in both (`_align_item_columns`), so the value columns start at one x.
         # a model or device name breaks where it must (#374: the page has no horizontal scroll bar)
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], overflow_wrap='anywhere')
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], overflow_wrap='anywhere', definition=True)
         self.memory_header = DividingHeader(tr(HEADING_MEMORY))
-        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)])
+        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)], definition=True)
         self.dot = StatusDot()
         self.keys = KeyCaps()
         self.listening = QWidget()

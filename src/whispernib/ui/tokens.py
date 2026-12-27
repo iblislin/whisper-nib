@@ -493,14 +493,8 @@ PREVIEW_FRAME = GREY
 PREVIEW_HEIGHT_EM = 6.5
 PREVIEW_TEXT_EM = 1.3
 
-# -- the drop zone of the transcripts page (#98) -------------------------------------------------
-# A `ui placeholder segment` (BODY_BACKGROUND, the segment border) in a dashed border; its icon is
-# the `ui icon header`'s 3em icon over a .5em gap (header.css `.ui.icon.header .icon`), the slim
-# strip one line with a 1.5em icon.
-DROP_ZONE_ICON_EM = 3.0
-DROP_ZONE_ICON_GAP_EM = 0.5
-DROP_ZONE_STRIP_ICON_EM = 1.5
-DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
+# -- the block that records a window, on the transcripts page (#376) -----------------------------
+CAPTURE_GAP_EM = 0.5                     # between its rows
 
 # -- the main window (#374) ----------------------------------------------------------------------
 # Its smallest width is the form's plus the column of tabs plus this room, about 60 px at the base

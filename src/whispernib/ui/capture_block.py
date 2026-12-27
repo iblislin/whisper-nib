@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「錄製視窗的聲音」 on the 「逐字稿」 page (#376): choose a program that plays sound, start, stop. One box
-with two faces, both built once:
+「錄製視窗的聲音」 on the 「逐字稿」 page (#376): choose a program that plays sound, start, stop. One
+`ui segment`, a `ui red segment` while it records (#460), with two faces, both built once:
 
 - to choose: the title, a dropdown of the programs with 「開始錄製」 beside it, and one line below. With a
   program chosen the line says that others may have to be told; before the very first recording that
@@ -21,8 +21,9 @@ import re
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from fomantic_qt.contrib.download import format_size
+from fomantic_qt.segment import Segment
 
 from whispernib import icons, ui_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
@@ -140,7 +141,7 @@ class LevelBars(QWidget):
         painter.end()
 
 
-class CaptureBlock(QFrame):
+class CaptureBlock(QWidget):
     startRequested = Signal(object)     # the live_session.AudioSource to record
     stopRequested = Signal()
 
@@ -151,21 +152,16 @@ class CaptureBlock(QFrame):
         self._room = room or (lambda: None)
         self._room_for = None           # the key of the program that the room was looked at for
         self.setObjectName('transcripts_capture')
-        self.setProperty('recording', False)
         self._sources = None            # None: not known yet
         self._shown = None              # what the dropdown says now
         self._live = False
-        strip = _px(tokens.FIELD_BAR_EM, self)
-        self.setStyleSheet(
-            f'QFrame#transcripts_capture {{ background: {tokens.BODY_BACKGROUND};'
-            f' border: 1px solid {tokens.BORDER_SEGMENT}; border-radius: {tokens.RADIUS_PX}px; }}'
-            f'QFrame#transcripts_capture[recording="true"] {{ background: {tokens.PAGE_BACKGROUND};'
-            f' border-left: {strip}px solid {tokens.RED}; }}')
         # not Fixed: that caps the height at the hint, and a text that wraps once more is cut
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(*(4 * (_px(tokens.SEGMENT_PADDING_EM, self),)))
-        layout.setSpacing(0)
+        around = QVBoxLayout(self)
+        around.setContentsMargins(0, 0, 0, 0)
+        self.segment = Segment(width=None, flush=True)
+        around.addWidget(self.segment)
+        layout = self.segment.content_layout
         self.chooser, self.recorder = QWidget(), QWidget()
         self._build_chooser()
         self._build_recorder()
@@ -177,7 +173,7 @@ class CaptureBlock(QFrame):
     def _column(self, host):
         column = QVBoxLayout(host)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(_px(tokens.DROP_ZONE_ICON_GAP_EM, self))
+        column.setSpacing(_px(tokens.CAPTURE_GAP_EM, self))
         return column
 
     def _row(self, gap_em):
@@ -222,7 +218,7 @@ class CaptureBlock(QFrame):
 
     def _build_recorder(self):
         column = self._column(self.recorder)
-        head = self._row(tokens.DROP_ZONE_ICON_GAP_EM)
+        head = self._row(tokens.CAPTURE_GAP_EM)
         self.sign = QLabel()
         self.name_label = _label(role='field-label')
         self.time_label = _label(role='field-label', wrap=False)
@@ -352,9 +348,7 @@ class CaptureBlock(QFrame):
         if had_focus:           # before the other goes: Qt would give it to whatever is next, and scroll there
             (self.stop_button if live else self.dropdown).setFocus(Qt.FocusReason.OtherFocusReason)
         goes.hide()
-        self.setProperty('recording', live)
-        self.style().unpolish(self)
-        self.style().polish(self)
+        self.segment.set_colour('red' if live else None)
 
     def show_state(self, state):
         """The live_session.SessionState, some times a second: only what differs is painted."""

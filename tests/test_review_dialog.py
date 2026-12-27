@@ -27,8 +27,10 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QCheckBox, QDialog  # noqa: E402
+from fomantic_qt.checkbox import Checkbox as FomanticCheckbox  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -81,7 +83,7 @@ class TheDialog(unittest.TestCase):
         self.assertFalse(d.items.isVisibleTo(d))
         d.toggle_items()
         self.assertTrue(d.items.isVisibleTo(d))
-        self.assertEqual(len(d.items.findChildren(QCheckBox)), 2)
+        self.assertEqual(len(d.items.findChildren(FomanticCheckbox)), 2)
 
     def test_unticking_the_summary_unticks_every_folded_row(self):
         d = self.make()
@@ -93,7 +95,79 @@ class TheDialog(unittest.TestCase):
         d = self.make()
         d.item_boxes[id(d.folded[0])].setChecked(False)
         self.assertEqual([r.checked for r in d.folded], [False, True])
-        self.assertTrue(d.summary_box.isChecked())
+        self.assertEqual(d.summary_box.checkState(), Qt.PartiallyChecked)
+
+    # the box on top says all, some or none (#460) ------------------------------------------
+    def test_the_box_on_top_says_all_some_or_none(self):
+        d = self.make()
+        first, second = (d.item_boxes[id(row)] for row in d.folded)
+        said = [d.summary_box.checkState()]
+        for box, on in ((first, False), (second, False), (first, True), (second, True)):
+            box.setChecked(on)
+            said.append(d.summary_box.checkState())
+        self.assertEqual(said, [Qt.Checked, Qt.PartiallyChecked, Qt.Unchecked, Qt.PartiallyChecked,
+                                Qt.Checked])
+
+    def test_the_box_on_top_starts_with_the_dash_when_only_some_are_ticked(self):
+        rows = model_rows()
+        rows[0].checked = False
+        self.assertEqual(self.make(rows).summary_box.checkState(), Qt.PartiallyChecked)
+
+    def test_a_click_on_the_dash_ticks_every_folded_row(self):
+        ways = {'its text': lambda d: QTest.mouseClick(d.summary_text, Qt.LeftButton, Qt.NoModifier,
+                                                       QPoint(2, 2)),
+                'the box': lambda d: QTest.mouseClick(d.summary_box, Qt.LeftButton),
+                'Space': lambda d: QTest.keyClick(d.summary_box, Qt.Key_Space),
+                'a screen reader': lambda d: d.summary_box.toggle()}
+        for name, way in ways.items():
+            with self.subTest(name):
+                d = self.make()
+                d.show_modal()
+                d.item_boxes[id(d.folded[0])].setChecked(False)
+                way(d)
+                self.assertEqual([r.checked for r in d.folded], [True, True])
+                self.assertEqual([d.item_boxes[id(r)].checkState() for r in d.folded], [Qt.Checked] * 2)
+                self.assertEqual(d.summary_box.checkState(), Qt.Checked)
+
+    def test_a_screen_reader_hears_how_many_are_ticked(self):
+        """The library's box tells a screen reader checked or not, and the dash as not checked."""
+        d = self.make()
+        said = [d.summary_box.accessibleDescription()]
+        for row in d.folded:
+            d.item_boxes[id(row)].setChecked(False)
+            said.append(d.summary_box.accessibleDescription())
+        self.assertEqual(said, ['2 / 2', '1 / 2', '0 / 2'])
+        self.assertEqual(d.summary_box.accessibleName(), d.summary_text.text())
+
+    def test_the_boxes_are_fomantics(self):
+        d = self.make()
+        boxes = [d.summary_box, *d.item_boxes.values()]
+        self.assertEqual(len(boxes), 4)
+        for box in boxes:
+            self.assertIsInstance(box, FomanticCheckbox)
+
+    def test_enter_and_esc_on_a_box_are_the_windows(self):
+        d = self.make()
+        d.show_modal()
+        QTest.keyClick(d.summary_box, Qt.Key_Return)
+        self.assertEqual(d.summary_box.checkState(), Qt.Checked)
+        QTest.keyClick(d.summary_box, Qt.Key_Space)
+        self.assertEqual(d.summary_box.checkState(), Qt.Unchecked, 'control: the box gets the keys')
+        QTest.keyClick(d.summary_box, Qt.Key_Escape)
+        assert_within(self, lambda: d.phase() == 'hidden', 'Esc closes the dialog')
+        self.assertEqual(d.result(), QDialog.Rejected)
+
+    def test_the_box_is_in_the_middle_of_the_first_line_of_its_text(self):
+        d = self.make([Row(PROMPT, None, 'x ' * 400, None, expanded=False, checked=True, model=R32)])
+        d.toggle_items()
+        d.show_modal()
+        APP.processEvents()
+        long = d.items.findChild(QLabel)
+        self.assertGreater(long.height(), 3 * d.summary_text.height(), 'control: it has many lines')
+        for box, label, line in ((d.summary_box, d.summary_text, d.summary_text.height()),
+                                 (d.item_boxes[id(d.folded[0])], long, long.fontMetrics().height())):
+            middle = box.mapTo(d, box.rect().center()).y()
+            self.assertLessEqual(abs(middle - (label.mapTo(d, QPoint(0, 0)).y() + line / 2)), 1.5)
 
     def test_a_laid_out_row_shows_default_current_proposed_and_reason_in_a_table(self):
         d = self.make()
@@ -107,8 +181,6 @@ class TheDialog(unittest.TestCase):
             self.assertIn(expected, texts)
 
     def test_a_click_on_the_text_toggles_the_box(self):
-        from PySide6.QtCore import QPoint, Qt
-        from PySide6.QtTest import QTest
         d = self.make()
         d.show_modal()
         label = d.summary_text

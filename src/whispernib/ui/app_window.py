@@ -47,6 +47,7 @@ from whispernib.ui.widgets.loader import Loader
 from whispernib.ui.widgets.table import Table
 from whispernib.ui.widgets.detach import detach
 from whispernib.ui.widgets.flow_layout import FlowLayout
+from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.live_animation import live_animation, while_alive
 from whispernib.ui.tokens import ACTION_GAP_EM, px
 from whispernib.ui import motion
@@ -253,10 +254,10 @@ class AboutPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
 
-        layout.addWidget(_label(app_info.TITLE, 'field-label'))
+        layout.addWidget(DividingHeader(app_info.TITLE))
         # #9: facts are a `ui compact celled striped selectable table` (ui-design.md), the same
         # app table (fomantic-qt's, #205) as the updates tab, the status and the diagnostics pages
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], overflow_wrap='anywhere')
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], overflow_wrap='anywhere', definition=True)
         self.table.set_rows([(name, str(value)) for name, value in self.facts])
         layout.addWidget(self.table)
 
@@ -421,13 +422,13 @@ class DiagnosticsPage(QWidget):
             block = QWidget()
             block_layout = QVBoxLayout(block)
             block_layout.setContentsMargins(0, 0, 0, 0)
-            block_layout.addWidget(_label(diagnostics.section_title(title), 'field-label'))
+            block_layout.addWidget(DividingHeader(diagnostics.section_title(title)))
             # rc.5 item 6: a Fomantic table (name | value | source); a section whose rows
             # carry no source (the runtime facts) has two columns. Values wrap in their cell,
             # the page never scrolls sideways.
             with_source = any(len(row) == 3 for row in rows)
             headers = [tr(NAME_HEADER), tr(VALUE_HEADER)] + ([tr(SOURCE_HEADER)] if with_source else [])
-            table = Table(headers, overflow_wrap='anywhere')     # a path breaks in its cell
+            table = Table(headers, overflow_wrap='anywhere', definition=True)    # a path breaks in its cell
             table.set_rows(rows)
             block_layout.addWidget(table)
             self.body_layout.addWidget(block)

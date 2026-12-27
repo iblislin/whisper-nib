@@ -56,8 +56,6 @@ ALLOWED = {
         'status line, always useful: the folder the listed models are in',
     ('ui/token_rate_chart.py', 'self.subtitle'):
         'status line, always useful: what the chart shows now',
-    ('ui/drop_zone.py', 'self.types_label'):
-        'caption of the drop zone, always useful: which files it takes',
     ('ui/export_toolbox.py', 'self.style_hint'):
         'what the chosen subtitle format keeps (one line that follows the choice, like option_help)',
     ('ui/export_toolbox.py', 'self.audio_hint'):

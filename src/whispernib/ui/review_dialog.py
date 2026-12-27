@@ -14,11 +14,10 @@ The dialog only edits the rows' `checked`; applying them is the caller's
 (config_review.apply_model_review / config_transfer.apply_import). 「稍後再說」 rejects.
 """
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.checkbox import Checkbox
 from whispernib import config_models
 from whispernib import config_review
 from whispernib import model_recommendations
@@ -54,6 +53,7 @@ PLACE = QT_TRANSLATE_NOOP('review_dialog', 'Across {x}%, down {y}%')
 ITEM_LINE = QT_TRANSLATE_NOOP('review_dialog', '{setting}: {current} → {proposed}')
 
 MODEL, IMPORT = 'model', 'import'
+ONE_LINE_PX = 100_000       # a width that no text here fills: the height for it is that of one line
 
 
 def tr(text, n=-1):
@@ -109,23 +109,28 @@ class _TextLabel(QLabel):
         self.setWordWrap(True)
 
     def mousePressEvent(self, event):
-        if self._box.isEnabled():
-            self._box.toggle()
+        self._box.click()           # nothing for a disabled box
         super().mousePressEvent(event)
 
 
 class WrappedCheck(QWidget):
-    """A checkbox whose text wraps (a QCheckBox's own text never does, so a long value would
-    push the dialog sideways). `box` is the QCheckBox; its accessible name is the text."""
+    """A `ui checkbox` whose text wraps (the library's own text never does, so a long value would
+    push the dialog sideways). `box` is the checkbox; its accessible name is the text."""
 
     def __init__(self, text, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.box = QCheckBox()
+        layout.setSpacing(0)            # a box without a text holds the distance to its label
+        self.box = Checkbox()
         self.box.setAccessibleName(text)
         self.label = _TextLabel(text, self.box)
-        layout.addWidget(self.box, 0, Qt.AlignTop)
+        self.label.ensurePolished()     # the font that it is shown in
+        line = self.label.heightForWidth(ONE_LINE_PX)       # with a Chinese text more than the font's height
+        beside = QVBoxLayout()          # the box is in the middle of the first line
+        beside.setContentsMargins(0, max(0, round((line - self.box.sizeHint().height()) / 2)), 0, 0)
+        beside.addWidget(self.box, 0, Qt.AlignTop)
+        layout.addLayout(beside)
         layout.addWidget(self.label, 1)
 
     def text(self):
@@ -147,7 +152,7 @@ class ReviewDialog(Modal):
         base = max(1, self.fontInfo().pixelSize())
         self.folded = [row for row in self.rows if not row.expanded]
         self.laid_out = [row for row in self.rows if row.expanded]
-        self.item_boxes = {}        # id(row) -> its QCheckBox
+        self.item_boxes = {}        # id(row) -> its checkbox
         self.item_texts = {}        # id(row) -> the text beside it
 
         body = QWidget()
@@ -193,7 +198,7 @@ class ReviewDialog(Modal):
         self.summary_box = summary.box
         self.summary_text = summary.label
         self.summary_box.setObjectName('review_summary_checkbox')
-        self.summary_box.setChecked(all(row.checked for row in self.folded))
+        self.sync_summary()
         self.summary_box.toggled.connect(self.summary_toggled)
         line.addWidget(summary, 1, Qt.AlignVCenter)
         self.expand_button = Button(tr(SHOW), 'basic')
@@ -236,14 +241,24 @@ class ReviewDialog(Modal):
             row.checked = on
             box = self.item_boxes[id(row)]
             box.blockSignals(True)
-            box.setChecked(on)
+            box.setCheckState(Qt.Checked if on else Qt.Unchecked)
             box.blockSignals(False)
+        self.sync_summary()
 
     def item_toggled(self, row, on):
         row.checked = on
+        self.sync_summary()
+
+    def sync_summary(self):
+        """The box on top: ticked for all, the dash for some, empty for none (`ui indeterminate
+        checkbox`, #460). The library's box tells a screen reader that the dash is not checked, so its
+        description says how many are; and its toggle() leaves the dash (fomantic-qt #102)."""
+        ticked, count = sum(row.checked for row in self.folded), len(self.folded)
+        state = Qt.Checked if ticked == count else Qt.PartiallyChecked if ticked else Qt.Unchecked
         self.summary_box.blockSignals(True)
-        self.summary_box.setChecked(any(r.checked for r in self.folded))
+        self.summary_box.setCheckState(state)
         self.summary_box.blockSignals(False)
+        self.summary_box.setAccessibleDescription(f'{ticked} / {count}')
 
     # a laid-out row -------------------------------------------------------------------------
     def build_laid_out(self, row, base):
@@ -264,7 +279,7 @@ class ReviewDialog(Modal):
         # the label column as narrow as its text; a long value (a prompt, a path) breaks in its
         # cell
         table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], collapsing=(0,),
-                      overflow_wrap='anywhere')
+                      overflow_wrap='anywhere', definition=True)
         lines = []
         if row.base is not config_review.MISSING:
             lines.append((tr(ROW_DEFAULT), value_text(row.keys, row.base)))

@@ -29,6 +29,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -604,6 +605,30 @@ class KeyCapture(unittest.TestCase):
         self.assertTrue(field.capture.is_recording())
         field.capture.click()
         self.assertFalse(field.capture.is_recording())
+        self.assertEqual(field.text(), 'win+q')
+
+    def test_the_box_and_the_record_button_are_one_bar(self):
+        """#460: `ui action input`. The bar holds while it records too, when the button's text is long."""
+        field = widgets.WinHotkeyInput()
+        self.addCleanup(field.deleteLater)
+        field.set_text('win+q')
+        self.assertEqual(field.display.actions(), (field.capture,))
+        self.assertIs(field.display.field.nextInFocusChain(), field.capture)
+        field.resize(400, field.sizeHint().height())
+        field.show()
+        APP.processEvents()
+        for recording in (False, True):
+            with self.subTest(recording=recording):
+                self.assertEqual(field.capture.is_recording(), recording)
+                box, button = field.display.field_rect(), field.capture.geometry()
+                self.assertEqual((round(box.right()), button.right() + 1),
+                                 (button.left(), field.display.width()))
+                self.assertGreaterEqual(button.width(), field.capture.sizeHint().width())
+                self.assertGreater(box.width(), 100)
+            if not recording:
+                QTest.keyClick(field.capture, Qt.Key_Space)     # from the keyboard as before
+                APP.processEvents()
+        field.capture.click()                                   # cancelled
         self.assertEqual(field.text(), 'win+q')
 
     def test_a_recorded_punctuation_key_is_kept_and_shown_as_its_keycap(self):

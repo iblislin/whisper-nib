@@ -249,6 +249,14 @@ extend this section rather than styling a page by hand.
 | `str` with **exactly 4** fixed options | **button group only if the labels fit ONE row** at the settings window's minimum width, in EVERY interface language (zh-TW and English; measured with the real buttons against the width a control gets at that minimum, never guessed); otherwise a dropdown. The kind must not depend on the current language, so both languages are measured. Where the stored values are too long, the setting gives short `option_labels` (the stored value is unchanged) and, if the choice needs explaining, an `option_help` line. **The decision measures the group alone** (maintainer, 2026-12-10): an `action` button beside it (「Preview」) does not count. When the control and its action buttons do not fit one row, the buttons wrap to a line of their own, left-aligned under the control (`ui/widgets/action_row.py`, `Field.add_action_button`; the decision is made from the width the row is given, by no field name and no language), so a group never turns into a dropdown because of a button and a page is never wider than its viewport (#56: Top / Bottom / Left / Right fit alone; in English 「Preview」 wraps under them). `tests/test_settings_layout.py` measures every page of the form in both languages at the minimum width: a page may never ask for more than its viewport (the pages have no horizontal scroll bar). |
 | `str` with **5 or more** fixed options | dropdown (`ui/widgets/inputs.py` `Dropdown`, fomantic-qt's `Dropdown` since #16 F3; not editable; a list of more than 8 items scrolls) |
 
+**To tick entries (not a setting) is a `ui checkbox`** (maintainer, 2026-12-27, #460): fomantic-qt's 17 px box
+(`ui/widgets/checkbox.py`), never a QCheckBox. A box that stands for several others has three states, ticked for
+all, the dash (`ui indeterminate checkbox`) for some, empty for none; a click on the dash ticks all. Enter and Esc
+belong to the window, Space ticks. The library's box tells a screen reader that the dash is not checked, so its
+accessible description says how many are ticked (「檢視變更」: `2 / 3`). A list with a box in each row uses
+`RowCheck` of the same module (pictures of the library's box: 2,000 of the library's own take 0.3 s to build),
+with the name of the row as its accessible name.
+
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
 missing (`option_requires`) is greyed with the reason and still counts (prefer disabling over
@@ -311,6 +319,9 @@ individual fields, so new settings pick them up automatically. Option labels sho
 value — translating them is i18n, deferred by the user — except where a setting declares
 `option_labels` (short labels for the same stored values, translated like titles; rc.5 item 8's
 recording mode, whose stored values are too long for one row).
+
+**The heading over a section of any page is a `ui dividing header`** too (`ui/widgets/header.DividingHeader`,
+#460: 診斷, 關於, the suggested words of 詞庫), never the label of a form field.
 
 **Settings that belong together are grouped under a Fomantic `ui dividing header`** (bold title,
 thin rule under it): a model field gives `ui(section='<English title>')`, the settings of one
@@ -401,12 +412,18 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put
   each Phosphor icon in front of its number as a separate label.
+- **A button that belongs to one input is joined to it: `ui action input`** (#276, #460), one bar
+  without a gap: `TextInput.set_action(button)`. So stand the word field with its add button (詞庫, the
+  chip editor of 「OpenCC 保留詞」), the path fields, and the shortcut's box with 「錄製」.
 - **Tabular data is a Fomantic `ui table`** (decided 2026-12-06): `compact celled striped
   selectable` — a header row, zebra striping, and the `selectable` hover highlight
   (rgba(0,0,0,.05), table.css) on the WHOLE row so the eye can follow it across columns. Never
   key/value lines of plain text (the rc.4 diagnostics page did that). Long values wrap inside
   their cell (or elide with the full value in a tooltip) — no sideways scrolling of the page.
   Applies to diagnostics, the about/third-party list, the replacements table and any future list.
+  **A table whose first column names the row is a `definition` table as well** (#460,
+  `Table(..., definition=True)`): the names are bold on a darker ground, and the first title is grey without a
+  frame, as in the original. So are 狀態, 關於, 更新, 診斷 and 「檢視變更」.
 - When several rows sit together and the label is far from its value (e.g. the settings tabs:
   label on the left, input on the right), **highlight the whole row on hover** so the eye can
   follow it across — Semantic UI's *selectable* table row: background `rgba(0,0,0,.05)` on hover
@@ -669,7 +686,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
+  selection for 「刪除選取」; the box is 17 px, so the whole cell ticks it, #460) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it
@@ -683,7 +700,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
   with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
   While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
-  arrives, at the very TOP of the page, with the red edge; the drop zone is its slim strip then, the
+  arrives, at the very TOP of the page, as a `ui red segment` (a red line on top; without a recording it is a
+  plain `ui segment`, as the export toolbox is: fomantic-qt's `Segment`, #460); the drop zone is its slim strip then, the
   tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.
   - **The first recording asks once** (a `Message` with 「我知道了」 under the chosen program), kept in
     `ui-state.json` (`capture_notice_seen`). A program that leaves the list empties the choice; the
@@ -719,11 +737,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
     `tests/test_capture_block.py`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
-  (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`
-  and a `ui icon header`): full while the queue is empty, a slim strip over the queue when it has
-  items, built once and re-arranged, never rebuilt. The WHOLE page is the drop target; the zone
-  shows the drag (a colour, a solid border and 「放開以加入佇列」; 「不支援這種檔案」 for files it does
-  not take). 「選擇檔案」, 「加入檔案」 and a drop all end in `TranscriptsView.add_files`, which is the
+  (`ui/drop_zone.py`, fomantic-qt's `ui placeholder segment` with its `ui icon header`, Phosphor
+  `file-arrow-up`; #459, maintainer 2026-12-27: the library's solid border and inner shadow, no
+  background of our own): full while the queue is empty, a slim strip over the queue when it has
+  items (a plain `Segment`, Fomantic has no form for it), both built once. **It has no button**: its words
+  name the 「＋」 below. The WHOLE page is the drop target; the zone shows the drag (a blue segment, a blue
+  header and 「放開以加入佇列」; red and 「不支援這種檔案」 for files it does not take; a disabled header while
+  the page cannot start). 「加入檔案」 and a drop both end in `TranscriptsView.add_files`, which is the
   one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group of two
   **icon-only** buttons (maintainer, 2026-12-14: no text, the words are the tooltip and the accessible
   name): 「加入檔案」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the

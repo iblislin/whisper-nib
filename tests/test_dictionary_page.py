@@ -46,6 +46,7 @@ from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib import model_details, prompt_budget, server_details, utils, word_lists  # noqa: E402
 from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
+from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
 TRANSLATIONS = [os.path.join(REPO, 'translations')]
@@ -1481,6 +1482,15 @@ class Suggestions(Case):
         self.assertEqual(self.suggested(page), ['Redis'])
         self.click(page, page.undo_button)
         self.assertEqual(self.suggested(page), ['Claude', 'Redis'])
+
+    def test_its_heading_is_a_dividing_header_that_says_what_it_is_for(self):
+        """#460; the explanation stays the tooltip of the words."""
+        self.corrections(('用cloud寫', '用Claude寫'), times=2)
+        page = self.page()
+        heading = page.suggestions.findChild(DividingHeader)
+        self.assertEqual(heading.text(), dp.tr(dp.SUGGESTIONS))
+        self.assertEqual((heading.header.toolTip(), heading.header.accessibleDescription()),
+                         (dp.tr(dp.SUGGESTIONS_TIP),) * 2)
 
     def test_nothing_is_suggested_for_a_profiles_list(self):
         self.corrections(('用cloud寫', '用Claude寫'), times=2)
