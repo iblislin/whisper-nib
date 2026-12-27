@@ -87,6 +87,7 @@ from whispernib import models
 from whispernib import whispercpp_preview
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.utils import ConfigManager
+from whispernib.ui.block_glide import ClickGuard
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whispernib.ui.widgets.toggle import InkRoom, Toggle
@@ -1050,6 +1051,7 @@ class ModelList(QWidget):
                                  and state in ('downloaded', 'verifying', 'queued')):
             button.hide()
             return
+        did = None if button.isHidden() else button.icon_name()
         button.show()
         if state not in ('downloaded', 'verifying', 'queued'):
             button.setAccessibleDescription('')
@@ -1080,6 +1082,11 @@ class ModelList(QWidget):
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
             self._style(button, primary=self.is_recommended(spec) and state == 'absent')
+        if did not in (None, button.icon_name()) and button.isVisible():
+            # #473: it does another thing now, in the same place: the second click of a double click, and
+            # one that was on its way when a download ended, are not meant for that
+            button.setDown(False)       # a press that has begun: its release does nothing
+            ClickGuard(button)
 
     @staticmethod
     def _style(button, primary):

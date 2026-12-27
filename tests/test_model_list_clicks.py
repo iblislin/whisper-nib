@@ -16,16 +16,30 @@ import hashlib
 import unittest
 
 import test_model_list as base  # noqa: E402  (the module: its test classes must not run here again)
+from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from i18n_support import zh_tw_module  # noqa: E402
 from test_models import Q8  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 from whispernib import models  # noqa: E402
+from whispernib.ui import block_glide  # noqa: E402
 
 zh_tw_module(globals())
 R6 = 'r6-q8_0'
 R6_FILE = models.asset_by_key(R6).file
 R6_TAG = next(r.tag for r in models.ROUNDS if r.key == 'r6')
+
+
+def double_click(widget):
+    """What the system sends for a double click: a click, then the second press as an event of its own."""
+    centre = QPointF(widget.rect().center())
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                 QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease):
+        held = Qt.NoButton if kind == QEvent.Type.MouseButtonRelease else Qt.LeftButton
+        base.APP.sendEvent(widget, QMouseEvent(kind, centre, widget.mapToGlobal(centre), Qt.LeftButton, held,
+                                               Qt.NoModifier))
 
 
 class AReleaseThatCouldNotBeRead(base.ListCase):
@@ -91,6 +105,56 @@ class AReleaseThatCouldNotBeRead(base.ListCase):
         self.list.button('q8_0').click()
         assert_within(self, lambda: self.installed, 'the second download')
         self.assertEqual(self.files(), [Q8])
+
+
+class AHandThatIsStillClicking(base.ListCase):
+    """The button of a row stands still and changes what it does."""
+
+    def show_list(self):
+        super().show_list()
+        self.list.table.open_group(self.list.fold_row, animate=False)       # r3.2 is one of the older ones
+        assert_within(self, self.list.button('f16').isVisible, 'the row')
+
+    def test_a_double_click_starts_the_download_and_leaves_it_alone(self):
+        self.slow_model()
+        self.show_list()
+        double_click(self.list.button('q8_0'))
+        self.assertEqual(self.state('q8_0'), 'downloading')
+        self.assertFalse(self.ctl.cancel_event.is_set())
+
+    def test_a_double_click_does_not_leave_the_queue_again(self):
+        self.slow_model()
+        self.show_list()
+        self.list.button('q8_0').click()
+        double_click(self.list.button('f16'))
+        self.assertEqual(self.state('f16'), 'waiting')
+        self.ctl.cancel('f16')
+
+    def test_a_press_on_cancel_does_not_become_use_when_the_download_ends(self):
+        other = self.put('ggml-mine.bin', b'm', folder=os.path.join(self.root, 'mine'))
+        self.setting.set_value(other)
+        self.slow_model()
+        self.show_list()
+        asked = []
+        self.list.useRequested.connect(asked.append)
+        button = self.list.button('q8_0')
+        button.click()
+        assert_within(self, lambda: not button.findChildren(block_glide.ClickGuard), 'the guard to end')
+        QTest.mousePress(button, Qt.LeftButton)
+        self.let_it_finish()
+        assert_within(self, lambda: self.state('q8_0') == 'downloaded', 'the end of the download')
+        QTest.mouseRelease(button, Qt.LeftButton)
+        self.assertEqual(asked, [])
+        self.assertFalse(button.isDown())
+
+    def test_a_moment_later_the_button_works(self):
+        self.slow_model()
+        self.show_list()
+        button = self.list.button('q8_0')
+        QTest.mouseClick(button, Qt.LeftButton)
+        assert_within(self, lambda: not button.findChildren(block_glide.ClickGuard), 'the guard to end')
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.assertTrue(self.ctl.cancel_event.is_set())
 
 
 if __name__ == '__main__':
