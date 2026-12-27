@@ -252,7 +252,7 @@ class ReviewDialog(Modal):
     def sync_summary(self):
         """The box on top: ticked for all, the dash for some, empty for none (`ui indeterminate
         checkbox`, #460). The library's box tells a screen reader that the dash is not checked, so its
-        description says how many are."""
+        description says how many are; and its toggle() leaves the dash (fomantic-qt #102)."""
         ticked, count = sum(row.checked for row in self.folded), len(self.folded)
         state = Qt.Checked if ticked == count else Qt.PartiallyChecked if ticked else Qt.Unchecked
         self.summary_box.blockSignals(True)

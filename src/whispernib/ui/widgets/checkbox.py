@@ -14,7 +14,8 @@ box without them.
 
 `RowCheck` is the box of a long list, one in each row: a plain button that shows pictures of the library's
 box. 2,000 of the library's own took 0.32 s to build, 2,000 QCheckBoxes 0.05 s (2026-12-27). It has no text:
-give it an accessible name.
+give it an accessible name. When the library has a function that paints its box (fomantic-qt #102), `_picture`
+and `_Model` go.
 """
 import functools
 
