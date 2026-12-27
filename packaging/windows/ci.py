@@ -41,7 +41,8 @@ Subcommands:
                                      the source's sample rate and channels (#123)
                                      (--no-run: the file checks only, on any OS)
     check-app-audio DIR --version V  the helper of tools/app-audio (#376): its version, its size, imports only
-                                     system DLLs (any OS, nothing is run)
+                                     system DLLs, the licence texts of all its parts (any OS, nothing
+                                     is run)
     decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
                                      folder named with Chinese characters and spaces) decodes with
                                      EXE through media.decode_to_pcm; the one without audio is no_audio
@@ -1036,14 +1037,21 @@ def app_audio_problems(folder, version):
 
 
 def cmd_check_app_audio(args):
+    import notices
     problems, imports = app_audio_problems(args.folder, args.version)
+    entries, missing = notices.app_audio_entries(os.path.join(args.folder, 'licenses'), REPO)
+    problems += missing + notices.hand_problems(entries)
+    ours, library = notices.helper_crates(REPO)
+    print(f'  licence texts: {len(ours)} crates, {len(library)} crates in the Rust library')
+    for entry in entries:
+        print(f'  {entry.name} {entry.version}: {len(entry.texts)} text(s), {entry.source}')
     print(f'  {APP_AUDIO_EXE} imports {", ".join(imports)}', flush=True)
     for problem in problems:
         print(f'  {problem}', flush=True)
     if problems:
         fail(f'{args.folder}: {len(problems)} problem(s) with the app-audio helper')
     ok(f'{args.folder}: {APP_AUDIO_EXE} {args.version}, {os.path.getsize(os.path.join(args.folder, APP_AUDIO_EXE))} '
-       'bytes, imports only DLLs of Windows')
+       'bytes, imports only DLLs of Windows, every licence text is there')
 
 
 def cmd_stage(args):

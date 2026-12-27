@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # The Windows helper that records the sound of one program (tools/app-audio, #376):
 #
-#   build     the tests on Linux, the exe built twice in the pinned container, the same bytes
+#   build     the tests on Linux, the exe built twice in the pinned container, the same bytes, and the
+#             licence texts of everything inside it
 #   windows   the tests that need Windows, and error-paths.ps1: every way to stop it, no sound played
 #
 # It runs only when the helper changes, and by hand. It publishes nothing: the exe that ships is built
@@ -42,6 +43,11 @@ jobs:
           tools/app-audio/build.sh dist-1
           tools/app-audio/build.sh dist-2
           cmp dist-1/app-audio-helper.exe dist-2/app-audio-helper.exe
+          diff -r dist-1/licenses dist-2/licenses
+
+      # what windows-msi.yml checks before it packs them
+      - name: The exe and the licence texts of its parts
+        run: python3 packaging/windows/ci.py check-app-audio --version "$APP_VERSION" dist-1
 
       - name: Keep the exe for the Windows job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

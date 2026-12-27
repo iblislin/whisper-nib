@@ -336,7 +336,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 1. job `version` 決定版本。
 2. job `app-audio` 用 `tools/app-audio/build.sh` 建置。exe 帶有程式的版本。
-3. `ci.py check-app-audio` 檢查版本、大小（小於 2 MiB）和用到的 DLL。只能用 Windows 自己的 DLL。
+3. `ci.py check-app-audio` 檢查版本、大小（小於 2 MiB）和用到的 DLL。只能用 Windows 自己的 DLL。它也檢查授權文字是否齊全。
 4. 檔案連同 SHA-256 交給 `msi`。`msi` 先用 `ci.py handoff-check` 核對，再使用。
 5. `ci.py stage --app-audio` 把 exe 放進套件。沒有 exe 就失敗。
 

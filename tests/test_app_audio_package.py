@@ -263,6 +263,31 @@ class Notices(unittest.TestCase):
         self.folder = None
         self.assertGreater(len(self.result()[1]), len(self.ours + self.library))
 
+    def test_the_check_of_the_built_folder_reads_the_texts_and_both_workflows_run_it(self):
+        built = os.path.dirname(self.folder)
+        write(os.path.join(built, ci.APP_AUDIO_EXE), helper_exe())
+
+        def check():
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                try:
+                    ci.main(['check-app-audio', '--version', '0.5.0-rc.1', built])
+                except SystemExit:
+                    return False, said.getvalue()
+            return True, said.getvalue()
+        passed, said = check()
+        self.assertTrue(passed, said)
+        self.assertIn('23 crates, 13 crates in the Rust library', said)
+        os.remove(os.path.join(self.folder, 'crates', 'wasapi-0.28.0', 'LICENSE-APACHE'))
+        os.remove(os.path.join(self.folder, 'crates', 'wasapi-0.28.0', 'LICENSE-MIT'))
+        passed, said = check()
+        self.assertFalse(passed)
+        self.assertIn('wasapi 0.28.0: licence or licence text not found', said)
+        for name, job, folder in (('windows-msi.yml', 'app-audio', 'app-audio-out'), ('app-audio.yml', 'build', 'dist-1')):
+            with open(os.path.join(REPO, '.github', 'workflows', name), encoding='utf-8') as f:
+                runs = [s.get('run', '').strip() for s in yaml.safe_load(f)['jobs'][job]['steps']]
+            self.assertIn(f'python3 packaging/windows/ci.py check-app-audio --version "$APP_VERSION" {folder}', runs)
+
     def test_the_build_takes_the_texts_before_it_compiles(self):
         with open(os.path.join(REPO, 'tools', 'app-audio', 'build.sh'), encoding='utf-8') as f:
             build = f.read()
