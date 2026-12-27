@@ -43,7 +43,6 @@ from wait_support import assert_within  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QWidget  # noqa: E402
 from whispernib.ui.widgets.buttons import Button  # noqa: E402
-from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402
 
 LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place to break
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
@@ -66,10 +65,8 @@ class EveryPageEnglish(unittest.TestCase):
         import semantic_gap as gap
         from whispernib import error_log, i18n
         cls.app = QApplication.instance() or QApplication(sys.argv)
-        cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
-                         cls.app.style().objectName())
         i18n.install(cls.language, cls.app, [os.path.join(REPO, 'translations')])
-        apply_theme_fresh(cls.app)
+        apply_theme_fresh(cls.app, cls.addClassCleanup)
         cls.scenes = gap.Scenes()
         errors_path = os.path.join(cls.root, 'errors.json')
         probe.place_errors('synthetic', errors_path)
@@ -83,18 +80,11 @@ class EveryPageEnglish(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         from whispernib import i18n
-        from whispernib.ui import theme
         cls.window.hide()
         for patch in cls.patches:
             patch.stop()
         cls.scenes.close()
         cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        theme.remove_theme_helpers(cls.app)
-        font, palette, sheet, style = cls.saved_app
-        set_style_sheet(cls.app, sheet)
-        cls.app.setPalette(palette)
-        cls.app.setFont(font)
-        set_style(cls.app, style)
         i18n.uninstall(cls.app)
         os.environ.clear()
         os.environ.update(cls.saved_env)

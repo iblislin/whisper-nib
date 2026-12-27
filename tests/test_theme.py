@@ -40,22 +40,10 @@ from test_window_lifecycle import patched_config  # noqa: E402
 def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
     test modules in the same run keep Qt's defaults."""
-    font, palette, sheet, library = APP.font(), APP.palette(), APP.styleSheet(), library_state()
-
-    def restore():
-        # The helpers' application event filter would otherwise stay on for every later
-        # test module (and slow each restyle of the widgets the suite has accumulated).
-        theme.remove_theme_helpers(APP)
-        put_library_back(library)       # before the sheet: a widget that is left lays itself out for that
-        set_style_sheet(APP, sheet)
-        APP.setPalette(palette)
-        APP.setFont(font)
-
-    testcase.addCleanup(restore)
     # The settings window holds fomantic-qt widgets since #144 and #198, and the first one freezes
     # that library's configuration: apply_theme_fresh deletes what an earlier test left to
     # `deleteLater` and resets the configuration first (tests/theme_support.py).
-    return apply_theme_fresh(APP)
+    return apply_theme_fresh(APP, testcase.addCleanup)
 
 
 def dispose(widget):

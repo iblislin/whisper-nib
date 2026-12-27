@@ -22,8 +22,7 @@ from test_correction_history import APP, Shown, cpn, wav_name  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
 
 from theme_support import apply_theme_fresh  # noqa: E402
-from whispernib.ui import theme, tokens  # noqa: E402
-from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402
+from whispernib.ui import tokens  # noqa: E402
 
 COUNT = 200
 
@@ -192,16 +191,7 @@ class NextListed(unittest.TestCase):
 class TheMenuEntry(Scrolled):
     def setUp(self):
         super().setUp()
-        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-
-        def restore():
-            theme.remove_theme_helpers(APP)
-            set_style_sheet(APP, sheet)
-            APP.setPalette(palette)
-            APP.setFont(font)
-
-        self.addCleanup(restore)
-        apply_theme_fresh(APP)
+        apply_theme_fresh(APP, self.addCleanup)
 
     def menu(self, panel):
         panel._prepare_record_menu(panel._shown_wav)

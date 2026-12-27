@@ -41,7 +41,6 @@ from theme_support import apply_theme_fresh  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
-from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 SETTLE_ROUNDS = 20   # processEvents passes after a switch, the same count the probe uses
@@ -59,12 +58,9 @@ class PagesAreBuiltOnce(unittest.TestCase):
 
         import semantic_gap as gap
         from whispernib import error_log, i18n
-        from whispernib.ui import theme
         cls.app = QApplication.instance() or QApplication(sys.argv)
-        cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
-                         cls.app.style().objectName())
         i18n.install('zh_TW', cls.app, [os.path.join(REPO, 'translations')])
-        apply_theme_fresh(cls.app)
+        apply_theme_fresh(cls.app, cls.addClassCleanup)
         cls.scenes = gap.Scenes()
         # the 診斷 page lists the process-wide error log; an earlier module's reports would make
         # it a different page from the one the test describes. It is a FULL list (50 entries, the
@@ -87,18 +83,11 @@ class PagesAreBuiltOnce(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         from whispernib import i18n
-        from whispernib.ui import theme
         cls.shown.remove()
         for patch in cls.patches:
             patch.stop()
         cls.scenes.close()
         cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # unittest runs no event loop
-        theme.remove_theme_helpers(cls.app)
-        font, palette, sheet, style = cls.saved_app    # what apply_theme changed on the application
-        set_style_sheet(cls.app, sheet)
-        cls.app.setPalette(palette)
-        cls.app.setFont(font)
-        set_style(cls.app, style)
         i18n.uninstall(cls.app)
         os.environ.clear()
         os.environ.update(cls.saved_env)

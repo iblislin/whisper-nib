@@ -37,7 +37,6 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOpt
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whispernib.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 from whispernib.ui import label_stats as ls  # noqa: E402
 from whispernib.ui import theme  # noqa: E402
@@ -273,19 +272,10 @@ def apply_real_theme(case):
     """The real stylesheet and base font for a test case: sizes depend on them. The process is
     shared with other test modules (a leftover base font moved test_rec_indicator_session's wrap by
     a pixel), so what was there before is put back afterwards."""
-    saved = (APP.font(), APP.styleSheet(), APP.style().name())
-
-    def restore():
-        font, sheet, style = saved
-        set_style_sheet(APP, sheet)
-        APP.setFont(font)
-        set_style(APP, style)
-
-    case.addCleanup(restore)
     # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier test in the
     # same process may have built one: the configuration is reset first (tests/theme_support.py),
     # so this module passes alone and in any order.
-    apply_theme_fresh(APP)
+    apply_theme_fresh(APP, case.addCleanup)
 
 
 def switch_language(case, language):

@@ -57,7 +57,6 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from whispernib.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whispernib.ui import rec_indicator  # noqa: E402
 from whispernib.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -223,10 +222,7 @@ class NoWindowBackground(unittest.TestCase):
 
     def test_outside_the_rounded_label_every_pixel_is_transparent(self):
         from theme_support import apply_theme_fresh
-        old_sheet, old_font = app.styleSheet(), app.font()
-        apply_theme_fresh(app)                    # the real app runs with the theme's stylesheet
-        self.addCleanup(app.setFont, old_font)
-        self.addCleanup(set_style_sheet, app, old_sheet)
+        apply_theme_fresh(app, self.addCleanup)     # the real app runs with the theme's stylesheet
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
         self.addCleanup(badge.hide)
