@@ -15,7 +15,8 @@ setting, the transcript's export toolbox) is shown first.
   toggles     one record each: scene, name, `site` (the file and line of the `Toggle(...)` call),
               `cut` (each ancestor that cuts the ink margin and by how much: top, right, bottom,
               left; the ancestors inside a scroll area, whose viewport may cut what is scrolled
-              away) and `lost` ({state: the largest difference of a colour channel between the
+              away), `answered` and `shown` (just before the pictures: no answer of a worker is on its way
+              to the page, and the toggle is on it) and `lost` ({state: the largest difference of a colour channel between the
               toggle on the page and the same toggle painted whole})
   sites       every `Toggle(...)` call in the package's source
   control     `cut` and `lost` of a toggle that IS cut: the probe can see one
@@ -29,6 +30,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from unittest import mock
 
 repo = os.path.abspath(sys.argv[1])
@@ -59,6 +61,7 @@ import semantic_gap as gap  # noqa: E402
 
 Toggle = toggle_module.Toggle
 SETTLE = 5      # passes of the event loop: the layouts need them, no timer or thread is waited for
+LATE_S = 0.3    # how late the page 「詞庫」 gets its answer (`answer_late`)
 
 
 def call_sites():
@@ -133,6 +136,26 @@ def scenes(holder):
     modal.show_modal()
     keep.append(modal)
     yield 'modal / delete a model', modal.window(), ()
+
+
+def answer_late():
+    """The worker of the page 「詞庫」 answers after the layouts have settled, in every run: its answer hides the
+    switch for Chewing where there is no Chewing, so one that comes after `reveal` leaves a page without it."""
+    from whispernib.ui.dictionary_page import DictionaryPage
+    work = DictionaryPage._work
+
+    def late(*args):
+        time.sleep(LATE_S)
+        work(*args)
+    DictionaryPage._work = staticmethod(late)
+
+
+def answered(window, page):
+    """No answer that could change `page` is on its way."""
+    words = getattr(window, 'dictionary_page', None)
+    if words is None or not (words is page or page.isAncestorOf(words)):
+        return True
+    return words.answer is not None and words.answer.number == words._asked
 
 
 def reveal(widget, page):
@@ -242,6 +265,7 @@ holder = gap.Scenes()
 patches = holder.patches()
 for patch in patches:
     patch.start()
+answer_late()
 for name, window, pages in scenes(holder):
     window.show()
     for index, title in enumerate([title for title, _page in pages] or ['']):
@@ -249,6 +273,9 @@ for name, window, pages in scenes(holder):
         if pages:
             window.tabs.setCurrentIndex(index)
             page = window.tabs.widget(index).widget()
+        # a visit of the page 「詞庫」 asks its worker again, and the answer shows and hides switches
+        if not probe.wait_until(app, lambda: answered(window, page), timeout_s=60):
+            raise RuntimeError('the dictionary page did not get its answer within 60 s')
         probe.settle(app, SETTLE)
         toggles = page.findChildren(Toggle)
         if not toggles and not out:
@@ -272,6 +299,7 @@ for name, window, pages in scenes(holder):
             bring_into_view(toggle, page)
             records.append({'scene': scene, 'name': toggle.objectName() or toggle.text(),
                             'site': toggle.made_at, 'margins': toggle.margins(),
+                            'answered': answered(window, page), 'shown': toggle.isVisibleTo(page),
                             'label_row': isinstance(toggle.parentWidget(), FormField),
                             'cut': cuts(toggle), 'lost': examine(toggle, page, window)})
 if out:

@@ -74,6 +74,13 @@ class EveryToggleIsWhole(unittest.TestCase):
                 self.assertTrue(all(t['margins'][3] > 0 for t in result['toggles']),
                                 'control: a toggle has an ink margin')
 
+    def test_every_toggle_was_on_a_page_that_had_its_answer(self):
+        """The page 「詞庫」 hides a switch when its worker answers. An answer between `reveal` and the pictures left
+        a page without the switch, and that looked as if it were cut (2026-12-27, now and then on GitHub)."""
+        for scale, result in self.results.items():
+            early = [f"{t['scene']}: {t['name']}" for t in result['toggles'] if not (t['answered'] and t['shown'])]
+            self.assertEqual(early, [], f'at {scale}')
+
     def test_no_ancestor_cuts_the_ink_margin(self):
         for scale, result in self.results.items():
             cut = [f"{t['scene']}: {t['name']} is cut by {t['cut']}"
