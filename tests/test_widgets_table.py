@@ -92,6 +92,14 @@ class Rows(Case):
         self.move_to(t, t.layout().head.center())
         self.assertEqual(t.hover_row(), -1)
 
+    def test_the_width_of_a_column_of_names_counts_their_bold_font(self):
+        """#460: the status page gives two definition tables one first column by this width."""
+        names = [('Device of the live preview', 'GPU', 'x')]
+        plain, bold = (self.make(rows=names, definition=on) for on in (False, True))
+        self.assertGreater(bold.column_max_content(0), plain.column_max_content(0))
+        bold.set_column_width(0, bold.column_max_content(0))
+        self.assertEqual(len(bold.layout().lines[0][0]), 1, 'the name stands on one line')
+
     def test_a_long_path_breaks_in_its_cell_and_never_widens_the_page(self):
         t = self.make(width=420, overflow_wrap='anywhere')
         self.assertLessEqual(t.width(), self.host.width())

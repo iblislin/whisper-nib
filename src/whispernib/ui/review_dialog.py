@@ -279,7 +279,7 @@ class ReviewDialog(Modal):
         # the label column as narrow as its text; a long value (a prompt, a path) breaks in its
         # cell
         table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], collapsing=(0,),
-                      overflow_wrap='anywhere')
+                      overflow_wrap='anywhere', definition=True)
         lines = []
         if row.base is not config_review.MISSING:
             lines.append((tr(ROW_DEFAULT), value_text(row.keys, row.base)))

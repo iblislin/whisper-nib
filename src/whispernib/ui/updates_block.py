@@ -68,7 +68,7 @@ class UpdatesBlock(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, max(1, self.fontInfo().pixelSize())))
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)])
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], definition=True)
         self.table.set_rows([(name, str(value)) for name, value in facts])
         layout.addWidget(self.table)
         buttons = QHBoxLayout()

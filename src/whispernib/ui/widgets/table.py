@@ -8,6 +8,7 @@ layout), with what the app's pages add on top:
 - `Table(headers, collapsing=(...))`: the columns that are as wide as their text on one line (a
   name, a size, a button); the others share the rest (fomantic-qt's `collapsing`, replacing the
   old grid stretch factors).
+- `definition=True`: `ui definition table`, for a table whose first column names the row (#460).
 - `set_rows(rows, indents=None)`: a row is a sequence of cells (a string or a widget the table
   takes over) or a `group(...)` title row, one cell across every column; `group(title,
   collapsible=True, summary=...)` opens and closes the rows under it (#188's 「舊版」).
@@ -107,11 +108,11 @@ class Table(fomantic_table.Table):
     _slide_shown = None             # the FoldSlide while a group slides
     _prepared = None                # the size of the window that `_prepare` has run for
 
-    def __init__(self, headers, collapsing=(), parent=None, overflow_wrap='normal'):
+    def __init__(self, headers, collapsing=(), parent=None, overflow_wrap='normal', definition=False):
         # overflow_wrap='anywhere': a long path breaks in its cell instead of widening the page
         super().__init__(tuple(headers), (), celled=True, striped=True, selectable=True,
                          compact=True, width=None, parent=parent, collapsing=collapsing,
-                         overflow_wrap=overflow_wrap)
+                         overflow_wrap=overflow_wrap, definition=definition)
         self._tips = {}             # (row, column) -> tooltip text set by the caller
         self._activatable = False
         self._inert = ()
@@ -166,7 +167,8 @@ class Table(fomantic_table.Table):
         """How wide `column` is with every cell on one line, paddings included (to give two
         tables' columns one width with `set_column_width`)."""
         return fomantic_table.column_widths(self.headers, self.rows, self.celled, self.compact,
-                                            self.very_basic, wraps=False)[1][column]
+                                            self.very_basic, wraps=False,
+                                            definition=self.definition)[1][column]
 
     def is_group(self, row):
         """Whether `row` is a group's title row."""

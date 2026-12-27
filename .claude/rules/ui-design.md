@@ -421,6 +421,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   key/value lines of plain text (the rc.4 diagnostics page did that). Long values wrap inside
   their cell (or elide with the full value in a tooltip) — no sideways scrolling of the page.
   Applies to diagnostics, the about/third-party list, the replacements table and any future list.
+  **A table whose first column names the row is a `definition` table as well** (#460,
+  `Table(..., definition=True)`): the names are bold on a darker ground, and the first title is grey without a
+  frame, as in the original. So are 狀態, 關於, 更新, 診斷 and 「檢視變更」.
 - When several rows sit together and the label is far from its value (e.g. the settings tabs:
   label on the left, input on the right), **highlight the whole row on hover** so the eye can
   follow it across — Semantic UI's *selectable* table row: background `rgba(0,0,0,.05)` on hover
