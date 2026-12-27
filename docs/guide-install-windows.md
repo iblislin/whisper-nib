@@ -28,7 +28,7 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 
 - 兩種 MSI 裝一種就好。裝另一種會取代它，設定會保留。
 - 只有程式的版本，要到「設定 › 模型」下載模型。只用 API 模式就不需要模型。
-- 免安裝版沒有程式內更新。
+- 免安裝版要先解除封鎖，再解壓縮，見[步驟](release-files.md#免安裝版)。它沒有程式內更新。
 - 舊版的下載頁還有 `WhisperWriter-zhTW-<版本>-f16.msi`。現在請在程式裡下載 [f16 模型](guide-models.md)。
 
 版本號有 `-rc.N` 的是測試版，下載頁標示為 Pre-release。沒有 `-rc` 的是正式版。
@@ -73,5 +73,6 @@ AMD、NVIDIA、Intel 的顯示卡都可以。請用廠商最新版的驅動程�
 |---|---|
 | 設定、錄音、記錄檔 | `%APPDATA%\WhisperNib` |
 | 模型（0.7 到 1.6 GB） | `%LOCALAPPDATA%\WhisperNib\models` |
+| 逐字稿 | `%LOCALAPPDATA%\WhisperNib\transcripts` |
 
 用過舊名 WhisperWriter zh-TW 的電腦，資料夾的名稱不同，見[檔案的位置](guide-files.md#資料夾的名稱)。

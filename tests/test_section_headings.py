@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #460: a heading over a section of a page is Fomantic's `ui dividing header`, never the label of a form
-field. The pages 「診斷」 and 「關於」, with the block that only the developer mode has; the one of
-「詞庫」 is in tests/test_dictionary_page.py. And a table of names and contents is its `ui definition table`.
+field. The pages 「診斷」 and 「關於」, with the block that only the developer mode has; the
+suggested words of 「詞庫」 have a label instead (tests/test_dictionary_page.py). And a table of names and contents is its `ui definition table`.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_section_headings
 """

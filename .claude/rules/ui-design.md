@@ -321,7 +321,9 @@ value — translating them is i18n, deferred by the user — except where a sett
 recording mode, whose stored values are too long for one row).
 
 **The heading over a section of any page is a `ui dividing header`** too (`ui/widgets/header.DividingHeader`,
-#460: 診斷, 關於, the suggested words of 詞庫), never the label of a form field.
+#460: 診斷, 關於), never the label of a form field. The exception is a heading over a small part whose line
+would seem to take in what comes after it: the suggested words of 詞庫 stand over the page's table, so they
+have a label.
 
 **Settings that belong together are grouped under a Fomantic `ui dividing header`** (bold title,
 thin rule under it): a model field gives `ui(section='<English title>')`, the settings of one
@@ -484,7 +486,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Hidden** stays for two cases only: a setting of another platform (`platforms`, unchanged),
   and a setting the user should not have to see at all (`ui(hidden=True)`:
   `whispercpp.server_path` and `whispercpp.vad_model_path`, the bundled files, user
-  2026-12-08; `misc.input_method_words`, whose switch stands on 「詞庫」, #439), which is still
+  2026-12-08; `misc.input_method_words`, `misc.bopomofo_words` and `misc.bopomofo_export`, which stand on
+  「詞庫」, #439), which is still
   loaded, saved, exported and imported by its portability; the
   Diagnostics page lists such files (path, exists, source) and the Status page shows one hint
   line only when one is missing. Never by naming the setting in the window.
@@ -822,8 +825,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
   splits its fixed height the same way and never grows the popup. Guarded by
   `tests/test_correction_panel.py::TextAreasShareTheHeight`.
-- **The list of candidates in the correction box never takes the keyboard** (#242, dev mode only for
-  now). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
+- **The list of candidates in the correction box never takes the keyboard** (#242; for
+  everybody since 0.5.0, #275). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
   no platform activates. **Row 1 is always next to the word** (maintainer, 2026-12-23): the list is below
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. **At most nine rows of

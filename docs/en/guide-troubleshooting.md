@@ -30,6 +30,12 @@ Does the program say "WhisperNib will not start after the next restart"?
 
 If the graphics card fails at this moment, the program does not change to the processor. Do it yourself:
 
+1. Open Settings › Model options.
+2. Set "Device" to "CPU".
+3. Press "Apply". The program loads the model again.
+
+If the program does not open, change the configuration file:
+
 1. Quit WhisperNib.
 2. Open `config.yaml` in Notepad. See [Files](guide-install.md#files) for its folder.
 3. Find `whispercpp:` under `model_options`.
@@ -43,7 +49,7 @@ Please [report the problem](#report-a-problem).
 ### Nothing happens when I press the hotkey
 
 1. Look at "Listening" on the page "Status". It must show the key that you press.
-2. If the page says "Reloading the engine…", wait until it is done.
+2. If the page says "Loading the model…" or "Reloading the engine…", wait until it is done.
 3. Speak for longer. The program drops very short recordings, see ["Min duration"](guide-dictation.md#recording-modes).
 4. Check the [microphone](guide-dictation.md#recording).
 
@@ -115,6 +121,7 @@ Some programs miss very short key presses.
 1. Open Settings › Misc, below "Compatibility".
 2. Raise "Paste key hold time" from 50 to 80 or 100 ms.
 3. If this does not help, open Settings › Post processing. Set "Input method" to `pynput`.
+4. Press "Apply", then "Restart now".
 
 Some games take no keys from other programs. Press Ctrl+V yourself.
 

@@ -22,6 +22,9 @@ one pixel ratio, because Qt reads QT_SCALE_FACTOR when the QApplication is creat
                                            background, at pixel ratio 2 whatever the process has
     docs/images/<lang>-correction.png      the Correction page: diff highlight, the label
                                            statistics row with its ratio bar
+    docs/images/<lang>-candidates.png      the correction window with the list of words that sound
+                                           the same (#275); needs the language model of
+                                           tools/fetch_candidate_model.py
     docs/images/<lang>-transcripts.png     the Transcripts page: drop zone, export toolbox
     docs/images/<lang>-api.png             Settings > Model with the API on: sign-in and the
                                            server-setup-skill button
@@ -64,7 +67,7 @@ import readme_screenshot as shared  # noqa: E402  (isolate_environment, offscree
 
 LANGUAGES = {'zh_TW': 'zh-TW', 'en': 'en'}     # UI language -> the name in the file names
 HERO = 'main-window'
-PAGE_SHOTS = ('status', 'recording', 'continuous', 'correction', 'transcripts', 'api',
+PAGE_SHOTS = ('status', 'recording', 'continuous', 'correction', 'candidates', 'transcripts', 'api',
               'round-label')
 HERO_SCALE = 2.0
 PAGE_SCALE = 1.0
@@ -84,6 +87,16 @@ TRANSCRIPTS_HEIGHT = 1340     # the page is long (one column): drop zone, queue,
                                # transcript and, last, its export toolbox
 CORRECTION_HEIGHT = 1000     # the page grew in 0.3.6 (training skill buttons and a note above the statistics)
 STATUS_HEIGHT = 1075         # logical px: tall enough for the heatmap, the table and the chart
+
+# The dictations of the picture of the candidate list, the newest first: the first has a wrong word of the
+# right sound, and its character number CANDIDATES_AT is double-clicked.
+CANDIDATES_HISTORY = (
+    '這份報告請你明天在檢查一次',
+    '下午的簡報我已經整理好了，等一下寄給大家',
+    '請幫我預約明天上午十點的會議室',
+    '記得把投影機的線帶過去',
+)
+CANDIDATES_AT = 8
 
 # What the pictures say. One synthetic text set per language: neutral office sentences.
 TEXTS = {
@@ -347,6 +360,64 @@ class Shooter:
             self.wait(lambda: page.label_stats.isVisible() and self.stats_ready(page.label_stats),
                       'the label statistics')
             return self.grab(window)
+
+    def shot_candidates(self):
+        """The Win+Q window with the list of words that sound the same, after a double click (#275). The
+        text is Chinese in both languages. The list is ordered by the program's language model."""
+        from unittest import mock
+        from PySide6.QtCore import QPoint, QRect, Qt
+        from PySide6.QtGui import QImage, QPainter, QTextCursor
+        from PySide6.QtTest import QTest
+        from whispernib import homophone_candidates
+        from whispernib.ui import correction_panel as cpn
+        from whispernib.ui.correction_popup import CorrectionPopup
+        if not os.path.exists(homophone_candidates.model_path()):
+            raise RuntimeError('the language model of the list is missing: tools/fetch_candidate_model.py')
+        folder = os.path.join(self.root, 'candidates')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'index.tsv'), 'w', encoding='utf-8') as f:
+            for i, text in enumerate(reversed(CANDIDATES_HISTORY)):
+                name = f'{DAY:%Y%m%d}-10{i:02d}00-{i:03d}.wav'
+                write_wav(os.path.join(folder, name), 3.0, i)
+                f.write(f'{name}\t3.00\t{text} \n')
+        with mock.patch.dict(os.environ, {cpn.RECORDINGS_DIR_ENV: folder}), self.configured():
+            window = CorrectionPopup()
+            try:
+                panel, edit = window.panel, window.panel.edit
+                window.open_popup()
+                self.wait(lambda: edit.toPlainText().strip() == CANDIDATES_HISTORY[0], 'the correction text')
+                self.wait(lambda: panel.candidates.lexicon is not None, 'the dictionary')
+                cursor = QTextCursor(edit.document())
+                cursor.setPosition(CANDIDATES_AT)
+                left = edit.cursorRect(cursor)
+                cursor.setPosition(CANDIDATES_AT + 1)
+                point = QPoint((left.x() + edit.cursorRect(cursor).x()) // 2, left.center().y())
+                view = edit.viewport()
+                QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, point)
+                QTest.mouseDClick(view, Qt.LeftButton, Qt.NoModifier, point)
+                QTest.mouseRelease(view, Qt.LeftButton, Qt.NoModifier, point)
+                self.wait(lambda: panel.candidate_popup is not None and panel.candidate_popup.is_open()
+                          and panel.candidate_popup.count(), 'the list')
+                below = self.grab(window)
+                popup = panel.candidate_popup
+                above = popup.grab().toImage()
+                origin = window.mapToGlobal(QPoint(0, 0))
+                box = QRect(QPoint(0, 0), window.size())
+                place = QRect(popup.mapToGlobal(QPoint(0, 0)) - origin, popup.size())
+                whole = box.united(place)
+                ratio = below.devicePixelRatio()
+                out = QImage(whole.size() * ratio, QImage.Format_ARGB32_Premultiplied)
+                out.setDevicePixelRatio(ratio)
+                out.fill(Qt.transparent)
+                painter = QPainter(out)
+                painter.drawImage(box.topLeft() - whole.topLeft(), below)
+                painter.drawImage(place.topLeft() - whole.topLeft(), above)
+                painter.end()
+                return out
+            finally:
+                window.close()
+                window.deleteLater()
+                self.pump()
 
     def row_of_shown(self, panel):
         """The list row of the dictation the picture shows (the newest row is 0)."""

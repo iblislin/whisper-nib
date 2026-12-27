@@ -88,6 +88,9 @@ WHAT STAYS OUT of Windows' clipboard history (Win+V) and its cloud clipboard (#4
 everything that this module puts there, by two marks beside it (win_clipboard_formats.OURS). What the user copies,
 also with a button of ours, does not come through here and is kept as ever. Two ways round it: a remote
 viewer that sends our text back puts it there itself, without marks; and the other computer has a history of its own.
+One exception (#472): the service looks SERVICE_S after a copy, and a dictation may take the copy's place before that.
+Such a copy goes back without the marks, or it would never be in the history. When it was seen after all, it may be
+there twice. Content that came with a mark of this kind goes back with ours all the same: it may be a password.
 
 The rules of #197: every wait has a limit, a call that gets no answer raises Busy, and a call that
 answers late changes nothing any more. A caller on the GUI thread goes on answering Windows' messages
@@ -460,6 +463,7 @@ class Clipboard:
         # offer); and the sequence number of what we last really put there.
         self._windows, self._writer = [], None
         self._lender = self._real = None
+        self._unmarked = False      # and whether that went there without our marks (#472)
         self._names = {}            # process id -> name_of()
         self.electron = {}          # program file -> is it an Electron app (Target.is_electron)
         self.changes = ()           # when the last changes were; replaced on the clipboard's thread only
@@ -709,8 +713,11 @@ class Clipboard:
             if self._loan is not None and (self.is_owner() or self._came_back()):
                 saved = self._loan[0].saved     # our last text was never taken off: not the user's
             else:
-                end = time.monotonic() + READ_S
-                saved = self._read(lambda: time.monotonic() >= end)
+                now = time.monotonic()      # (while we have it open, the service cannot look)
+                just_now = bool(self.changes) and now - self.changes[-1] < SERVICE_S[1]
+                saved = self._read(lambda: time.monotonic() >= now + READ_S)
+                saved.unseen = (just_now and not saved.may_be_secret
+                                and (self._unmarked or not self.is_owner()))    # (else it is a text of ours)
                 if saved.todo:
                     saved.lose()
             if given_up():
@@ -719,7 +726,10 @@ class Clipboard:
             self._empty()
             if given_up():
                 # (lost and emptied: the text, which was not pasted, is better than nothing)
-                self._write({CF_UNICODETEXT: encode(text)} if saved.lost else saved.formats)
+                if saved.lost:
+                    self._write({CF_UNICODETEXT: encode(text)})
+                else:
+                    self._write(saved.formats, saved.unseen)
                 return None
             loan = Loan(self, saved)
             self._loan, self._lender = (loan, text), self._writer
@@ -730,9 +740,9 @@ class Clipboard:
         finally:
             self._close(opening)
 
-    def _replace(self, given_up, loan, formats, text):
+    def _replace(self, given_up, loan, formats, text, unseen=False):
         """Put `formats` there for good, if `loan` is still what is on the clipboard. When Windows does
-        not take them all, none stays there but `text`, and the loan's content is lost."""
+        not take them all, none stays there but `text`, and the loan's content is lost. `unseen`: see _write()."""
         if self._loan is None or self._loan[0] is not loan or not (
                 self.is_owner() or self.may_be_ours(loan)):
             return False
@@ -742,7 +752,7 @@ class Clipboard:
             if not (self.is_owner() or self._came_back()) or given_up():
                 return False
             self._empty()
-            if not self._write(formats):
+            if not self._write(formats, unseen):
                 loan.saved.lose()
                 self._empty()
                 self._write(text)
@@ -751,7 +761,7 @@ class Clipboard:
             self._close(opening)
 
     def _give_back(self, given_up, loan):
-        done = self._replace(given_up, loan, loan.saved.formats, self._text())
+        done = self._replace(given_up, loan, loan.saved.formats, self._text(), loan.saved.unseen)
         if done:
             self._loan = None
         return done and not loan.lost
@@ -805,11 +815,13 @@ class Clipboard:
         finally:
             self._close(opening)
 
-    def _write(self, formats):
+    def _write(self, formats, unseen=False):
         """Put them there with our marks (#420), in the same opening, so nobody sees them without; whether Windows
-        took `formats`. An empty clipboard stays empty."""
+        took `formats`. An empty clipboard stays empty. `unseen`: the user's own, which the history does not have
+        yet, so without the marks (#472)."""
         taken = self._api.write(formats)
-        if formats:
+        self._unmarked = unseen
+        if formats and not unseen:
             self._api.mark()            # (refused: the content is worth more than its marks)
         return taken
 

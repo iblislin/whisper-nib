@@ -28,6 +28,9 @@ You see the words while you speak. Grey words can still change. When you stop, t
 - It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文) (in Chinese).
 - It writes numbers as digits: 「版本三點二」 becomes 3.2.
 - You can [correct](docs/en/guide-correction.md) a wrong word. The new text goes back into the window of that dictation.
+- To correct a Chinese word, double-click it and [pick one with the same sound](docs/en/guide-correction.md#pick-a-chinese-word-from-a-list) from a list.
+- The words that you taught [Microsoft Bopomofo](docs/en/guide-dictation.md#words-from-microsoft-bopomofo) or [Chewing](docs/en/guide-dictation.md#words-from-chewing) can be in this list too. Turn on the switch on the page "Dictionary" first. The words stay on your computer.
+  - Microsoft Bopomofo: only on Windows, from a file that you export once.
 - Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
 - You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 
@@ -48,7 +51,7 @@ The picture shows the style "Ring spectrum". The default style is "Bar". You can
 You need Windows 10 or 11 (64-bit) and a microphone.
 We recommend a discrete graphics card. Without one, a sentence can take from a few seconds to tens of seconds.
 
-1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.2/WhisperNib-0.4.2-q8_0.msi). It includes a model, the file that turns speech into text.
+1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-q8_0.msi). It includes a model, the file that turns speech into text.
 2. Double-click the file.
 3. If Windows says "Windows protected your PC", choose "More info", then "Run anyway". Windows asks because the installer has no digital signature.
 4. Press 「安裝」 (Install). The installer is in Chinese. You do not need administrator rights.
@@ -60,7 +63,7 @@ All other files are on the [page of the newest release](https://github.com/iblis
 
 You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer version.
 
-1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.2/WhisperNib-0.4.2-x86_64.AppImage).
+1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-x86_64.AppImage).
 2. Put the file in a folder that you can write to, for example `~/Applications`.
 3. Make the file executable in the Properties of your file manager.
 4. Double-click the file.
@@ -71,7 +74,7 @@ You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer vers
 
 ## Dictate your first sentence
 
-At the first start, the program loads the model. This takes from a few seconds to tens of seconds. Then the main window opens.
+At the first start, the main window says "Loading the model…". This takes from a few seconds to tens of seconds. When the message goes away, you can start.
 
 1. Open Notepad, or click a place where you can type.
 2. Press the **right Ctrl** key. When the status window comes up, the recording has started.
@@ -81,6 +84,8 @@ At the first start, the program loads the model. This takes from a few seconds t
 
 When you close the main window, the program stays in the tray and waits for the hotkey. On Windows, the tray is at the bottom right of the screen.
 To quit, right-click the WhisperNib icon in the tray and choose "Exit".
+
+GNOME on Debian and Fedora does not show this icon by default. See [what to do](docs/en/guide-dictation.md#no-icon-on-gnome).
 
 Nothing happens, or no text appears? See [Troubleshooting](docs/en/guide-troubleshooting.md).
 

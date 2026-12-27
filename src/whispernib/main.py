@@ -2913,8 +2913,9 @@ class WhisperWriterApp(QObject):
         _run_logged('the recordings of the last run', lambda: recording_files.recover(store))
         keeper = self.transcripts_keeper = parts['keeper']
         self.transcripts_queue, self.program_recording = parts['queue'], parts['recording']
-        view = self.transcripts_view = parts['view']
+        view = parts['view']
         view.begin()
+        self.transcripts_view = view        # only now: after a failure the next visit tries again (#472)
         _run_logged('the sound of finished recordings',
                     lambda: [keeper.keep(tid) for tid in recording_files.unkept(store)])
         if self.program_recording.available():

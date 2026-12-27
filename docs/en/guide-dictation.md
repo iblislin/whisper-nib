@@ -37,6 +37,13 @@ A red icon means that the program records. A darker blue icon with a turned nib 
 
 The main window opens by itself only at the first start. Later, a notification tells you that the program is in the tray.
 
+### No icon on GNOME
+
+GNOME on Debian and Fedora does not show tray icons by default. Ubuntu shows them.
+
+- **To open the window**, open WhisperNib again.
+- **To get the icon and "Exit"**, install and turn on the GNOME extension AppIndicator. The package is `gnome-shell-extension-appindicator`.
+
 ## Recording
 
 ![The page "Recording options"](../images/en-recording.png)
@@ -90,7 +97,9 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 4. Press "Done".
 5. Press "Apply".
 
-The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
+- The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
+- Drag the left or right side of the text box to change its width.
+- "Restore default" brings back the default place and width.
 
 | Key | What it does |
 |---|---|
@@ -161,7 +170,7 @@ All rules are in [`replacements-dsl.md`](../replacements-dsl.md).
 ### Words from Chewing
 
 Do you use the input method Chewing? The words that you taught it can be in the
-[candidate list](guide-correction.md) too.
+[candidate list](guide-correction.md#pick-a-chinese-word-from-a-list) too.
 
 1. Open the page "Dictionary", then "My words".
 2. Turn on "Also offer the words I taught Chewing".
@@ -196,13 +205,15 @@ Export them from Microsoft Bopomofo:
 Then choose the file in WhisperNib:
 
 1. Open the page "Dictionary", then "My words".
-2. At "Also offer the words I taught Microsoft Bopomofo", click "Browse".
+2. Turn on "Also offer the words I taught Microsoft Bopomofo".
 3. Choose the file that you exported.
 
-The line under the field says how many words can be offered.
+The line under the switch says how many words can be offered.
 
 - After you teach new words, export again. Use the same file name, and WhisperNib updates the words by itself.
-- "Clear" stops the use of the file.
+- To use another file, click "Browse" at the right.
+- While the switch is off, the file is not opened. WhisperNib remembers which one you chose.
+- When the file is not found, the line gives its name in red. Click "Browse" and choose it again.
 - They are only for the candidate list. The model is not told these words.
 - A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
 - The sound of a word is the one in the file.
@@ -224,6 +235,8 @@ Settings › Post processing changes the text before the paste.
 
 **Input method**: `clipboard` (default) pastes the text at once. `pynput` types it key by key.
 
+On Linux there are also `ydotool` and `dotool`. They type it too, also on Wayland. You can choose one after you install the tool.
+
 **Text adjustments**:
 
 | Switch | What it does |
@@ -233,8 +246,8 @@ Settings › Post processing changes the text before the paste.
 | Collapse punctuation | Keeps only the last of several marks in a row |
 | Exclamation to period | `！` becomes `。` |
 | Full-width comma | `,` next to Chinese becomes `，` |
-| Numbers as digits | `五分鐘` becomes `5 分鐘`; `一個` stays |
-| CJK–Latin spacing | `固定式IP` becomes `固定式 IP`; `10%以上` becomes `10% 以上`; `看#420` becomes `看 #420` |
+| Numbers as digits | `五分鐘` becomes `5分鐘`; `一個` stays |
+| CJK–Latin spacing | `固定式IP` becomes `固定式 IP`; `5分鐘` becomes `5 分鐘`; `10%以上` becomes `10% 以上`; `看#420` becomes `看 #420` |
 | Remove capitalization | Writes all letters in lower case |
 
 **OpenCC config** converts between Simplified and Traditional characters:

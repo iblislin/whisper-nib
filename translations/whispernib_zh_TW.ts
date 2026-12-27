@@ -652,16 +652,20 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>在微軟注音的設定匯出一次，再選那個檔案。</translation>
     </message>
     <message>
+        <source>The file {file} is chosen. It is not read now.</source>
+        <translation>已選擇檔案 {file}。目前沒有讀取。</translation>
+    </message>
+    <message>
         <source>How to export</source>
         <translation>怎麼匯出</translation>
     </message>
     <message>
-        <source>Read from this file: {count} words that can be offered.</source>
-        <translation>已讀取這個檔案，有 {count} 個詞可以提供。</translation>
+        <source>Read from {file}: {count} words that can be offered.</source>
+        <translation>已讀取 {file}，有 {count} 個詞可以提供。</translation>
     </message>
     <message>
-        <source>This file has no words that can be offered.</source>
-        <translation>這個檔案裡沒有可以提供的詞。</translation>
+        <source>There are no words in {file} that can be offered.</source>
+        <translation>{file} 裡沒有可以提供的詞。</translation>
     </message>
     <message>
         <source>{lines} lines were not understood and are not used.</source>
@@ -680,16 +684,20 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>這個檔案還沒有寫完，等一下會再讀。</translation>
     </message>
     <message>
-        <source>This file was not found.</source>
-        <translation>找不到這個檔案。</translation>
+        <source>The file {file} was not found.</source>
+        <translation>找不到檔案 {file}。</translation>
     </message>
     <message>
-        <source>This file could not be read just now.</source>
-        <translation>剛才讀不到這個檔案。</translation>
+        <source>The file {file} could not be read just now.</source>
+        <translation>剛才讀不到檔案 {file}。</translation>
     </message>
     <message>
-        <source>This does not look like a file exported by Microsoft Bopomofo. It is not used.</source>
-        <translation>這個檔案不像微軟注音匯出的檔案，沒有使用。</translation>
+        <source>The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.</source>
+        <translation>檔案 {file} 不像微軟注音匯出的檔案，沒有使用。</translation>
+    </message>
+    <message>
+        <source>Press &quot;Browse&quot; and choose the file again.</source>
+        <translation>請按「瀏覽」重新選擇檔案。</translation>
     </message>
     <message>
         <source>en/guide-dictation.md#words-from-microsoft-bopomofo</source>
@@ -729,18 +737,29 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
 <context>
     <name>config:misc.bopomofo_export</name>
     <message>
+        <source>File exported from Microsoft Bopomofo</source>
+        <translation>微軟注音匯出的檔案</translation>
+    </message>
+    <message>
+        <source>The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.</source>
+        <translation>這個檔案裡有你教過微軟注音的詞。在「詞庫」頁選擇它。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.bopomofo_words</name>
+    <message>
         <source>Also offer the words I taught Microsoft Bopomofo</source>
         <translation>候選字也用我教過微軟注音的詞</translation>
     </message>
     <message>
         <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo, with the key 0.
 
-WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere.
+WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere. While this is off, the file is not opened.
 
 Export to the same file again later, and the words are updated by themselves.</source>
         <translation>名字寫錯時，候選清單可以提供你教過微軟注音的詞，按 0 就能選。
 
-WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。
+WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。關閉時，不會打開那個檔案。
 
 以後匯出到同一個檔案，就會自動更新。</translation>
     </message>
@@ -1605,12 +1624,12 @@ f16 啟動不了時，程式改用現有的小檔，並在「狀態」頁說明�
     <message>
         <source>Shift+Enter in the correction window finds the text that was pasted and replaces exactly that, also after you typed on or moved the cursor. Without this it presses Backspace once per character, and only while the cursor has not moved.
 
-It works in Notepad, WordPad, Word, Chrome and Edge. In other programs nothing changes.
+It works in WordPad, Word, Chrome, Edge and the older Notepad, not yet in the new Notepad of Windows 11. In other programs nothing changes.
 
 To find the text, WhisperNib asks the program for the content of the text field, in memory only: nothing is saved or sent, and password fields are not read.</source>
         <translation>在修正視窗按 Shift+Enter 時，先找出剛才貼上的文字，再只取代那一段；之後繼續打字或移動了游標也可以。沒有打開時，是按「字數」次的 Backspace，而且游標沒動過才行。
 
-適用於記事本、WordPad、Word、Chrome 和 Edge；在其他程式裡和以前一樣。
+適用於 WordPad、Word、Chrome、Edge 和舊版記事本。Windows 11 的新記事本還不行。在其他程式裡和以前一樣。
 
 為了找出那段文字，WhisperNib 會向那個程式詢問文字欄位的內容，只在記憶體裡比對：不儲存、不送出，也不讀密碼欄位。</translation>
     </message>
@@ -7561,10 +7580,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>有新的模型</translation>
     </message>
     <message>
-        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here, then switch to it with 「Use」 in the model list.</source>
-        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載，之後到「可用的模型」按「使用」切換。</translation>
-    </message>
-    <message>
         <source>Model card</source>
         <translation>模型說明</translation>
     </message>
@@ -7591,6 +7606,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>WhisperNib will not start after the next restart</source>
         <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here. Then press the check mark (Use this model) in the model list.</source>
+        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載。下載完成後，到「可用的模型」按打勾鈕（使用這個模型）。</translation>
     </message>
     <message>
         <source>the recording has ended and its text has been typed</source>

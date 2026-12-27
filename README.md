@@ -26,6 +26,9 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 - 直接寫出繁體字，[幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)。
 - 數字會寫成阿拉伯數字，例如「版本三點二」寫成 3.2。
 - 聽錯的字可以[修正](docs/guide-correction.md)。改好的文字會貼回原本的視窗。
+- 修正時按兩下錯字，就能從清單[挑同音的字](docs/guide-correction.md#從清單挑字)。
+- 你教過[微軟注音](docs/guide-dictionary.md#用你教過微軟注音的詞)或[新酷音](docs/guide-dictionary.md#用你教過新酷音的詞)的詞，也能放進這個清單。先在「詞庫」頁打開開關。這些詞不會送出去。
+  - 微軟注音只在 Windows 版，要先匯出一次檔案。
 - 辨識在你的電腦上執行。有了模型，就不需要網路。錄音不會離開這台電腦。
 - 也可以改用網路上的[轉寫 API](docs/guide-api.md)。這時錄音會送到那台伺服器。
 
@@ -46,7 +49,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 你需要 Windows 10 或 11（64 位元）和麥克風。
 建議有獨立顯示卡。沒有也能用，但一句話可能要等數秒到數十秒。
 
-1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.2/WhisperNib-0.4.2-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
+1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
 2. 按兩下這個檔案。
 3. 看到「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。安裝檔沒有數位簽章，所以 Windows 會問。
 4. 按「安裝」。不需要系統管理員權限。
@@ -58,7 +61,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 你需要 x86_64 的電腦。系統是 Ubuntu 22.04、Debian 12、Fedora 或更新的版本。
 
-1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.2/WhisperNib-0.4.2-x86_64.AppImage)。
+1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-x86_64.AppImage)。
 2. 把檔案放進你可以寫入的資料夾，例如 `~/Applications`。
 3. 在檔案管理員的「內容」勾選可執行。
 4. 按兩下打開它。
@@ -69,7 +72,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 ## 說出第一句話
 
-第一次打開時，程式要先載入模型。這要幾秒到幾十秒，完成後主視窗會自動打開。
+第一次打開時，主視窗會寫著「正在載入模型…」。這要幾秒到幾十秒。這行字消失後，就可以開始。
 
 1. 打開記事本，或點一下任何可以打字的地方。
 2. 按一下鍵盤**右邊的 Ctrl**。狀態視窗出現，就是開始錄音了。
@@ -79,6 +82,8 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 關閉主視窗後，程式仍在系統匣等你的快捷鍵。系統匣在 Windows 工作列的右下角。
 要結束程式，在系統匣的 WhisperNib 圖示上按右鍵，選「結束」。
+
+Debian 和 Fedora 的 GNOME 預設沒有這個圖示，見[怎麼打開和結束](docs/guide-window.md#gnome-看不到圖示時)。
 
 沒有反應，或文字沒有出現？請看[疑難排解](docs/guide-troubleshooting.md)。
 

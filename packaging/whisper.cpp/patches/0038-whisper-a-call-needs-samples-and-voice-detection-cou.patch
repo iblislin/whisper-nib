@@ -1,0 +1,125 @@
+From 754aa278cc19f801a5ba7ad7c1fe6b5f41c4bd76 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 27 Dec 2026 04:49:49 +0800
+Subject: [PATCH 38/39] whisper : a call needs samples, and voice detection
+ counts in 64 bits
+
+whisper_full, whisper_full_parallel and whisper_full_with_state return an
+error for a call without samples and clear the results. With more than
+one processor, no speech clears the results as whisper_full does. Voice
+detection counts in 64 bits.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 40 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index fe01675..8521d8b 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8403,7 +8403,7 @@ static bool whisper_vad(
+     GGML_UNUSED(ctx); // everything belongs to the state
+ 
+     WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+-    int filtered_n_samples = 0;
++    int64_t filtered_n_samples = 0;
+ 
+     // Clear any existing VAD state
+     whisper_state_clear_vad(state);
+@@ -8448,8 +8448,10 @@ static bool whisper_vad(
+             if (i < (int)vad_segments->data.size() - 1) {
+                 segment_end_samples += overlap_samples;
+             }
+-            segment_end_samples = std::min(segment_end_samples, n_samples - 1);
+-            filtered_n_samples  += (segment_end_samples - segment_start_samples);
++            // the same bounds as the copy below: a segment that starts at the end of the samples has no length
++            segment_start_samples = std::min(segment_start_samples, n_samples - 1);
++            segment_end_samples   = std::min(segment_end_samples, n_samples - 1);
++            filtered_n_samples   += std::max(0, segment_end_samples - segment_start_samples);
+ 
+             WHISPER_LOG_INFO("%s: Including segment %d: %.2f - %.2f (duration: %.2f)\n",
+                 __func__, i, vad_segments->data[i].start/100.0,
+@@ -8459,15 +8461,20 @@ static bool whisper_vad(
+         }
+ 
+         int silence_samples = 0.1 * WHISPER_SAMPLE_RATE;
+-        int total_silence_samples = (vad_segments->data.size() > 1) ? (vad_segments->data.size() - 1) * silence_samples : 0;
+-        int total_samples_needed = filtered_n_samples + total_silence_samples;
++        int64_t total_silence_samples = (vad_segments->data.size() > 1) ? (int64_t) (vad_segments->data.size() - 1) * silence_samples : 0;
++        int64_t total_samples_needed = filtered_n_samples + total_silence_samples;
++        if (total_samples_needed > INT_MAX) {
++            WHISPER_LOG_ERROR("%s: the speech segments hold more samples than an int counts\n", __func__);
++            whisper_vad_free_segments(vad_segments);
++            return false;
++        }
+ 
+         WHISPER_LOG_INFO("%s: total duration of speech segments: %.2f seconds\n",
+                         __func__, (float)filtered_n_samples / WHISPER_SAMPLE_RATE);
+ 
+         try {
+             filtered_samples.resize(total_samples_needed);
+-        } catch (const std::bad_alloc & /* e */) {
++        } catch (const std::exception & /* e */) { // std::bad_alloc, std::length_error
+             WHISPER_LOG_ERROR("%s: failed to allocate memory for filtered samples\n", __func__);
+             whisper_vad_free_segments(vad_segments);
+             return false;
+@@ -8550,7 +8557,7 @@ static bool whisper_vad(
+ 
+         filtered_n_samples = offset;
+         WHISPER_LOG_INFO("%s: Reduced audio from %d to %d samples (%.1f%% reduction)\n",
+-                        __func__, n_samples, filtered_n_samples, 100.0f * (1.0f - (float)filtered_n_samples / n_samples));
++                        __func__, n_samples, (int) filtered_n_samples, 100.0f * (1.0f - (float)filtered_n_samples / n_samples));
+     }
+ 
+     whisper_vad_free_segments(vad_segments);
+@@ -8568,6 +8575,12 @@ int whisper_full_with_state(
+ 
+     result_all.clear();
+ 
++    // a call needs samples
++    if (samples == nullptr || n_samples <= 0) {
++        WHISPER_LOG_ERROR("%s: no samples (%d)\n", __func__, n_samples);
++        return -2;
++    }
++
+     if (n_samples > 0) {
+         // compute log mel spectrogram
+         if (whisper_pcm_to_mel_with_state(ctx, state, samples, n_samples, params.n_threads) != 0) {
+@@ -9566,6 +9579,12 @@ int whisper_full(
+                    const float * samples,
+                            int   n_samples) {
+ 
++    if (samples == nullptr || n_samples <= 0) {
++        ctx->state->result_all.clear();
++        WHISPER_LOG_ERROR("%s: no samples (%d)\n", __func__, n_samples);
++        return -2;
++    }
++
+     std::vector<float> vad_samples;
+     if (params.vad) {
+         WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+@@ -9596,6 +9615,12 @@ int whisper_full_parallel(
+         return whisper_full(ctx, params, samples, n_samples);
+     }
+ 
++    if (samples == nullptr || n_samples <= 0) {
++        ctx->state->result_all.clear();
++        WHISPER_LOG_ERROR("%s: no samples (%d)\n", __func__, n_samples);
++        return -2;
++    }
++
+     std::vector<float> vad_samples;
+     if (params.vad) {
+         WHISPER_LOG_INFO("%s: VAD is enabled, processing speech segments only\n", __func__);
+@@ -9604,6 +9629,7 @@ int whisper_full_parallel(
+             return -1;
+         }
+         if (vad_samples.empty()) {
++            ctx->state->result_all.clear(); // no speech: no text
+             return 0;
+         }
+         samples = vad_samples.data();
+-- 
+2.56.1
+

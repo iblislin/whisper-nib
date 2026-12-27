@@ -28,6 +28,7 @@ The link in the README downloads the first file. All files are on the [page of t
 
 - Install one of the two MSI files. The second one replaces the first one and keeps your settings.
 - Without a model, download one in Settings › Model options. The API mode needs no model.
+- Before you unzip a portable version, right-click the zip and choose "Properties". Tick "Unblock" and press "OK".
 - The portable versions cannot update themselves.
 - Some older releases also have `WhisperWriter-zhTW-<version>-f16.msi`. Now you download the [f16 model](guide-models.md) in the program.
 
@@ -68,7 +69,7 @@ The installer does not change the settings of other programs.
 2. Choose "Apps", then "Installed apps".
 3. Find "WhisperNib" and choose "Uninstall".
 
-This also removes the desktop shortcut from the installer. Your settings, recordings, logs and models stay.
+This also removes the desktop shortcut from the installer. Your settings, recordings, logs, models and transcripts stay.
 To delete them too, delete the [folders](#files) yourself.
 
 ## Linux
@@ -148,8 +149,12 @@ The paste works without setup. The hotkey needs one line in the configuration of
 We did not test other desktops. If the hotkey does not work, bind this command to a key in the settings of your desktop:
 
 ```sh
-WhisperNib.AppImage --record toggle
+/home/you/Applications/WhisperNib-VERSION-x86_64.AppImage --record toggle
 ```
+
+- Write the full path of your AppImage. The file name alone does not work.
+- Sometimes Settings › Recording options › Wayland shows this line. Then press "Copy" beside it.
+- An update from the program keeps the file name, so the command stays the same.
 
 Each call starts or stops a recording.
 
@@ -190,12 +195,15 @@ Checks and downloads use GitHub. With a local model, the program uses the networ
 
 ## Files
 
-Your settings, recordings and logs stay on your computer. The program does not upload them.
+Your settings, recordings, transcripts and logs are on your computer.
 
-| System | Settings, recordings, logs | Models |
-|---|---|---|
-| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` (0.7 to 1.6 GB) |
-| AppImage | `~/.config/WhisperNib-AppImage` | `models` in the same folder |
+- With a local model, the program does not upload them.
+- **In the [API mode](guide-models.md#api-mode), the recordings of your dictations go to the server that you set.** Some text goes with them.
+
+| System | Settings, recordings, logs | Models | Transcripts |
+|---|---|---|---|
+| Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` (0.7 to 1.6 GB) | `%LOCALAPPDATA%\WhisperNib\transcripts` |
+| AppImage | `~/.config/WhisperNib-AppImage` | `models` in the same folder | `transcripts` in the same folder |
 
 The page "Diagnostics" shows the folders in use. "Open log folder" in the tray menu opens `logs`.
 
@@ -203,6 +211,7 @@ The page "Diagnostics" shows the folders in use. "Open log folder" in the tray m
 |---|---|---|
 | `config.yaml` | Your settings | Your dictionary |
 | `recordings` | The newest recordings, their text, and your labels | **Yes** |
+| `transcripts` | The text of your [transcripts](guide-transcripts.md) | **Yes** |
 | `personal-dictionary.json` | The words that you added or excluded by hand | **Yes**. It is private, like `config.yaml` |
 | `whisperwriter.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
 | `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps six files of about 2 MB | No |
