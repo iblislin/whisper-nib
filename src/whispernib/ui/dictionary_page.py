@@ -46,7 +46,7 @@ from whispernib import server_details
 from whispernib import word_lists
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.lock_rests import beside_a_window
-from whispernib.ui import theme
+from whispernib.ui import motion, theme
 from whispernib.ui.bopomofo_block import BopomofoBlock
 from whispernib.ui.settings_widgets import make_list_editor, validate_comma_item
 from whispernib.ui.stylesheet import ROLE
@@ -807,6 +807,8 @@ class DictionaryPage(QWidget):
             rect = self.table.cell_rect(row, 1)
             at = self.table.mapTo(self.area.widget(), rect.center().toPoint())
             self.area.ensureVisible(0, at.y(), 0, round(rect.height()))
+            if what == 'add':           # #482: the new row lights up once
+                self.table.glow_row(row, animate=not motion.motion_reduced())
 
     # -- the strip -----------------------------------------------------------------------------------
     def _say(self, text, *shown):

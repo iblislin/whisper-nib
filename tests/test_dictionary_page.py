@@ -45,7 +45,7 @@ from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib import model_details, prompt_budget, server_details, simulate, utils, word_lists  # noqa: E402
-from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp, prepared_page  # noqa: E402
+from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp, motion, prepared_page  # noqa: E402
 from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.ui.widgets.inputs import TextInput  # noqa: E402
@@ -2213,6 +2213,45 @@ class OneWordInTheStrip(Case):
         self.assertIn('「Git」', self.said(page))
         self.assertFalse(page.include_button.isHidden())
         self.assertEqual(page.chosen().text, 'Git')
+
+
+class Glow(Case):
+    """#482: the row that was just added lights up once (fomantic-qt's `Table.glow_row`)."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(motion, 'motion_reduced', return_value=False)
+        self.reduced = patch.start()
+        self.addCleanup(patch.stop)
+
+    def glowing(self, page):
+        return [page.table.cell(row, 1) for row in range(page.table.row_count())
+                if page.table.glow_animation(row) is not None]
+
+    def add(self, page, word):
+        page.word_box.setText(word)
+        QTest.keyClick(page.word_box.field, Qt.Key_Return)
+        self.answered(page)
+
+    def test_the_added_row_and_no_other(self):
+        page = self.page()
+        self.assertEqual(self.glowing(page), [], 'the control: nothing at a visit')
+        self.add(page, 'Zig')
+        self.assertEqual(self.glowing(page), ['Zig'])
+
+    def test_not_with_less_motion(self):
+        self.reduced.return_value = True
+        page = self.page()
+        self.add(page, 'Zig')
+        self.assertEqual(self.glowing(page), [])
+
+    def test_not_for_a_word_that_was_taken_back_from_the_excluded_ones(self):
+        self.dictionary.hands.change('Redis', 'blocked')
+        page = self.page()
+        page.view.buttons[2].click()
+        self.choose(page, 'Redis')
+        self.click(page, page.include_button)
+        self.assertEqual(self.glowing(page), [])
 
 
 class TheWorker(Case):
