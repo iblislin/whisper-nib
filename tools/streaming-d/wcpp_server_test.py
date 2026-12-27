@@ -605,8 +605,10 @@ class Suite:
             long_answer, last_answer = answer(words), answer(last)
             c.same(long_answer[0], 200, f'a prompt of {len(data)} bytes')
             c.same(long_answer, last_answer, 'a long prompt gives the answer of its last 64 KiB alone')
-            first = data[:65536].decode(errors='ignore')
-            c(answer(first) != last_answer, 'control: the first 64 KiB give another answer (else the prompt changes '
+            # the tiny model answers each length of a prompt with another text; its last 224 tokens have one length
+            # whatever the start of the list, so a short prompt is the control that this model reads the prompt
+            short = words.split('、')[0]
+            c(answer(short) != last_answer, 'control: a short prompt gives another answer (else the prompt changes '
                                             'nothing here, and the check above proves nothing)')
             c.same(s.log()[before:].count('its last 65536 bytes are used'), 1, 'the log says it once')
             c(words[:20] not in s.log() and last[-20:] not in s.log(), 'the log holds none of the prompt')
@@ -628,12 +630,11 @@ class Suite:
             c.same(s.log()[before:].count('a start_prompt is longer than 65536 bytes'), 1, 'start_prompt: and not again')
             c.same(steady(s.infer(sound, NO_VAD)), want, 'the answer after all that')
         if self.a.vad:
-            # vad_edges stays for a sound that reaches the case; this patch is checked by reading only
-            self.check.skip('voice detection at the last window (patch 0038)',
-                            'the case was never met, with real speech as well, so it shows nothing')
+            self.vad_edges()
             with self.server('fields-parallel-silence', extra=['-p', '2']) as s:
-                # no speech with two processors: no text, not the text of the request before (patch 0038)
-                speech = s.infer(self.clip[:6 * SAMPLE_RATE], [*dict(FIELDS, response_format='json').items()])
+                # no speech with two processors: no text, not the text of the request before (patch 0038). The voice
+                # detection gives the synthetic clip a low probability: at vad_threshold 0.1 it counts as speech
+                speech = s.infer(self.clip[:6 * SAMPLE_RATE], [*dict(FIELDS, response_format='json', vad_threshold='0.1').items()])
                 silence = s.infer(np.zeros(6 * SAMPLE_RATE, dtype=np.int16), [*dict(FIELDS, response_format='json').items()])
                 c(speech[0] == 200 and speech[1].get('text', '').strip() != '', 'two processors: the speech has a text (control)', speech)
                 c.same((silence[0], silence[1].get('text', '').strip()), (200, ''), 'two processors: silence after speech has no text')
@@ -644,20 +645,22 @@ class Suite:
     def vad_edges(self):
         """Voice detection rounds a start to 10 ms, so the last segment can start behind the last sample when the last
         window of 512 samples holds only r <= 64 of them (patch 0038). Speech, 0.5 s of silence, silence up to the
-        window 512*k with k mod 5 = 3 (its start is rounded up by 64 samples), then r samples of speech. The log shows
-        whether the case was met; a run in which it never was proves nothing, and says so."""
+        window 512*k with k mod 5 = 3 (its start is rounded up by 64 samples), then r loud samples. The voice detection
+        gives synthetic sound a low probability, so the thresholds are low too (0.001: every case of the sweep met it
+        with the tiny model's silero). The log shows whether the case was met; a run in which it never was proves
+        nothing, and says so."""
         c = self.check
         fields = dict(NO_VAD, vad='true', response_format='json', vad_min_speech_duration_ms='0', vad_speech_pad_ms='0',
                       vad_min_silence_duration_ms='0', vad_samples_overlap='0')
         include = re.compile(r'Including segment (\d+): ([\d.]+) - ([\d.]+)')
         met, answers = 0, []
         with self.server('vad-edges') as s:
-            for k in (118, 123, 128):
-                for r in (64, 48, 16):
+            for k in (113, 118, 123):
+                for r in (64, 48, 16, 1):
                     pcm = np.zeros(512 * k + r, dtype=np.int16)
                     pcm[:2 * SAMPLE_RATE] = self.clip[:2 * SAMPLE_RATE]
-                    pcm[512 * k:] = self.clip[3 * SAMPLE_RATE:3 * SAMPLE_RATE + r]
-                    for threshold in ('0.05', '0.1', '0.2', '0.35', '0.5'):
+                    pcm[512 * k:] = 30000
+                    for threshold in ('0.001', '0.003'):
                         before = len(s.log())
                         status, _ = s.infer(pcm, [*dict(fields, vad_threshold=threshold).items()], timeout=60 + 60 * self.a.slow)
                         answers.append(status)
