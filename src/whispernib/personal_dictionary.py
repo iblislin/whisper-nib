@@ -540,23 +540,39 @@ Suggestions = namedtuple('Suggestions', 'entries tokens cap')
 # entries: what may be added, the most useful first; tokens: what the setting's words take now
 
 
-def suggest_vocabulary(entries, vocabulary, count, cap):
+def suggest_vocabulary(entries, vocabulary, count, cap, wanted=None):
     """The words worth adding to the recogniser's vocabulary: the ones the user had to correct to,
     which it does not have. `count(text)` gives the tokens of the words joined as the engines get
-    them; together with the words of the setting the suggestions stay within `cap`."""
+    them; together with the words of the setting the suggestions stay within `cap`. `wanted`: how many
+    are enough; None: all of them.
+
+    A count of the whole list costs as much as the list is long, so a candidate is first weighed alone
+    (#489): what `count(', ' + word)` says beyond `count(',')` is what the word adds behind the comma,
+    because the engines' tokenizers cut a text into words before they count and a word begins with its
+    space. Only a word that fits by this weight is counted with the whole list, which has the last say."""
     words = list(vocabulary)
     have = {key_of(w) for w in words}
     now = tokens = count(', '.join(words))
     out = []
+    comma = base = None             # count(','), and count of the words as they are now with one after them
     for entry in sorted(entries, key=lambda e: (-e.corrections, -e.weight, e.text)):
+        if wanted is not None and len(out) >= wanted:
+            break
         if entry.blocked or key_of(entry.text) in have:
             continue
         if entry.corrections < MIN_FIXES and not (entry.corrections and entry.uses >= MIN_TEXTS):
             continue
+        if words:
+            if base is None:
+                comma, base = count(','), count(', '.join(words) + ',')
+            if base >= cap:
+                break               # no word adds less than one
+            if base + count(', ' + entry.text) - comma > cap:
+                continue
         longer = count(', '.join(words + [entry.text]))
         if longer <= cap:
             words.append(entry.text)
-            tokens = longer
+            tokens, base = longer, None
             out.append(entry)
     assert not out or tokens <= cap
     return Suggestions(tuple(out), now, cap)

@@ -1502,8 +1502,8 @@ class DictionaryPage(QWidget):
         if self.answer.room is not None and self._can_count() \
                 and not ConfigManager.profile_setting(word_lists.HOTWORDS):
             words = [e.text for e in pd.suggest_vocabulary(
-                self.answer.entries, hotwords(), self._count, self._limit_of_words().cap).entries]
-        self._suggested = words[:SUGGESTED]
+                self.answer.entries, hotwords(), self._count, self._limit_of_words().cap, SUGGESTED).entries]
+        self._suggested = words
         for button, word in zip(self.suggestion_buttons, self._suggested):
             button.setText(word)
         self._lay_suggestions()
