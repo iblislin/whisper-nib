@@ -111,7 +111,11 @@ def parse_chinese_numeral(text):
 
 def _numeral_digits(run, value):
     """How a converted count is written: digits, except that a run ending in a round 萬 or 億
-    keeps it, as Taiwanese text does (十五萬 -> 15萬, 三萬 -> 3萬; 三萬五千 -> 35000)."""
+    keeps it, as Taiwanese text does (十五萬 -> 15萬, 三萬 -> 3萬; 三萬五千 -> 35000), and one of 億 and a
+    round 萬 keeps both (一億兩千萬 -> 1億2000萬, #472)."""
+    hundred_millions, rest = divmod(value, 10 ** 8)
+    if hundred_millions and rest and rest % 10 ** 4 == 0:
+        return f'{hundred_millions}億{rest // 10 ** 4}萬'
     for big, scale in (('億', 10 ** 8), ('萬', 10 ** 4)):
         if run.endswith(big) and value % scale == 0:
             return f'{value // scale}{big}'

@@ -292,6 +292,7 @@ class InThePipeline(unittest.TestCase):
     def test_spacing_comes_after_it(self):
         options = {'numerals_to_digits': True, 'cjk_latin_spacing': True}
         self.assertEqual(postprocess.content_steps('等五分鐘', options), '等 5 分鐘')
+        self.assertEqual(postprocess.content_steps('一億兩千萬人', options), '1 億 2000 萬人')     # #472
 
 
 class Logging(unittest.TestCase):

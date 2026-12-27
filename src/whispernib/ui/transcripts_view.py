@@ -332,7 +332,7 @@ class TranscriptsView(QWidget):
                  parent=None, *, ffmpeg=None, player_factory=None, open_folder=None, keeper=None,
                  recording=None, at_once=True):
         super().__init__(parent)
-        self._begun = False
+        self._begun = self._follows = False
         self.queue = queue
         self.store = store
         self.keeper = keeper
@@ -538,10 +538,24 @@ class TranscriptsView(QWidget):
         yield
 
     def begin(self):
-        """Somebody opens the page: from now on it follows the queue and the store. Once."""
+        """Somebody opens the page: from now on it follows the queue and the store. Once; but when the first
+        look at the lists fails, the next visit calls it again (#472)."""
         if self._begun:
             return
+        if not self._follows:
+            self._follows = True
+            self._follow()
+        self.refresh_engine()
+        self.refresh_lists()
+        if self.recording is not None:
+            self._sources_changed()
+            self._recording_changed()
         self._begun = True
+        if self.isVisible():            # its page was opened, and that is what asks for `begin`
+            self._shown()
+
+    def _follow(self):
+        """Before the first look at the lists, which can already say something (a file that is not saved)."""
         queue, store = self.queue, self.store
         queue.queueChanged.connect(self._queue_changed)
         queue.jobProgress.connect(self._on_progress)
@@ -551,16 +565,10 @@ class TranscriptsView(QWidget):
         store.transcriptChanged.connect(self._on_transcript_changed)
         store.saveFailed.connect(self._on_save_failed)
         store.saveWorked.connect(self._show_unsaved)
-        self.refresh_engine()
-        self.refresh_lists()
         if self.recording is not None:
             self.recording.changed.connect(self._recording_changed)
             self.recording.sourcesChanged.connect(self._sources_changed)
             self.recording.ended.connect(self._recording_ended)
-            self._sources_changed()
-            self._recording_changed()
-        if self.isVisible():            # its page was opened, and that is what asks for `begin`
-            self._shown()
 
     def two_columns(self):
         """Whether the queue and the detail are side by side at the width the page has now."""

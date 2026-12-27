@@ -30,12 +30,14 @@ UNWANTED = frozenset({'objectlink', 'ownerlink', 'native', 'embed source', 'data
 FILE_CONTENTS = 'filecontents'
 # Formats that only have to be there; some programs offer them without any data. The first keeps a
 # password out of the clipboard history.
-MARKS = frozenset({'excludeclipboardcontentfrommonitorprocessing', 'msdevcolumnselect', 'msdevlineselect'})
+KEEPS_OUT = 'excludeclipboardcontentfrommonitorprocessing'
+MARKS = frozenset({KEEPS_OUT, 'msdevcolumnselect', 'msdevlineselect'})
 # What we put beside everything that we put there (#420), each a DWORD of 0: not into the clipboard history (Win+V),
 # not into the cloud clipboard ("Clipboard Formats", Microsoft). A dictation belongs in neither, and the user's
 # content, when it goes back, is in the history already, since they copied it. So these two are not kept from the old
 # content: a 0 is written again, and a 1 ("include it") would ask for a second entry. Not the first of MARKS: from
 # memory, clipboard managers such as Ditto obey it too, and those get the dictation on purpose (Loan.give_back).
+# "Already" is not so in the first moment after a copy (#472, Content.unseen): then it goes back without them.
 OURS = ('CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard')
 
 # All formats of one copy together. A 4K screenshot is 33 MB, and may be there twice.
@@ -50,6 +52,8 @@ class Content:
     """What the user had on the clipboard, or as much as has been read. Never written to a log or a
     file; repr() says nothing about it."""
 
+    unseen = False                      # Windows' history may not have looked at it yet (#472)
+
     def __init__(self, sequence, listed):
         """`listed`: [(number, name)] in the clipboard's order; the name of a registered format, else
         ''. `sequence`: Windows' number of this state of the clipboard."""
@@ -57,6 +61,10 @@ class Content:
         self.formats = {}               # number -> bytes, in the clipboard's order
         self.todo, self.lost = _plan(listed)
         self._marks = {number for number, name in listed if name.lower() in MARKS}
+        # Its program has a mark there that can keep it out of the history, for a password for example: one of the
+        # kind of OURS (whose value is not read), or KEEPS_OUT.
+        self.may_be_secret = bool({KEEPS_OUT, *(name.lower() for name in OURS)}
+                                  & {name.lower() for _number, name in listed})
         self._left = MAX_BYTES
 
     def read_next(self, read):

@@ -447,6 +447,14 @@ class NobodyHasToAskUsAfterwards(Case):
 class OurOwnWindowTakesTheClipboard(Case):
     """#278: during a loan."""
 
+    def setUp(self):
+        super().setUp()
+        # Process 20 to 29 is Word here (fake_windows_clipboard), and in a container these tests can have such a
+        # number themselves: then the paste went "into our own window", and nobody waited.
+        patch = mock.patch.object(win_clipboard.os, 'getpid', lambda: 9990)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_the_thread_answers_while_it_waits_for_the_clipboard(self):
         # the GUI thread has it open, and closes it when our thread has answered WM_DESTROYCLIPBOARD
         loan = self.clipboard.lend(NEW)
