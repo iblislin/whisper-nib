@@ -966,19 +966,19 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
     <name>config:misc.status_position</name>
     <message>
         <source>Top</source>
-        <translation>上方</translation>
+        <translation>上</translation>
     </message>
     <message>
         <source>Bottom</source>
-        <translation>下方</translation>
+        <translation>下</translation>
     </message>
     <message>
         <source>Left</source>
-        <translation>左方</translation>
+        <translation>左</translation>
     </message>
     <message>
         <source>Right</source>
-        <translation>右方</translation>
+        <translation>右</translation>
     </message>
     <message>
         <source>Custom</source>
@@ -996,8 +996,8 @@ Mouse and keyboard pass through it, so it never takes the focus. The tray icon s
 
 It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
         <translation>狀態視窗放在螢幕的哪裡。
-• 上方、下方：靠該邊，水平置中。
-• 左方、右方：靠該邊，垂直置中。
+• 上、下：靠該邊，水平置中。
+• 左、右：靠該邊，垂直置中。
 • 自訂：螢幕上任何地方。
 
 它會留在滑鼠游標所在的螢幕上，不會蓋住工作列。下一個顯示的標籤才套用新位置。</translation>

@@ -99,7 +99,7 @@ class TheWidget(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings[PATH]
         labels = option_labels(setting, setting.meta['options'])
-        self.assertEqual(labels['zh_TW'], ['上方', '下方', '左方', '右方', '自訂'])
+        self.assertEqual(labels['zh_TW'], ['上', '下', '左', '右', '自訂'])
         self.assertEqual(labels['en'], ['Top', 'Bottom', 'Left', 'Right', 'Custom'])
 
     def test_the_title_is_translated(self):
