@@ -1317,16 +1317,17 @@ class Structure(Case):
         self.assertEqual([h.text() for h, _ in w.sections], ['Only'])
         self.assertEqual([s.path for s in w.sections[0][1]], ['misc.a', 'misc.b'])
 
-    def test_the_action_bar_is_below_the_restart_message_below_the_tabs(self):
+    def test_the_action_bar_is_below_the_tabs_the_restart_notice_after_revert(self):
         w = self.make()
         layout = w.main_layout
         self.assertIs(layout.itemAt(0).widget(), w.tabs)
-        self.assertIs(layout.itemAt(1).widget(), w.restart_message)
-        row = layout.itemAt(2).layout()
-        self.assertIs(row.itemAt(0).widget(), w.reset_button)
-        self.assertIsNotNone(row.itemAt(1).spacerItem())
-        self.assertEqual(layout.count(), 3)
-        group = row.itemAt(2).widget()
+        row = layout.itemAt(1).layout()
+        self.assertIs(row.itemAt(0).widget(), w.reset_button)     # never moved by the notice
+        self.assertIs(row.itemAt(1).widget(), w.restart_notice)
+        self.assertIs(row.itemAt(2).widget(), w.restart_now_button)
+        self.assertIsNotNone(row.itemAt(3).spacerItem())
+        self.assertEqual(layout.count(), 2)
+        group = row.itemAt(4).widget()
         self.assertIs(group, w.apply_button.parentWidget())
         self.assertIs(group, w.ok_button.parentWidget())
 
@@ -1348,7 +1349,7 @@ class Structure(Case):
         self.assertEqual(w.reset_button.kind, 'default')     # plain grey, like Apply (not basic)
         self.assertEqual(w.apply_button.kind, 'default')
         self.assertEqual(w.ok_button.kind, PRIMARY_VARIANT)
-        self.assertEqual(w.restart_now_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.restart_now_button.kind, 'default')     # one main action in a row: OK
         self.assertEqual(w.apply_button.corners, (True, False, False, True))
         self.assertEqual(w.ok_button.corners, (False, True, True, False))
 
@@ -1360,12 +1361,10 @@ class Structure(Case):
         for button in (w.reset_button, w.apply_button, w.ok_button):
             self.assertTrue(button.autoDefault())
 
-    def test_the_restart_message_starts_hidden_as_a_warning_with_the_restart_button(self):
+    def test_the_restart_notice_and_its_button_start_hidden(self):
         w = self.make()
-        self.assertIsInstance(w.restart_message, Message)
-        self.assertTrue(w.restart_message.isHidden())
-        self.assertEqual(w.restart_message.variant(), 'warning')
-        self.assertTrue(w.restart_message.isAncestorOf(w.restart_now_button))
+        self.assertTrue(w.restart_notice.isHidden())
+        self.assertTrue(w.restart_now_button.isHidden())
         self.assertEqual(w.pending_restart, [])
 
     def test_restart_now_asks_the_program_to_restart(self):
@@ -2059,64 +2058,57 @@ class Applying(Case):
 
     def test_a_restart_setting_shows_the_message_naming_every_pending_setting(self):
         w = self.make()
-        self.assertTrue(w.restart_message.isHidden())
+        self.assertTrue(w.restart_notice.isHidden())
         w.settings[RESTART].set_value('en')
         w.apply_settings()
         label = w.settings[RESTART].label
-        self.assertFalse(w.restart_message.isHidden())
-        self.assertEqual(w.restart_message.header_text(), 'Restart required')
-        self.assertEqual(w.restart_message.text(),
-                         f'These settings take effect after WhisperNib restarts: {label}.')
+        self.assertFalse(w.restart_notice.isHidden())
+        self.assertEqual(w.restart_notice.text(), '1 setting(s) need a restart')
+        self.assertEqual(w.restart_notice.toolTip(), f'• {label}')
+        self.assertEqual(w.restart_notice.accessibleDescription(), label)
         self.assertEqual(w.pending_restart, [RESTART])
 
-    def test_the_message_accumulates_and_lists_only_restart_settings_of_each_apply(self):
+    def test_the_notice_lists_only_restart_settings_that_differ_from_the_start(self):
         w = self.make()
         w.settings[RESTART].set_value('en')
         toggle_widget(w.settings[LIVE])
         w.apply_settings()
         w.settings[RESTART_2].set_value('pynput')
         w.apply_settings()
-        labels = [w.settings[RESTART].label, w.settings[RESTART_2].label]
-        self.assertEqual(w.pending_restart, [RESTART, RESTART_2])
-        self.assertEqual(w.restart_message.text(),
-                         'These settings take effect after WhisperNib restarts: '
-                         f'{config_models.list_separator().join(labels)}.')
-        # a later apply of a live setting leaves the message as it was
+        # in the order of the form, not of the changes
+        labels = [w.settings[RESTART_2].label, w.settings[RESTART].label]
+        self.assertEqual(w.pending_restart, [RESTART_2, RESTART])
+        self.assertEqual(w.restart_notice.toolTip(), '\n'.join(f'• {label}' for label in labels))
+        # a later apply of a live setting leaves the notice as it was
         toggle_widget(w.settings[LIVE])
         w.apply_settings()
-        self.assertEqual(w.pending_restart, [RESTART, RESTART_2])
-        self.assertFalse(w.restart_message.isHidden())
-        # the same setting changed again is not listed twice
-        w.settings[RESTART].set_value('zh_TW')
+        self.assertEqual(w.pending_restart, [RESTART_2, RESTART])
+        self.assertFalse(w.restart_notice.isHidden())
+        # put back to what the program was started with, it does not wait any more
+        w.settings[RESTART].set_value('auto')
         w.apply_settings()
-        self.assertEqual(w.pending_restart, [RESTART, RESTART_2])
+        self.assertEqual(w.pending_restart, [RESTART_2])
 
     def test_a_change_with_no_apply_level_counts_as_a_restart(self):
         # only a setting the models do not know has no level; rc.5 item 14 rules that it counts
         # as `restart` (it used to read as "invalid" and keep OK from closing a saved window)
-        w = self.synthetic({'flag': KINDS['flag']})
+        w = self.synthetic({'flag': KINDS['flag']}, values={'misc.flag': True})
         w.show()
         toggle_widget(w.settings['misc.flag'])
         self.assertEqual(w.apply_settings(), 'restart')
         self.assertEqual(self.applied, [('restart', ['misc.flag'])])
         self.assertEqual(self.saves(), 1)
         self.assertEqual(w.pending_restart, ['misc.flag'])
-        self.assertFalse(w.restart_message.isHidden())
+        self.assertFalse(w.restart_notice.isHidden())
         toggle_widget(w.settings['misc.flag'])
         w.ok_clicked()
-        self.assertTrue(w.isVisible())                 # restart: OK stays open for the message
+        self.assertFalse(w.isVisible())                # put back: nothing waits, OK closes
 
     def test_a_live_or_reload_apply_does_not_show_the_message(self):
         w = self.make()
         toggle_widget(w.settings[RELOAD])
         w.apply_settings()
-        self.assertTrue(w.restart_message.isHidden())
-
-    def test_show_restart_needed_can_be_called_with_paths(self):
-        w = self.make()
-        w.show_restart_needed([RESTART, LIVE, 'unknown.path'])
-        self.assertEqual(w.pending_restart, [RESTART])
-        self.assertFalse(w.restart_message.isHidden())
+        self.assertTrue(w.restart_notice.isHidden())
 
     def test_the_restart_message_in_the_interface_language(self):
         use_language('zh_TW')
@@ -2124,13 +2116,12 @@ class Applying(Case):
         w = self.make()
         w.settings[RESTART].set_value('en')
         w.apply_settings()
-        self.assertEqual(w.restart_message.header_text(), '需要重新啟動')
-        self.assertEqual(w.restart_message.text(),
-                         f'這些設定要等 WhisperNib 重新啟動後才會生效：{w.settings[RESTART].label}。')
+        self.assertEqual(w.restart_notice.text(), '1 項設定需重新啟動')
         w.settings[RESTART_2].set_value('pynput')
         w.apply_settings()
-        self.assertIn(f'{w.settings[RESTART].label}、{w.settings[RESTART_2].label}。',
-                      w.restart_message.text())                  # the list separator, 「、」
+        self.assertEqual(w.restart_notice.text(), '2 項設定需重新啟動')
+        self.assertEqual(w.restart_notice.accessibleDescription(),   # the list separator, 「、」
+                         f'{w.settings[RESTART_2].label}、{w.settings[RESTART].label}')
 
     def test_the_apply_button_applies(self):
         w = self.make()
@@ -2180,7 +2171,7 @@ class OkButton(Case):
         w.settings[RESTART].set_value('en')
         w.ok_button.click()
         self.assertTrue(w.isVisible())
-        self.assertFalse(w.restart_message.isHidden())
+        self.assertFalse(w.restart_notice.isHidden())
         self.assertEqual(self.closed, [])
         self.assertEqual(self.applied, [('restart', [RESTART])])
 
@@ -2263,7 +2254,7 @@ class Reset(Case):
         w.settings[RESTART].set_value('en')
         w.apply_settings()
         w.reset_settings()
-        self.assertFalse(w.restart_message.isHidden())
+        self.assertFalse(w.restart_notice.isHidden())
         self.assertEqual(w.pending_restart, [RESTART])
 
     def test_the_reset_button_resets(self):
@@ -2450,7 +2441,7 @@ class Closing(Case):
             w.close()
         self.assertTrue(w.isVisible())
         self.assertEqual(self.closed, [])
-        self.assertFalse(w.restart_message.isHidden())
+        self.assertFalse(w.restart_notice.isHidden())
         self.assertEqual(self.applied, [('restart', [RESTART])])
 
     def test_apply_and_close_with_an_invalid_field_stays_and_writes_nothing(self):
@@ -2687,8 +2678,6 @@ class Contexts(Case):
         'Enter a number from {low} to {high}': '請輸入 {low}～{high} 之間的數字',
         'Enter a whole number from {low} to {high}': '請輸入 {low}～{high} 之間的整數',
         'Cannot apply: "{setting}" {message}': '無法套用：「{setting}」{message}',
-        'These settings take effect after WhisperNib restarts: {settings}.':
-            '這些設定要等 WhisperNib 重新啟動後才會生效：{settings}。',
         'Some changes have not been applied yet. What should happen to them?':
             '有些修改還沒有套用，要怎麼處理？',
     }

@@ -5367,22 +5367,6 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
         <translation>只適用於安裝版的程式。</translation>
     </message>
     <message>
-        <source>Takes effect at the next start</source>
-        <translation>下次啟動時生效</translation>
-    </message>
-    <message>
-        <source>WhisperNib runs as administrator from the next start; Windows asks UAC.</source>
-        <translation>WhisperNib 下次啟動時會以系統管理員身分執行，Windows 會跳出 UAC 詢問。</translation>
-    </message>
-    <message>
-        <source>WhisperNib runs without administrator rights from the next start.</source>
-        <translation>WhisperNib 下次啟動時會以一般權限執行。</translation>
-    </message>
-    <message>
-        <source>Restart now</source>
-        <translation>立即重新啟動</translation>
-    </message>
-    <message>
         <source>The setting could not be changed</source>
         <translation>無法變更這個設定</translation>
     </message>
@@ -6192,6 +6176,12 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <source>Decide later</source>
         <translation>稍後再決定</translation>
     </message>
+    <message numerus="yes">
+        <source>%n setting(s) need a restart</source>
+        <translation>
+            <numerusform>%n 項設定需重新啟動</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Cannot save</source>
         <translation>無法儲存</translation>
@@ -6229,10 +6219,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Restart required</source>
         <translation>需要重新啟動</translation>
-    </message>
-    <message>
-        <source>These settings take effect after WhisperNib restarts: {settings}.</source>
-        <translation>這些設定要等 WhisperNib 重新啟動後才會生效：{settings}。</translation>
     </message>
     <message>
         <source>Unapplied changes</source>

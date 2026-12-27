@@ -38,6 +38,8 @@ zh_tw_module(globals())
 from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
+from fomantic_qt.label import Label  # noqa: E402
+from whispernib import restart_state  # noqa: E402
 from whispernib import run_as_admin as ra  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.ui import run_as_admin_block as rab  # noqa: E402
@@ -159,23 +161,43 @@ class TheNotesAreTheTooltips(BlockCase):
 
 
 class TheLayerToggle(BlockCase):
-    def test_on_writes_the_layer_and_offers_the_restart(self):
+    def layers(self, block):
+        said = []
+        block.layerKnown.connect(said.append)
+        return said
+
+    def test_on_writes_the_layer_and_says_what_it_is_now(self):
         block = self.shown(self.block())
-        restarts = []
-        block.restartRequested.connect(lambda: restarts.append(1))
+        said = self.layers(block)
         block.layer_toggle.click()
         self.assertEqual(self.reg.values[EXE], ('~ RUNASADMIN', 1))
-        self.assertFalse(block.message.isHidden())
-        self.assertIn('下次啟動時生效', block.message.header_text())
-        self.assertFalse(block.restart_button.isHidden())
-        block.restart_button.click()
-        self.assertEqual(restarts, [1])
+        self.assertEqual(said[0], True)
+        self.assertTrue(block.message.isHidden())      # #486: no box of its own
 
     def test_off_removes_it(self):
         block = self.shown(self.block(layer=True))
+        said = self.layers(block)
         block.layer_toggle.click()
         self.assertNotIn(EXE, self.reg.values)
-        self.assertIn('一般權限', block.message.text())
+        self.assertEqual(said[0], False)
+
+    def test_it_carries_the_label_of_a_setting_that_needs_a_restart(self):
+        block = self.block()
+        badge = block.findChild(Label, 'run_as_admin_toggle_restart_badge')
+        self.assertIsNotNone(badge)
+        self.assertEqual(badge.text(), '需要重新啟動')
+        self.assertIsNone(block.findChild(Label, 'run_as_admin_logon_toggle_restart_badge'))
+
+    def test_a_failure_to_change_it_is_said_beside_the_switch(self):
+        block = self.shown(self.block())
+        said = self.layers(block)
+        with mock.patch.object(ra, 'set_layer', side_effect=OSError('access is denied')):
+            block.layer_toggle.click()
+            self.assertFalse(block.message.isHidden())
+            self.assertIn('access is denied', block.message.text())
+        self.assertNotIn(True, said)
+        assert_within(self, lambda: not block.busy() and not block.layer_toggle.isChecked(),
+                      'the switch back to what the registry says')
 
     def test_showing_the_state_writes_nothing(self):
         self.shown(self.block(layer=True))
@@ -208,7 +230,6 @@ class TheLogonToggle(BlockCase):
         assert_within(self, lambda: not block.message.isHidden() and block.task_toggle.isEnabled(),
                       'the message about the declined prompt')
         self.assertIn('UAC 詢問被拒絕', block.message.text())
-        self.assertTrue(block.restart_button.isHidden())
         self.assertFalse(block.task_toggle.isChecked())
 
     def test_greyed_with_the_reason_for_a_standard_account(self):
@@ -239,7 +260,6 @@ class TheRiskWarning(BlockCase):
         APP.processEvents()
         # directly under the switch
         self.assertGreaterEqual(block.risk_message.y(), block.task_toggle.geometry().bottom())
-        self.assertEqual(block.restart_button.isVisibleTo(block), False)
         self.assertEqual(self.system.calls, [])
         self.assertEqual(self.reg.writes, [])
 
@@ -334,12 +354,40 @@ class InTheSettingsWindow(unittest.TestCase):
         self.assertTrue(all(h.isHidden() for h, _ in linux.sections
                             if h.objectName() == 'misc_Compatibility_header'))
 
-    def test_restart_now_reaches_the_window_signal(self):
+    def fake_block(self, win):
+        """The window's section again, with a registry and calls that are fakes."""
+        self.reg, self.run = FakeWinreg({}), FakeRun()
+        win.build_run_as_admin_block(exe=EXE, system=TaskSystem(self.run), winreg=self.reg, run=self.run)
+        block = win.run_as_admin_block
+        win.tabs.setCurrentIndex(win.tabs.indexOf(win.tab_pages['misc']))
+        win.show()
+        self.addCleanup(win.hide)
+        assert_within(self, lambda: block.state is not None and not block.busy(), 'the state read')
+        return block
+
+    def test_on_off_on_off_the_notice_follows(self):
         win = env_window(self, ENVIRONMENTS['win32'])
-        restarts = []
-        win.restart_requested.connect(lambda: restarts.append(1))
-        win.run_as_admin_block.restartRequested.emit()
-        self.assertEqual(restarts, [1])
+        block = self.fake_block(win)
+        self.assertEqual(win.pending_restart, [])
+        for on in (True, False, True, False):
+            assert_within(self, block.layer_toggle.isEnabled, 'the switch is free again')
+            block.layer_toggle.click()
+            self.assertEqual(block.layer_toggle.isChecked(), on)
+            self.assertEqual(win.pending_restart, [restart_state.ADMIN] if on else [])
+            self.assertEqual(win.restart_notice.isHidden(), not on)
+        assert_within(self, lambda: not block.busy(), 'the last read')
+        self.assertEqual(win.pending_restart, [])
+
+    def test_the_layer_of_the_start_is_the_one_noted_there(self):
+        from whispernib import main
+        win = env_window(self, ENVIRONMENTS['win32'])
+        with mock.patch.object(ra, 'installed_exe', return_value=EXE), \
+                mock.patch.object(ra, 'layer_set', return_value=True), \
+                mock.patch.object(main.sys, 'platform', 'win32'):
+            main._note_admin_layer()
+        win._admin_layer_known(False)           # turned off since the start
+        self.assertEqual(win.pending_restart, [restart_state.ADMIN])
+        self.assertFalse(win.restart_notice.isHidden())
 
     def test_a_revisit_creates_no_widget(self):
         win = env_window(self, ENVIRONMENTS['win32'])

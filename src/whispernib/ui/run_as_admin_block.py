@@ -7,8 +7,9 @@ WhisperNib as administrator, so that the hotkey works while a program run as adm
 front (run_as_admin.py has the mechanism and the measurements).
 
 - 「以系統管理員身分執行」: a toggle that sets or clears the current user's RUNASADMIN layer on the
-  installed exe at once (no administrator rights needed), then offers 「立即重新啟動」, because it
-  takes effect at the next start.
+  installed exe at once (no administrator rights needed). It takes effect at the next start, so it
+  carries the label 「需要重新啟動」 like a setting; that a restart waits is said by the window's one
+  notice (#486), which learns the layer from `layerKnown`.
 - 「登入時以最高權限自動啟動（不再詢問）」: a toggle that registers or removes a logon task with
   highest privileges; one UAC prompt per change, run on a worker thread so the window does not
   freeze while the prompt waits. Offered only to an administrator account (greyed with the reason
@@ -25,10 +26,10 @@ once').
 import subprocess
 import threading
 
+from fomantic_qt.label import Label
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout
 
-from whispernib.ui.widgets.buttons import Button
 from whispernib import run_as_admin
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.ui.widgets.message import Message
@@ -62,12 +63,7 @@ NOT_ADMIN = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
     'Only for an administrator account; this Windows account is a standard one.')
 NOT_INSTALLED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Only for the installed program.')
-NEXT_START = QT_TRANSLATE_NOOP('run_as_admin_block', 'Takes effect at the next start')
-WILL_ELEVATE = QT_TRANSLATE_NOOP(
-    'run_as_admin_block', 'WhisperNib runs as administrator from the next start; Windows asks UAC.')
-WILL_NOT_ELEVATE = QT_TRANSLATE_NOOP(
-    'run_as_admin_block', 'WhisperNib runs without administrator rights from the next start.')
-RESTART_NOW = QT_TRANSLATE_NOOP('run_as_admin_block', 'Restart now')
+RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')    # the settings' own label
 FAILED = QT_TRANSLATE_NOOP('run_as_admin_block', 'The setting could not be changed')
 DECLINED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Nothing was changed: the UAC prompt was declined.')
 TASK_EXIT = QT_TRANSLATE_NOOP('run_as_admin_block', 'Task Scheduler ended with exit code {code}.')
@@ -97,12 +93,11 @@ def change_task(exe, system, on, environ=None):
 
 
 class RunAsAdminBlock(InkRoom):
-    """The header, two toggles (their notes are their tooltips), and a message for the restart or
-    a failure.
+    """The header, two toggles (their notes are their tooltips), and a message for a failure.
 
     exe: the installed WhisperNib.exe (None from source: both toggles greyed); system: the Win32
     calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
-    restartRequested = Signal()
+    layerKnown = Signal(bool)       # the RUNASADMIN layer as it is now: read, or just written
 
     def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None,
                  header=True):
@@ -119,7 +114,8 @@ class RunAsAdminBlock(InkRoom):
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         if header:      # the settings window omits it: the section's own header is above (#184)
             layout.addWidget(DividingHeader(tr(HEADER)))
-        self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
+        self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE,
+                                      badge=translate('settings_window', RESTART_BADGE))
         self.task_toggle = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
         self.risk_message = Message(None, tr(LOGON_RISK), variant='warning')
         self.risk_message.setObjectName('run_as_admin_logon_risk')
@@ -128,22 +124,24 @@ class RunAsAdminBlock(InkRoom):
         self.task_toggle.toggled.connect(self._task_toggled)
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('run_as_admin_message')
-        self.restart_button = Button(tr(RESTART_NOW), 'primary')
-        self.restart_button.setObjectName('run_as_admin_restart_button')
-        self.restart_button.clicked.connect(self.restartRequested)
-        self.message.add_action(self.restart_button)
         layout.addWidget(self.message)
         self.message.hide()
         self._relay = WorkerRelay()           # no parent; the worker holds it too (rule 3)
         self._relay.ready.connect(self._answered)
         self.apply_state(None)
 
-    def _row(self, layout, name, text, note_text):
+    def _row(self, layout, name, text, note_text, badge=None):
         row = QHBoxLayout()
+        row.setSpacing(0)
         toggle = Toggle(tr(text))
         toggle.setObjectName(name)
         toggle.setToolTip(tr(note_text))     # the note is the tooltip: no label of its own (#210)
         row.addWidget(toggle)
+        if badge:       # as form.Field.set_badge places it after a switch
+            row.addSpacing(theme.px(theme.LABELS_GAP_EM * 2, max(1, self.fontInfo().pixelSize())))
+            label = Label(badge, 'orange', basic=True, size='small')
+            label.setObjectName(f'{name}_restart_badge')
+            row.addWidget(label)
         row.addStretch(1)
         layout.addLayout(row)
         return toggle
@@ -206,12 +204,14 @@ class RunAsAdminBlock(InkRoom):
             if error is not None:
                 print(f'settings: run as administrator: could not read the state: {error}')
             self.apply_state(value)
+            if value is not None:
+                self.layerKnown.emit(bool(value['layer']))
             if self._again:
                 self._again = False
                 self.refresh()
             return
         if value is not None:               # the task change failed or was declined
-            self.show_message(tr(FAILED), value, restart=False)
+            self.show_message(tr(FAILED), value)
         self.refresh()
 
     # actions ---------------------------------------------------------------------------------
@@ -221,10 +221,10 @@ class RunAsAdminBlock(InkRoom):
         try:
             run_as_admin.set_layer(self.exe, on, self.winreg)
         except OSError as error:
-            self.show_message(tr(FAILED), str(error), restart=False)
+            self.show_message(tr(FAILED), str(error))
         else:
-            self.show_message(tr(NEXT_START), tr(WILL_ELEVATE if on else WILL_NOT_ELEVATE),
-                              restart=True)
+            self.message.hide()         # an earlier failure is over
+            self.layerKnown.emit(on)
         self.refresh()
 
     def _task_toggled(self, on):
@@ -237,11 +237,10 @@ class RunAsAdminBlock(InkRoom):
                          args=(self._relay, self.exe, self.system, on, self.environ),
                          name='run-as-admin-task', daemon=True).start()
 
-    def show_message(self, header, text, restart):
+    def show_message(self, header, text):
         self.message.set_header(header)
         self.message.setText(text)
-        self.message.set_variant('warning' if restart else None)    # a failure: the grey message
-        self.restart_button.setVisible(restart)
+        self.message.set_variant(None)          # a failure: the grey message
         self.message.show()
 
     def showEvent(self, event):

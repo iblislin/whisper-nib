@@ -39,6 +39,7 @@ from whispernib import connection_file  # noqa: E402
 from whispernib import cpu_threads  # noqa: E402
 from whispernib import credentials  # noqa: E402
 from whispernib import i18n  # noqa: E402
+from whispernib import restart_state  # noqa: E402
 from whispernib import icons  # noqa: E402
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whispernib.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
@@ -47,6 +48,7 @@ from whispernib.ui.widgets.form import Field  # noqa: E402
 from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
 from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
+from fomantic_qt.label import Label as FomanticLabel  # noqa: E402
 from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whispernib.ui.widgets.message import Message  # noqa: E402
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
@@ -59,6 +61,7 @@ from whispernib.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whispernib.ui.widgets.tip_body import BULLET  # noqa: E402
 from whispernib.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
 from whispernib.ui.stylesheet import ROLE  # noqa: E402
+from whispernib.ui import dialog_folder  # noqa: E402
 from whispernib.ui import setting_actions  # noqa: E402
 from whispernib.ui import thread_help  # noqa: E402
 from whispernib.ui import settings_widgets  # noqa: E402
@@ -136,9 +139,6 @@ FONT_SAMPLE_TEXT = '逐字稿範例 Transcript sample 123'
 RECORDING_HINT = QT_TRANSLATE_NOOP(
     'settings_window', 'A recording is running. Adjust the position when it has ended.')
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
-RESTART_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
-RESTART_TEXT = QT_TRANSLATE_NOOP(
-    'settings_window', 'These settings take effect after WhisperNib restarts: {settings}.')
 UNAPPLIED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Unapplied changes')
 UNAPPLIED_QUESTION = QT_TRANSLATE_NOOP(
     'settings_window', 'Some changes have not been applied yet. What should happen to them?')
@@ -180,6 +180,7 @@ IMPORT_ICON = 'tray-arrow-down'
 EXPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Export settings')
 IMPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Import settings')
 FILE_FILTER = QT_TRANSLATE_NOOP('settings_window', 'Configuration (*.yaml *.yml)')
+EXPORT_NAME = 'whispernib-settings.yaml'        # an import does not look at the name
 IMPORT_SAME = QT_TRANSLATE_NOOP(
     'settings_window', 'The imported file holds the same settings as this computer.')
 IMPORT_FAILED = QT_TRANSLATE_NOOP('settings_window', 'The file cannot be imported: {reason}')
@@ -1254,7 +1255,6 @@ class SettingsWindow(Window):
         self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
         self.panels = []            # the blocks of `ui(panel=...)` (#65: the model list)
         self.model_controller = None
-        self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
         self.saved_values = None
@@ -1278,7 +1278,6 @@ class SettingsWindow(Window):
         self.running_engine = lambda: None      # set_engine_provider
         self.token_budget = TokenBudget(self)
         yield
-        self.build_restart_message()
         self.build_action_bar()
         yield
         self.wire_conditions()
@@ -1471,6 +1470,7 @@ class SettingsWindow(Window):
             self._hinted_field.set_hint('')
             self._hinted_field = None
         self.token_budget.window_shown()    # #3: the counters load no tokenizer while hidden
+        self.refresh_restart_notice()       # #486: something else may have written the settings
         # The upgrade's questions are asked the first time the window is shown, never while
         # it is only built (a start into the tray has nothing to ask a person about).
         if not self.upgrade_asked:
@@ -1517,15 +1517,6 @@ class SettingsWindow(Window):
                 self.mark_clean()
         self.refresh_schema_notice()
 
-    def build_restart_message(self):
-        self.restart_message = Message(None, '', variant='warning')
-        self.restart_now_button = Button(translate('settings_window', 'Restart now'), 'primary')
-        self.restart_now_button.setObjectName('settings_restart_now_button')
-        self.restart_now_button.clicked.connect(self.restart_requested)
-        self.restart_message.add_action(self.restart_now_button)
-        self.restart_message.hide()
-        self.main_layout.addWidget(self.restart_message)
-
     def build_action_bar(self):
         # A plain button like Apply: the default grey ui button, no variant. The label is the
         # short word; the full sentence is the tooltip.
@@ -1545,8 +1536,20 @@ class SettingsWindow(Window):
         for button in (self.reset_button, self.apply_button, self.ok_button):
             button.setAutoDefault(True)
         self.ok_button.setDefault(True)
+        # #486: what waits for a restart, said once for the whole window, whatever tab is in front
+        self.restart_notice = FomanticLabel('', 'orange', basic=True)
+        self.restart_notice.setObjectName('settings_restart_notice')
+        # grey: one main action in a row, and that is OK
+        self.restart_now_button = Button(translate('settings_window', 'Restart now'))
+        self.restart_now_button.setObjectName('settings_restart_now_button')
+        self.restart_now_button.setAutoDefault(True)
+        self.restart_now_button.clicked.connect(self.restart_requested)
+        self.restart_notice.hide()
+        self.restart_now_button.hide()
         row = QHBoxLayout()
-        row.addWidget(self.reset_button)
+        row.addWidget(self.reset_button)    # in the corner: a notice never moves it
+        row.addWidget(self.restart_notice, 0, Qt.AlignVCenter)     # its own height, not a button's
+        row.addWidget(self.restart_now_button)
         row.addStretch(1)
         row.addWidget(group)
         self.main_layout.addLayout(row)
@@ -1791,6 +1794,7 @@ class SettingsWindow(Window):
                                 if s.scope_toggle is not None}
         self.refresh_links()
         self.refresh_validation()
+        self.refresh_restart_notice()
 
     def refresh_links(self):
         """The lists another page edits (#224) may have become longer or shorter."""
@@ -1937,30 +1941,48 @@ class SettingsWindow(Window):
         self.mark_clean()
         level = max((self.level_of(path) for path in changed),
                     key=config_models.APPLY_LEVELS.index)
-        if level == 'restart':
-            self.show_restart_needed(changed)
         self.settings_applied.emit(level, changed)
         return level
 
     def ok_clicked(self):
-        """Apply, then close, unless the form is invalid or the restart message has to be seen."""
+        """Apply, then close, unless the form is invalid or a restart it asked for has to be seen."""
         result = self.apply_settings()
-        if result is None or result == 'restart':
+        if result is None or (result == 'restart' and self.pending_restart):
             return
         self.close()
 
-    def show_restart_needed(self, changed):
-        """Name every setting still waiting for a restart; the message stays until it happens."""
-        for path in changed:
-            if (path in self.settings and self.level_of(path) == 'restart'
-                    and path not in self.pending_restart):
-                self.pending_restart.append(path)
-        names = config_models.list_separator().join(
-            self.settings[path].label for path in self.pending_restart)
-        self.restart_message.set_header(translate('settings_window', RESTART_TITLE))
-        self.restart_message.setText(translate('settings_window', RESTART_TEXT).format(
-            settings=names))
-        self.restart_message.show()
+    # what waits for a restart (#486) -------------------------------------------------------
+    @property
+    def pending_restart(self):
+        """The paths of what differs from the start of the program and needs a restart, in the order
+        of the form; the administrator switch of Windows is restart_state.ADMIN."""
+        state = ConfigManager.restart_state()
+        config = ConfigManager.get_config_section()
+        waiting = [setting.path for setting in self.settings.values()
+                   if self.level_of(setting.path) == 'restart' and state.differs(setting.keys, config)]
+        if state.waits(restart_state.ADMIN):
+            waiting.append(restart_state.ADMIN)
+        return waiting
+
+    def refresh_restart_notice(self):
+        """Show how many settings wait for a restart, which ones in the tooltip; nothing when none."""
+        waiting = self.pending_restart
+        names = [translate('run_as_admin_block', 'Run as administrator')
+                 if path == restart_state.ADMIN else self.settings[path].label for path in waiting]
+        if names:
+            self.restart_notice.set_text(translate(
+                'settings_window', '%n setting(s) need a restart', '', len(names)))
+        self.restart_notice.setToolTip('\n'.join(f'{BULLET}{name}' for name in names))
+        self.restart_notice.setAccessibleName(self.restart_notice.text() if names else '')
+        said = config_models.list_separator().join(names)
+        self.restart_notice.setAccessibleDescription(said)
+        self.restart_now_button.setAccessibleDescription(said)
+        self.restart_notice.setVisible(bool(names))
+        self.restart_now_button.setVisible(bool(names))
+
+    def _admin_layer_known(self, on):
+        ConfigManager.restart_state().note(restart_state.ADMIN, on)
+        self.refresh_restart_notice()
 
     def reset_settings(self):
         """Back to what was last applied (or loaded)."""
@@ -2093,7 +2115,7 @@ class SettingsWindow(Window):
                                 run_as_admin.default_system() if system is None else system,
                                 winreg=winreg, run=run or subprocess.run,
                                 header=False)     # 「相容性」 is the section header above (#184)
-        block.restartRequested.connect(self.restart_requested)
+        block.layerKnown.connect(self._admin_layer_known)
         self.run_as_admin_block = block
         layout = page.widget().layout()
         layout.insertWidget(layout.count() - 1, block)       # before the page's closing spacer
@@ -2102,10 +2124,12 @@ class SettingsWindow(Window):
         from whispernib import config_transfer
         from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getSaveFileName(
-            self, translate('settings_window', EXPORT_TITLE), 'whisperwriter-settings.yaml',
+            self, translate('settings_window', EXPORT_TITLE),
+            dialog_folder.file(EXPORT_NAME, 'settings_export'),
             translate('settings_window', FILE_FILTER))
         if not path:
             return
+        dialog_folder.used('settings_export', path)
         try:
             config_transfer.export_to(ConfigManager._require(), path)
         except OSError as e:
@@ -2125,8 +2149,10 @@ class SettingsWindow(Window):
             return
         if not path:
             from PySide6.QtWidgets import QFileDialog
-            path, _ = QFileDialog.getOpenFileName(self, title, '',
-                                                  translate('settings_window', FILE_FILTER))
+            path, _ = QFileDialog.getOpenFileName(
+                self, title, dialog_folder.folder('settings_export', 'settings_import'),
+                translate('settings_window', FILE_FILTER))
+            dialog_folder.used('settings_import', path)
         if not path:
             return
         manager = ConfigManager._require()
@@ -2161,8 +2187,6 @@ class SettingsWindow(Window):
         changed = sorted({row.path for row in ticked if row.model is None})
         if changed:
             level = max((self.level_of(p) for p in changed), key=config_models.APPLY_LEVELS.index)
-            if level == 'restart':
-                self.show_restart_needed(changed)
             self.settings_applied.emit(level, changed)
 
     def clear_secret_fields(self):
@@ -2220,7 +2244,7 @@ class SettingsWindow(Window):
         answer = ask_unapplied(self)
         if answer == 'apply':
             level = self.apply_settings()
-            return level is not None and (program_ends or level != 'restart')
+            return level is not None and (program_ends or level != 'restart' or not self.pending_restart)
         if answer == 'discard':
             ConfigManager.reload_config()
             self.update_widgets_from_config()

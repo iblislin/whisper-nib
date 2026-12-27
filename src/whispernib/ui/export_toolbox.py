@@ -49,7 +49,7 @@ from whispernib.ui.widgets.labelled_progress import LabelledProgress
 from whispernib.ui.widgets.modal import Modal
 from whispernib.transcripts import audio_export, subtitles
 from whispernib.transcripts.subtitles import Style
-from whispernib.ui import tokens
+from whispernib.ui import dialog_folder, tokens
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.colour import qcolor
 from whispernib.ui.widgets.colour_swatches import ColourSwatches
@@ -777,15 +777,19 @@ class ExportToolbox(QWidget):
         fmt = self.audio_format()
         if len(clips) == 1:
             name = self.suggested_audio_name(clips[0])
-            start = os.path.join(self._start_dir, name) if self._start_dir else name
             path, _selected_filter = QFileDialog.getSaveFileName(
-                host, tr(AUDIO_SAVE_CAPTION), start, tr(AUDIO_FILTERS[fmt]))
+                host, tr(AUDIO_SAVE_CAPTION),
+                dialog_folder.file(name, 'audio_save', own=self._start_dir), tr(AUDIO_FILTERS[fmt]))
+            dialog_folder.used('audio_save', path)
             if path and not os.path.splitext(path)[1]:
                 # The muxer is named by `-f`, but a file needs its type. The dialog asked about the name
                 # without it, so a file that has the whole name is not replaced (#359).
                 path = audio_export.free_name(f'{path}.{fmt}')
             return path or None
-        folder = QFileDialog.getExistingDirectory(host, tr(AUDIO_FOLDER_CAPTION), self._start_dir)
+        folder = QFileDialog.getExistingDirectory(
+            host, tr(AUDIO_FOLDER_CAPTION),
+            dialog_folder.folder('audio_folder', own=self._start_dir))
+        dialog_folder.used('audio_folder', folder, directory=True)
         return folder or None
 
     def audio_busy(self):
@@ -834,10 +838,11 @@ class ExportToolbox(QWidget):
         host = self.window()
         if host is not None and hasattr(host, 'bring_to_front'):
             host.bring_to_front()
-        start = os.path.join(self._start_dir, self.suggested_name()) if self._start_dir \
-            else self.suggested_name()
         path, _selected_filter = QFileDialog.getSaveFileName(
-            host, tr(SAVE_CAPTION), start, tr(SAVE_FILTERS[self.format()]))
+            host, tr(SAVE_CAPTION),
+            dialog_folder.file(self.suggested_name(), 'transcript_save', own=self._start_dir),
+            tr(SAVE_FILTERS[self.format()]))
+        dialog_folder.used('transcript_save', path)
         return path or None
 
     def export(self):

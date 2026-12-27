@@ -38,6 +38,7 @@ from whispernib import config_defaults
 from whispernib import config_models
 from whispernib import config_upgrade
 from whispernib import model_ids
+from whispernib import restart_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 
 PROFILE_ENV = 'WHISPERWRITER_PROFILE'
@@ -443,6 +444,8 @@ class ConfigManager:
         self._lists_on_disk = None
         # #272: the file, as it was read, ran the engine that went in 0.5.0 (engine_notice.py)
         self._replaced_engine = False
+        # #486: what the program was started with (restart_state.RestartState)
+        self._restart_state = None
 
     # Which whisper.cpp model is in use, given the configured path (models.resolve_model when
     # None). A class attribute so that a test can put a resolver that never reads the disk.
@@ -469,6 +472,15 @@ class ConfigManager:
         app_paths.configure(
             recordings_dir=folders(instance.config, ('misc', 'recordings_dir')),
             log_dir=folders(instance.config, ('misc', 'log_dir')))
+        cls.restart_state()         # before anything can change a setting
+
+    @classmethod
+    def restart_state(cls):
+        """What waits for a restart (#486): one for the run of the program."""
+        instance = cls._require()
+        if instance._restart_state is None:
+            instance._restart_state = restart_state.RestartState(instance.config)
+        return instance._restart_state
 
     @staticmethod
     def load_config_schema(schema_path=None):

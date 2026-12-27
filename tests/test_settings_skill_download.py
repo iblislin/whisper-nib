@@ -153,7 +153,9 @@ class OnTheApiPageInChinese(Case):
 class Saving(Case):
     def test_the_dialog_is_named_after_the_apps_version(self):
         dialog, _ = self.click('')
-        self.assertEqual(dialog.call_args.args[2], 'whisper-server-setup-0.3.0-rc.12.zip')
+        start = dialog.call_args.args[2]
+        self.assertEqual(os.path.basename(start), 'whisper-server-setup-0.3.0-rc.12.zip')
+        self.assertTrue(os.path.isabs(start), start)     # never the working directory (#488)
 
     def test_a_save_writes_the_zip_stamped_with_the_apps_version(self):
         _, out = self.click(self.dest)
