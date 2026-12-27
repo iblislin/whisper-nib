@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import fake_font_check  # noqa: E402
 import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 
@@ -465,6 +466,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'training_skill_export_ok': True, 'training_skill_export_error': None,
                 'training_skill_export_entries': ci.repo_skill_files(ci.TRAINING_SKILL),
                 'training_skill_export_cr': 0, 'training_skill_export_stamped': True,
+                'fonts': fake_font_check.GOOD,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}
 

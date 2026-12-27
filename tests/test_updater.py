@@ -37,6 +37,7 @@ sys.dont_write_bytecode = True
 
 from updater_support import FullDisk, end_controller, worker_ends  # noqa: E402
 from wait_support import assert_within, wait_for  # noqa: E402
+import fake_font_check  # noqa: E402
 from whispernib import updater  # noqa: E402
 
 
@@ -2138,6 +2139,7 @@ class CiSteps(unittest.TestCase):
                 'training_skill_export_ok': True, 'training_skill_export_error': None,
                 'training_skill_export_entries': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),
                 'training_skill_export_cr': 0, 'training_skill_export_stamped': True,
+                'fonts': fake_font_check.GOOD,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:

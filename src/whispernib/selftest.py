@@ -161,7 +161,8 @@ def fomantic_files():
     from pathlib import Path
     root = Path(fomantic_qt.__file__).resolve().parent
     return {'fonts': len(list(Path(fonts.FONT_DIR).glob('*.ttf'))),
-            'checkbox_font': (root / 'assets' / 'fonts' / 'fomantic' / 'Checkbox.woff').is_file(),
+            # .woff up to 0.25.0, which Qt on Windows does not load (#483)
+            'checkbox_font': any((root / 'assets' / 'fonts' / 'fomantic').glob('Checkbox.*')),
             'divider_image': (root / 'assets' / 'images' / 'fomantic' / 'divider-horizontal.png').is_file(),
             'icons': len(list((root / 'icons' / 'phosphor').rglob('*.svg'))),
             'noto_flags': len(list((root / 'noto' / 'flags').glob('*.png')))}
@@ -171,6 +172,15 @@ def add_fomantic(report):
     """Put `fomantic_files()` in the report; CI fails a build whose bundle lacks a kind."""
     report['fomantic_qt'] = fomantic_files()
     print(f'selftest: fomantic-qt data files: {report["fomantic_qt"]}', flush=True)
+
+
+def add_fonts(report, platform=None):
+    """#483: every font file of the program and a painted tick, on the real platform of Windows, in a process of
+    its own (font_check.py): a fault there ends that process and not this report. None on another system,
+    where a self-test may have no screen. CI fails a font that does not load (ci.check_fonts)."""
+    from whispernib import font_check
+    report['fonts'] = font_check.run() if (platform or sys.platform) == 'win32' else None
+    print(f'selftest: fonts and ticks: {report["fonts"]}', flush=True)
 
 
 SKILL_PROBE_VERSION = '0.0.0'       # what the probe export stamps: a release's shape, never the app's
@@ -446,6 +456,7 @@ def run(args):
     add_chime(report)
     add_tokenizer(report)
     add_fomantic(report)
+    add_fonts(report)
     add_skill(report)
     add_keyring(report)
     add_accessibility(report)

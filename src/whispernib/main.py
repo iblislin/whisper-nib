@@ -3719,6 +3719,9 @@ if __name__ == '__main__':
     elif '--font-diag' in sys.argv:             # CI only: font_diag.cli_main
         from whispernib import font_diag
         sys.exit(font_diag.cli_main(sys.argv[1:]))
+    elif '--font-check' in sys.argv:            # CI only, started by --selftest (#483)
+        from whispernib import font_check
+        sys.exit(font_check.cli_main(sys.argv[1:]))
     else:
         # the dev switch (#69): one simulated failure for the next take, read before the app starts
         _arm_simulated_errors()
