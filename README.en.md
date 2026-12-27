@@ -73,7 +73,7 @@ You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer vers
 
 ## Dictate your first sentence
 
-At the first start, the program loads the model. This takes from a few seconds to tens of seconds. Then the main window opens.
+At the first start, the main window says "Loading the model…". This takes from a few seconds to tens of seconds. When the message goes away, you can start.
 
 1. Open Notepad, or click a place where you can type.
 2. Press the **right Ctrl** key. When the status window comes up, the recording has started.
@@ -83,6 +83,8 @@ At the first start, the program loads the model. This takes from a few seconds t
 
 When you close the main window, the program stays in the tray and waits for the hotkey. On Windows, the tray is at the bottom right of the screen.
 To quit, right-click the WhisperNib icon in the tray and choose "Exit".
+
+GNOME on Debian and Fedora does not show this icon by default. See [what to do](docs/en/guide-dictation.md#no-icon-on-gnome).
 
 Nothing happens, or no text appears? See [Troubleshooting](docs/en/guide-troubleshooting.md).
 
