@@ -56,6 +56,34 @@ RUN set -eu; \
         curl ca-certificates; \
     rm -rf /var/lib/apt/lists/*
 
+# 1: the fonts and the Python packages of GitHub's test jobs (.github/actions/test-env) instead of the
+# workstation's, for `tools/remote_suite.sh --as-github`. Empty: the workstation's.
+ARG AS_GITHUB=
+
+# The fonts of the ubuntu-24.04 jobs: what the action installs (Debian's fonts-noto-core and -mono are the
+# same version), what the runner image brings (the colour emoji; DejaVu, and Liberation with Chrome), no
+# WenQuanYi, and the action's alias for sans-serif. From Ubuntu's snapshot service: the archive
+# drops a version when a newer one comes.
+RUN set -eu; \
+    [ -n "$AS_GITHUB" ] || exit 0; \
+    mkdir /tmp/debs; \
+    fetch() { \
+        curl -fsSL --retry 3 -o "/tmp/debs/${1##*/}" "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z/pool/main/f/$1"; \
+        echo "$2  /tmp/debs/${1##*/}" | sha256sum -c -; \
+    }; \
+    fetch fonts-noto-cjk/fonts-noto-cjk_20230817+repack1-3_all.deb 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c; \
+    fetch fonts-noto-color-emoji/fonts-noto-color-emoji_2.047-0ubuntu0.24.04.1_all.deb b102b62ce6a7313315223cff5e052bdf8fc0ad162c9e961ce0dc2202bc139ce2; \
+    fetch fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb 40049660c194f3b8a2541fc7369efebb10e9f94bdac836a2f38fafedd10fa73a; \
+    fetch fonts-dejavu/fonts-dejavu-mono_2.37-8_all.deb 8a599d6553307db7ecb795d2f0e5a301e03234afc75c7358b0ba43466454c89a; \
+    fetch fonts-liberation/fonts-liberation_2.1.5-3_all.deb 065c2ab1abc9108b17d401016dc594b79750904390f095845c93bb06e1153acc; \
+    dpkg --purge fonts-wqy-zenhei; \
+    dpkg -i /tmp/debs/*.deb; \
+    rm -r /tmp/debs; \
+    printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' '<fontconfig>' \
+        '<alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>' \
+        '</fontconfig>' > /etc/fonts/conf.d/99-test-fonts.conf; \
+    fc-cache -f
+
 # Noto Sans and Noto Sans Mono exactly as the development workstation has them. Debian ships
 # Noto Sans 2.004 (2020); the workstation has 2.015, and tests/test_rec_indicator.py counts the
 # anti-aliased pixels of its text (7 where it expects more than 15 with the Debian font). The
@@ -63,6 +91,7 @@ RUN set -eu; \
 # SHA-256; they replace the Debian files of the same names so that fontconfig has one candidate.
 ARG NOTO_COMMIT=28b15b4b43b7bed62b5cf6e6b0b5ff5846270535
 RUN set -eu; \
+    [ -z "$AS_GITHUB" ] || exit 0; \
     dir=/usr/local/share/fonts/noto-pinned; mkdir -p "$dir"; \
     base="https://raw.githubusercontent.com/notofonts/notofonts.github.io/${NOTO_COMMIT}/fonts"; \
     fetch() { \
@@ -90,7 +119,7 @@ RUN set -eu; \
     cd /build; \
     /tmp/poetry-venv/bin/poetry export --only main,linux,test -o /tmp/requirements.txt; \
     : "server packages first, the app lock last: where the two pin different versions (idna, protobuf, python-dotenv) the app's win"; \
-    pip install --no-cache-dir --require-hashes --no-deps -r /build/server/requirements-dev.txt -r /build/server/requirements-accounts.txt; \
+    [ -n "$AS_GITHUB" ] || pip install --no-cache-dir --require-hashes --no-deps -r /build/server/requirements-dev.txt -r /build/server/requirements-accounts.txt; \
     pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.txt; \
     pip check; \
     rm -rf /tmp/poetry-venv /tmp/requirements.txt /build /root/.cache

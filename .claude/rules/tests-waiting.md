@@ -35,6 +35,11 @@ Check a changed module with `python tests/stall_helper.py --seed N --gap-min 0 -
 <test command>`: it stops the whole process tree for 150 to 400 ms at random moments, and prints
 how many processes it stopped (zero or one means the run proves nothing).
 
+**Before a push that changes windows or tests: `tools/remote_suite.sh --as-github`**, which puts the same modules
+into one process in the same order as GitHub, with its fonts (2026-12-27: a test was red only there, after a
+module that left the pointer over a chip). It has not GitHub's processors, so what depends on speed, like a picture
+in the middle of an animation, can still be red only there.
+
 **X11 tests that run beside each other, or beside somebody else's, go through `tools/isolated-x.sh <test
 command>`** whenever their result is counted ("red in 3 of 60"), above all those of the clipboard: they
 start more X servers, and two runs can meet on one (#380, #386: counts wrong in both directions). A

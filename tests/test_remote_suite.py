@@ -26,6 +26,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, 'tools', 'remote_suite.sh')
 ENTRY = os.path.join(REPO, 'tools', 'remote-suite', 'entry.sh')
+sys.path.insert(0, os.path.dirname(ENTRY))
+import as_github  # noqa: E402
 
 # What the script needs in a checkout (remote_suite.sh: CTX_FILES and the two tools).
 CHECKOUT_FILES = ('poetry.lock', 'pyproject.toml', 'tools/remote-suite/Dockerfile',
@@ -299,6 +301,79 @@ class RemoteSuiteScript(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn('GB free', done.stderr)
         self.assertEqual(self.leftovers(), [])
+
+
+    # -- as GitHub ----------------------------------------------------------------------------------
+
+    def test_as_github_has_an_image_of_its_own_and_the_default_stays(self):
+        runs = {}
+        for way in ((), ('--as-github', '--', '4', 'timing')):
+            open(self.log, 'w').close()
+            done = self.run_script('--jobs', '7', *way)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(self.log, encoding='utf-8') as handle:
+                runs[bool(way)], = (line for line in handle if line.startswith('stand-in docker run:'))
+        self.assertRegex(runs[False], r' whisper-nib-suite:\w+ sh \S+/entry\.sh \S+ 10 --jobs 7 --log-dir \S+$')
+        self.assertNotIn('GITHUB', runs[False])
+        self.assertRegex(runs[True], r' -e CI=true -e GITHUB_ACTIONS=true .* whisper-nib-suite-github:\w+ sh '
+                                     r'\S+/entry\.sh \S+ 10 --as-github --log-dir \S+ 4 timing$')
+
+
+class AsGitHub(unittest.TestCase):
+    """tools/remote-suite/as_github.py: what the workflow runs, read from the workflow."""
+
+    def setUp(self):
+        with open(as_github.WORKFLOW, encoding='utf-8') as handle:
+            self.workflow = handle.read()
+
+    def test_the_numbers_come_from_the_workflow(self):
+        shards, processes, xvfb = as_github.settings(self.workflow)
+        matrix = re.search(r'^ +shard: \[([\d, ]+)\]', self.workflow, re.MULTILINE).group(1)
+        self.assertEqual([int(n) for n in matrix.split(',')], list(range(1, shards + 1)))
+        self.assertIn('-noreset', xvfb)
+        line = as_github.command('3', shards, processes, xvfb, 'logs')
+        self.assertEqual(line[line.index('--shard'):], ['--shard', f'3/{shards}', '--jobs', str(processes),
+                                                       '--log-dir', os.path.join('logs', 'test-logs-3')])
+        line = as_github.command('timing', shards, processes, xvfb, 'logs')
+        self.assertEqual(line[line.index('--shard'):][:3], ['--shard', 'timing', '--log-dir'])
+
+    def test_a_workflow_that_says_it_in_another_way_is_an_error(self):
+        for gone in ('SHARDS: ', '--jobs 4', 'XVFB_ARGS: '):
+            with self.subTest(gone):
+                self.assertIn(gone, self.workflow)
+                with self.assertRaisesRegex(ValueError, 'not found in the workflow'):
+                    as_github.settings(self.workflow.replace(gone, 'x'))
+
+    def test_each_job_has_as_many_processors_as_processes(self):
+        self.assertEqual(as_github.lanes(list(range(10)), 4), [[0, 1, 2, 3], [4, 5, 6, 7]])
+        self.assertEqual(as_github.lanes([8, 9], 4), [[8, 9]])
+
+    def test_one_red_job_makes_the_run_red(self):
+        with tempfile.TemporaryDirectory() as stubs:
+            write_exec(os.path.join(stubs, 'taskset'), '#!/bin/bash\nshift 2\nexec "$@"\n')
+            write_exec(os.path.join(stubs, 'xvfb-run'), '#!/bin/bash\necho "ran $*"\n[[ "$*" != *"--shard 2/"* ]]\n')
+            env = dict(os.environ, PATH=stubs + os.pathsep + os.environ['PATH'])
+            for jobs, red, last in ((['1', 'timing'], 'none', 'OK'), (['1', '2'], '2', 'FAILED')):
+                with self.subTest(jobs):
+                    done = subprocess.run([sys.executable, as_github.__file__, '--log-dir', stubs, *jobs], env=env,
+                                          capture_output=True, text=True, timeout=60)
+                    self.assertEqual(done.stdout.splitlines()[-2:], [f'jobs that failed: {red}', last], done.stderr)
+                    self.assertEqual(done.returncode, int(last != 'OK'))
+                    self.assertEqual(done.stdout.count('] ran '), 2)
+
+    def test_the_image_has_the_fonts_that_the_action_installs(self):
+        # the versions in the Dockerfile are those of ubuntu-24.04: another runner image needs others
+        self.assertEqual(set(re.findall(r'runs-on: (\S+)', self.workflow)), {'ubuntu-24.04'})
+        with open(os.path.join(REPO, '.github', 'actions', 'test-env', 'action.yml'), encoding='utf-8') as handle:
+            action = handle.read()
+        with open(os.path.join(REPO, 'tools', 'remote-suite', 'Dockerfile'), encoding='utf-8') as handle:
+            image = handle.read()
+        alias, = re.findall(r'<alias>.*</alias>', action)
+        self.assertIn(alias, image)
+        fonts = set(re.findall(r'\bfonts-[a-z-]+', action))
+        self.assertEqual(fonts, {'fonts-noto-core', 'fonts-noto-cjk'}, 'the Dockerfile has to get the same')
+        for font in fonts:
+            self.assertIn(font, image)
 
 
 class TheXServerDoesNotStartOver(unittest.TestCase):

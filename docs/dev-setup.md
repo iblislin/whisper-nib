@@ -224,7 +224,16 @@ WN_SUITE_HOST=somehost tools/remote_suite.sh                       # 目前所�
 tools/remote_suite.sh --host somehost --jobs 24 --cpus 32
 tools/remote_suite.sh --host somehost -- --modules test_tray       # `--` 後面的旗標交給執行器
 tools/remote_suite.sh --host somehost --allow-dirty --include tests/test_new.py   # 還沒提交的修改
+tools/remote_suite.sh --host somehost --as-github                  # 照 GitHub 的方式跑，push 之前用
+tools/remote_suite.sh --host somehost --as-github -- 4 timing      # 只跑其中兩個 job
 ```
+
+`--as-github` 找出只在 GitHub 上失敗的測試：
+
+- 模組的分組和順序跟 `.github/workflows/tests.yml` 一樣。
+- 字型和 Python 套件也一樣。它們在另一個映像檔 `whisper-nib-suite-github:<hash>` 裡，最多留兩個。
+- 伺服器的測試會略過，跟那個 workflow 一樣。
+- 處理器的速度不一樣。跟速度有關的失敗不一定會出現。
 
 - **做了什麼**：先確認 worktree 沒有未提交的修改（有就拒絕）。映像檔在那台機器上建一次，標籤是 `whisper-nib-suite:<hash>`、帶 `org.whispernib.suite=1` 標籤，hash 來自 `poetry.lock`、`pyproject.toml`、`server/requirements*.txt` 與 `tools/remote-suite/Dockerfile`，所以依賴一變就會重建，重建後只刪**帶這個標籤**的舊映像，並留下最新的五個：別的分支可能正拿著其中一個在排隊。接著把 git 追蹤的檔案複製到一個全新的暫存目錄，用你的 uid／gid 在容器裡跑 `tools/run_tests_parallel.py`，跑完（失敗或 Ctrl-C 也一樣）刪掉暫存目錄。**只有輸出的最後一行是 `OK` 時才以 0 結束。**
 - **沒提交的檔案**：`--allow-dirty` 送已追蹤檔案目前的內容；沒追蹤的新檔案**不會送**，要用 `--include 路徑`（可重複）逐一指名，沒送出的會列在輸出裡。`.env*`（`.env.example` 除外）、`src/config.yaml`、`recordings/`、`last_recording.wav`、`ios-settings.json` 任何情況都不送。
