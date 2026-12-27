@@ -172,6 +172,19 @@ class Building(HostCase):
         self.assertIs(window.queue, self.host.transcripts_queue)
         self.assertIs(window.store, self.host.transcripts_store)
 
+    def test_a_first_visit_that_fails_is_tried_again_at_the_next_one(self):
+        """#472: the page stayed empty until the program was started again."""
+        window = self.host.settings_window = mock.MagicMock(name='settings window')
+        with mock.patch.object(tstore.TranscriptStore, 'list', side_effect=RecursionError('nested too deep')):
+            with self.assertRaises(RecursionError):
+                self.host._ensure_transcripts_view()
+        window.set_transcripts_view.assert_not_called()
+        view = self.host._ensure_transcripts_view()
+        window.set_transcripts_view.assert_called_once_with(view)
+        with mock.patch.object(view, 'refresh_lists') as refresh:
+            self.host.transcripts_queue.jobFinished.emit('no transcript', 'cancelled')
+        self.assertEqual(refresh.call_count, 1, 'each signal is heard once')
+
     def test_the_queue_is_given_the_running_engine(self):
         self.host._ensure_transcripts_view()
         self.assertIs(self.host.transcripts_queue._engine(), self.host.local_model)
