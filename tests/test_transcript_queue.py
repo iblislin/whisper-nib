@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +33,7 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from whispernib import engine_gate, gui_thread, transcription, whispercpp_backend  # noqa: E402
+from whispernib import engine_gate, gui_thread, transcription, update_blockers, whispercpp_backend  # noqa: E402
 from whispernib.transcription import TimedText  # noqa: E402
 from whispernib.transcripts import failure, job, recording_files, session_audio, store  # noqa: E402
 from whispernib.transcripts import queue as tqueue  # noqa: E402
@@ -211,6 +212,92 @@ class EngineLoss(QueueCase):
         self.assertEqual(self.finished, [(tid, 'done')])
         self.assertEqual(len(self.store.load(tid).cues), 3)
         self.assertIn('', self.notices)
+
+
+class AnUpdateIsReady(QueueCase):
+    """An update waits for the files, but not for files that wait for an engine that is not there: without a
+    model it would wait for ever. They go on after it."""
+
+    def waiting(self, reason, *names):
+        self.engine = None
+        queue = self.make_queue(engine=lambda: self.engine, unavailable=lambda: reason)
+        self.addCleanup(self.run_to_idle, queue)
+        self.addCleanup(queue.cancel_all)
+        tids = queue.add([self.source(name) for name in names])
+        wait_until(lambda: reason in self.notices, what='the pause notice')
+        return queue, tids
+
+    def blockers(self, queue):
+        return update_blockers.find(SimpleNamespace(transcripts_queue=queue))
+
+    def test_it_does_not_wait_for_an_engine_that_does_not_come_by_itself(self):
+        for reason in ('no_model', 'api', 'error'):
+            with self.subTest(reason):
+                self.notices.clear()
+                queue, _tids = self.waiting(reason, 'a.mp4', 'b.mp4')
+                self.assertEqual(self.blockers(queue), [])
+                self.assertTrue(queue.active(), 'the files are still in the queue')
+
+    def test_it_waits_for_one_that_is_being_loaded(self):
+        queue, _tids = self.waiting('reloading', 'a.mp4')
+        self.assertEqual(self.blockers(queue), ['transcripts'])
+
+    def test_it_waits_again_when_the_engine_has_come(self):
+        blocker = Blocker(at=0)
+        self.addCleanup(blocker.release.set)
+        self.engine = None
+        queue = self.make_queue(engine=lambda: self.engine, unavailable=lambda: 'no_model',
+                                transcribe=support.FakeTranscribe(blocker))
+        queue.add([self.source('a.mp4')])
+        wait_until(lambda: 'no_model' in self.notices, what='the pause notice')
+        self.assertEqual(self.blockers(queue), [])
+        self.engine = 'model-a'
+        wait_until(blocker.reached.is_set, what='the first sentence')
+        blocker.release.set()
+        wait_until(lambda: not queue.active() or self.blockers(queue) == ['transcripts'], what='the blocker')
+        self.run_to_idle(queue)
+        self.assertEqual(self.blockers(queue), [])
+
+    def test_the_files_go_on_after_it_in_their_order(self):
+        queue, tids = self.waiting('no_model', 'a.mp4', 'b.mp4')
+        queue.go_on_after_the_update()
+        # the program has ended, and the next one reads the folder
+        self.finished.clear()
+        self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
+        self.assertEqual([self.status(tid) for tid in tids], ['interrupted'] * 2)
+        later = self.make_queue()
+        later.go_on_from_before()
+        self.assertEqual([later.current_id(), *later.queued_ids()], tids)
+        self.run_to_idle(later)
+        self.assertEqual(self.finished, [(tid, 'done') for tid in tids])
+        # once: what the user stops after that stays stopped
+        again = self.make_queue()
+        again.go_on_from_before()
+        self.assertFalse(again.active())
+
+    def test_a_file_whose_source_has_gone_is_not_asked_for_again(self):
+        queue, (tid,) = self.waiting('no_model', 'a.mp4')
+        queue.go_on_after_the_update()
+        self.store = store.TranscriptStore(os.path.join(self.tmp, 'transcripts'))
+        source = self.store.load(tid).source_path
+        os.rename(source, source + '.away')
+        later = self.make_queue()
+        later.go_on_from_before()
+        self.assertEqual((later.active(), self.status(tid)), (False, 'interrupted'))
+        os.rename(source + '.away', source)
+        later.go_on_from_before()
+        self.assertFalse(later.active())
+
+    def test_a_file_that_is_being_transcribed_is_not_started_again_by_itself(self):
+        blocker = Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        queue = self.make_queue(transcribe=support.FakeTranscribe(blocker))
+        (tid,) = queue.add([self.source('a.mp4')])
+        wait_until(blocker.reached.is_set, what='the second sentence')
+        queue.go_on_after_the_update()
+        self.assertFalse(self.store.head(tid).goes_on)
+        blocker.release.set()
+        self.run_to_idle(queue)
 
 
 class Stopping(QueueCase):

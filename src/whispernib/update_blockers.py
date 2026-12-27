@@ -88,7 +88,7 @@ def find(app):
         # a question of ours that waits for its answer is no modal window of Qt (#375)
         'dialog': (Modal.running() or QApplication.activeModalWidget()) is not None,
         'recording': program is not None and program.recording(),       # of a window's sound (#376)
-        'transcripts': queue is not None and queue.active(),
+        'transcripts': queue is not None and queue.holds_an_update(),
         'unsaved': store is not None and bool(store.unsaved()),     # #351
         'export': view is not None and view.audio_exporting(),
         'model': any(c is not None and c.downloading for c in downloads),
