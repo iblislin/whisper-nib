@@ -27,22 +27,24 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtCore import QPoint, QRect  # noqa: E402
-from PySide6.QtGui import QFontInfo  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QFontInfo, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
 from whispernib import config_models  # noqa: E402
 from whispernib.ui import label_scale as scale_module, rec_indicator, setting_actions  # noqa: E402
-from whispernib.ui.label_place import CUSTOM, MIN_PERCENT  # noqa: E402
+from whispernib.ui.label_editor import Start  # noqa: E402
+from whispernib.ui.label_place import CUSTOM, DEFAULT_PLACE, Place  # noqa: E402
 from whispernib.ui.label_scale import label_scale  # noqa: E402
 from whispernib.ui.label_style import STYLES  # noqa: E402
 from whispernib.ui.rec_indicator import ROUND_NOTICE_FONT, RecIndicator  # noqa: E402
 from whispernib.ui.small_label import measures  # noqa: E402
 from whispernib.ui.widgets.slider import LabeledSlider  # noqa: E402
+from test_label_editor import Case as EditorCase, flush  # noqa: E402
 from test_label_scale import SCREENS, Screen  # noqa: E402
-from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
+from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 
 PATH = 'misc.status_size'
@@ -287,6 +289,107 @@ class OnThePage(unittest.TestCase):
             self.dispose_preview()
             self.window.settings[path].field.action_buttons[0].click()
             self.assertEqual(setting_actions._status_preview.indicator.size_percent(), 150, path)
+
+
+def mouse_event(kind):
+    buttons = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+    return QMouseEvent(kind, QPointF(20, 10), QPointF(20, 10), Qt.LeftButton, buttons, Qt.NoModifier)
+
+
+class InTheView(EditorCase):
+    def open_at(self, size, place=(.31, .2), style='bar'):
+        self.editor.open(Start(Place(*place), 60, STYLES[style], 80, self.screen, size))
+        self.label, self.box, self.bar = self.editor.windows()
+
+    def slide(self, value):
+        self.bar.size_slider.setValue(value)
+
+    def test_the_slider_shows_the_size_and_the_samples_follow_it(self):
+        self.open_at(150)
+        self.assertEqual((self.bar.size_slider.value(), self.bar.size_slider.text()), (150, '150%'))
+        self.assertEqual(self.bar.size_label.text(), '大小')
+        self.assertAlmostEqual(self.label.scale(), 0.75 * 1.5)
+        wide = self.label.width()
+        self.slide(200)
+        self.assertAlmostEqual(self.label.scale(), 0.75 * 2)
+        self.assertGreater(self.label.width(), wide)
+        self.assertAlmostEqual(self.box.font().pointSizeF(), 26 * 1.5, places=3)
+        self.assertEqual(self.label.geometry(), self.label.asked())
+
+    def test_done_keeps_it_and_esc_does_not(self):
+        heard = []
+        self.editor.done.connect(lambda place, percent, size: heard.append(size))
+        self.open_at(100)
+        self.slide(130)
+        self.key(Qt.Key_Escape)
+        self.assertEqual((heard, self.heard), ([], ['ended']))
+        self.open_at(100)
+        self.slide(130)
+        self.key(Qt.Key_Return)
+        self.assertEqual(heard, [130])
+
+    def test_restore_default_puts_a_hundred_percent_back(self):
+        self.open_at(170, (.9, .9))
+        self.bar.reset.click()
+        self.assertEqual((self.editor.size(), self.bar.size_slider.value()), (100, 100))
+        self.assertAlmostEqual(self.label.scale(), 0.75)
+        self.assertEqual(self.label.geometry().topLeft(), self.corner_at(DEFAULT_PLACE))
+
+    def test_tab_reaches_the_slider_and_its_arrows_change_the_size_only(self):
+        self.open_at(100)
+        slider = self.bar.size_slider.slider
+        self.key(Qt.Key_Tab)
+        self.assertIs(self.bar.focusWidget(), slider)
+        at = self.editor.place()
+        self.key(Qt.Key_Right, widget=slider)
+        self.key(Qt.Key_Right, widget=slider)
+        self.key(Qt.Key_Left, widget=slider)
+        self.assertEqual((self.editor.size(), self.editor.place()), (101, at))
+        self.key(Qt.Key_Backtab, Qt.ShiftModifier)
+        self.assertIs(self.bar.focusWidget(), self.bar.done)
+        self.key(Qt.Key_Escape, widget=slider)
+        self.assertEqual(self.heard, ['ended'])
+
+    def test_an_end_of_the_screen_stays_an_end(self):
+        for place in ((0., 0.), (1., 1.), (.5, .5)):
+            self.open_at(70, place)
+            for size in (200, 70, 135):
+                self.slide(size)
+                self.assertEqual(self.label.geometry().topLeft(), self.corner_at(place), (place, size))
+                self.assertTrue(self.screen.availableGeometry().contains(self.label.geometry()))
+            self.editor.end(False)
+            flush()
+
+    def test_the_toolbar_waits_for_the_pointer_to_let_go(self):
+        themed(self)
+        self.open_at(70, (.5, .75))
+        slider = self.bar.size_slider.slider
+        first = self.bar.geometry()
+        APP.sendEvent(slider, mouse_event(QEvent.MouseButtonPress))
+        self.assertTrue(self.bar.holding)
+        for size in range(70, 201, 5):
+            self.slide(size)
+            self.assertEqual(self.bar.geometry(), first, size)
+        APP.sendEvent(slider, mouse_event(QEvent.MouseButtonRelease))
+        self.assertFalse(self.bar.holding)
+        for sample in (self.label, self.box):
+            self.assertFalse(self.bar.geometry().intersects(sample.geometry()), self.bar.geometry())
+
+    def test_the_toolbar_keeps_clear_at_every_size_and_screen(self):
+        themed(self)
+        for screen in ((1366, 768), (3840, 2160), (1080, 1920)):
+            self.screen.full = QRect(QPoint(0, 0), QSize(*screen))
+            for style in ('bar', 'ring'):
+                for size in (70, 100, 200):
+                    for place in ((.5, 0.), (.5, 1.), (0., .5), (.5, .5)):
+                        self.open_at(size, place, style)
+                        bar = self.bar.geometry()
+                        where = (screen, style, size, place)
+                        self.assertTrue(self.screen.availableGeometry().contains(bar), where)
+                        for sample in (self.label, self.box):
+                            self.assertFalse(bar.intersects(sample.geometry()), where)
+                        self.editor.end(False)
+                        flush()
 
 
 if __name__ == '__main__':

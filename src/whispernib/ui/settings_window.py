@@ -2340,7 +2340,8 @@ class SettingsWindow(Window):
         width = self.settings[setting_actions.BOX_WIDTH_PATH]
         start = Start(read_place(setting.widget.value()), width.value(),
                       style_from(self.shown_value),
-                      self.settings[setting_actions.OPACITY_PATH].value(), self.screen())
+                      self.settings[setting_actions.OPACITY_PATH].value(), self.screen(),
+                      self.settings[setting_actions.SIZE_PATH].value())
         self._place_edit = (setting, self.geometry(), self.normalGeometry(), self.isMaximized())
         self._place_return = 'front'
         self.hide()         # not minimised: KDE would take the sample box along (measured)
@@ -2388,7 +2389,7 @@ class SettingsWindow(Window):
     def set_recording_provider(self, provider):
         self.recording_provider = provider
 
-    def _place_kept(self, place, percent):
+    def _place_kept(self, place, percent, size):
         """What the user kept goes into the form: unapplied, 「套用」 saves it."""
         setting = self._place_edit[0]
         if place._asdict() != setting.widget.value():
@@ -2396,6 +2397,9 @@ class SettingsWindow(Window):
         width = self.settings[setting_actions.BOX_WIDTH_PATH]
         if percent != width.value():
             width.set_value(percent)
+        sized = self.settings[setting_actions.SIZE_PATH]
+        if size != sized.value():
+            sized.set_value(size)
 
     def _place_edit_ended(self):
         """The view is gone: come back as `_place_return` says."""
