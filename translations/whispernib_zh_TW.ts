@@ -7144,6 +7144,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法錄下這個程式的聲音。請確認它開著而且正在播放聲音，再重新錄製。</translation>
     </message>
     <message>
+        <source>This version of Windows cannot record a single program. Install the updates of Windows, then try again.</source>
+        <translation>這個版本的 Windows 不能只錄一個程式的聲音。請先安裝 Windows 的更新，再試一次。</translation>
+    </message>
+    <message>
+        <source>The &quot;Windows Audio&quot; service is not running. Restart the computer, then try again.</source>
+        <translation>「Windows Audio」服務沒有在執行。請重新啟動電腦，再試一次。</translation>
+    </message>
+    <message>
+        <source>app-audio-helper.exe, which does the recording, is missing or was stopped. Check your virus scanner, or install the program again.</source>
+        <translation>負責錄製的 app-audio-helper.exe 不見了，或是被擋下來。請檢查防毒軟體，或重新安裝程式。</translation>
+    </message>
+    <message>
         <source>The sound of the program has a format that cannot be recorded.</source>
         <translation>這個程式的聲音格式無法錄製。</translation>
     </message>
@@ -7194,6 +7206,26 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Check that the disk is connected and has room.</source>
         <translation>請確認磁碟還接著，而且有空間。</translation>
+    </message>
+    <message>
+        <source>Windows no longer lets the program record, so the recording has stopped</source>
+        <translation>Windows 不再讓程式錄製，所以停止了</translation>
+    </message>
+    <message>
+        <source>Restart the computer before you record again.</source>
+        <translation>重新啟動電腦之後，再開始錄製。</translation>
+    </message>
+    <message>
+        <source>The &quot;Windows Audio&quot; service has stopped, and the recording with it</source>
+        <translation>「Windows Audio」服務停止了，錄製也跟著停止</translation>
+    </message>
+    <message>
+        <source>app-audio-helper.exe was stopped, and the recording with it</source>
+        <translation>app-audio-helper.exe 被擋下來，錄製也跟著停止</translation>
+    </message>
+    <message>
+        <source>Check whether your virus scanner stops it.</source>
+        <translation>請檢查是不是防毒軟體擋了它。</translation>
     </message>
     <message>
         <source>Sound came from a program that you did not choose, so the recording has stopped</source>
@@ -7394,6 +7426,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Play something in the program, and it appears here.</source>
         <translation>先讓程式播放聲音，它就會出現在這裡。</translation>
+    </message>
+    <message>
+        <source>{name} (all tabs)</source>
+        <translation>{name}（所有分頁）</translation>
+    </message>
+    <message>
+        <source>Recording is not possible now</source>
+        <translation>目前無法錄製</translation>
+    </message>
+    <message>
+        <source>Windows does not say which programs play sound. This is tried again by itself.</source>
+        <translation>Windows 沒有回報哪些程式在播放聲音。程式會自動再試。</translation>
     </message>
     <message>
         <source>Recording {name}</source>

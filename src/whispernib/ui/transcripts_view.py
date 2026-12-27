@@ -603,7 +603,7 @@ class TranscriptsView(QWidget):
 
     @Slot()
     def _sources_changed(self):
-        self.capture_block.set_sources(self.recording.sources())
+        self.capture_block.set_sources(self.recording.sources(), self.recording.why_unknown())
 
     @Slot()
     def _recording_changed(self):
