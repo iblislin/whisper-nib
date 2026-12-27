@@ -30,7 +30,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea  # noqa: E402
 from fomantic_qt import table as fomantic_table  # noqa: E402
@@ -45,7 +45,7 @@ from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib import model_details, prompt_budget, server_details, simulate, utils, word_lists  # noqa: E402
-from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp  # noqa: E402
+from whispernib.ui import app_window, bopomofo_block, dictionary_page as dp, prepared_page  # noqa: E402
 from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader  # noqa: E402
 from whispernib.ui.widgets.inputs import TextInput  # noqa: E402
@@ -202,6 +202,47 @@ class BeforeTheFirstVisit(Case):
             self.assertWords(page, *self.HOTWORDS)
             self.assertSwitches(page, *self.HOTWORDS)
             self.assertEqual(len(page.switches), len(self.HOTWORDS), pieces)
+
+    def test_the_scrolled_part_is_as_tall_as_what_is_in_it(self):
+        """#494: the words came to a hidden page, the scroll area did not hear of it, and the list was cut."""
+        self.HOTWORDS = tuple(f'Word{n:02d}' for n in range(30))
+        self.start()
+        page = dp.DictionaryPage(self.dictionary, lambda: self.context)
+        self.addCleanup(self.drop, page)
+        room = QSize(700, 600)
+        page.resize(room)
+        page.ask_early()
+        assert_within(self, lambda: page._early_answer is not None, 'the early answer')
+        # as AppWindow._prepare does it
+        for work in (prepared_page.pieces(page, room), page.show_early(), prepared_page.pieces(page, room)):
+            list(work)
+        page.show()
+        self.answered(page)
+        APP.processEvents()
+        part = page.area.widget()
+        self.assertGreater(len(self.words(page)), 10, 'the control: more words than fit')
+        layout = part.layout()
+        need = max(layout.totalHeightForWidth(part.width()), layout.totalMinimumSize().height())
+        self.assertGreaterEqual(part.height(), need)
+        self.assertGreater(page.area.verticalScrollBar().maximum(), 0)
+        self.assertFalse(page.more_button.geometry().intersects(page.table.geometry()))
+
+    def test_words_that_come_after_the_user_has_left_are_not_cut(self):
+        """#494: the same for a page that was opened and left before the answer."""
+        page = self.page()
+        page.resize(700, 600)
+        APP.processEvents()
+        for n in range(30):
+            self.dictionary.hands.change(f'Word{n:02d}', 'added')
+        page.hide()
+        page.refresh()
+        self.answered(page)
+        page.show()
+        self.answered(page)
+        APP.processEvents()
+        part = page.area.widget()
+        need = max(part.layout().totalHeightForWidth(part.width()), part.layout().totalMinimumSize().height())
+        self.assertGreaterEqual(part.height(), need)
 
     def test_an_answer_that_has_not_come_yet_is_not_waited_for(self):
         self.start()
