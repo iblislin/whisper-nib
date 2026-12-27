@@ -136,6 +136,20 @@ RUN set -eu; \
     rm /tmp/oasdiff.tar.gz; \
     oasdiff --version
 
+# Tools of GitHub's runner image that tests look for on PATH: without them 10 tests were skipped here that run
+# there (9 of tests/test_helm_chart.py, 1 of tests/test_linux_packaging.py). helm is the runner image's version, not
+# the pinned one of server.yml. Four tests run here and not there: `opencc` and oasdiff are on PATH.
+RUN set -eu; \
+    [ -n "$AS_GITHUB" ] || exit 0; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends zstd; \
+    rm -rf /var/lib/apt/lists/*; \
+    curl -fsSL --retry 3 -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz; \
+    echo "896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea  /tmp/helm.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm; \
+    rm /tmp/helm.tar.gz; \
+    helm version
+
 # No PYTHONUNBUFFERED: tests/test_run_tests_parallel.py reads a nested run's log for lines that
 # start with what a test printed, and unbuffered output puts them after the test's name instead.
 ENV PYTHONDONTWRITEBYTECODE=1 \
