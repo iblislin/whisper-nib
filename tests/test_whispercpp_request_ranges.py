@@ -24,7 +24,7 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from whispernib import config_models, whisper_stream_wcpp, whispercpp_backend  # noqa: E402
+from whispernib import config_models, own_server, whisper_stream_wcpp, whispercpp_backend  # noqa: E402
 
 PATCHES = os.path.join(REPO, 'packaging', 'whisper.cpp', 'patches')
 N_AUDIO_CTX = 1500      # of every Whisper model
@@ -163,7 +163,8 @@ class WhoAsks(unittest.TestCase):
     def test_every_request_names_this_computer(self):
         server = whispercpp_backend.WhisperCppServer(options())
         server.port = self.http.server_port
-        server.proc = types.SimpleNamespace(poll=lambda: None, returncode=None)
+        server.proc = types.SimpleNamespace(pid=os.getpid(), poll=lambda: None, returncode=None)
+        server._own = own_server.OwnServer(server.proc)     # (this process answers, #425)
         server.infer([('language', 'zh')], b'')
         server.stream_info()
         server._wait_ready(0)
