@@ -1061,6 +1061,32 @@ class TheBar(Case):
         self.assertIn(page._server_relay, set(server_details._told))
 
 
+class TheRoomWithoutExcludedWords(Case):
+    """#507: the engines leave an excluded word out of a stored list that names it, so the page counts
+    the room without it."""
+    LONG = 'y' * 200
+    HOTWORDS = ('Kafka', LONG)
+
+    def setUp(self):
+        super().setUp()
+        self.dictionary.block(self.LONG)
+
+    def test_the_bar(self):
+        page = self.page()
+        self.assertIn(f'提示模型：5 / {prompt_budget.PROMPT_CAP} 個 token', page.bar.line())
+        self.assertEqual(self.told(), list(self.HOTWORDS), 'the stored list stays')
+
+    def test_there_is_room_for_another_word(self):
+        page = self.page()
+        page.word_box.setText('z' * 100)
+        page.add()
+        self.answered(page)
+        # by the switch's word: the table cuts a long one
+        self.click(page, next(s for s in page.switches if s.property('word') == 'z' * 100))
+        self.assertEqual(self.told(), [*self.HOTWORDS, 'z' * 100])
+        self.assertIn(f'提示模型：107 / {prompt_budget.PROMPT_CAP} 個 token', page.bar.line())
+
+
 class ChangesOfTheDictionary(Case):
     def test_add_is_attached_to_the_field(self):
         """`ui action input` (#276): one bar, no gap, the same height; Tab goes text, then button."""

@@ -409,6 +409,22 @@ STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream
                   'stream_earlier')
 
 
+def without_excluded(model_options):
+    """`model_options` as an engine gets them: the hotwords without the words the user excluded (#507).
+    Every request's list is made from what this returns. The settings are not changed, so a word comes
+    back when it is included again."""
+    common = model_options.get('common') or {}
+    words = config_models.list_items(common.get('hotwords'))
+    if not words:
+        return model_options
+    from whispernib import personal_dictionary
+    excluded = personal_dictionary.excluded_keys()
+    kept = [w for w in words if personal_dictionary.key_of(w) not in excluded]
+    if len(kept) == len(words):
+        return model_options
+    return dict(model_options, common=dict(common, hotwords=kept))
+
+
 def whispercpp_options(model_options=None, running_path=None, running=None):
     """whispercpp_backend.parse_options() with the model resolved the way rc.5 item 22 says:
     the configured path, else the models directory, else the model the full MSI bundles
@@ -428,6 +444,7 @@ def whispercpp_options(model_options=None, running_path=None, running=None):
     from whispernib import whispercpp_preview
     if model_options is None:
         model_options = ConfigManager.get_config_section('model_options')
+    model_options = without_excluded(model_options)
     section = dict(model_options.get('whispercpp') or {})
     choice = models.resolve_model(section.get('model_path'))
     path = choice.path or running_path
@@ -754,7 +771,7 @@ def _extension_fields(base_url, model_options):
         'temperature_fallback': ','.join(
             str(t) for t in temperature_ladder(common.get('temperature'))),
     }
-    hotwords = config_models.items_text(common.get('hotwords'))
+    hotwords = config_models.items_text(without_excluded(model_options)['common'].get('hotwords'))
     if hotwords:
         fields['hotwords'] = hotwords
     return fields

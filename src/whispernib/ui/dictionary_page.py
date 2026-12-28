@@ -897,11 +897,29 @@ class DictionaryPage(QWidget):
             found = self._counted[text] = prompt_budget.length_in(basis[0], text, basis[1], basis[2])
         return found
 
+    # The engines leave an excluded word out of the stored list (#507, transcription.without_excluded),
+    # so the room is that of the other words. A word that is being told counts.
+    def _sent(self, words, telling=None):
+        """Those of `words` that the engines get."""
+        entries = self.answer.entries if self.answer is not None else ()
+        excluded = {pd.key_of(e.text) for e in entries if e.blocked} - set(self._including)
+        if telling is not None:
+            excluded.discard(pd.key_of(telling))
+        return [w for w in words if pd.key_of(w) not in excluded]
+
+    def _counter(self, telling):
+        """`_count` for word_lists.tell and respell: of the list as it is sent with `telling` told."""
+        def count(text):
+            words = config_models.comma_items(text)
+            sent = self._sent(words, telling)
+            return self._count(text if sent == words else config_models.items_text(sent))
+        return count
+
     def _show_usage(self):
         if self.answer is None:
             return
         cap, texts = self._limit_of_words().cap, USAGES[self._limit_of_words().characters]
-        used = self._count(config_models.items_text(hotwords()))
+        used = self._count(config_models.items_text(self._sent(hotwords())))
         if self.answer.room is None:
             line = tr(USAGE_UNSENT)
         elif not self._can_count():
@@ -1250,7 +1268,7 @@ class DictionaryPage(QWidget):
             added = []
             try:
                 if self._store(lambda: added.append(word_lists.tell(
-                        word, self._count, self._limit_of_words().cap))):
+                        word, self._counter(word), self._limit_of_words().cap))):
                     self._touch(word)
                     if self._excluded(word):
                         self._include_told(word)
@@ -1424,7 +1442,7 @@ class DictionaryPage(QWidget):
     def _no_room(self, word):
         """Offer to switch off the words that are used least and whose room is enough."""
         weights = {pd.key_of(e.text): (e.uses + e.corrections, e.weight) for e in self.answer.entries}
-        words = hotwords()
+        words = self._sent(hotwords())
         offers = []
         for old in sorted(words, key=lambda w: weights.get(pd.key_of(w), (0, 0.0))):
             rest = [w for w in words if w != old] + [word]
@@ -1444,7 +1462,7 @@ class DictionaryPage(QWidget):
         if taken is None:
             return
         try:
-            stored = self._store(functools.partial(word_lists.tell, word, self._count,
+            stored = self._store(functools.partial(word_lists.tell, word, self._counter(word),
                                                    self._limit_of_words().cap))
         except word_lists.NoRoomError:      # the list grew meanwhile
             stored = False
@@ -1575,7 +1593,7 @@ class DictionaryPage(QWidget):
         taken = []
         try:
             stored = self._store(lambda: taken.append(
-                word_lists.respell(word, self._count, self._limit_of_words().cap)))
+                word_lists.respell(word, self._counter(word), self._limit_of_words().cap)))
         except word_lists.NoRoomError:     # no swaps: the word itself would be among them
             self._say(tr(NO_ROOM_AT_ALL).format(word=word))
             return
@@ -1661,7 +1679,8 @@ class DictionaryPage(QWidget):
         if self.answer.room is not None and self._can_count() \
                 and not ConfigManager.profile_setting(word_lists.HOTWORDS):
             words = [e.text for e in pd.suggest_vocabulary(
-                self.answer.entries, hotwords(), self._count, self._limit_of_words().cap, SUGGESTED).entries]
+                self.answer.entries, self._sent(hotwords()), self._count, self._limit_of_words().cap,
+                SUGGESTED).entries]
         self._suggested = words
         for button, word in zip(self.suggestion_buttons, self._suggested):
             button.setText(word)
