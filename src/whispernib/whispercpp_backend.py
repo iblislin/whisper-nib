@@ -219,6 +219,18 @@ class PortTaken(ServerDied):
     """#425: another program answered on the port that was meant for the server."""
 
 
+class ServerNotOurs(WhisperCppError):
+    """#425: that, on every port that was tried. So the server_path is a script that lets somebody else start
+    the server (a container, a service), and no other model file helps: it is no ServerDied. The words are
+    for the user."""
+
+    server_not_ours = True      # (error_log has a code for it)
+
+    def __init__(self):
+        from whispernib import error_log
+        super().__init__(error_log.code_advice(error_log.SERVER_NOT_OURS))
+
+
 class ServerStoodStill(ServerDied):
     """#340: with a GPU no server became ready, twice. The words are for the user; the log has the rest."""
 
@@ -1141,12 +1153,22 @@ class WhisperCppServer:
                 return
             except WhisperCppError as e:
                 last_error = e
+                if isinstance(e, PortTaken):
+                    self._own.end_children()    # what a script of the user's started, `docker run` for example
                 self.stop()
                 # another process took the port between free_port() and the bind: retry
-                if isinstance(e, PortTaken):
-                    self._start_event(f'{e}; whisper-server gets another port')
-                elif not any(_BIND_FAILED in line for line in self.logs.since(mark)):
-                    raise
+                if any(_BIND_FAILED in line for line in self.logs.since(mark)):
+                    continue
+                if not isinstance(e, PortTaken):
+                    if getattr(e, 'timed_out', True) or not own_server.answers(self.port):
+                        raise
+                    # a script that ended, and what it had started goes on
+                    last_error = PortTaken(f'another program answers on port {self.port}')
+                if abort_if is not None and abort_if(self):     # the program ends: no server after this one
+                    raise EarlyRestart() from e
+                self._start_event(f'{last_error}; whisper-server gets another port')
+        if isinstance(last_error, PortTaken):
+            raise ServerNotOurs() from last_error
         raise last_error
 
     def _drain(self, proc, device_log, stream_log):
@@ -1209,9 +1231,8 @@ class WhisperCppServer:
                 if own_server.is_foreign(e):
                     raise PortTaken(f'another program answers on port {self.port}') from e
                 if own_server.is_unknown(e) and not unknown:
-                    unknown = True      # said once: a server of another user, in a container for example
-                    self._start_event(f'something answers on port {self.port}, but the system does not say '
-                                      'that it is this whisper-server; it is not used')
+                    unknown = True      # said once
+                    self._start_event(f'whisper-server listens on port {self.port} and does not answer yet')
             now = time.monotonic()
             if not model_loaded and 'model' in self.stream_log.done:
                 model_loaded = True     # the port opens only once the preview's stream is warmed up
@@ -1231,6 +1252,8 @@ class WhisperCppServer:
         proc, self.proc = self.proc, None
         if proc is None:
             return
+        if self._own is not None:
+            self._own.give_up()     # a connection that is just looked at: also for a server that nothing ends
         if proc.poll() is None:
             proc.terminate()
             try:

@@ -157,6 +157,27 @@ The file [contains no key](../server-connection-file.md).
 
 To set up a server by hand, see the [Compose guide](../../deploy/compose/README.md).
 
+### Use a whisper-server in a container
+
+The local model uses only a `whisper-server` that WhisperNib starts itself. Use the API mode for one in a container:
+
+1. Start the container yourself, with the options below.
+2. Open Settings › Model options.
+3. Choose "API" in "Recognition".
+4. Type `http://127.0.0.1:8080/v1` in "Base URL".
+5. Type `whisper-1` in "Model".
+6. Press "Apply".
+
+```bash
+docker run -d -p 127.0.0.1:8080:8080 <your image and volumes> \
+    whisper-server -m <model file> --host 0.0.0.0 --port 8080 \
+    --inference-path /v1/audio/transcriptions
+```
+
+- With `-p 127.0.0.1:8080:8080`, only this computer reaches it. `whisper-server` has no key.
+- If you use another port, change the address too.
+- The API mode has no live preview.
+
 ### Update or remove a skill
 
 After the installation, the same button shows the version.

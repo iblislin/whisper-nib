@@ -13,10 +13,11 @@ process holds the other end, and that must be the process we started or one that
 server_path may be a script). It needs nothing from the server, so a stock one is checked like ours.
 
 A look costs a few milliseconds. On Linux a connection has no process before the server accepted it, so it
-is waited for. The process of another user has no name there either: such a connection is never used, and
-it ends with an OwnerUnknown, which is a TimeoutError.
+is waited for while our server listens on that port. When it does not, the connection is somebody else's:
+the process of another user, or of a container, has no name there either.
 """
 import http.client
+import socket
 import time
 import urllib.request
 
@@ -48,21 +49,26 @@ class OwnServer:
     def __init__(self, proc):
         self._proc = proc
         self._holder = None         # the psutil.Process that held the last one: a child, for a script
+        self._given_up = False
+
+    def give_up(self):
+        """The server is stopped: whoever waits in check(), on another thread, stops waiting."""
+        self._given_up = True
 
     def check(self, sock, wait_s):
         """Return when our server holds the other end of `sock`, a connected TCP socket.
 
         Raises:
-            NotOurServer: another process holds it.
-            OwnerUnknown: the system named nobody within `wait_s`.
-            ConnectionError: our server has ended.
+            NotOurServer: another process holds it, or our server does not listen there.
+            OwnerUnknown: our server listens there, but did not take it within `wait_s`.
+            ConnectionError: our server has ended, or was given up.
         """
         import psutil       # here: the start of the program does not wait for it
         ports = sock.getpeername()[1], sock.getsockname()[1]
         until = time.monotonic() + wait_s
         pause = LOOK_AGAIN_S
         while True:
-            if self._proc.poll() is not None:
+            if self._given_up or self._proc.poll() is not None:
                 raise ConnectionError('whisper-server has ended')
             try:
                 holder = self._holder or psutil.Process(self._proc.pid)
@@ -77,10 +83,38 @@ class OwnServer:
                 if self._holder is None:
                     raise NotOurServer(f'another program answers on port {ports[0]}')
                 return
+            if not self._listens(psutil, ports[0]):
+                raise NotOurServer(f'another program answers on port {ports[0]}')
             if time.monotonic() >= until:
                 raise OwnerUnknown(f'the system does not say which program answers on port {ports[0]}')
             time.sleep(pause)
             pause = min(2 * pause, LOOK_AGAIN_MAX_S)
+
+    def end_children(self):
+        """Ask the processes to end that our server's process started."""
+        import psutil
+        try:
+            children = psutil.Process(self._proc.pid).children(recursive=True)
+        except psutil.Error:
+            return
+        for process in children:
+            try:
+                process.terminate()
+            except psutil.Error:
+                pass
+
+    def _listens(self, psutil, port):
+        """Whether our server or a child of it listens on `port`; True too when the system does not say.
+        A connection that nobody accepted yet waits at the program that listens, so one that waits
+        elsewhere is not ours. That needs no time limit: a server that still loads its model does not
+        listen, and nothing connects."""
+        try:
+            family = [psutil.Process(self._proc.pid)]
+            family += family[0].children(recursive=True)
+            return any(c.status == psutil.CONN_LISTEN and c.laddr[1] == port
+                       for process in family for c in process.net_connections('tcp'))
+        except psutil.Error:
+            return True
 
     def _ours(self, psutil, pid):
         """The process `pid` when it is our server or a descendant of it, else None."""
@@ -104,6 +138,15 @@ def _holder_of(psutil, ports):
         return next((c.pid for c in psutil.net_connections('tcp') if c.pid and _is_end(c, ports)), None)
     except (psutil.Error, OSError):
         return None
+
+
+def answers(port):
+    """Whether somebody listens on `port` of this computer. Nothing is sent."""
+    try:
+        socket.create_connection(('127.0.0.1', port), timeout=1.0).close()
+        return True
+    except OSError:
+        return False
 
 
 class Connection(http.client.HTTPConnection):

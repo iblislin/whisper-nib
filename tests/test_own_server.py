@@ -14,10 +14,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import http.client
+import signal
 import socket
 import socketserver
 import subprocess
 import threading
+import time
 import unittest
 import urllib.error
 from unittest import mock
@@ -26,7 +28,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import psutil  # noqa: E402
+
+import test_whisper_stream_wcpp  # noqa: E402
+from i18n_support import back_to_source, use_language  # noqa: E402
 from test_whispercpp_backend import SILENCE, FakeServerCase  # noqa: E402
+from wait_support import assert_within, sleep_pump  # noqa: E402
+from whispernib import error_log  # noqa: E402
 from whispernib import own_server  # noqa: E402
 from whispernib import whisper_stream_wcpp  # noqa: E402
 from whispernib import whispercpp_backend as wcpp  # noqa: E402
@@ -133,10 +141,26 @@ class ForeignOnThePort(Case):
     def test_every_port_taken_is_an_error_after_three_tries(self):
         programs = [Foreign(self) for _ in range(wcpp.BIND_ATTEMPTS + 1)]
         left = self.ports(*(program.port for program in programs))
-        with self.assertRaisesRegex(wcpp.ServerDied, 'another program answers on port'):
+        with self.assertRaises(wcpp.ServerNotOurs):
             self.backend(**self.LOADS)
         self.assertEqual(left, [programs[-1].port], 'a limited number of tries')
         self.assertGotNothing(*programs)
+
+    def test_a_program_that_ends_meanwhile_starts_no_server_after_it(self):
+        # close() on another thread (#448, #505), at the moment when the foreign answer was seen
+        foreign, ending = Foreign(self), []
+        server = wcpp.WhisperCppServer(self.opts(**self.LOADS), log=lambda _message: None)
+        self.addCleanup(server.stop)
+        stop = server.stop
+
+        def stop_and_end():
+            ending.append(True)
+            stop()
+        with mock.patch.object(server, 'stop', stop_and_end), self.assertRaises(wcpp.EarlyRestart), \
+                mock.patch.object(wcpp, 'free_port', side_effect=[foreign.port, AssertionError('another server')]):
+            server.start(abort_if=lambda _server: bool(ending))
+        self.assertIsNone(server.proc)
+        self.assertGotNothing(foreign)
 
     def test_a_foreign_program_on_the_port_of_a_server_that_died(self):
         b = self.backend(**self.LOADS)
@@ -196,17 +220,146 @@ class EveryWayToTheServer(Case):
         self.assertGotNothing(foreign)
 
 
-class AServerOfTheUser(Case):
+class ThePreviewWhileSomebodySpeaks(test_whisper_stream_wcpp.Case):
+    def test_a_refusal_takes_the_preview_away_and_the_dictation_goes_on(self):
+        engine = self.engine()
+        worker, emitted = self.worker(engine)
+        self.say(worker, 4.05)
+        self.wait(lambda: emitted, 'the first text')
+        foreign, ours = Foreign(self), engine.server.port
+        engine.server.port = foreign.port
+        with self.assertLogs('whisper_stream', 'WARNING') as logged:
+            self.say(worker, 2.0)
+            self.wait(lambda: worker.failed and not worker.is_alive(), 'the refusal')
+        self.assertEqual(logged.records[0].getMessage(), 'whisper stream: NotOurServer; no preview for this take')
+        self.assertEqual(emitted[-1], ('', ''), 'the label shows no old text')
+        foreign.end()
+        self.assertEqual(foreign.received, [])
+        engine.server.port = ours
+        worker.close(10.0)
+        self.assertEqual(engine.transcribe(SILENCE), TEXT)
+        self.assertEqual(engine.restarts, 0)
+        worker, emitted = self.worker(engine)       # and the next recording has a preview again
+        self.say(worker, 4.05)
+        self.wait(lambda: emitted, 'the next preview')
+
+
+class ScriptCase(Case):
+    def script(self, *lines):
+        path = os.path.join(self.tmp.name, 'my-server')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(('#!/bin/sh', *lines, '')))
+        os.chmod(path, 0o755)
+        return {'server_path': path}
+
+
+class AServerOfTheUser(ScriptCase):
     def test_a_script_that_starts_the_server(self):
-        script = os.path.join(self.tmp.name, 'my-server')
-        with open(script, 'w', encoding='utf-8') as f:
-            # not `exec`: the server is a process of its own, and the script ends it
-            f.write(f'#!/bin/sh\n"{self.binary}" "$@" &\ntrap "kill $!" TERM\nwait\nwait\n')
-        os.chmod(script, 0o755)
-        b = self.backend({'server_path': script})
+        # not `exec`: the server is a process of its own, and the script ends it
+        b = self.backend(self.script(f'"{self.binary}" "$@" &', 'trap "kill $!" TERM', 'wait', 'wait'))
         self.assertNotEqual(self.events()[0]['pid'], b.server.proc.pid)
         for _ in range(2):
             self.assertEqual(b.transcribe(SILENCE), TEXT)
+
+    def test_a_script_that_does_not_end_the_server_does_not_hold_the_program(self):
+        # the server goes on and holds the script's pipe, whose end nobody may wait for
+        b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'))
+        child = self.events()[0]['pid']
+        closing = threading.Thread(target=b.close, daemon=True)
+        closing.start()
+        try:
+            assert_within(self, lambda: not closing.is_alive(), 'the engine to be closed', pump=sleep_pump)
+        finally:
+            os.kill(child, signal.SIGKILL)
+            closing.join()
+
+    def test_a_server_that_loads_for_long_is_waited_for(self):
+        b = self.backend(slow_load_with_fa_s=3.0)
+        self.assertGreater(b.server.load_s, 3.0)
+        self.assertEqual(len(self.argvs()), 1, 'started once')
+        self.assertNotIn('another program', self.server_log_text())
+
+
+class AServerThatIsNoChild(ScriptCase):
+    """The script lets somebody else start the server, as `docker run` and `systemctl start` do."""
+
+    def service(self):
+        """A line of the script. The server's parent ends at once, so the server is nobody's child."""
+        self.addCleanup(self.end_services)
+        return f'(setsid "{self.binary}" "$@" </dev/null >/dev/null 2>&1 &)'
+
+    def end_services(self):
+        for event in self.events():
+            if 'argv' in event:
+                try:
+                    os.kill(event['pid'], signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def assertToldSoon(self, options, **control):
+        """The start ends with the user's words after three servers, far below the limit of a start."""
+        t0 = time.monotonic()
+        with self.assertRaises(wcpp.ServerNotOurs) as caught:
+            self.backend(options, **control)
+        self.assertLess(time.monotonic() - t0, wcpp.START_TIMEOUT_S / 2)
+        self.assertEqual(len(self.argvs()), wcpp.BIND_ATTEMPTS)
+        self.assertEqual(self.requests(), [])
+        return caught.exception
+
+    def test_the_script_waits_for_the_service(self):
+        # its `sleep` is a child that holds the pipe of the script: it must not hold us
+        error = self.assertToldSoon(self.script(self.service(), 'sleep 600'))
+        self.assertIn('did not start the server', str(error))
+        self.assertIn('exec', str(error))
+        self.assertIn('Recognition: API', str(error))
+        self.assertEqual(error_log.classify(error, 'model_load'), (error_log.MODEL_LOAD, error_log.SERVER_NOT_OURS))
+        self.assertEqual(error_log.code_advice(error_log.SERVER_NOT_OURS), str(error))
+
+    def test_the_words_in_chinese(self):
+        self.addCleanup(back_to_source)
+        use_language('zh_TW')
+        error = self.assertToldSoon(self.script(self.service(), 'exec sleep 600'))
+        self.assertIn('不是 WhisperNib 啟動的', str(error))
+        self.assertIn('辨識方式：API', str(error))
+
+    def test_the_system_does_not_name_the_other_process(self):
+        # the server of a container belongs to another user
+        with mock.patch.object(own_server, '_holder_of', return_value=None):
+            self.assertToldSoon(self.script(self.service(), 'exec sleep 600'))
+
+    def test_the_script_ends_when_the_service_runs(self):
+        answers = ('import socket, sys, time\n'
+                   'while True:\n'
+                   '    try: socket.create_connection(("127.0.0.1", int(sys.argv[1]))).close(); break\n'
+                   '    except OSError: time.sleep(0.02)')
+        wait = os.path.join(self.tmp.name, 'wait.py')
+        with open(wait, 'w', encoding='utf-8') as f:
+            f.write(answers)
+        port = 'while [ "$1" != --port ]; do shift; done'
+        self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"'))
+
+    def test_with_a_preview_and_a_card_it_is_told_as_soon(self):
+        opts = dict(self.opts(self.script(self.service(), 'exec sleep 600'), stream={}),
+                    stream_adapter=self.binary)
+        with self.assertRaises(wcpp.ServerNotOurs):
+            wcpp.WhisperCppBackend(opts, log=lambda _message: None, log_dir=self.log_dir)
+        self.assertEqual(len(self.argvs()), wcpp.BIND_ATTEMPTS, 'no second round without the preview')
+
+    def test_what_the_script_left_running_is_ended(self):
+        pids = os.path.join(self.tmp.name, 'pids')
+        self.assertToldSoon(self.script(self.service(), 'sleep 600 &', f'echo $! >> "{pids}"', 'wait'))
+        with open(pids, encoding='utf-8') as f:
+            pids = [int(line) for line in f]
+        self.assertEqual(len(pids), wcpp.BIND_ATTEMPTS)
+        assert_within(self, lambda: not any(map(running, pids)), 'the children of the scripts to end',
+                      pump=sleep_pump)
+
+
+def running(pid):
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 class OneConnection(unittest.TestCase):
@@ -235,9 +388,48 @@ class OneConnection(unittest.TestCase):
             own_server.OwnServer(self.server()).check(self.connected(accept=True), wait_s=600)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux names no process before the accept')
-    def test_one_that_nobody_took_yet_is_waited_for_and_never_used(self):
-        with self.assertRaises(TimeoutError):
-            own_server.OwnServer(self.server()).check(self.connected(accept=False), wait_s=0.1)
+    def test_one_that_our_server_did_not_take_yet_is_waited_for_and_not_used(self):
+        proc = subprocess.Popen([sys.executable, '-c', 'import socket, sys\n'
+                                 's = socket.create_server(("127.0.0.1", 0))\n'
+                                 'print(s.getsockname()[1], flush=True)\n'
+                                 'sys.stdin.read()'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.stdin.close)
+        self.addCleanup(proc.stdout.close)
+        client = socket.create_connection(('127.0.0.1', int(proc.stdout.readline())))
+        self.addCleanup(client.close)
+        with self.assertRaises(own_server.OwnerUnknown):
+            own_server.OwnServer(proc).check(client, wait_s=0.1)
+
+    def test_one_that_waits_at_another_program_is_refused_at_once(self):
+        with self.assertRaises(own_server.NotOurServer):
+            own_server.OwnServer(self.server()).check(self.connected(accept=False), wait_s=600)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux names no process before the accept')
+    def test_a_server_that_is_given_up_ends_the_wait(self):
+        # stop() on another thread, and a server that nothing ends (#340): poll() says that it runs
+        proc = self.server()
+        own, asked = own_server.OwnServer(proc), threading.Event()
+
+        def listens(*_):
+            asked.set()
+            return True
+        said = []
+
+        def wait():
+            try:
+                own.check(client, wait_s=600)
+            except ConnectionError as error:
+                said.append(str(error))
+        client = self.connected(accept=False)
+        with mock.patch.object(own, '_listens', listens):
+            waiting = threading.Thread(target=wait, daemon=True)
+            waiting.start()
+            self.assertTrue(asked.wait(30))
+            self.assertEqual(said, [])
+            own.give_up()
+            waiting.join(30)
+        self.assertEqual(said, ['whisper-server has ended'])
 
     def test_a_server_that_ended_answers_nothing(self):
         proc = self.server()
