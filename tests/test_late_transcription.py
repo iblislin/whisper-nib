@@ -646,7 +646,7 @@ class OthersWriteToo(Late):
 
     def test_dictations_that_end_in_the_same_moment(self):
         wavs = [self.dictate(None) for _ in range(12)]
-        self.misc['save_recordings'] = 500
+        self.misc['save_recordings'] = -1       # no limit: the others dictate as long as it takes, on a slow machine 582
         stop = threading.Event()
 
         def dictate():
