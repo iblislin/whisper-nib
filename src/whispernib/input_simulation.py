@@ -2110,8 +2110,9 @@ class InputSimulator:
         """The program ends while the typing worker has a dictation (#511). True when nothing of it is anywhere
         yet, because a key of the user's is still down or a window comes to the front: then it is like one that
         waits, sends no key and takes no clipboard after `deadline`, and somebody has to wait for it. One that
-        has begun is cleanup()'s."""
-        if self._has_begun or self.route.has_the_clipboard():
+        has begun is cleanup()'s. One that has its limit already keeps it, and has been waited for: at SIGTERM the
+        end of the typing comes twice."""
+        if self._has_begun or self.route.has_the_clipboard() or self.route.over_at is not None:
             return False
         self.route.over_at = deadline       # (it may begin at this moment: then it has this limit too)
         return True

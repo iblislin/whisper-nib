@@ -195,6 +195,17 @@ class TheEnd(bounded.Case):
             main._report_paste(PasteNotSent('x'))
             report.assert_called_once()
 
+    def test_a_limit_is_never_put_off(self):
+        """SIGTERM ends the typing twice, in _end_paste() and in the clean-up: the second time gave it new seconds."""
+        let_go = self.taken_but_not_at_the_clipboard()
+        self.end(0.1)
+        timer = threading.Timer(0.2, let_go.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.assertLess(self.end(LONG), LONG / 2)
+        self.wait_for_the_worker()
+        self.assertEqual((self.keys(), self.pasted, self.windows.text()), ([], [], 'OLD'))
+
     def test_a_paste_that_has_the_clipboard_is_left_to_the_clean_up(self):
         """It has the time of a paste there (WINDOWS_LEAVE_S), which on Linux is none (#285)."""
         at_the_key, go_on = threading.Event(), threading.Event()
