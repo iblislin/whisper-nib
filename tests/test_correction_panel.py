@@ -37,7 +37,8 @@ from whispernib import training_exclusion  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 from whispernib.ui import correction_popup as cp  # noqa: E402
 from whispernib.ui import theme  # noqa: E402
-from whispernib.ui.app_window import CorrectionPage  # noqa: E402
+from whispernib.ui.app_window import LEAST_ROWS, CorrectionPage  # noqa: E402
+from whispernib.ui.correction_panel import VISIBLE_ROWS  # noqa: E402
 from whispernib.audio_player import AudioPlayer  # noqa: E402
 from label_writes import workers_done  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
@@ -752,13 +753,75 @@ class TextAreasShareTheHeight(Case):
         bottom = self.page.height() - self.page.layout().contentsMargins().bottom()
         self.assertEqual(panel.geometry().bottom() + 1, bottom, 'the boxes fill the rest')
 
-    def test_the_list_keeps_its_height_at_every_size(self):
-        panel = self.page.panel
+    def heights(self):
+        """What the page needs with all rows, and with the fewest."""
         self.fit(1200)
-        tall = panel.list.height()
-        self.assertEqual(tall, panel.visible_rows() * panel.row_px() + 2 * panel.list.frameWidth())
-        self.fit(600)
-        self.assertEqual(panel.list.height(), tall)
+        rows = [self.page.usual_height(self.page.width(), n) for n in (VISIBLE_ROWS, LEAST_ROWS)]
+        self.assertGreater(rows[0], rows[1])
+        return rows
+
+    def assert_whole_rows(self, rows):
+        panel = self.page.panel
+        self.assertEqual(panel.visible_rows(), rows)
+        self.assertEqual(panel.list.height(), rows * panel.row_px() + 2 * panel.list.frameWidth())
+
+    def test_the_list_keeps_its_rows_where_the_page_has_the_height(self):
+        full, _least = self.heights()
+        for height in (1200, full + 50, full):
+            self.fit(height)
+            with self.subTest(height):
+                self.assert_whole_rows(VISIBLE_ROWS)
+        self.assertEqual(self.page.panel.edit.height(), self.page.panel.edit.minimumHeight(), 'the boxes gave first')
+
+    def test_a_lower_page_takes_rows_from_the_list_before_it_scrolls(self):
+        """#518: whole rows, down to four; and they come back."""
+        full, least = self.heights()
+        panel, bar = self.page.panel, self.scroll.verticalScrollBar()
+        row = panel.row_px()
+        for height, rows in ((full - 1, 9), (full - row, 9), (full - row - 1, 8), (least + row, 5),
+                             (least, LEAST_ROWS), (full, VISIBLE_ROWS)):
+            self.fit(height)
+            with self.subTest(height=height):
+                self.assert_whole_rows(rows)
+                self.assertEqual(bar.maximum(), 0)
+                self.assertGreaterEqual(panel.edit.height(), panel.edit.minimumHeight())
+                self.assertLess(panel.list.geometry().bottom(), panel.committed.geometry().top())
+        self.fit(least - 1)
+        self.assert_whole_rows(LEAST_ROWS)
+        self.assertEqual(bar.maximum(), 1, 'below that the page scrolls')
+
+    def test_a_message_takes_rows_and_gives_them_back(self):
+        full, _least = self.heights()
+        self.fit(full)
+        self.page.actions.set_hint('Written.')
+        self.fit(full)
+        self.assertLess(self.page.panel.visible_rows(), VISIBLE_ROWS)
+        self.assertEqual(self.scroll.verticalScrollBar().maximum(), 0)
+        self.page.actions.set_hint('')
+        self.fit(full)
+        self.assert_whole_rows(VISIBLE_ROWS)
+
+    def test_the_chosen_row_stays_in_view(self):
+        full, least = self.heights()
+        self.state.entries = [(f'{n:03d}.wav', f'text {n}') for n in range(40)]
+        self.state.historyChanged.emit()
+        self.fit(full)
+        rows = self.page.panel.list
+        self.assertGreater(rows.count(), 30, 'control')
+
+        def in_view(row):
+            return rows.viewport().rect().contains(rows.visualItemRect(rows.item(row)))
+        rows.setCurrentRow(9)
+        rows.scrollToTop()
+        self.assertTrue(in_view(9), 'control: the last of ten')
+        for height in (least, full, least):
+            self.fit(height)
+            self.assertTrue(in_view(9), height)
+        self.fit(full)
+        rows.scrollToBottom()       # the user went away from it: it is not pulled back
+        self.assertFalse(in_view(9), 'control')
+        self.fit(least)
+        self.assertFalse(in_view(9))
 
     def test_the_smallest_page_keeps_each_box_at_its_minimum(self):
         self.fit(100)

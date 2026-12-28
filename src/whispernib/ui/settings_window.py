@@ -2305,8 +2305,8 @@ class SettingsWindow(Window):
         available = QGuiApplication.primaryScreen().availableGeometry()
         least = self.fit_minimum(available)
         most = self.room_on(available)
-        self.resize(min(PREFERRED_SIZE[0] + self.tabs.column_reserve(), most.width()),
-                    min(max(PREFERRED_SIZE[1], least.height()), most.height()))
+        width = min(PREFERRED_SIZE[0] + self.tabs.column_reserve(), most.width())
+        self.resize(width, min(max(self.opening_height(width), least.height()), most.height()))
         self.center_on_screen()
 
     @staticmethod
@@ -2333,6 +2333,10 @@ class SettingsWindow(Window):
         """The smallest height of a window `width` wide (the main window has a page that needs more,
         #518). A screen too low for it gives it up."""
         return MINIMUM_SIZE[1]
+
+    def opening_height(self, width):
+        """The height that a window `width` wide opens with, where the screen has it."""
+        return PREFERRED_SIZE[1]
 
     def follow_screen(self):
         """#518: the smallest size belongs to the screen the window is on, and to its scaling and taskbar."""

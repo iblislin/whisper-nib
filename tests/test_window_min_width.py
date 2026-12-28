@@ -412,9 +412,15 @@ class EveryPageEnglish(unittest.TestCase):
 
     def test_the_correction_page_needs_no_scroll_bar_at_the_smallest_height(self):
         self.use_screen(1920, 1300)
-        opened = self.window.height()
+        area = self.show_page(self.window.correction_index)
+        self.use_screen(1920, 1300)     # as it opens
+        self.settle()
+        panel = self.window.correction_page.panel
+        self.assertEqual(panel.visible_rows(), 10)
+        self.assert_all_in_view(area, panel)
+        self.assertGreater(self.window.height(), self.window.minimumHeight())
         area, panel = self.correction_at_the_minimum()
-        self.assertGreaterEqual(opened, self.window.minimumHeight())
+        self.assertEqual(panel.visible_rows(), 4)
         self.assert_all_in_view(area, panel)
         self.assert_no_part_on_another(panel)
         self.assertGreater(panel.list.verticalScrollBar().maximum(), 0, 'the list has its own')
@@ -494,6 +500,7 @@ class EveryPageEnglish(unittest.TestCase):
             window.follow_screen()      # as when it is shown there
         self.assertEqual(window.minimumHeight(), 672 - sw.FRAME_ALLOWANCE[1])
         self.assertEqual(window.height(), 672 - sw.FRAME_ALLOWANCE[1])
+        self.assertLess(window.height(), whole, 'control')
         window._other_screen(large)     # dragged to the other one: it grows to what is needed
         self.assertEqual(window.minimumHeight(), whole)
         self.assertEqual(window.height(), whole)

@@ -19,7 +19,7 @@ import os
 import time
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEvent, QObject, Qt, QTimer, QUrl, Signal,
+    QAbstractAnimation, QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
@@ -56,7 +56,7 @@ from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.toggle import Toggle
 from whispernib.ui import theme
 from whispernib.ui.settings_window import SettingsWindow, tab_icon
-from whispernib.ui.correction_panel import CorrectionPanel, CorrectionState
+from whispernib.ui.correction_panel import VISIBLE_ROWS, CorrectionPanel, CorrectionState
 from whispernib.ui.cursor_trace_block import CursorTraceBlock
 from whispernib.ui.dictionary_page import DictionaryPage
 from whispernib.ui.event_counter_block import EventCounterBlock
@@ -84,6 +84,7 @@ FLOATING_WINDOW_TIP = QT_TRANSLATE_NOOP(
     'app_window', 'Open this view as a floating window. The floating window pastes the corrected '
                   'text into the window you were dictating into; this page only records the '
                   'label.')
+LEAST_ROWS = 4      # #518: the 修正 page's list shows VISIBLE_ROWS, on a low window fewer, down to this
 LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
     'app_window', 'A correction saved here does not change the current model right away: it is '
                   'kept as a label. Once you have enough of them, the training skill (the buttons '
@@ -511,21 +512,63 @@ class CorrectionPage(QWidget):
         self.unlabelled_count.setText(
             tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()) if known else '')
 
+    # -- how high it is (#518): the boxes give way first, to their minimum, then the list row by row
+
+    def _spare_rows(self):
+        """The height of the rows that the list shows now and could give away."""
+        panel = getattr(self, 'panel', None)
+        if panel is None or panel.list.isHidden():
+            return 0
+        return (panel.visible_rows() - LEAST_ROWS) * panel.row_px()
+
     def heightForWidth(self, width):  # noqa: N802
-        """The least height at `width`, which is what the scroll area asks for (#518). Qt's own answer adds up
-        the parts' size hints, and the hint of the two boxes is 0 (CorrectionPanel): 128 px too few, so the
+        """The least height at `width`, which is what the scroll area asks for. Qt's own answer adds up the
+        parts' size hints, and the hint of the two boxes is 0 (CorrectionPanel): 128 px too few, so the
         boxes stood on the list where there should have been a scroll bar."""
         layout = QWidget.layout(self)
-        return super().heightForWidth(width) if layout is None else layout.totalMinimumHeightForWidth(width)
+        if layout is None:
+            return super().heightForWidth(width)
+        return layout.totalMinimumHeightForWidth(width) - self._spare_rows()
 
-    def usual_height(self, width):
-        """What the page needs at `width` as it was made, kept: a message that is shown at the moment does
-        not make the window's smallest size another one."""
+    def minimumSizeHint(self):  # noqa: N802
+        hint = super().minimumSizeHint()
+        return QSize(hint.width(), hint.height() - self._spare_rows())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_rows()
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:   # a message came or went, a line wraps
+            self._fit_rows()
+        return done
+
+    def _fit_rows(self):
+        """As many whole rows as the page has room for. At once, before anything is painted."""
+        panel = getattr(self, 'panel', None)
+        if panel is None or panel.list.isHidden():
+            return
+        room = self.height() - self.heightForWidth(self.width())
+        rows = max(LEAST_ROWS, min(VISIBLE_ROWS, LEAST_ROWS + room // panel.row_px()))
+        if rows == panel.visible_rows():
+            return
+        chosen = panel.list.currentItem()
+        seen = (chosen is not None
+                and panel.list.viewport().rect().intersects(panel.list.visualItemRect(chosen)))
+        panel.set_visible_rows(rows)
+        self.layout().activate()
+        if seen:        # (one that the user scrolled away from stays where it is)
+            panel.list.scrollToItem(chosen)
+
+    def usual_height(self, width, rows=LEAST_ROWS):
+        """What the page needs at `width` with `rows` rows, as it was made. Kept: a message that is shown at
+        the moment does not make the window's smallest size another one."""
         if width not in self._usual_heights:
             for widget in self.findChildren(QWidget):
                 widget.ensurePolished()         # the page was never shown: its fonts and borders
             self._usual_heights[width] = self.heightForWidth(width)
-        return self._usual_heights[width]
+        return self._usual_heights[width] + (rows - LEAST_ROWS) * self.panel.row_px()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -799,20 +842,26 @@ class AppWindow(SettingsWindow):
         return theme.px(theme.MAIN_WINDOW_ROOM_EM, _base(self))
 
     def minimum_height(self, width):
-        """#518: 「修正」 stands in the window without a scroll bar. Asked of the page itself, which the
-        window has made by now, without showing it (under 1 ms). What comes seldom does not count, the page
-        scrolls then: the list could not be read, the line under the skill's buttons, the notice about the
-        settings file."""
-        least = super().minimum_height(width)
+        """#518: 「修正」 stands in the window without a scroll bar, its list with LEAST_ROWS rows."""
+        return max(super().minimum_height(width), self._height_for_correction(width, LEAST_ROWS))
+
+    def opening_height(self, width):
+        """... and with all its rows when the window opens."""
+        return max(super().opening_height(width), self._height_for_correction(width, VISIBLE_ROWS))
+
+    def _height_for_correction(self, width, rows):
+        """Asked of the page itself, which the window has made by now, without showing it (under 1 ms). What
+        comes seldom does not count: the list could not be read, the line under the skill's buttons, the
+        notice about the settings file."""
         page = getattr(self, 'correction_page', None)
         if page is None:        # the settings window's own part of _build
-            return least
+            return 0
         margins = self.main_layout.contentsMargins()
         inner = (width - margins.left() - margins.right() - self.tabs.column_width()
                  - self.tabs.pane_frame_width())
         around = (margins.top() + margins.bottom() + self.main_layout.spacing()
                   + self.action_row.minimumSize().height() + self.tabs.pane_frame_height())
-        return max(least, page.usual_height(inner) + around)
+        return page.usual_height(inner, rows) + around
 
     def show_activation_keys(self):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
