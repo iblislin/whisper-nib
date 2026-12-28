@@ -73,6 +73,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.input_method_words': False,        # #439, 2026-12-26
                                'misc.bopomofo_words': True,             # #439, 2026-12-27
                                'misc.bopomofo_export': None,            # #439, 2026-12-27
+                               'misc.bopomofo_direct': False,           # #439, 2026-12-29
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.

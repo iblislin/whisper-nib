@@ -1978,6 +1978,16 @@ class Misc(Section):
         None, title='File exported from Microsoft Bopomofo',
         json_schema_extra=ui(apply='live', portability=MACHINE, path='file', hidden=True, platforms=['win32']),
         description='The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.')
+    # #439. On the same page, and as the ones above. Off by itself: it reads a file that nobody chose.
+    bopomofo_direct: bool = Field(
+        False, title='Read the words from Microsoft Bopomofo directly',
+        json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
+        description=(
+            'The candidate list can offer a word that you taught Microsoft Bopomofo, without an export.\n\n'
+            'WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change '
+            'it, and the words stay on this computer. While this is off, the file is not opened.\n\n'
+            'With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool '
+            'for user phrases was opened.'))
 
 
 class CorrectionPopup(Section):
