@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import ctypes
 import random
+import struct
 import subprocess
 import tempfile
 import threading
@@ -27,7 +28,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import bopomofo_taught as bt  # noqa: E402
-from whispernib import correction_ipc  # noqa: E402
 
 ROUNDS = 150
 SIZE = 150_000                  # that of the real file
@@ -170,13 +170,14 @@ class AnotherProgram(unittest.TestCase):
             self.assertIs(bt.tool_runs(), True, 'control: this Python is in the list')
 
     def test_who_is_signed_in_at_the_desktop(self):
-        """The names of Windows itself. A runner has nobody at a desktop perhaps: then the answer is no."""
-        person, own = bt.desktop_user(), correction_ipc.windows_user()
-        print(f'somebody at the desktop: {person is not None}; it is this account: {bt.of_the_person()}; elevated: '
+        """The SIDs of Windows itself. A runner has nobody at a desktop perhaps: then the answer is no."""
+        own, person = bt.accounts()
+        print(f'a desktop: {person is not None}; it is this account: {bt.of_the_person()}; elevated: '
               f'{bool(ctypes.windll.shell32.IsUserAnAdmin())}')
-        whoami = subprocess.run(['whoami'], capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(own.casefold(), whoami.casefold())
-        self.assertIs(bt.of_the_person(), person is not None and person.casefold() == whoami.casefold())
+        whoami = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], capture_output=True, text=True, check=True)
+        parts = [own[0], int.from_bytes(own[2:8], 'big'), *struct.unpack(f'<{own[1]}I', own[8:])]
+        self.assertEqual('S-' + '-'.join(map(str, parts)), whoami.stdout.strip().rsplit(',', 1)[1].strip('"'))
+        self.assertIs(bt.of_the_person(), person == own)
 
 
 if __name__ == '__main__':

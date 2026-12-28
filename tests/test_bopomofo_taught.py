@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import bopomofo_taught as bt  # noqa: E402
-from whispernib import config_models, correction_ipc, elevated_window, engine_gate  # noqa: E402
+from whispernib import config_models, elevated_window, engine_gate  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib.terms import Term  # noqa: E402
 import test_decode_log  # noqa: E402
@@ -429,8 +429,7 @@ class WhenItIsRead(Files):
         system = mock.Mock(own_elevated=lambda: True)
         with mock.patch.object(elevated_window, 'default_system', return_value=system), \
                 mock.patch.object(bt, 'of_the_person', self.real_of_the_person), \
-                mock.patch.object(bt, 'desktop_user', return_value='PC\\Ming'), \
-                mock.patch.object(correction_ipc, 'windows_user', return_value='PC\\ming'):
+                mock.patch.object(bt, 'accounts', return_value=(b'one', b'one')):
             self.assertEqual(self.words(), (be.State('read', 1), [NAME[0]]))
 
     def test_somebody_uses_it_then_later(self):
@@ -604,12 +603,9 @@ class TheSetting(unittest.TestCase):
         self.assertIsNone(bt.place({}))
 
     def test_whose_file_it_is(self):
-        for desktop, own, same in (('PC\\ming', 'PC\\Ming', True), ('PC\\ming', 'PC\\admin', False),
-                                   ('PC\\ming', 'CORP\\ming', False), ('PC\\ming', 'ming', False),
-                                   (None, 'PC\\ming', False), (OSError(), 'PC\\ming', False)):
-            with self.subTest(desktop=desktop, own=own), \
-                    mock.patch.object(bt, 'desktop_user', side_effect=[desktop]), \
-                    mock.patch.object(correction_ipc, 'windows_user', return_value=own):
+        for found, same in (((b'one', b'one'), True), ((b'one', b'two'), False), ((b'one', None), False),
+                            (OSError(), False)):
+            with self.subTest(found=found), mock.patch.object(bt, 'accounts', side_effect=[found]):
                 self.assertIs(bt.of_the_person(), same)
 
 

@@ -341,38 +341,60 @@ def tool_runs():
     return found
 
 
-def desktop_user():
-    """Who is signed in at the desktop of this process ("DOMAIN\\user"), or None. Windows only."""
+def accounts():
+    """(the account of this process, that of the desktop it is on), each the bytes of its SID; None for a desktop
+    without a shell. The desktop's is that of the process that shows it (Explorer). Raises OSError; another account may
+    not ask that process, which is an answer too. Windows only.
+
+    Not by name: a session and a token can name one person in two ways (a Microsoft account, Entra ID); Microsoft does
+    not say that they do not."""
     import ctypes
     from ctypes import wintypes as w
-    api = ctypes.WinDLL('wtsapi32', use_last_error=True)
-    api.WTSQuerySessionInformationW.argtypes = [w.HANDLE, w.DWORD, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p),
-                                                ctypes.POINTER(w.DWORD)]
-    api.WTSFreeMemory.argtypes = [ctypes.c_void_p]
-    api.WTSFreeMemory.restype = None
-    names = []
-    for what in (7, 5):                             # WTSDomainName, WTSUserName
-        text, size = ctypes.c_void_p(), w.DWORD()
-        # this computer, the session of this process
-        if not api.WTSQuerySessionInformationW(None, 0xFFFFFFFF, what, ctypes.byref(text), ctypes.byref(size)):
-            return None
+    k, u, a = (ctypes.WinDLL(name, use_last_error=True) for name in ('kernel32', 'user32', 'advapi32'))
+    k.GetCurrentProcess.restype = k.OpenProcess.restype = u.GetShellWindow.restype = w.HANDLE
+    k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k.CloseHandle.argtypes = [w.HANDLE]
+    u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    a.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    a.GetLengthSid.argtypes = [ctypes.c_void_p]
+    a.GetLengthSid.restype = w.DWORD
+
+    def checked(value):
+        if not value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return value
+
+    def account_of(process):
+        token, size = w.HANDLE(), w.DWORD()
+        checked(a.OpenProcessToken(process, 0x8, ctypes.byref(token)))              # TOKEN_QUERY
         try:
-            names.append(ctypes.wstring_at(text))
+            info = (ctypes.c_void_p * 32)()         # TOKEN_USER: where the SID is, then the SID (68 bytes at most)
+            checked(a.GetTokenInformation(token, 1, info, ctypes.sizeof(info), ctypes.byref(size)))
+            return ctypes.string_at(info[0], a.GetLengthSid(info[0]))
         finally:
-            api.WTSFreeMemory(text)
-    return '\\'.join(names) if all(names) else None
+            k.CloseHandle(token)
+
+    own, pid = account_of(k.GetCurrentProcess()), w.DWORD()
+    shell = u.GetShellWindow()
+    if not shell or not u.GetWindowThreadProcessId(shell, ctypes.byref(pid)):
+        return own, None
+    process = checked(k.OpenProcess(0x1000, False, pid.value))      # PROCESS_QUERY_LIMITED_INFORMATION
+    try:
+        return own, account_of(process)
+    finally:
+        k.CloseHandle(process)
 
 
 def of_the_person():
     """Whether WhisperNib runs under the account that is signed in at the desktop, so that the file is that of the
     person who dictates. Elevated or not makes no difference: the account is the same, and only a file is read. False
     when it cannot be found out."""
-    from whispernib import correction_ipc
     try:
-        person = desktop_user()
-    except (AttributeError, OSError):
+        own, desktop = accounts()
+    except OSError:
         return False
-    return person is not None and person.casefold() == correction_ipc.windows_user().casefold()
+    return desktop is not None and own == desktop
 
 
 def work_runs():
