@@ -29,6 +29,7 @@ APP_LOGGERS = (
     'pause_watch',                 # #332: a page's name, a length and a time
     'pace_watch',                  # #407: a movement's name (from the source) and numbers
     'dictionary_page',             # #224: the type of an error, never a word of the user
+    'personal_dictionary',         # #507: that the file cannot be read, never a word of it
     'whispernib.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
     'whispernib.app_sign_in',
