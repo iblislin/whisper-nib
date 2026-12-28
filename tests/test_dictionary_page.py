@@ -968,6 +968,23 @@ class TheListOfOneModelAndAnExclusion(HeldWorker):
         self.assertEqual(self.excluded(), [] if on else ['Redis'])
 
 
+class AnIncludeOnAnOldRow(HeldWorker):
+    """#447: 「Include again」 on a row that was included elsewhere meanwhile takes nothing back."""
+
+    def test_the_word_added_elsewhere_stays_added(self):
+        self.dictionary.block('Redis')
+        page = self.page()
+        page.view.buttons[2].click()
+        self.dictionary.add('Redis')
+        release = self.visit_held(page)
+        self.choose(page, 'Redis')
+        page.include_button.click()
+        self.done(page, release)
+        self.assertIn(('Redis', pd.ADDED), [(h.text, h.state) for h in self.dictionary.hands.read()])
+        self.click(page, page.undo_button)
+        self.assertIn(('Redis', pd.ADDED), [(h.text, h.state) for h in self.dictionary.hands.read()])
+
+
 class TheBar(Case):
     def test_the_colour_and_the_words(self):
         cap = prompt_budget.PROMPT_CAP

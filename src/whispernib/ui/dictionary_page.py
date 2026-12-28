@@ -723,7 +723,8 @@ class DictionaryPage(QWidget):
                     if change.what == 'undo':
                         dictionary.undo(change.word, change.before)
                     else:
-                        what = 'add' if change.what in ('keep', 'respell', 'tell') else change.what
+                        what = {'keep': 'add', 'respell': 'add', 'tell': 'add',
+                                'restore': 'include'}.get(change.what, change.what)
                         done = change._replace(before=getattr(dictionary, what)(change.word))
                 except pd.HandFileError as error:
                     failed = change, error.reason

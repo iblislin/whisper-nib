@@ -516,6 +516,15 @@ class PersonalDictionary(TermSource):
             return self.hands.change(entry.text, ADDED, entry.readings)
         return self.hands.change(text, None)
 
+    def include(self, text):
+        """「Include again」 on a row that can be old (#447): `restore` a word that is excluded NOW. One
+        that is not any more is left as it is: nothing newer is taken back."""
+        key = key_of(text)
+        hand = next((h for h in self.hands.read() if key_of(h.text) == key), None)
+        if hand is None or hand.state not in (BLOCKED, REMOVED):
+            return hand             # `undo` of this writes it as it is
+        return self.restore(text)
+
     def undo(self, text, before):
         """Put back what a change of `text` returned. A `removed` line of 0.4.0-rc.1 is not written
         again: the word goes back as what that line meant."""
