@@ -278,7 +278,9 @@ The installed program already keeps six: 文件, 參數, 函數, 權限, 類型 
 
 **Initial prompt** (in Settings › Model options) is a text that the model reads right before each recording.
 
-For Mandarin with an original Whisper model, write 「以下是國語的句子。」 (this says that the sentences are in Mandarin). Without it, the original models write few punctuation marks. When "OpenCC config" is off, they also often write Simplified characters.
+For Mandarin with an original Whisper model, write 「以下是國語的句子。」 (this says that the sentences are in Mandarin).
+
+Without it, the original models write few punctuation marks. When "OpenCC config" is off, they also often write Simplified characters.
 
 With other models, leave it empty if you do not need it.
 
