@@ -77,6 +77,24 @@ class Geometry(unittest.TestCase):
         self.assertAlmostEqual(lower.right(), cursor_rect(edit, end).left(), delta=1)
         self.assertGreater(upper.right(), lower.right(), 'the upper part runs to the wrap')
 
+    def test_a_mark_looks_only_at_its_own_lines(self):
+        """#508: in a very long paragraph every mark looked at every line, at each repaint."""
+        edit = box(TEXT * 300, width=400)
+        lines = edit.document().firstBlock().layout().lineCount()
+        self.assertGreater(lines, 100)
+        marks = [(place, place + 30) for place in range(0, len(TEXT) * 300 - 30, 100)]
+        edit.set_diff(marks, RED)
+        looked = []
+        sys.setprofile(lambda _frame, event, what: looked.append(1) if event == 'c_call' and getattr(
+            what, '__name__', '') == 'lineAt' else None)
+        try:
+            rects = edit.diff_rects()
+        finally:
+            sys.setprofile(None)
+        self.assertGreaterEqual(len(rects), len(marks))
+        self.assertGreaterEqual(len(looked), len(rects), 'control: the calls are seen')
+        self.assertLessEqual(len(looked), len(rects) + len(marks))
+
     def test_a_range_over_two_paragraphs_is_one_rect_per_paragraph(self):
         edit = box('今天\n天氣很好')
         edit.set_diff([(1, 5)], RED)

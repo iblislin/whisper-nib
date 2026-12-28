@@ -59,8 +59,11 @@ class DiffHighlightMixin:
                 layout = block.layout()
                 first = max(start, block.position()) - block.position()
                 last = min(end, block.position() + block.length() - 1) - block.position()
-                for number in range(layout.lineCount()):
+                at = layout.lineForTextPosition(first)
+                for number in range(at.lineNumber() if at.isValid() else 0, layout.lineCount()):
                     line = layout.lineAt(number)
+                    if line.textStart() >= last:
+                        break
                     begin = max(first, line.textStart())
                     stop = min(last, line.textStart() + line.textLength())
                     if begin >= stop:
