@@ -40,6 +40,8 @@ import tempfile
 import textwrap
 import unittest
 
+import whole_lines  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PROGRAM = textwrap.dedent('''
@@ -163,8 +165,8 @@ class EndedFromOutside(unittest.TestCase):
         # unbuffered: the program's log file is written line by line, a pipe is not
         env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'),
                    PYTHONUNBUFFERED='1')
-        done = subprocess.run([sys.executable, '-c', PROGRAM, way, folder.name], capture_output=True,
-                              text=True, timeout=120, env=env)
+        done = subprocess.run([sys.executable, '-c', whole_lines.SOURCE + PROGRAM, way, folder.name],
+                              capture_output=True, text=True, timeout=120, env=env)
         self.assertEqual(sum(line.startswith('Ended from outside') for line in done.stdout.splitlines()),
                          {'exit': 0, 'early': 2}.get(way, 1), done.stdout + done.stderr)
         return done, folder

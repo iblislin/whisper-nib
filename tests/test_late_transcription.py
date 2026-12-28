@@ -28,6 +28,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_cut_off_dictation import PROBE, REPO, rows_of  # noqa: E402
 from test_kept_recordings import AUDIO, ORIGINAL, WAIT, Folder  # noqa: E402
+import whole_lines  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whispernib import (api_watch, audio_clip, engine_gate, late_transcription, line_files, main,  # noqa: E402
                            record_delete, result_thread, unfinished, update_blockers)
@@ -756,8 +757,8 @@ class TheProgramEnds(Late):
                     f.write('{}')                       # cut off, not failed
                 env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'),
                            PYTHONUNBUFFERED='1', WHISPER_RECORDINGS_DIR=self.dir)
-                done = subprocess.run([sys.executable, '-c', EXIT, self.dir, way], capture_output=True,
-                                      text=True, timeout=50, env=env)
+                done = subprocess.run([sys.executable, '-c', whole_lines.SOURCE + EXIT, self.dir, way],
+                                      capture_output=True, text=True, timeout=50, env=env)
                 over = time.monotonic()
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertNotIn('Traceback', done.stderr)

@@ -21,6 +21,8 @@ import tempfile
 import textwrap
 import unittest
 
+import whole_lines  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PROGRAM = textwrap.dedent('''
@@ -130,8 +132,8 @@ class ExitDuringADictation(unittest.TestCase):
             env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONUNBUFFERED='1', PYTHONPATH=os.pathsep.join(
                 filter(None, (os.path.join(REPO, 'src'), os.environ.get('PYTHONPATH')))))
             # far below the 60 s of the long transcription and of the paste
-            done = subprocess.run([sys.executable, '-c', PROGRAM, state, way, folder], capture_output=True,
-                                  text=True, timeout=50, env=env)
+            done = subprocess.run([sys.executable, '-c', whole_lines.SOURCE + PROGRAM, state, way, folder],
+                                  capture_output=True, text=True, timeout=50, env=env)
             return case, done, os.path.exists(os.path.join(folder, 'sound'))
 
     def check(self, way, states, said):
