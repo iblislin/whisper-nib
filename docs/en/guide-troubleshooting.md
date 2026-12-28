@@ -140,6 +140,9 @@ If you have no WhisperNib to open, remove the logon task like this:
 schtasks /delete /tn "WhisperNib at logon (%USERNAME%)"
 ```
 
+Windows may ask for the account of another administrator when you open the Command Prompt.
+Then type your own Windows user name in place of `%USERNAME%`.
+
 Then remove the administrator setting:
 
 1. Press Win+R, type `regedit`, and press "OK".

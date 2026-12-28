@@ -92,6 +92,9 @@ Windows 不把按鍵交給權限比較低的程式。換到其他視窗，快捷
 schtasks /delete /tn "WhisperNib at logon (%USERNAME%)"
 ```
 
+開啟命令提示字元時，Windows 可能要你輸入別的管理員帳號。
+這時請把 `%USERNAME%` 換成你自己的 Windows 帳號名稱。
+
 移除系統管理員的設定：
 
 1. 按 Win+R，輸入 `regedit`，按「確定」。
