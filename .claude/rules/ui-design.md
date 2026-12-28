@@ -868,6 +868,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
 - **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
   switch: do it on a worker thread and show a placeholder until it returns.
+- **A visit without a change does nothing that grows with the data, and one new record costs one record** (#516,
+  2026-12-28). 「修正」 read and described 5,000 records again at each visit, on a worker, and the window stopped for
+  a quarter of a second all the same: it waited for the worker, and then compared the rows. `ui/history_files.py`
+  reads the files on; `CorrectionPanel._moved_on` moves the list on. Counted as `records_read` in
+  `tests/test_work_budget.py`, with thousands of records: a list of 100 hides it.
 - **A list of the user's own data is loaded beside the page, and says so** (maintainer, 2026-12-25, #373). It
   can be long, and its disk can be slow.
   1. The page appears at once. The data is read on a worker, never on the thread that paints; a worker that

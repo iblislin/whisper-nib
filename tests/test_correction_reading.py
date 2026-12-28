@@ -35,7 +35,7 @@ from whispernib import lock_rests  # noqa: E402
 from whispernib.ui import app_window  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 
-REAL = cpn.read_recent
+REAL = cpn._read_history
 
 
 class Case(Env):
@@ -47,7 +47,7 @@ class Case(Env):
         self.readers = []                   # the thread of each reading
         self.addCleanup(self.join)
         self.addCleanup(self.free.set)
-        for name, value in (('read_recent', self.read), ('READ_WAIT_S', PROGRAMS_WAIT_S)):
+        for name, value in (('_read_history', self.read),('READ_WAIT_S', PROGRAMS_WAIT_S)):
             patch = mock.patch.object(cpn, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -162,16 +162,15 @@ class ASlowReader(Case):
         self.free.set()
         self.open()
         self.arrived()
-        real, read, go = cpn._last_rows, threading.Event(), threading.Event()
+        read, go = threading.Event(), threading.Event()
         self.addCleanup(go.set)
 
-        def old_labels(*args, **options):
-            rows = real(*args, **options)
-            if threading.current_thread() in self.readers:
-                read.set()
-                go.wait(60)
-            return rows
-        with mock.patch.object(cpn, '_last_rows', old_labels):
+        def old_labels(also):
+            history = REAL(also)
+            read.set()
+            go.wait(60)
+            return history
+        with mock.patch.object(cpn, '_read_history', old_labels):
             self.state.dictated()
             self.assertTrue(read.wait(20))
             wav = self.panel._shown_wav
@@ -184,7 +183,7 @@ class ASlowReader(Case):
     def test_the_popup_reads_for_itself_and_the_late_answer_goes_nowhere(self):
         self.open()
         self.assertTrue(self.state.is_first_reading())
-        with mock.patch.object(cpn, 'read_recent', REAL):
+        with mock.patch.object(cpn, '_read_history', REAL):
             self.state.reload()                 # what the popup does when it opens
         self.assertEqual(self.rows(), 20)
         self.assertTrue(self.panel.edit.isEnabled())
@@ -217,6 +216,7 @@ class AFastReader(Case):
             seen.clear()
             self.free.clear()
             self.page.hide()
+            self.write_index(20, text=lambda i: f'另外{i} ')     # else there is nothing to read (#516)
             self.page.show()
             self.free.set()
             self.join()

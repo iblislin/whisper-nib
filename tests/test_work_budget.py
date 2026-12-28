@@ -35,8 +35,7 @@ BUDGETS = {
     # #409: the first opening of a page after a start, without the idle queue (idle_queue.py), so what a
     # click costs that comes before it; eight runs in the suite's container. 「逐字稿」 makes its content then,
     # and 「診斷」 its tables
-    'first 修正': {'file_calls': 5, 'layouts': 11, 'list_layouts': 1, 'painted_px': 9378658, 'paints': 256,
-                 'refreshes': 1, 'resizes': 4},
+    'first 修正': {'layouts': 11, 'painted_px': 9378658, 'paints': 256, 'resizes': 4},
     'first 詞庫': {'file_calls': 1, 'layouts': 15, 'painted_px': 10269070, 'paints': 224, 'polishes': 1,
                  'refreshes': 1, 'resizes': 342, 'table_layouts': 2},
     'first 逐字稿': {'file_calls': 111, 'layouts': 53, 'painted_px': 19695203, 'paints': 265, 'polishes': 634,
@@ -58,8 +57,8 @@ BUDGETS = {
     'first 更新': {'layouts': 10, 'painted_px': 7756742, 'paints': 195, 'resizes': 8, 'table_layouts': 1},
     # another page and back; the marker of the tab column glides for about 20 frames
     'open 狀態': {'layouts': 7, 'painted_px': 9142868, 'paints': 226, 'refreshes': 1},
-    'open 修正': {'file_calls': 5, 'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'refreshes': 1,
-                'resizes': 6},
+    # #516: nothing changed since the last visit, so no record is read and the list is left alone
+    'open 修正': {'layouts': 11, 'painted_px': 9257826, 'paints': 250, 'resizes': 6},
     'open 詞庫': {'file_calls': 1, 'layouts': 7, 'painted_px': 11018536, 'paints': 230, 'refreshes': 1,
                 'resizes': 2},
     'open 逐字稿': {'layouts': 9, 'painted_px': 11060678, 'paints': 239},
@@ -94,9 +93,9 @@ BUDGETS = {
     # ten reports, a second
     'download_ticks': {'layouts': 6, 'painted_px': 382368, 'paints': 594},
     'transcript_ticks': {'layouts': 7, 'painted_px': 5053250, 'paints': 131, 'resizes': 2},
-    # one of the file calls is the probe's own: it writes the dictation
-    'dictation_ends_on_history': {'file_calls': 6, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
-                                  'paints': 34, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
+    # the file call is the probe's own: it writes the dictation. #516: its line, the empty rest behind it, its row
+    'dictation_ends_on_history': {'file_calls': 1, 'layouts': 7, 'list_layouts': 1, 'painted_px': 2606616,
+                                  'paints': 34, 'records_read': 3, 'refreshes': 1, 'resizes': 4, 'rows_made': 1},
     'dictation_ends_on_status': {'file_calls': 1},
     # nothing that keeps Python's lock, on any thread (#381)
     'first_dictation_is_counted': {},
@@ -111,13 +110,14 @@ BUDGETS = {
     # #376: 38 paints and 25 resizes more in all five, for the block of a window's sound; it has no rows
     'resize_transcripts': {'painted_px': 58016002, 'paints': 425, 'resizes': 310, 'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
-    # note, which says what labels and sounds there were; the same number however many rows there are
-    'delete_an_entry': {'file_calls': 28, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
-                        'paints': 53, 'refreshes': 1, 'resizes': 5, 'rows_made': 1},
+    # note, which says what labels and sounds there were; the same number however many rows there are.
+    # #516: 6 more, each file is looked at and then, because it is another one, read
+    'delete_an_entry': {'file_calls': 34, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
+                        'paints': 53, 'records_read': 10001,'refreshes': 1, 'resizes': 5, 'rows_made': 1},
 }
 SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'polishes': 3,
          'refreshes': 1, 'rows_made': 1, 'table_layouts': 2, 'field_heights': 5, 'file_calls': 2,
-         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0}
+         'blurred_px': 100_000, 'list_layouts': 2, 'values_checked': 5, 'locked_reads': 0, 'records_read': 3}
 
 FINDINGS = {    # (interaction, kind): what is wrong
 }
@@ -130,6 +130,7 @@ GROWS = {
     ('first 逐字稿', 'polishes'): 'the same',
     ('first 逐字稿', 'file_calls'): 'the page looks for the files of each transcript in its list',
     ('first 詞庫', 'resizes'): 'the table has a button and a toggle in each row',
+    ('delete_an_entry', 'records_read'): 'a deletion writes the files anew, so they are read from their beginning',
 }
 # Growth that need not show in every run. Since #376 a block stands over the queue, so less of the queue is
 # in view and its paints with many rows are only about SLACK above those with few (468 and 516, 395 and
@@ -149,6 +150,8 @@ FAULTS = {      # the name in the probe: (interaction, the kind that must go ove
     'rows_look_again': ('open 模型', 'file_calls'),                      # #337
     'tokenizer_package': ('first_dictation_is_counted', 'locked_reads'),    # #381
     'scroll_bar_late': ('first 模型', 'resizes'),                         # #409
+    'history_read_again': ('open 修正', 'records_read'),                  # #516
+    'history_described_again': ('dictation_ends_on_history', 'records_read'),   # #516
 }
 
 

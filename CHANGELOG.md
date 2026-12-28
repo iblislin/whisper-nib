@@ -5,6 +5,14 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.7
+
+### 修正
+
+- **「清單顯示筆數」很大時，點開「修正」不會再停一下**（#516）。
+  - 沒有新的內容時，不再重讀清單。
+  - 頁面打開時有新的口述，只讀新的那一筆。
+
 ## 0.5.0-rc.6
 
 ### 修正

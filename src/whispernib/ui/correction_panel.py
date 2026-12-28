@@ -87,7 +87,7 @@ from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.row_glow import RowGlow
 from whispernib.ui.widgets.waveform import AudioTimeline
 from whispernib.ui.widgets.worker_relay import WorkerRelay
-from whispernib.ui import motion, theme, waiting_note
+from whispernib.ui import history_files, motion, theme, waiting_note
 from whispernib.ui.waiting_note import WaitingNote
 
 log = logging.getLogger('correction_panel')
@@ -212,6 +212,8 @@ FONT_POINT_SIZE = theme.BASE_FONT_PT
 READ_CHUNK_BYTES = 64 * 1024
 # The most elided row texts the delegate keeps (one per row, width and font).
 ELIDE_CACHE_ROWS = 2000
+# So many dictations may have come since the list was filled for it to be moved on (#516); more: compared as a whole.
+FEW_ENTRIES = 50
 # A second submit inside this window (a held-down Enter, a double tap) is an echo, not a new
 # request. It is NOT what makes one Enter on the list submit once: that is the list's event
 # filter (CorrectionPanel.eventFilter, #187), because the window is measured from the START of
@@ -288,6 +290,15 @@ def _lines_backwards(path):
         yield pending
 
 
+def _entry_of(raw):
+    """(wav, text) of a line of index.tsv, or None: it does not parse, or holds no words."""
+    # Rows written on Windows before the writer forced '\n' end in '\r\n'.
+    parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
+    if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]) or not parts[2].strip():
+        return None
+    return parts[0], parts[2]
+
+
 def read_recent(limit=None, also=(), strict=False):
     """
     Return up to `limit` (wav, text) pairs from index.tsv, newest first; `limit` defaults to
@@ -308,13 +319,12 @@ def read_recent(limit=None, also=(), strict=False):
     also = set(also)
     try:
         for raw in with_rests(_lines_backwards(path)):
-            # Rows written on Windows before the writer forced '\n' end in '\r\n'.
-            parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
-            if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]) or not parts[2].strip():
+            entry = _entry_of(raw)
+            if entry is None:
                 continue
-            if len(entries) < limit or parts[0] in also:
-                entries.append((parts[0], parts[2]))
-                also.discard(parts[0])
+            if len(entries) < limit or entry[0] in also:
+                entries.append(entry)
+                also.discard(entry[0])
             if len(entries) >= limit and not also:
                 break
     except FileNotFoundError:
@@ -338,6 +348,17 @@ SessionInfo = namedtuple('SessionInfo', 'session_id number context')
 SESSIONS_LOOKBACK_LINES = 50
 
 
+def _session_of(raw):
+    """(wav, SessionInfo) of a line of sessions.tsv, or None for one that does not parse."""
+    parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 3)
+    if len(parts) < 3:
+        return None
+    wav, session_id, number = parts[:3]
+    if not audio_clip.is_clip_name(wav) or not session_id or not number.isdigit() or int(number) < 1:
+        return None
+    return wav, SessionInfo(session_id, int(number), parts[3] if len(parts) > 3 else '')
+
+
 def read_sessions(wavs):
     """wav -> SessionInfo for those of `wavs` the sidecar names; the rest are single takes.
 
@@ -353,15 +374,12 @@ def read_sessions(wavs):
     older = 0
     try:
         for raw in with_rests(_lines_backwards(os.path.join(recordings_dir(), SESSIONS_FILE))):
-            parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 3)
-            if len(parts) < 3:
+            line = _session_of(raw)
+            if line is None:
                 continue
-            wav, session_id, number = parts[0], parts[1], parts[2]
-            if not audio_clip.is_clip_name(wav) or not session_id or not number.isdigit() \
-                    or int(number) < 1:
-                continue
+            wav, info = line
             if wav in wanted and wav not in found:
-                found[wav] = SessionInfo(session_id, int(number), parts[3] if len(parts) > 3 else '')
+                found[wav] = info
             if wav < oldest:
                 older += 1
                 if older >= SESSIONS_LOOKBACK_LINES:
@@ -558,24 +576,28 @@ def status_icon(action, size, device_pixel_ratio=1.0):
     return phosphor_icon(name, colour, size, device_pixel_ratio)
 
 
+def _label_of(line):
+    """The label row in a line (str or bytes) of the corrections, or None."""
+    try:
+        # #354: a line that was cut off, also inside a character, is skipped
+        row = json.loads(line if isinstance(line, str) else line.decode('utf-8', errors='replace'))
+    except json.JSONDecodeError:
+        return None
+    return row if isinstance(row, dict) and row.get('action') and isinstance(row.get('wav'), str) else None
+
+
 def _last_row_by_wav(path, wavs):
     """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about (every
     wav when `wavs` is None)."""
     found = {}
     one = next(iter(wavs)) if wavs is not None and len(wavs) == 1 else ''
     try:
-        # #354: a line that was cut off, also inside a character, is skipped
         with line_files.reading(), open(path, encoding='utf-8', errors='replace') as f:
             for line in with_rests(f):
                 if one not in line:   # not even parsed: a worker asks for one record after a mark (#373)
                     continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(row, dict):
-                    continue
-                if (wavs is None or row.get('wav') in wavs) and row.get('action'):
+                row = _label_of(line)
+                if row is not None and (wavs is None or row['wav'] in wavs):
                     found[row['wav']] = row
     except OSError:
         pass
@@ -609,6 +631,14 @@ def label_statuses(wavs=None, rows=None, excluded=None):
         if wavs is None or wav in wavs:
             statuses[wav] = EXCLUDE_ACTION
     return statuses
+
+
+def label_marks():
+    """What tells the files behind label_statuses() from what they will be after the next label; None when one
+    of them was written a moment ago."""
+    marks = [history_files.file_mark(os.path.join(recordings_dir(), name))
+             for name in (history_files.LABELS, history_files.WEAK, history_files.EXCLUSIONS)]
+    return None if None in marks else marks
 
 
 def committed_texts(wavs, rows=None):
@@ -1403,6 +1433,7 @@ class CorrectionState(CorrectionSource):
         self._read_again = False        # and something was added since it began
         self._labels_written = 0        # how many saves have been answered
         self._known = False             # whether the files have ever been read
+        self._taken = None              # the version of the History shown, and what stood beside it
         self._reading_told = (False, False, False)
         self._read_relay = WorkerRelay()
         self._read_relay.ready.connect(self._read_done, Qt.QueuedConnection)
@@ -1482,6 +1513,8 @@ class CorrectionState(CorrectionSource):
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder, here and now: for the
         popup, which opens on the newest, and after a deletion."""
+        if self._read is not None:
+            self._read.window_goes_on = False           # the window may wait for it now: no rests any more
         self._read, self._read_again = None, False      # an answer that is still to come is older
         try:
             history = _read_history(self.late)
@@ -1533,7 +1566,8 @@ class CorrectionState(CorrectionSource):
             self._read.window_goes_on = True
         else:
             again, self._read_again = self._read_again, False
-            self._take(read.history)
+            if self.read_failed or self._taken != self._beside(read.history):
+                self._take(read.history)        # else it is what is shown already, and nobody has work (#516)
             if again and self._read is None:
                 self._begin_read()
                 self._read.window_goes_on = True
@@ -1549,12 +1583,18 @@ class CorrectionState(CorrectionSource):
             self._reading_told = shown
             self.readingChanged.emit()
 
+    def _beside(self, history):
+        """All that the list is made of: which reading, and the recordings without a text."""
+        return history.version, dict(self.waiting), dict(self.waiting_states)
+
     def _take(self, history):
         self.entries, self.excluded = history.entries, history.excluded
         self.statuses, self.committed, self.sessions = history.statuses, history.committed, history.sessions
-        self._lay_over([wav for wav, _ in self.entries])
+        if self._saving or self.unsaved:
+            self._lay_over([wav for wav, _ in self.entries])
         if self.waiting:
             self._add_waiting()
+        self._taken = self._beside(history)
         self._known, self.read_failed = True, False
         self._tell_reading()
         self.historyChanged.emit()
@@ -1907,19 +1947,23 @@ class CorrectionState(CorrectionSource):
                 self.statuses[key] = UNSAVED_STATUS
 
 
-_History = namedtuple('_History', 'entries excluded statuses committed sessions')
+def _read_all(also):
+    """For HistoryFiles: the files from their beginning. Raises OSError when the dictations cannot be read."""
+    entries = read_recent(also=also, strict=True)
+    return (entries, _last_rows(), training_exclusion.excluded_wavs(recordings_dir()),
+            read_sessions([wav for wav, _ in entries]))
+
+
+# One for the program: every CorrectionState is about the same files.
+_FILES = history_files.HistoryFiles(_read_all, _entry_of, _label_of, _session_of)
 
 
 def _read_history(also):
-    """The recent dictations and their labels, from the recordings folder, as a _History. Raises OSError when
-    the dictations cannot be read; labels that cannot are none."""
+    """The recent dictations and their labels, from the recordings folder, as a History; of the files only what
+    is new is read (#516). Raises OSError when the dictations cannot be read; labels that cannot are none."""
     with line_files.reading():      # as one: what is deleted between two of the files would come back half
-        entries = read_recent(also=also, strict=True)
-        wavs = [wav for wav, _ in entries]
-        rows = _last_rows(wavs)     # the label files read once for both (#320)
-        excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
-        return _History(entries, excluded, label_statuses(wavs, rows, excluded), committed_texts(wavs, rows),
-                        read_sessions(wavs))
+        return _FILES.read(recordings_dir(), history_length(), also,
+                           lambda: training_exclusion.excluded_wavs(recordings_dir()))
 
 
 class _Read:
@@ -2112,6 +2156,7 @@ class CorrectionPanel(QWidget):
         # changed (#320), and what the icons in them were drawn for.
         self._row_specs = []
         self._listed_from = None    # the state's `entries` that they were made from
+        self._listed_beside = None  # and what else (_beside_entries)
         self._edited_listed = False     # a labelled entry is among the unlabelled, because it is being edited
         self._icons = {}            # (action, size, pixel ratio) -> QIcon, for this filling
         self._icons_for = None
@@ -2464,7 +2509,9 @@ class CorrectionPanel(QWidget):
         top = self.list.verticalScrollBar().value()
         in_view = self.list.currentItem() is not None and self.list.viewport().rect().contains(
             self.list.visualItemRect(self.list.currentItem()).center())
-        layout = old_layout if goes_on else self.state.layout()
+        moved = None if goes_on or switched else self._moved_on(entries)
+        layout = old_layout if goes_on else moved[0] if moved else self.state.layout()
+
         def unlabelled(index):
             return self.state.statuses.get(entries[index][0]) not in GIVEN_LABELS
 
@@ -2498,6 +2545,8 @@ class CorrectionPanel(QWidget):
             specs = old_specs[:one] + old_specs[one + 1:]
         elif goes_on:
             specs = self._specs_left(old_layout, old_specs, layout)
+        elif moved:
+            specs = moved[1]
         else:
             specs = [self._row_spec(*row) for row in layout]
         # Comparing thousands of rows that come or go costs more than making all new. Where the
@@ -2505,14 +2554,15 @@ class CorrectionPanel(QWidget):
         if switched and abs(len(specs) - len(self._row_specs)) > len(specs) // 10:
             self._icons_for = None
         wavs = [wav for wav, _ in entries]
+        self._listed_beside = self._beside_entries(wavs)
         listed_keys = {wavs[index]: index for index in self._entry_rows}
         gap = self._rows_that_go(listed_keys) if goes else None
         if one is not None:
             self.list.takeItem(one)
             self._row_specs = specs
         else:
-            self._fill_list(specs)
-        follow = selected is not None and not select_newest and not was_empty
+            self._fill_list(specs, *moved[2:] if moved else ())
+        follow =selected is not None and not select_newest and not was_empty
         keep = follow and selected in listed_keys and not (
             self._unlabelled_only and selected == labelled_now)
         # what a selection goes to, if there is one
@@ -3282,15 +3332,66 @@ class CorrectionPanel(QWidget):
             specs.append(spec)
         return specs
 
+    def _beside_entries(self, wavs):
+        """What else than the entries the rows of the dictation history come from, but for the labels."""
+        if self.state.manages_records:
+            return list(map(self.state.sessions.get, wavs)), dict(self.state.waiting)
+        return None
+
+    def _moved_on(self, entries):
+        """#516: nearly always the dictation history is the one that is listed, with a few entries more at its top
+        and as many fewer at its end. Then only those rows are described, and the continuous recording at either
+        end, whose header counts its rows: (layout, specs, and the last three arguments of _fill_list). What
+        stays is compared as whole lists, which takes no Python for each row. None: not this case."""
+        old, rows, specs = self._listed_from, self._layout_rows, self._row_specs
+        if (self._unlabelled_only or not self.state.manages_records or not old or not entries
+                or len(self._entry_rows) != len(old) or self.list.count() != len(specs)
+                or self._icons_for != self._drawn_for()):
+            return None
+        more = next((index for index, entry in enumerate(entries[:FEW_ENTRIES + 1]) if entry == old[0]), None)
+        if more is None:
+            return None
+        stay = len(entries) - more
+        if not 0 <= len(old) - stay <= FEW_ENTRIES or entries[more:] != old[:stay]:
+            return None
+        wavs = [wav for wav, _text in entries]
+        (sessions, waiting), (old_sessions, old_waiting) = self._beside_entries(wavs), self._listed_beside
+        if waiting != old_waiting or sessions[more:] != old_sessions[:stay]:
+            return None
+        # rows[head:end] are the ones that stay as they are, from the entries first ... last - 1 of the old list
+        first = rows[0][2] if rows[0][0] == 'header' else 0
+        head, end, last = first + 1 if first else 0, len(rows), stay
+        if stay < len(old):
+            end = self._entry_rows[stay]
+            if specs[end][4]:
+                end = next(row for row in range(end - 1, -1, -1) if rows[row][0] == 'header')
+                last = rows[end + 1][1]
+        if end < head:
+            return None                 # one continuous recording is all that is listed
+
+        def described(layout):
+            return [specs[self._entry_rows[row[1] - more]] if row[0] == 'entry' and row[1] >= more
+                    else self._row_spec(*row) for row in layout]
+
+        def further(layout, by):
+            return [(kind, value + by, extra) if kind == 'entry' else (kind, value, extra)
+                    for kind, value, extra in layout]
+        top = session_layout(entries[:more + first], self.state.sessions)
+        bottom = further(session_layout(entries[more + last:], self.state.sessions), more + last)
+        layout = top + (further(rows[head:end], more) if more else rows[head:end]) + bottom
+        return layout, described(top) + specs[head:end] + described(bottom), head, end, len(bottom)
+
     def _drawn_for(self):
         """What the icons in the list depend on."""
         return self._icon_px, self.devicePixelRatioF() if self.isVisible() else 1.0
 
-    def _fill_list(self, specs):
+    def _fill_list(self, specs, head=None, end=0, at_the_end=0):
         """Make the list show `specs`. Rows that are there already stay (#320: thousands of
         rows made again after each dictation held the window for a quarter of a second); only
         new, gone and changed ones are touched. A source with a range selection gets all of
-        them new, which drops its selection, as it expects."""
+        them new, which drops its selection, as it expects.
+        `head`, `end`: the rows between them stay, but for their labels, and `at_the_end` rows of `specs`
+        come after them (_moved_on)."""
         drawn_for = self._drawn_for()
         if (self.state.multi_select or drawn_for != self._icons_for
                 or self.list.count() != len(self._row_specs)):
@@ -3298,7 +3399,21 @@ class CorrectionPanel(QWidget):
             self._row_specs = []
         self._icons_for = drawn_for
         self._icons = {}
-        old = self._row_specs
+        old, self._row_specs = self._row_specs, specs
+        if head is None:
+            self._swap_rows(0, old, specs)
+            return
+        after = len(specs) - at_the_end
+        self._swap_rows(end, old[end:], specs[after:])
+        self._swap_rows(0, old[:head], specs[:after - (end - head)])
+        entries = self.state.entries
+        shown = [spec[3] for spec in specs if spec[0] == 'entry']
+        now = list(map(self.state.statuses.get, map(itemgetter(0), entries)))
+        if shown != now:
+            self._show_status({entry[0] for entry, was, is_ in zip(entries, shown, now) if was != is_})
+
+    def _swap_rows(self, at, old, specs):
+        """The list shows `old` from row `at` on: make it show `specs` there."""
         # what is the same at both ends needs no comparison (#373): after a label that is all but one row
         most = min(len(old), len(specs))
         head = next((row for row in range(most) if old[row] != specs[row]), most)
@@ -3310,10 +3425,9 @@ class CorrectionPanel(QWidget):
             if tag == 'equal':
                 continue
             for _ in range(start, stop):
-                self.list.takeItem(head + start)
+                self.list.takeItem(at + head + start)
             for offset, spec in enumerate(specs[head + new_start:head + new_stop]):
-                self.list.insertItem(head + start + offset, self._make_item(spec))
-        self._row_specs = specs
+                self.list.insertItem(at + head + start + offset, self._make_item(spec))
 
     def _make_item(self, spec):
         """A list row of the one height. A session's header cannot be selected."""

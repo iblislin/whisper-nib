@@ -33,8 +33,9 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from whispernib import audio_clip
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.lock_rests import beside_a_window
 from whispernib.ui import theme
-from whispernib.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
+from whispernib.ui.correction_panel import (STATUS_ICONS, audio_path, label_marks, label_statuses,
                                                phosphor_icon, status_icon)
 from whispernib.ui.ratio_bar import RatioBar
 from whispernib.ui.widgets.equal_columns_layout import EqualColumnsLayout
@@ -143,6 +144,7 @@ class LabelStats(QWidget):
         super().__init__(parent)
         self._read = read or label_statuses
         self._durations = durations or DurationCache()
+        self._counted = [None]
         self._controls = {}
         self._inputs = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='label-stats')
@@ -271,21 +273,27 @@ class LabelStats(QWidget):
 
     def _submit(self):
         try:
-            self._executor.submit(self._work, self._read, self._durations, self._relay)
+            self._executor.submit(self._work, self._read, self._durations, self._relay, self._counted)
         except RuntimeError:        # shut down with the widget
             pass
 
     @staticmethod
-    def _work(read, durations, relay):
+    def _work(read, durations, relay, counted):
         """On the worker thread: the labels, then the length of each labelled clip. Static on
         purpose: a bound method would make the worker hold the widget, and when that is the last
         reference the widget is destroyed at a moment nobody chose (#131). The result goes out
-        through `relay`, which this call keeps alive (#117)."""
+        through `relay`, which this call keeps alive (#117). `counted`: a list of one, the marks of the files
+        at the last count; a dictation changes none of them, and then nothing is read (#516)."""
         try:
-            result = tally(read(), durations.seconds)
+            marks = label_marks() if read is label_statuses else None
+            if marks is not None and marks == counted[0]:
+                return
+            with beside_a_window():
+                result = tally(read(), durations.seconds)
         except Exception:
             log.exception('the label statistics could not be read')
             return
+        counted[0] = marks
         relay.deliver(result)
 
     def _apply(self, result):

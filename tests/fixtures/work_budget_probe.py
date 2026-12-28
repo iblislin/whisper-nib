@@ -107,11 +107,26 @@ def fault_history_rows():
     """#320: a dictation made every row of the history again."""
     fill = correction_panel.CorrectionPanel._fill_list
 
-    def all_new(self, specs):
+    def all_new(self, specs, *_what_stays):
         self.list.clear()
         self._row_specs = []
         fill(self, specs)
     correction_panel.CorrectionPanel._fill_list = all_new
+
+
+def fault_history_read_again():
+    """#516: each visit of 「修正」 read every record and every label again, and made the list from them."""
+    read = correction_panel._FILES._read
+
+    def from_the_beginning(*asked):
+        correction_panel._FILES._forget()
+        return read(*asked)
+    correction_panel._FILES._read = from_the_beginning
+
+
+def fault_history_described_again():
+    """#516: a dictation, and each visit, described every row of the list again."""
+    correction_panel.CorrectionPanel._moved_on = lambda self, entries: None
 
 
 def fault_typing_preview():
@@ -261,8 +276,14 @@ METHODS = {
     'file_calls': [(os, 'stat'), (os, 'listdir'), (os, 'scandir'), (builtins, 'open')],
     # long calls that keep Python's lock: on whatever thread, the window stands still
     'locked_reads': [(prompt_budget, '_from_package')],
+    # the records, labels and segments behind 「修正」 that are read, and the rows of its list that are described;
+    # on whatever thread, since the page waits for its reader
+    'records_read': [(correction_panel, '_entry_of'), (correction_panel, '_label_of'),
+                     (correction_panel, '_session_of'), (correction_panel._FILES, '_entry_of'),
+                     (correction_panel._FILES, '_label_of'), (correction_panel._FILES, '_session_of'),
+                     (correction_panel.CorrectionPanel, '_row_spec')],
 }
-ON_ANY_THREAD = ('locked_reads',)
+ON_ANY_THREAD = ('locked_reads', 'records_read')
 INTERACTIONS = {}
 
 

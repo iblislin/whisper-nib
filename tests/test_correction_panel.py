@@ -36,7 +36,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whispernib import training_exclusion  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 from whispernib.ui import correction_popup as cp  # noqa: E402
-from whispernib.ui import theme  # noqa: E402
+from whispernib.ui import history_files, theme  # noqa: E402
 from whispernib.ui.app_window import CorrectionPage  # noqa: E402
 from whispernib.audio_player import AudioPlayer  # noqa: E402
 from label_writes import workers_done  # noqa: E402
@@ -148,6 +148,7 @@ class ReadWhenSeen(Case):
             read.append(os.path.basename(str(path)))
             return open(path, *args, **kwargs)
         with mock.patch.object(cpn, 'open', opened, create=True), \
+                mock.patch.object(history_files, 'open', opened, create=True), \
                 mock.patch.object(training_exclusion, 'open', opened, create=True):
             self.popup.refresh()
         return read
@@ -160,11 +161,9 @@ class ReadWhenSeen(Case):
         self.state.historyChanged.connect(lambda: heard.append(1))
         self.assertEqual((self.dictate('one'), heard), ([], []))
 
-    def test_an_open_view_shows_it_at_once_and_reads_each_file_once(self):
+    def test_an_open_view_shows_it_at_once_and_reads_one_file_once(self):
         self.popup.open_popup()
-        self.assertEqual(sorted(self.dictate('one')),
-                         ['corrections-weak.jsonl', 'corrections.jsonl', 'index.tsv',
-                          'sessions.tsv', 'training-exclusions.jsonl'])
+        self.assertEqual(self.dictate('one'), ['index.tsv'], 'the others are as they were (#516)')
         self.assertTrue(self.newest(self.popup.panel).endswith('one'))
 
     def test_the_page_alone_is_enough(self):
