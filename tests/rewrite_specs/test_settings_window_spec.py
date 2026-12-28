@@ -1425,6 +1425,16 @@ class Sizing(Case):
         self.assertEqual(w.width(), 700 - sw.FRAME_ALLOWANCE[0])
         self.assertEqual(w.minimumWidth(), min(sw.MINIMUM_SIZE[0] + column, 700 - sw.FRAME_ALLOWANCE[0]))
 
+    def test_a_window_that_needs_more_height_opens_with_it_and_not_above_the_screen(self):
+        # #518: the hook of the main window, whose page 「修正」 needs more than the preferred height
+        with mock.patch.object(sw.SettingsWindow, 'minimum_height', lambda _self, _width: 900):
+            w = self.build(1920, 1080)
+            self.assertEqual((w.minimumHeight(), w.height()), (900, 900))
+            w.resize(w.width(), 500)            # a lower size grows to it
+            self.assertEqual(w.height(), 900)
+            low = self.build(1366, 728)
+        self.assertEqual((low.minimumHeight(), low.height()), (728 - sw.FRAME_ALLOWANCE[1],) * 2)
+
     def test_a_tiny_screen_never_gives_a_non_positive_size(self):
         w = self.build(10, 10)
         self.assertGreaterEqual(w.width(), 1)
