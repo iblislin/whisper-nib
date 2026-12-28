@@ -85,7 +85,6 @@ class TranscriptsPageShowsNoStrayWindow(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup
         themed(cls)
 
     def setUp(self):
@@ -124,6 +123,8 @@ class TranscriptsPageShowsNoStrayWindow(unittest.TestCase):
         self.view.close()
         settle()
         self.view.deleteLater()
+        self.queue.deleteLater()
+        self.store.deleteLater()        # its timer may run: not left to Python's collector (#513)
         APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def media(self, n):

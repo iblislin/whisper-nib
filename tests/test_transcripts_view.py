@@ -133,7 +133,6 @@ class FakeQueue(QObject):
 class Case(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup        # themed() registers its undo on the class
         themed(cls)
 
     def setUp(self):
@@ -142,7 +141,7 @@ class Case(unittest.TestCase):
         self.recordings = os.path.join(self.tmp, 'recordings')
         os.makedirs(self.recordings)
         os.environ[cpn.RECORDINGS_DIR_ENV] = self.recordings
-        self.store = TranscriptStore(root=os.path.join(self.tmp, 'transcripts'))
+        self.store = self.new_store(os.path.join(self.tmp, 'transcripts'))
         # the export style is remembered in ui-state.json: a file of this test's own
         state = mock.patch.object(export_toolbox.ui_state.app_paths, 'ui_state_path',
                                   return_value=os.path.join(self.tmp, 'ui-state.json'))
@@ -154,6 +153,14 @@ class Case(unittest.TestCase):
         self.ffmpeg = self.ffmpeg_dir.make(pcm=support.tone_pcm(), duration_s=10.0)
         self.switched, self.downloaded = [], []
         self.windows = []
+
+    def new_store(self, root):
+        """In the program it has a parent. Here nobody deleted it, and one with a timer that runs was freed by
+        Python's collector on the thread that decodes a clip: that ended the process later (#513)."""
+        store = TranscriptStore(root=root)
+        self.addCleanup(lambda: APP.sendPostedEvents(store, QEvent.Type.DeferredDelete))
+        self.addCleanup(store.deleteLater)
+        return store
 
     def tearDown(self):
         for window in self.windows:
@@ -1553,7 +1560,7 @@ class Review(Case):
             f.write(text[:middle] + text[end:])         # the lines stop in the middle of one
         with open(path, 'rb') as f:
             damaged = f.read()
-        self.store = TranscriptStore(root=self.store.root)      # the next start
+        self.store = self.new_store(self.store.root)            # the next start
         window = self.window(None)
         window._open_folder = opened = mock.Mock()
         message, row = window.unreadable_message, window._past_ids.index(bad)

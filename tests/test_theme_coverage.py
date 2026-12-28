@@ -252,7 +252,6 @@ class Live(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup     # for themed() and patched_config()
         themed(cls)
         patched_config(cls)
         cls.app_rules = parse_rules(APP.styleSheet())

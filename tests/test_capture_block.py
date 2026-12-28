@@ -55,9 +55,7 @@ class BlockCase(tpr.RecordingCase, RememberedChoices):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.addCleanup = cls.addClassCleanup            # themed() registers its undo on the class
         themed(cls)
-        del cls.addCleanup
 
     def setUp(self):
         super().setUp()
