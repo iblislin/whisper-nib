@@ -494,6 +494,12 @@ class VerticalTabs(QWidget):
         margins = self._pane.contentsMargins()
         return margins.left() + margins.right()
 
+    def pane_frame_height(self):
+        """The same for a page's height: above and below together."""
+        self._pane.ensurePolished()
+        margins = self._pane.contentsMargins()
+        return margins.top() + margins.bottom()
+
     # -- internals ---------------------------------------------------------------------------
     def _tabs(self):
         return [e for e in self._entries if e[0] == 'tab']

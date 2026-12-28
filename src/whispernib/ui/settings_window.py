@@ -24,7 +24,7 @@ import html
 import os
 
 import shiboken6
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QFrame, QHBoxLayout, QLabel,
@@ -1283,6 +1283,7 @@ class SettingsWindow(Window):
         self._place_edit = None     # while it is open: what to come back to (adjust_place)
         self._place_return = 'front'    # ... and how
         self._hinted_field = None   # the field that says why the view did not open
+        self._handle = self._followed = None    # the QWindow and the QScreen that follow_screen listens to
         self.recording_provider = None  # () -> bool: a dictation is under way (main.py)
         yield
         self.build_schema_notice()
@@ -1477,6 +1478,7 @@ class SettingsWindow(Window):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.follow_screen()
         if self._place_edit is not None:    # #254: shown while the view is open, by whoever asked
             self.end_place_editor('shown')
         if self._hinted_field is not None:  # ... and what was true at the last press may not be now
@@ -1559,7 +1561,7 @@ class SettingsWindow(Window):
         # the button's own signal: that of the pair comes for a click on the label too, which only tells
         self.restart_now_button.clicked.connect(self.restart_clicked)
         self.restart_pair.hide()
-        row = QHBoxLayout()
+        self.action_row = row = QHBoxLayout()
         row.addWidget(self.reset_button)    # in the corner: a notice never moves it
         row.addWidget(self.restart_pair)
         row.addStretch(1)
@@ -2299,20 +2301,77 @@ class SettingsWindow(Window):
 
     # size and position -----------------------------------------------------------------------
     def fit_to_screen(self):
-        """The preferred size, never larger than the screen allows; centred."""
+        """The preferred size, not below the smallest one and never larger than the screen allows; centred."""
         available = QGuiApplication.primaryScreen().availableGeometry()
-        column = self.tabs.column_reserve()
-        width = max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))
-        height = max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))
-        self.setMinimumSize(min(MINIMUM_SIZE[0] + column + self.minimum_room(), width),
-                            min(MINIMUM_SIZE[1], height))
-        self.resize(width, height)
+        least = self.fit_minimum(available)
+        most = self.room_on(available)
+        self.resize(min(PREFERRED_SIZE[0] + self.tabs.column_reserve(), most.width()),
+                    min(max(PREFERRED_SIZE[1], least.height()), most.height()))
         self.center_on_screen()
+
+    @staticmethod
+    def room_on(available):
+        """The largest size this window takes by itself where `available` (a QRect) is free."""
+        return QSize(max(1, available.width() - FRAME_ALLOWANCE[0]),
+                     max(1, available.height() - FRAME_ALLOWANCE[1]))
+
+    def fit_minimum(self, available):
+        """Set the smallest size for a screen with `available` free, and return it. A window that is
+        smaller grows to it."""
+        most = self.room_on(available)
+        width = min(MINIMUM_SIZE[0] + self.tabs.column_reserve() + self.minimum_room(), most.width())
+        least = QSize(width, min(self.minimum_height(width), most.height()))
+        self.setMinimumSize(least)
+        return least
 
     def minimum_room(self):
         """What the smallest width has on top of the form and the column of tabs (the main
         window adds room for its pages, #374). A screen too narrow for it gives it up."""
         return 0
+
+    def minimum_height(self, width):
+        """The smallest height of a window `width` wide (the main window has a page that needs more,
+        #518). A screen too low for it gives it up."""
+        return MINIMUM_SIZE[1]
+
+    def follow_screen(self):
+        """#518: the smallest size belongs to the screen the window is on, and to its scaling and taskbar."""
+        handle = self.windowHandle()
+        if handle is not None and handle is not self._handle:
+            self._handle = handle
+            handle.screenChanged.connect(self._other_screen)
+        self._watch_screen(self.screen())
+        self._room_changed()
+
+    def _watch_screen(self, screen):
+        old, self._followed = self._followed, screen
+        if old is screen:
+            return
+        if old is not None and shiboken6.isValid(old):
+            old.availableGeometryChanged.disconnect(self._room_changed)
+        if screen is not None:
+            screen.availableGeometryChanged.connect(self._room_changed)
+
+    def _other_screen(self, screen):
+        """The window came to `screen`, mostly while it is dragged: only the smallest size changes now, a
+        window too high for this screen is cut down when it is shown the next time."""
+        self._watch_screen(screen)
+        if screen is not None:
+            self.fit_minimum(screen.availableGeometry())
+
+    def _room_changed(self, *_):
+        """Shown, or the free area of its screen changed: the window fits there."""
+        if self._followed is None or not shiboken6.isValid(self._followed):
+            return
+        available = self._followed.availableGeometry()
+        before = self.size()
+        self.fit_minimum(available)
+        if self.isMaximized() or self.isFullScreen():
+            return
+        if self.width() > available.width() or self.height() > available.height():
+            self.resize(self.size().boundedTo(self.room_on(available)))
+        if self.size() != before:
+            self.center_on_screen()
 
     def control_width_at_minimum(self):
         """The width a control gets in a field on the page itself when the window is at its

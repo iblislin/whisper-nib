@@ -667,7 +667,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
   minimum width is the form's plus the column's plus `MAIN_WINDOW_ROOM_EM` (#374), and no page asks for
-  more than its viewport there (`tests/test_window_min_width.py`).
+  more than its viewport there (`tests/test_window_min_width.py`). **Its minimum height is what 「修正」 needs
+  without a scroll bar for the whole page** (#518, maintainer 2026-12-28), asked of the layout
+  (`AppWindow.minimum_height`), never a number; a screen too low for it gives it up and the page scrolls. So a
+  row added to 「修正」 makes the whole window higher: look at the height first.
   **The selected item's white box glides to the chosen item** (#147, maintainer 2026-12-17, who
   chose today's tab over a glass-like capsule): one highlight owned by the column, over the
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the

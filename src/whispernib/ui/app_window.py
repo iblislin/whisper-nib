@@ -465,6 +465,7 @@ class CorrectionPage(QWidget):
     def __init__(self, state, parent=None):
         super().__init__(parent)
         base = _base(self)
+        self._usual_heights = {}        # width -> usual_height
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         # Row 1 (#105, #68): the floating-window button, then the training skill's buttons
@@ -509,6 +510,22 @@ class CorrectionPage(QWidget):
         self.unlabelled_toggle.setEnabled(known)
         self.unlabelled_count.setText(
             tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()) if known else '')
+
+    def heightForWidth(self, width):  # noqa: N802
+        """The least height at `width`, which is what the scroll area asks for (#518). Qt's own answer adds up
+        the parts' size hints, and the hint of the two boxes is 0 (CorrectionPanel): 128 px too few, so the
+        boxes stood on the list where there should have been a scroll bar."""
+        layout = QWidget.layout(self)
+        return super().heightForWidth(width) if layout is None else layout.totalMinimumHeightForWidth(width)
+
+    def usual_height(self, width):
+        """What the page needs at `width` as it was made, kept: a message that is shown at the moment does
+        not make the window's smallest size another one."""
+        if width not in self._usual_heights:
+            for widget in self.findChildren(QWidget):
+                widget.ensurePolished()         # the page was never shown: its fonts and borders
+            self._usual_heights[width] = self.heightForWidth(width)
+        return self._usual_heights[width]
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -780,6 +797,22 @@ class AppWindow(SettingsWindow):
     def minimum_room(self):
         """#374: room for ordinary file names in the list of the 「逐字稿」 page."""
         return theme.px(theme.MAIN_WINDOW_ROOM_EM, _base(self))
+
+    def minimum_height(self, width):
+        """#518: 「修正」 stands in the window without a scroll bar. Asked of the page itself, which the
+        window has made by now, without showing it (under 1 ms). What comes seldom does not count, the page
+        scrolls then: the list could not be read, the line under the skill's buttons, the notice about the
+        settings file."""
+        least = super().minimum_height(width)
+        page = getattr(self, 'correction_page', None)
+        if page is None:        # the settings window's own part of _build
+            return least
+        margins = self.main_layout.contentsMargins()
+        inner = (width - margins.left() - margins.right() - self.tabs.column_width()
+                 - self.tabs.pane_frame_width())
+        around = (margins.top() + margins.bottom() + self.main_layout.spacing()
+                  + self.action_row.minimumSize().height() + self.tabs.pane_frame_height())
+        return max(least, page.usual_height(inner) + around)
 
     def show_activation_keys(self):
         """The 「狀態」 page shows the activation keys now in force (an Apply changed them live)."""
