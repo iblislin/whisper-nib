@@ -69,6 +69,7 @@ fault, another error that the request was, and then the GPU gets its server back
 """
 import atexit
 import collections
+import contextlib
 import functools
 import http.client
 import io
@@ -1160,7 +1161,12 @@ class WhisperCppServer:
                     self._server_log.server(line)
                 self.logs.append(line)
         except (ValueError, OSError):
-            pass   # stop() closed the pipe
+            pass
+        finally:
+            # Here and not in stop(): while this thread waits for a line it has the lock of the pipe, and a server
+            # that nothing ends never writes one. Who closed it then waited for ever, also the end of the program.
+            with contextlib.suppress(OSError):
+                stream.close()
 
     def _wait_ready(self, t0, abort_if=None):
         url = f'http://127.0.0.1:{self.port}/health'
@@ -1212,11 +1218,6 @@ class WhisperCppServer:
                 except subprocess.TimeoutExpired:
                     # inside a call of a driver (#340): it goes when that returns; we go on without it
                     self._log(f'whisper.cpp: whisper-server (process {proc.pid}) could not be ended.')
-        if proc.stdout is not None:
-            try:
-                proc.stdout.close()
-            except OSError:
-                pass
 
     # requests
 

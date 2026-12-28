@@ -10,14 +10,17 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import functools
 import subprocess
+import threading
 import unittest
 from unittest import mock
 
 import test_whispercpp_backend as twb  # noqa: E402
 import test_whispercpp_preview as twp  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
+from wait_support import assert_within, sleep_pump  # noqa: E402
 from whispernib import error_log  # noqa: E402
 from whispernib import whispercpp_backend as wcpp  # noqa: E402
 
@@ -129,6 +132,43 @@ class AtTheStart(Case):
         self.assertTrue(stuck.killed)
         self.assertIsNone(server.proc)
         self.assertIn('could not be ended', said[0])
+
+    def test_nor_does_its_output_hold_the_program_up(self):
+        """Its pipe stays open, so the thread that reads it stands in readline() and has the lock of the pipe:
+        whoever closed the pipe then waited without a limit, the end of the program too."""
+        class Outlives(subprocess.Popen):
+            """A real process that no signal of ours reaches."""
+            def terminate(self):
+                pass
+            kill = terminate
+        began = []
+
+        def popen(*args, **kwargs):
+            began.append(Outlives(*args, **kwargs))
+            return began[-1]
+        server = wcpp.WhisperCppServer(self.opts(still_starts=9, device_lines=['a line']), log=twb.quiet, popen=popen)
+
+        def start():
+            with contextlib.suppress(wcpp.WhisperCppError, AttributeError):     # (stop() takes the process away)
+                server.start()
+        starting = threading.Thread(target=start, daemon=True)
+        ending = threading.Thread(target=server.stop, daemon=True)
+        try:
+            with mock.patch.object(wcpp, 'STOP_WAIT_S', 0.1):
+                starting.start()
+                assert_within(self, lambda: server.logs.tail(), 'the reader is at the pipe', pump=sleep_pump)
+                ending.start()
+                ending.join(10)
+                self.assertFalse(ending.is_alive(), 'stop() returns')
+                reader = server._reader
+                self.assertTrue(reader.is_alive(), 'control: it still reads')
+        finally:
+            subprocess.Popen.kill(began[0])
+        reader.join(10)
+        self.assertFalse(reader.is_alive())
+        self.assertTrue(began[0].stdout.closed, 'and it closes the pipe')
+        starting.join(10)
+        began[0].wait(10)
 
 
 class AtTheStartWithThePreview(Case, twp.Files):
