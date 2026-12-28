@@ -11,8 +11,7 @@ the `resultSignal` slot on the GUI thread, so the REC label's waveform froze for
 result took to type. `OrderedWorker` runs submitted jobs one at a time, in submission order,
 on one daemon thread, so results still reach the application in the order they were spoken.
 """
-import contextlib
-import queue
+import collections
 import threading
 import traceback
 
@@ -26,8 +25,8 @@ class OrderedWorker:
         to the error log with it). A handler that raises is reported and ignored."""
         self._name = name
         self._on_error = on_error
-        self._jobs = queue.SimpleQueue()
-        self._idle = threading.Condition()
+        self._jobs = collections.deque()    # those that wait, (work, args, kwargs)
+        self._idle = threading.Condition()  # for everything here but the start of the thread
         self._pending = 0                 # submitted and not yet finished
         self._closed = False
         self._no_more = False             # keep_only() was called
@@ -37,11 +36,12 @@ class OrderedWorker:
     def submit(self, work, *args, **kwargs):
         """Queue `work(*args, **kwargs)`; returns at once. A job that raises is reported to
         stderr and the next one still runs."""
-        if self._closed or self._no_more:
-            return
         with self._idle:
+            if self._closed or self._no_more:
+                return
             self._pending += 1
-        self._jobs.put((work, args, kwargs))
+            self._jobs.append((work, args, kwargs))
+            self._idle.notify_all()
         with self._start_lock:
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, daemon=True, name=self._name)
@@ -55,24 +55,23 @@ class OrderedWorker:
     def keep_only(self, wanted, run):
         """The program ends (#496): take no new job, and of those that still wait keep the ones for which
         `wanted(work, args)` is true. They run in their order as `run(work, *args, **kwargs)`. How many."""
-        self._no_more = True
-        waiting = []
-        with contextlib.suppress(queue.Empty):
-            while True:
-                waiting.append(self._jobs.get_nowait())
-        kept = [job for job in waiting if job is not None and wanted(job[0], job[1])]
-        with self._idle:
-            self._pending -= sum(job is not None for job in waiting) - len(kept)
+        with self._idle:        # the lock under which the thread takes a job: each is taken, or looked at here
+            self._no_more = True
+            kept = [(run, (work, *args), kwargs) for work, args, kwargs in self._jobs if wanted(work, args)]
+            self._pending -= len(self._jobs) - len(kept)
+            self._jobs.clear()
+            self._jobs.extend(kept)
             self._idle.notify_all()
-        for work, args, kwargs in kept:
-            self._jobs.put((run, (work, *args), kwargs))
         return len(kept)
 
     def close(self):
         """Drop what is still queued and let the thread end after the job it is running (a
         job in progress cannot be interrupted). Does not wait."""
-        self._closed = True
-        self._jobs.put(None)
+        with self._idle:
+            self._closed = True
+            self._pending -= len(self._jobs)
+            self._jobs.clear()
+            self._idle.notify_all()
 
     def _report(self, error):
         if self._on_error is None:
@@ -84,13 +83,13 @@ class OrderedWorker:
 
     def _run(self):
         while True:
-            job = self._jobs.get()
-            if job is None:
-                return
-            work, args, kwargs = job
+            with self._idle:
+                self._idle.wait_for(lambda: self._jobs or self._closed)
+                if self._closed:
+                    return
+                work, args, kwargs = self._jobs.popleft()
             try:
-                if not self._closed:
-                    work(*args, **kwargs)
+                work(*args, **kwargs)
             except Exception as error:
                 traceback.print_exc()
                 self._report(error)
