@@ -217,6 +217,70 @@ class WhatIsSent(Case):
         self.only_marks()
         self.assertEqual([(row['wav'], row['action']) for row in self.rows()], [(wav(1), 'edit')])
 
+    def corrected_on(self, panel, number, text, button=True):
+        """A correction stored without a paste: the button 「標註」, or Enter on the page."""
+        panel.show()
+        panel.list.setCurrentRow(panel._row_of_entry(
+            [name for name, _text in self.state.entries].index(wav(number))))
+        panel.edit.setPlainText(text)
+        panel._last_submit = 0.0
+        if button:
+            panel.verify_button.click()
+        else:
+            QTest.keyClick(panel.edit, Qt.Key_Return)
+        workers_done()
+
+    def test_a_correction_that_was_stored_and_not_sent_is_pasted_once(self):
+        for texts, sent in ((('只有一段 ',), '改過的 '), (self.TEXTS, '改過的 第二段話 第三段話 ')):
+            for where in ('popup', 'page', 'page, Enter'):
+                with self.subTest(where, segments=len(texts)):
+                    self.doCleanups()
+                    self.setUp()
+                    whole = self.open(texts)
+                    self.select(1)
+                    self.corrected_on(self.popup.panel if where == 'popup' else self.page, 1, '改過的',
+                                      button=where != 'page, Enter')
+                    self.select(1)
+                    self.assertEqual(self.sent, [])
+                    self.assertEqual(self.send(verified=True)[:3], [('copy', sent), backspaces(whole), PASTE])
+                    self.only_marks()
+                    self.assertEqual([(row['wav'], row['action']) for row in self.rows()], [(wav(1), 'edit')])
+
+    def test_a_correction_that_enter_or_the_menu_sent_is_no_change_any_more(self):
+        for only_this in (False, True):
+            with self.subTest(only_this=only_this):
+                self.doCleanups()
+                self.setUp()
+                self.open()
+                self.corrected_on(self.popup.panel, 1, '第一段化')
+                self.send(only_this=only_this)
+                self.only_marks()
+
+    def test_a_correction_that_was_stored_and_taken_back_is_no_change(self):
+        self.open()
+        self.corrected_on(self.page, 1, '第一段化')
+        self.corrected_on(self.page, 1, '第一段話')
+        self.select(1)
+        self.only_marks()
+
+    def test_the_document_still_has_the_correction_that_was_sent(self):
+        """Sent, then the recognised text is stored again on the page: that one is not in the document."""
+        self.open()
+        self.select(1, '第一段化')
+        self.send(verified=True)
+        self.corrected_on(self.page, 1, '第一段話')
+        self.select(1)
+        self.send(verified=True)
+        self.assertEqual(self.sent[-1][0], '第一段話 第二段話 第三段話 ')
+        self.only_marks()
+
+    def test_a_label_that_could_not_be_written_leaves_nothing_to_send(self):
+        self.open()
+        with mock.patch.object(cpn, 'append_rows', side_effect=OSError('disk full')):
+            self.corrected_on(self.page, 1, '第一段化')
+        self.select(1, '第一段話')          # the draft that came back is undone
+        self.only_marks()
+
     def test_a_changed_segment_is_pasted_and_the_marked_one_gets_no_second_row(self):
         whole = self.open()
         self.select(2)
@@ -397,7 +461,7 @@ class AMarkEndsTheOldDraft(Case):
         workers_done()
         self.assertEqual(self.popup.edit.toPlainText(), self.CORRECTION)
         self.select(3)
-        self.send()
+        self.send(verified=True)
         self.assertEqual(self.sent[-1][0], f'第一段話 {self.CORRECTION} 第三段話 ')
         self.assertEqual(self.labelled(2), 'edit')
 

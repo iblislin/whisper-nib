@@ -73,8 +73,8 @@ The list never changes your text by itself.
 | Esc | Closes the window |
 | Ctrl+0 | Goes back to the default size (Windows) |
 
-"Without a change" means that the text is as it was when you opened it. A correction that you stored before is no change.
-To paste the text again, press Enter.
+A correction that was already pasted counts as no change. To paste it again, press Enter.
+A correction that you only stored as a label, and that was not pasted yet, counts as a change.
 
 The program pastes all segments of a recording in the mode "Continuous" at one time. Thus it also sends them together:
 

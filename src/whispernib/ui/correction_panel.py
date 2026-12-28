@@ -1260,6 +1260,9 @@ class CorrectionSource(QObject):
         # key -> [(text before, the pick)]: the candidates picked in a draft (#242), for the record
         # of its submission. Kept with the drafts, so it does not matter which view submits.
         self.picks = {}
+        # key -> the text before the first one that was stored without a paste, until the row is handed on:
+        # what the document has (#519). Not kept over a restart: a stored correction then counts as sent.
+        self.sent_before = {}
         self.views = weakref.WeakSet()      # the panels that show this source
         self.read_failed = False            # the last reading of the rows failed
 
@@ -1667,6 +1670,7 @@ class CorrectionState(CorrectionSource):
             self.drafts.pop(key, None)
             self.drafts_before_mark.pop(key, None)
             self.picks.pop(key, None)
+            self.sent_before.pop(key, None)
             self._waits_no_more(key)
             self.late.discard(key)
         finally:
@@ -3121,6 +3125,7 @@ class CorrectionPanel(QWidget):
             return
         if action is None:
             return
+        self.state.sent_before.setdefault(wav, self._seed_text(wav, indexed).strip())
         self.state.set_label(wav, action, new if action == 'edit' else original)
         self.edit.setFocus()
 
@@ -3884,6 +3889,7 @@ class CorrectionPanel(QWidget):
             # (an unchanged one exactly as it was pasted, and the space behind it stays)
             pieces.append(indexed if text == original.strip()
                           else text + indexed[len(original):])
+            state.sent_before.pop(key, None)
             if verified and key == wav and self._has_label(key, original, text):
                 state.labelGiven.emit(key)
             elif draft or key not in state.statuses:
@@ -3921,9 +3927,11 @@ class CorrectionPanel(QWidget):
     # Shift+Enter without a change only marks (#519, the maintainer 2026-12-28); Enter pastes again.
 
     def _unchanged(self, key, indexed, typed):
-        """Whether `typed` (None or empty: nothing) is what the box of this entry starts with: its saved
-        correction, else the recognition. One marked 「這段沒有說話」 is a change: its text is to go."""
-        return ((typed or '').strip() in ('', self._seed_text(key, indexed).strip())
+        """Whether `typed` (None or empty: nothing) is what the box of this entry starts with (its stored
+        correction, else the recognition), and the document has that already. One marked 「這段沒有說話」 is
+        a change: its text is to go."""
+        seed = self._seed_text(key, indexed).strip()
+        return ((typed or '').strip() in ('', seed) and self.state.sent_before.get(key, seed) == seed
                 and not self.state.is_silent(key))
 
     def _has_label(self, key, original, text):
@@ -3981,17 +3989,24 @@ class CorrectionPanel(QWidget):
             # is nothing to paste, as with an emptied box.
             self.closeRequested.emit()
             return
-        if verified and self.state.manages_records and self._unchanged(wav, indexed, new):
+        before = self._seed_text(wav, indexed).strip()
+        unchanged = self._unchanged(wav, indexed, new)
+        if verified and self.state.manages_records and (unchanged or self._has_label(wav, original, new)):
             self._only_mark(wav, original, new)
-            return
-        try:
-            action = self._record(wav, original, new, verified, False)
-            if action is not None:
-                self._show_label(wav, action, new)      # stays open (user, 2026-10-23)
-        except OSError as e:
-            # A label that could not be saved must not also lose the paste.
-            print(f'correction popup: could not record the label: {e}')
-        if self.pastes:
+            if unchanged:
+                return
+        else:
+            try:
+                action = self._record(wav, original, new, verified, False)
+                if action is not None:
+                    self._show_label(wav, action, new)      # stays open (user, 2026-10-23)
+            except OSError as e:
+                # A label that could not be saved must not also lose the paste.
+                print(f'correction popup: could not record the label: {e}')
+        if not self.pastes:
+            self.state.sent_before.setdefault(wav, before)
+        else:
+            self.state.sent_before.pop(wav, None)
             self.submitted.emit(new, Submission(verified, row, original, wav=wav))
 
     def keyPressEvent(self, event):
