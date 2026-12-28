@@ -565,7 +565,7 @@ def _last_row_by_wav(path, wavs):
     one = next(iter(wavs)) if wavs is not None and len(wavs) == 1 else ''
     try:
         # #354: a line that was cut off, also inside a character, is skipped
-        with open(path, encoding='utf-8', errors='replace') as f:
+        with line_files.reading(), open(path, encoding='utf-8', errors='replace') as f:
             for line in with_rests(f):
                 if one not in line:   # not even parsed: a worker asks for one record after a mark (#373)
                     continue
@@ -1615,6 +1615,8 @@ class CorrectionState(CorrectionSource):
         its draft, and re-read the history. May raise OSError (what was removed stays removed): the
         row is still there then, and so is what was typed for it (#354)."""
         self._settled()                     # a label written afterwards would bring its text back
+        if self._read is not None:
+            self._read.window_goes_on = False       # on Windows it is waited for: no rests any more
         self.recordDeleting.emit(key)       # the views let go of its audio first
         try:
             record_delete.delete_record(recordings_dir(), key)
@@ -1911,12 +1913,13 @@ _History = namedtuple('_History', 'entries excluded statuses committed sessions'
 def _read_history(also):
     """The recent dictations and their labels, from the recordings folder, as a _History. Raises OSError when
     the dictations cannot be read; labels that cannot are none."""
-    entries = read_recent(also=also, strict=True)
-    wavs = [wav for wav, _ in entries]
-    rows = _last_rows(wavs)     # the label files read once for both (#320)
-    excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
-    return _History(entries, excluded, label_statuses(wavs, rows, excluded), committed_texts(wavs, rows),
-                    read_sessions(wavs))
+    with line_files.reading():      # as one: what is deleted between two of the files would come back half
+        entries = read_recent(also=also, strict=True)
+        wavs = [wav for wav, _ in entries]
+        rows = _last_rows(wavs)     # the label files read once for both (#320)
+        excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
+        return _History(entries, excluded, label_statuses(wavs, rows, excluded), committed_texts(wavs, rows),
+                        read_sessions(wavs))
 
 
 class _Read:

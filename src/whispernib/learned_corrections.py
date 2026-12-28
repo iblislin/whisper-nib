@@ -34,7 +34,7 @@ import time
 from collections import defaultdict, namedtuple
 from datetime import datetime
 
-from whispernib import training_exclusion
+from whispernib import line_files, training_exclusion
 from whispernib.lock_rests import with_rests
 from whispernib.word_cutting import is_han
 
@@ -150,8 +150,8 @@ def read_rows(recordings):
     excluded records."""
     last = {}
     try:
-        with open(os.path.join(recordings, 'corrections.jsonl'), encoding='utf-8',
-                  errors='replace') as f:
+        with line_files.reading(), open(os.path.join(recordings, 'corrections.jsonl'), encoding='utf-8',
+                                        errors='replace') as f:
             for line in with_rests(f):
                 try:
                     row = json.loads(line)
