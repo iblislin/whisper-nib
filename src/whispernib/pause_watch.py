@@ -15,6 +15,9 @@ follows the mouse (measured: 1 s, a precise timer too), so a new size of the win
 
 "computing" is the processor time of the GUI thread meanwhile. Near the length: our own work was slow.
 Near zero: it waited, for a file or a lock, or the whole computer stood still.
+"computing 610 ms, 500 ms of it freeing memory": so much of it were passes of Python's garbage collector on
+that thread (#516). They come by themselves in anything the window does, so the page need not be the cause. Not
+said when there was none.
 
 It does not say where the program stood; `--debug-trace` does (`debug_trace.StallDetector`). Not
 `faulthandler.dump_traceback_later`: that C watchdog crashed the program on Windows (#54), and a stack
@@ -26,8 +29,10 @@ holds file paths.
 - main.py starts the watch when the program has finished starting.
 - Only the page's name, the lengths and the time are written, never a text or a title.
 """
+import gc
 import logging
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
@@ -62,6 +67,34 @@ def _clocks():
     return lambda: (time.monotonic(), time.monotonic())
 
 
+class CollectorTime:
+    """`seconds`: the processor time that the garbage collector has taken on the thread that made this."""
+
+    def __init__(self, cpu):
+        self.seconds = 0.0
+        self._cpu, self._thread, self._began = cpu, threading.get_ident(), None
+        gc.callbacks.append(self._pass)
+
+    def _pass(self, phase, _info):
+        if threading.get_ident() != self._thread:
+            return
+        if phase == 'start':
+            self._began = self._cpu()
+        elif self._began is not None:
+            self.seconds += self._cpu() - self._began
+            self._began = None
+
+    def close(self):
+        if self._pass in gc.callbacks:
+            gc.callbacks.remove(self._pass)
+
+
+def _computing(busy, freeing):
+    """What a line says of the computing time of a pause, both in ms."""
+    of_it = f', {round(freeing)} ms of it freeing memory' if round(freeing) else ''
+    return f'computing {round(busy)} ms{of_it}'
+
+
 class PauseWatch(QObject):
     """app: the QApplication; page: a callable that returns the name of the page in view, or ''.
     The clocks and the logger are given by the tests."""
@@ -77,14 +110,15 @@ class PauseWatch(QObject):
         self._last = None
         self._minute = None             # when the minute of the first line began
         self._written = 0
-        # what became no line of its own: number, sum, the longest one with its computing time, sum by page
-        self._more, self._more_ms, self._more_longest, self._more_pages = 0, 0.0, (0.0, 0.0), {}
+        # what became no line of its own: number, sum, the longest one with its two times, sum by page
+        self._more, self._more_ms, self._more_longest, self._more_pages = 0, 0.0, (0.0, 0.0, 0.0), {}
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.CoarseTimer)
         self._timer.setInterval(BEAT_MS)
         self._timer.timeout.connect(self._beat)
         self._cpu = cpu
         self._last_cpu = 0.0
+        self._collector, self._last_freeing = CollectorTime(cpu), 0.0
         self._beats, self._used = 0, 0.0        # since the timer last looked whether it may rest
         self._watched = None            # the QWindow that has the keyboard: its events end the rest
         app.focusWindowChanged.connect(self._focus_changed)
@@ -105,6 +139,7 @@ class PauseWatch(QObject):
 
     def stop(self):
         self._state_changed(None)
+        self._collector.close()
         self._app.applicationStateChanged.disconnect(self._state_changed)
         self._app.focusWindowChanged.disconnect(self._focus_changed)
         self._app.aboutToQuit.disconnect(self.stop)
@@ -119,7 +154,7 @@ class PauseWatch(QObject):
         self._watch(self._app.focusWindow())
         if not self._timer.isActive():
             self._last = self._read()
-            self._last_cpu = self._cpu()
+            self._last_cpu, self._last_freeing = self._cpu(), self._collector.seconds
             self._beats, self._used = 0, 0.0
             self._timer.start()
 
@@ -171,28 +206,30 @@ class PauseWatch(QObject):
         now, cpu = self._read(), self._cpu()
         awake, total, busy = now[0] - self._last[0], now[1] - self._last[1], cpu - self._last_cpu
         self._last, self._last_cpu = now, cpu
+        freeing = self._collector.seconds - self._last_freeing
+        self._last_freeing += freeing
         if self._minute is not None and now[0] - self._minute >= MINUTE_S:
             self._write_sum()
             self._minute = None
         pause = awake * 1000.0 - BEAT_MS
         if pause > PAUSE_MS and total - awake < ASLEEP_S:
-            self._note(pause, busy * 1000.0, now[0])
+            self._note(pause, busy * 1000.0, freeing * 1000.0, now[0])
         return busy
 
-    def _note(self, pause, busy, now):
+    def _note(self, pause, busy, freeing, now):
         if self._minute is None:
             self._minute, self._written = now, 0
         if self._written >= LINES:
             self._more += 1
             self._more_ms += pause
-            self._more_longest = max(self._more_longest, (pause, busy))
+            self._more_longest = max(self._more_longest, (pause, busy, freeing))
             page = self._page_name()
             self._more_pages[page] = self._more_pages.get(page, 0.0) + pause
             return
         self._written += 1
         at = time.strftime('%H:%M:%S', time.localtime(self._wall() - pause / 1000.0))
-        self._log.info("ui: the window stood still for at least %d ms at %s (page '%s', computing %d ms)",
-                       round(pause), at, self._page_name(), round(busy))
+        self._log.info("ui: the window stood still for at least %d ms at %s (page '%s', %s)",
+                       round(pause), at, self._page_name(), _computing(busy, freeing))
 
     def _page_name(self):
         """'-' when the window cannot be asked, such as one that has been deleted: this can run inside an
@@ -205,7 +242,8 @@ class PauseWatch(QObject):
     def _write_sum(self):
         if self._more:
             pages = ', '.join(f"'{page}' {round(ms)} ms" for page, ms in self._more_pages.items())
+            longest, busy, freeing = self._more_longest
             self._log.info('ui: the window stood still %d more times in that minute, %d ms together, '
-                           'the longest %d ms (computing %d ms); pages: %s', self._more, round(self._more_ms),
-                           *(round(ms) for ms in self._more_longest), pages)
-        self._more, self._more_ms, self._more_longest, self._more_pages = 0, 0.0, (0.0, 0.0), {}
+                           'the longest %d ms (%s); pages: %s', self._more, round(self._more_ms),
+                           round(longest), _computing(busy, freeing), pages)
+        self._more, self._more_ms, self._more_longest, self._more_pages = 0, 0.0, (0.0, 0.0, 0.0), {}

@@ -16,7 +16,9 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc
 import logging
+import threading
 import time
 import unittest
 from unittest import mock
@@ -33,6 +35,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import main, pause_watch  # noqa: E402
+from whispernib.gc_hold import collector_held  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
 ACTIVE = Qt.ApplicationState.ApplicationActive
@@ -79,6 +82,7 @@ class Base(unittest.TestCase):
         self.cpu = 0.0
         given = {'clocks': lambda: tuple(self.now), 'cpu': lambda: self.cpu, 'wall': lambda: 1_800_000_000.0, **real}
         watch = pause_watch.PauseWatch(self.app, lambda: 'Model', logger=logger, **given)
+        self.addCleanup(watch._collector.close)
         self.addCleanup(watch._timer.stop)
         self.w = watch
         return watch
@@ -262,6 +266,66 @@ class ALine(Base):
             self.after(600)
         self.app.become(INACTIVE)
         self.assertIn('1 more times', self.lines[-1])
+
+
+class TheCollector(Base):
+    """#516: a pass of Python's collector can come in anything the window does, and be most of a pause."""
+
+    def collects(self, seconds):
+        for callback in list(gc.callbacks):
+            callback('start', {'generation': 2})
+        self.cpu += seconds
+        for callback in list(gc.callbacks):
+            callback('stop', {'generation': 2})
+
+    def setUp(self):
+        self.enterContext(collector_held())         # only the passes of the test
+
+    def test_a_pause_says_how_much_of_it_was_the_collector(self):
+        self.watch()
+        self.collects(0.3)                          # before the pause: not of it
+        self.after(100)
+        self.collects(0.4)
+        self.cpu += 0.1
+        self.collects(0.1)
+        self.after(740)
+        self.assertIn("(page 'Model', computing 600 ms, 500 ms of it freeing memory)", self.lines[0])
+        self.cpu += 0.6
+        self.after(740)
+        self.assertIn("(page 'Model', computing 600 ms)", self.lines[1])
+
+    def test_what_happened_during_a_rest_is_not_of_the_pause(self):
+        self.watch()
+        self.app.become(INACTIVE)
+        self.collects(0.5)
+        self.app.become(ACTIVE)
+        self.after(740)
+        self.assertIn('computing 0 ms)', self.lines[0])
+
+    def test_the_longest_one_of_the_sum_says_it_too(self):
+        self.watch()
+        for _ in range(3):
+            self.after(600)
+        self.collects(0.7)
+        self.after(1100)
+        self.app.become(INACTIVE)
+        self.assertIn('the longest 1000 ms (computing 700 ms, 700 ms of it freeing memory)', self.lines[-1])
+
+    def test_a_pass_on_another_thread_is_not_of_the_window(self):
+        self.watch()
+        worker = threading.Thread(target=self.collects, args=(0.5,))
+        worker.start()
+        worker.join(20)
+        self.after(740)
+        self.assertIn('computing 500 ms)', self.lines[0])
+
+    def test_a_real_pass_is_counted_and_the_end_takes_it_away(self):
+        before = list(gc.callbacks)
+        watch = self.watch(cpu=time.perf_counter)
+        gc.collect()
+        self.assertGreater(watch._collector.seconds, 0)
+        self.app.aboutToQuit.emit()
+        self.assertEqual(gc.callbacks, before)
 
 
 class TheRealThing(Base):
