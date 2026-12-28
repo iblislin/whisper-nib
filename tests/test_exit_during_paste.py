@@ -31,6 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import test_x11_loan  # noqa: E402
+import whole_lines  # noqa: E402
 
 READS_AFTER_S = 2.5         # (Windows) after the key; longer than main.DICTATION_EXIT_WAIT_S
 OLD, NEW = test_x11_loan.OLD, test_x11_loan.NEW
@@ -166,8 +167,8 @@ def end_during_a_paste(system, during, way, window='', reads_after=READS_AFTER_S
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONUNBUFFERED='1',
                PYTHONPATH=os.pathsep.join(filter(None, (
                    os.path.join(REPO, 'src'), os.path.join(REPO, 'tests'), os.environ.get('PYTHONPATH')))))
-    return subprocess.run([sys.executable, '-c', PROGRAM, system, during, way, window, str(reads_after), end_after,
-                           OLD, NEW], capture_output=True, text=True, timeout=50, env=env)
+    return subprocess.run([sys.executable, '-c', whole_lines.SOURCE + PROGRAM, system, during, way, window,
+                           str(reads_after), end_after, OLD, NEW], capture_output=True, text=True, timeout=50, env=env)
 
 
 def with_a_second_one():
