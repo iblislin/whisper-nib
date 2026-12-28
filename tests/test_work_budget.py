@@ -39,8 +39,10 @@ BUDGETS = {
                  'refreshes': 1, 'resizes': 4},
     'first 詞庫': {'file_calls': 1, 'layouts': 15, 'painted_px': 10269070, 'paints': 224, 'polishes': 1,
                  'refreshes': 1, 'resizes': 342, 'table_layouts': 2},
+    # #497: the list makes the rows in view when it is shown, 20 of 100 here. Until then all rows were made
+    # before this count began. Its 9 table layouts are of those 20 rows or of none
     'first 逐字稿': {'file_calls': 111, 'layouts': 53, 'painted_px': 19695203, 'paints': 265, 'polishes': 634,
-                  'refreshes': 1, 'resizes': 632, 'table_layouts': 2},
+                  'refreshes': 1, 'resizes': 632, 'rows_made': 20, 'table_layouts': 9},
     # #460: each heading of 「診斷」 is two widgets, the library's header and the one that holds its margins,
     # where it was one label: 30 resizes, 20 polishes and 8 layouts more, and not one pass more over the page
     'first 診斷': {'file_calls': 24, 'layouts': 34, 'painted_px': 28279505, 'paints': 264, 'polishes': 60,

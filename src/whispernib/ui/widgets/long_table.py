@@ -50,25 +50,21 @@ class _PartTable(Table):
         self.setFocusPolicy(Qt.NoFocus)
 
 
-class _Part(QWidget):
-    """The rows from `first` to before `end`: an empty place until `table` is made. It cuts off what the
-    table has and the list does not: the header, the outer line and the round corners between two parts."""
+class _Part:
+    """The rows from `first` to before `end`, at `rect` in the list: an empty place until `table` is made.
+    `frame` holds the table and cuts off what it has and the list does not: the header, the outer line and
+    the round corners between two parts."""
 
-    def __init__(self, owner, first, end):
-        super().__init__(owner)
-        self.first, self.end = first, end
-        self.table = None
+    def __init__(self, first):
+        self.first, self.end = first, first
+        self.table = self.frame = None
         self.lead = _LEAD if first else 0
+        self.rect = QRect()
         self.made = {}          # (key, column) -> (value, widget)
 
-    def paintEvent(self, event):  # noqa: N802
-        if self.table is None:
-            self.parentWidget().missed()
-
-    def span(self):
-        """(top, bottom) of the rows of the list in the table's coordinates."""
+    def span(self, last):
+        """(top, bottom) of the rows of the list in the table's coordinates; `last`: no part comes after."""
         top = round(self.table.cell_rect(self.lead, 0).top()) if self.lead else 0
-        last = self.end == self.parentWidget().row_count()
         rows = self.lead + self.end - self.first
         return top, self.table.height() if last else round(self.table.cell_rect(rows - 1, 0).bottom())
 
@@ -103,20 +99,14 @@ class LongTable(QWidget):
         focus = self._focused_cell()
         self._rows, self._active = [(key, tuple(cells)) for key, cells in rows], None
         self._measure_columns()
-        count = len(self._rows)
-        for number, first in enumerate(range(0, count, PART_ROWS)):
-            end = min(first + PART_ROWS, count)
-            if number < len(self._parts):
-                self._parts[number].end = end
-            else:
-                part = _Part(self, first, end)
-                part.show()
-                self._parts.append(part)
-        wanted = math.ceil(count / PART_ROWS)
+        wanted = math.ceil(len(self._rows) / PART_ROWS)
         for part in self._parts[wanted:]:
-            detach(part, delete=True)
+            if part.frame is not None:
+                detach(part.frame, delete=True)
         del self._parts[wanted:]
+        self._parts += [_Part(number * PART_ROWS) for number in range(len(self._parts), wanted)]
         for part in self._parts:
+            part.end = min(part.first + PART_ROWS, len(self._rows))
             if part.table is not None:
                 self._fill(part)
         self._laid_out = None
@@ -184,7 +174,8 @@ class LongTable(QWidget):
     def _make_part(self, part):
         if part.table is not None:
             return
-        table = part.table = _PartTable(self.headers, collapsing=self._collapsing(), parent=part,
+        part.frame = QWidget(self)
+        table = part.table = _PartTable(self.headers, collapsing=self._collapsing(), parent=part.frame,
                                         overflow_wrap='anywhere')
         table.enable_row_activation(self._inert)
         table.setFocusPolicy(Qt.NoFocus)
@@ -192,9 +183,14 @@ class LongTable(QWidget):
         table.inertCellClicked.connect(lambda row, column: self._inert_clicked(part, row, column))
         table.resize(max(1, self.width()), table.height())
         self._fill(part)
+        for _value, cell in part.made.values():
+            for widget in (cell, *cell.findChildren(QWidget)):
+                for track in getattr(widget, 'tracks', tuple)():
+                    track.jump(track.end)       # a row that comes into view does not fade in
         table.show()
         self._into_the_tab_order(part)
         self._place()
+        part.frame.show()
 
     def _clicked(self, part, row):
         if row >= part.lead:
@@ -241,15 +237,16 @@ class LongTable(QWidget):
         for _ in range(3):      # (a part can be less tall than was guessed, and the next one is seen too)
             seen = self._seen()
             missing = [part for part in self._parts
-                       if part.table is None and (not part.first or part.geometry().intersects(seen))]
+                       if part.table is None and (not part.first or part.rect.intersects(seen))]
             if not missing:
                 return
             for part in missing:
                 self._make_part(part)
 
-    def missed(self):
-        """A part without a table was painted: something moved the list and nobody said so."""
-        self._late.start()
+    def paintEvent(self, event):  # noqa: N802
+        """Where a part without a table is painted, something moved the list and nobody said so."""
+        if any(part.table is None and part.rect.intersects(event.rect()) for part in self._parts):
+            self._late.start()
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
@@ -350,7 +347,7 @@ class LongTable(QWidget):
         """The parts for the width that the list has now."""
         width = self._laid_out = self.width()
         if not self._rows:
-            self.setFixedHeight(0)
+            self._place()
             return
         column = max(width, self._least) - 2 * self._border - sum(self._widths.values())
         room = max(1.0, column - self._beside)
@@ -367,12 +364,14 @@ class LongTable(QWidget):
         top = 0
         for part in self._parts:
             if part.table is not None:
-                above, below = part.span()
-                part.table.move(0, -above)
+                above, below = part.span(last=part is self._parts[-1])
                 height = below - above
             else:
                 height = self._guessed_height(part)
-            part.setGeometry(0, top, max(1, self.width()), max(1, height))
+            part.rect = QRect(0, top, max(1, self.width()), max(1, height))
+            if part.table is not None:
+                part.table.move(0, -above)
+                part.frame.setGeometry(part.rect)
             top += height
         if top != self.height() or top != self.minimumHeight():
             self.setFixedHeight(top)
@@ -418,7 +417,8 @@ class LongTable(QWidget):
         event.accept()
 
     def _part_of(self, widget):
-        return next((part for part in self._parts if part.isAncestorOf(widget)), None) if widget else None
+        return next((part for part in self._parts if part.frame is not None and part.frame.isAncestorOf(widget)),
+                    None) if widget is not None else None
 
     def _focused_cell(self):
         """(key, column, which widget of the cell) that has the focus, or None."""

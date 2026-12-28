@@ -122,7 +122,7 @@ class Made(Case):
         table, area = self.list_of(1000)
         first = table._parts[0].table
         area.verticalScrollBar().setValue(area.verticalScrollBar().maximum() // 2)
-        seen = [part for part in table._parts if part.geometry().intersects(table._seen())]
+        seen = [part for part in table._parts if part.rect.intersects(table._seen())]
         self.assertGreater(seen[0].first, 300, 'control')
         self.assertTrue(all(part.table is not None for part in seen))
         self.assertIs(table._parts[0].table, first)
@@ -173,11 +173,26 @@ class Looks(Case):
 
     def test_the_height_is_right_before_the_rows_are_made(self):
         table, _area = self.list_of(200, width=430)
-        said = [part.height() for part in table._parts]
+        said = [part.rect.height() for part in table._parts]
         self.assertLess(len(self.made(table)), 5, 'control')
         for row in range(0, 200, PART_ROWS):
             table.place_of(row)
-        self.assertEqual([part.height() for part in table._parts], said)
+        self.assertEqual([part.rect.height() for part in table._parts], said)
+
+    def test_a_button_that_cannot_be_pressed_does_not_fade_in_with_its_row(self):
+        def make(_key, column, _value, _old):
+            if column == 0:
+                return RowCheck()
+            button = page.Button('go')
+            button.setEnabled(False)
+            return button
+        table = LongTable(HEADERS, make, wrapping=1)
+        table.set_rows(rows_of(60))
+        self.host(table)
+        tracks = table.cell_widget(41, 3).tracks()
+        self.assertTrue(tracks, 'control')
+        for track in tracks:
+            self.assertEqual(track.value, track.end)
 
     def test_another_width_lays_the_rows_out_again(self):
         table, area = self.list_of(100, width=430)
@@ -186,7 +201,7 @@ class Looks(Case):
         APP.processEvents()
         self.counted(table)
         self.assertLess(table.height(), before)
-        self.assertEqual(table.height(), sum(part.height() for part in table._parts))
+        self.assertEqual(table.height(), sum(part.rect.height() for part in table._parts))
         for part in table._parts:
             if part.table is not None:
                 self.assertEqual(part.table.width(), table.width())
