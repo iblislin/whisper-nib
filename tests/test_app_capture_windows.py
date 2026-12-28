@@ -178,7 +178,9 @@ class TheEnd(Case):
             with self.subTest(do):
                 self.sound, self.events = [], []
                 capture = self.start(do)
-                assert_within(self, lambda: self.sound, 'sound')
+                # Not its sound: two of these send a short piece and then nothing. When `started` is read after
+                # that piece, the piece waits for more, here until the watch ends the helper: a true error.
+                assert_within(self, lambda: self.events, 'the word that it has started')
                 process = capture.process()
                 began = time.monotonic()
                 capture.stop()
