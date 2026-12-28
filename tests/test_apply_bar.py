@@ -317,18 +317,23 @@ class TheRestartNotice(Base):
         self.toggle(LIVE_KEY)
         self.assertEqual(self.text(), '立即重新啟動')
 
+    def settled_by_the_program(self):
+        """What the window answers to main.restart_app, one entry for each request."""
+        settled = []
+        self.w.restart_requested.connect(lambda: settled.append(self.w.settle_unapplied(program_ends=True)))
+        return settled
+
     def test_it_applies_everything_and_restarts_without_a_question(self):
+        """The program settles the form last of its questions; nobody is told, for nothing may start any more
+        (tests/test_restart_and_the_engine.py)."""
         question = self.ask('keep')
-        order = []
-        self.w.settings_applied.connect(lambda *_: order.append('applied'))
-        self.w.restart_requested.connect(lambda: order.append(
-            ('restart', self.w.has_unsaved_changes(), self.w.settle_unapplied(program_ends=True))))
+        settled = self.settled_by_the_program()
         self.toggle(LIVE_KEY)
         self.choose_language()
         self.w.restart_now_button.click()
-        self.assertEqual(order, ['applied', ('restart', False, True)])
-        self.assertEqual([(level, sorted(paths)) for level, paths in self.applied],
-                         [('restart', sorted([LIVE_KEY, RESTART_KEY]))])
+        self.assertEqual(settled, [True])
+        self.assertFalse(self.w.has_unsaved_changes())
+        self.assertEqual(self.applied, [])
         ConfigManager.save_config.assert_called_once()
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), False)
         question.assert_not_called()
@@ -366,10 +371,11 @@ class TheRestartNotice(Base):
     def test_a_save_that_fails_restarts_nothing_and_is_said(self):
         self.choose_language()
         ConfigManager.save_config.side_effect = OSError(28, 'No space left on device')
+        settled = self.settled_by_the_program()
         with mock.patch.object(sw.Modal, 'message') as said:
             self.w.restart_now_button.click()
         said.assert_called_once()
-        self.assertEqual(self.restarts, [])
+        self.assertEqual(settled, [False])
         self.assertTrue(self.w.has_unsaved_changes(), 'the edit stays in the form')
         self.assertTrue(self.shown())
 

@@ -374,7 +374,7 @@ Signals:
 |---|---|---|
 | `settings_closed` | none | emitted when the window is actually closing (§9.2) |
 | `settings_applied` | `str`, `list` | (strongest `apply` level of the settings Apply just changed, their dotted paths) — see §8.2 |
-| `restart_requested` | none | the bottom row's restart button was pressed, and what was not applied is applied (§8.4) |
+| `restart_requested` | none | the bottom row's restart button was pressed; what is not applied is applied while it is handled (§8.4) |
 
 `SettingsWindow(environment=None)`:
 
@@ -645,13 +645,16 @@ name `settings_restart_now_button`, a plain grey button, because a row has one m
 is `OK`) and `restart_notice` (the orange basic label). A click on the label does nothing: only the button acts.
 
 - With unapplied changes, whatever they need, the button reads `Apply and restart`; else `Restart now`.
-- `restart_clicked()`: flush the lists; with unapplied changes `apply_settings()`, and when that is `None`
-  (invalid, or the save failed, which it has said) nothing else; then emit `restart_requested`.
+- `restart_clicked()`: flush the lists; with unapplied changes that cannot be applied (invalid, read-only)
+  nothing else; then emit `restart_requested`. While that signal is handled, `settle_unapplied(program_ends=True)`
+  applies the changes without a question. So whoever stays at an earlier question has applied nothing, and a
+  save that fails (which it says) keeps the program.
+- `apply_settings(program_ends=True)`, also for 「套用」 in the question at an exit, saves and does not emit
+  `settings_applied`: an engine that starts then would be in the way of the next run of the program.
 - With unapplied changes the button is disabled where `Apply` is (an invalid value, a read-only file), with
   its tooltip, and while the engine reloads. With nothing to apply it is always enabled.
 
-The program never restarts by itself; `main.py` acts on `restart_requested`. Its question about unapplied
-changes finds none then. Its other questions (a transcript that runs, a recording) come as at every restart.
+The program never restarts by itself; `main.py` acts on `restart_requested`. Its other questions (a transcript that runs, a recording) come as at every restart.
 
 What waits is one state of the program, not of a window: `ConfigManager.restart_state()`
 (`restart_state.py`) keeps the configuration as the program was started with it, and the

@@ -1263,6 +1263,7 @@ class SettingsWindow(Window):
         self.messages = {}          # path -> what is wrong with its value, as the last check found
         self.unapplied = set()      # the settings marked as not applied yet
         self._restart_settings = None   # see pending_restart
+        self._apply_and_restart = False     # while restart_clicked() runs
         self.shared = []            # the settings that share a field with another (`ui(beside=...)`)
         self.check_everything = True    # the next edit checks the whole form (setting_edited)
         self.upgrade_asked = False
@@ -1908,11 +1909,13 @@ class SettingsWindow(Window):
         as needing a restart."""
         return config_models.apply_level(path.split('.')) or 'restart'
 
-    def apply_settings(self):
+    def apply_settings(self, program_ends=False):
         """Write the form. Returns the strongest apply level of what changed, '' when nothing
         did, None when nothing was applied: the form is invalid, or the key or the file could not
         be written. Then the settings in force are the old ones (#400): the program must not work
-        with values it said it did not take ("keep 1 recording" deletes at the next dictation)."""
+        with values it said it did not take ("keep 1 recording" deletes at the next dictation).
+        `program_ends`: they are only saved. Nobody is told, or an engine would start that the next run of the
+        program finds on the graphics card (#505)."""
         if self.invalid_settings() or self.is_read_only():
             return None
         changed = self.changed_paths()
@@ -1948,7 +1951,8 @@ class SettingsWindow(Window):
         self.mark_clean()
         level = max((self.level_of(path) for path in changed),
                     key=config_models.APPLY_LEVELS.index)
-        self.settings_applied.emit(level, changed)
+        if not program_ends:
+            self.settings_applied.emit(level, changed)
         return level
 
     def ok_clicked(self):
@@ -1976,12 +1980,17 @@ class SettingsWindow(Window):
         return waiting
 
     def restart_clicked(self):
-        """「套用並重新啟動」, or 「立即重新啟動」 with nothing to apply. Nothing restarts when the form could not
-        be applied, which says so itself."""
+        """「套用並重新啟動」, or 「立即重新啟動」 with nothing to apply. The program asks its questions first and
+        then has the form applied (`settle_unapplied`), without a question: whoever stays at one of them has
+        applied nothing. Nothing restarts when the form cannot be applied, which says so itself."""
         self.flush_lists()
-        if self.has_unsaved_changes() and self.apply_settings() is None:
+        if self.has_unsaved_changes() and (self.invalid_settings() or self.is_read_only()):
             return
-        self.restart_requested.emit()
+        self._apply_and_restart = True
+        try:
+            self.restart_requested.emit()
+        finally:
+            self._apply_and_restart = False
 
     def refresh_restart_notice(self):
         """Show how many settings wait for a restart, which ones in the tooltip; nothing when none."""
@@ -2254,16 +2263,16 @@ class SettingsWindow(Window):
         """Ask about the edits that are not applied; False when the user stays with them. Without edits
         it asks nothing, so a second call (the close of the window at the end of the program) is silent.
         `program_ends`: settings that need a restart are saved like any other then; without it the window
-        stays, because its message about the restart has to be seen."""
+        stays, because its message about the restart has to be seen. After 「套用並重新啟動」 it asks nothing."""
         if self.is_read_only() and self.has_unsaved_changes():
             # nothing can be saved to a newer file: the edits are dropped, not offered
             self.update_widgets_from_config()
             self.mark_clean()
         if not self.has_unsaved_changes():
             return True
-        answer = ask_unapplied(self)
+        answer = 'apply' if program_ends and self._apply_and_restart else ask_unapplied(self)
         if answer == 'apply':
-            level = self.apply_settings()
+            level = self.apply_settings(program_ends)
             return level is not None and (program_ends or level != 'restart' or not self.pending_restart)
         if answer == 'discard':
             ConfigManager.reload_config()

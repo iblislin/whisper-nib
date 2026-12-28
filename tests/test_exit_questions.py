@@ -99,7 +99,7 @@ class SettingsThatAreNotApplied(unittest.TestCase):
     def test_settings_that_cannot_be_applied_keep_the_program(self):
         self.answers['settings'] = 'apply'
         for way in WAYS:
-            with self.subTest(way), mock.patch.object(sw.SettingsWindow, 'apply_settings', lambda _self: None):
+            with self.subTest(way), mock.patch.object(sw.SettingsWindow, 'apply_settings', lambda *_args: None):
                 self.assertEqual(self.leave(way), self.QUESTIONS)
                 self.assertTrue(self.window.has_unsaved_changes())
 

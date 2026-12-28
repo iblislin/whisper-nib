@@ -597,17 +597,21 @@ one exists → `hide()`, `deleteLater()`, attribute set to `None`. Neither → n
    `time.monotonic`.
 4. `self._show_reloading(True, <load_times.get(_reload_key) if there is a store, else None>)` —
    the overlay tells how long this model took last time.
-5. `self._run_off_gui(<job calling self._build_engine(old)>, self._engine_rebuilt)`.
+5. `_leaving_engine = old`, `_engine_changed` = a new event;
+   `self._run_off_gui(<job calling self._build_engine(old)>, self._engine_rebuilt)`. The job hands the new
+   engine over as the first load does (`_hand_over`: `_arriving_engine` under `_engine_lock`, or closed here when
+   `_shutting_down`), and at its end, whatever happened, clears `_leaving_engine` and sets the event (#505).
 
 ### 11.5 `_build_engine(old)` (runs on the worker thread)
 
 If `old` has a callable `close` attribute, call it (the whisper.cpp backend owns a server child
 process holding the model and GPU memory, which must be gone before the new one starts; `None`
-and objects without `close` are fine). Then: `None` when `model_options.use_api` is truthy,
+and objects without `close` are fine). Then: `None` when `_shutting_down` (#505) or `model_options.use_api` is truthy,
 else `create_local_model()`. Exceptions propagate to the caller.
 
 ### 11.6 `_engine_rebuilt(model, error)` (GUI thread)
 
+0. (#505) Under `_engine_lock`: `_arriving_engine = None`; with `_shutting_down` nothing else is done.
 1. `_backend_reloading = False`; `_show_reloading(False)`.
 2. If there was no error, `model` is not none, and both `_reload_started` and a `load_times`
    store exist (missing attributes count as none): `load_times.record(_reload_key, clock() -
@@ -858,8 +862,11 @@ offered to the status page as the fact `last_api_timing`.
 
 - `cleanup()` is `begin_cleanup()()` (#250): `begin_cleanup()` does the part that belongs to the GUI
   thread and returns a function with the rest, for any thread: `finish_recordings(
-  RECORDINGS_EXIT_WAIT_S)` (#247; a time-out is printed), closing the arriving engine, then the
-  engine, then the instance lock.
+  RECORDINGS_EXIT_WAIT_S)` (#247; a time-out is printed), `_end_engine_change(self)`, closing the arriving engine,
+  then the engine, then the instance lock.
+- `_end_engine_change(host)` (#505): ends an engine whose constructor runs (`whispercpp_backend.close_starting()`).
+  While a rebuild runs (`_engine_changed` is there and not set) it closes `_leaving_engine` and waits for the
+  event, at most `ENGINE_EXIT_WAIT_S` (10; a time-out is printed). So a restart finds the graphics card free.
 - `begin_cleanup()` first, under `_engine_lock` (a fresh lock when missing), sets `_shutting_down =
   True` and takes `_arriving_engine` (default none), setting it to `None`; the returned function
   closes that engine if it has a callable `close` — one the worker handed over but the GUI

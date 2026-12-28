@@ -1287,6 +1287,16 @@ class PromptTokenProbe:
         return n
 
 
+_STARTING = []          # the engines whose constructor runs: nobody else has a hand on them yet
+
+
+def close_starting():
+    """At the end of the program, any thread: end the engines that are just being started, and wait for their
+    servers. The constructor raises EngineClosed then."""
+    for engine in list(_STARTING):
+        engine.close()
+
+
 class WhisperCppBackend:
     """
     What create_local_model() returns for backend 'whispercpp': owns the server, restarts it
@@ -1367,12 +1377,15 @@ class WhisperCppBackend:
         # An Event the preview's worker sets once the server answered its cancel; the next request
         # waits for it, at most STREAM_CANCEL_WAIT_S (whisper_stream_wcpp).
         self.stream_ending = None
+        _STARTING.append(self)
         try:
             self._start()
         except BaseException as e:
             self.server_log.event(f'whisper-server could not be started: {e}')
             self.close()
             raise
+        finally:
+            _STARTING.remove(self)
         atexit.register(self.close)
 
     # events and notifications

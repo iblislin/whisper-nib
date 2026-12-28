@@ -152,6 +152,9 @@ TRANSCRIPT_STOP_WAIT_S = 10.0
 LABELS_END_WAIT_S = 3.0
 # #247: how long it waits for recordings that are still being written (normally a few ms)
 RECORDINGS_EXIT_WAIT_S = 5.0
+# #505: how long it waits for a rebuild of the engine. whisper-server has twice 5 s to end
+# (whispercpp_backend.STOP_WAIT_S), normally it needs well under one.
+ENGINE_EXIT_WAIT_S = 10.0
 # #285: how long it waits for a dictation that it has cancelled. A recording ends within a second; a
 # transcription ends when it is done, and nobody waits for a text that is dropped. With the wait above
 # below sigterm.LIMIT_S as long as the disk is not slow.
@@ -805,6 +808,47 @@ def _close_engine(model):
     close = getattr(model, 'close', None)
     if callable(close):
         close()
+
+
+def _hand_over(host, model):
+    """Worker thread: the engine it has made, for the GUI thread to adopt. Under the lock: when Exit or Restart
+    came first it is closed here, because the event loop has ended and nobody would adopt it."""
+    lock = getattr(host, '_engine_lock', None) or threading.Lock()
+    with lock:
+        if not getattr(host, '_shutting_down', False):
+            host._arriving_engine = model
+            return model
+    _close_engine(model)
+    return None
+
+
+def _change_engine(host, old, changed):
+    """Worker thread: a rebuild from the old engine to the hand-over of the new one; then `changed` is set."""
+    try:
+        return _hand_over(host, host._build_engine(old))
+    finally:
+        host._leaving_engine = None
+        changed.set()
+
+
+def _end_engine_change(host):
+    """At the end of the program, any thread: a rebuild that runs has the graphics card, with the engine that
+    goes or the one that comes, and neither is `local_model`. End both and wait, at most ENGINE_EXIT_WAIT_S: the
+    program that a restart starts needs the card (#505). For the first engine there is no `changed`: it may
+    still be reading its file, which nobody has to wait for."""
+    backend = sys.modules.get('whispernib.whispercpp_backend')      # (not loaded: it has started nothing)
+    end_starting = backend.close_starting if backend is not None else lambda: None
+    end_starting()
+    changed = getattr(host, '_engine_changed', None)
+    if changed is None or changed.is_set():
+        return
+    _close_engine(getattr(host, '_leaving_engine', None))       # its worker may wait for a sentence to end
+    until = time.monotonic() + ENGINE_EXIT_WAIT_S
+    while not changed.wait(0.05):
+        end_starting()          # (it may have begun only now)
+        if time.monotonic() > until:
+            print(f'Exit: the engine was still being changed after {ENGINE_EXIT_WAIT_S:.0f} s')
+            return
 
 
 def _finish_recordings():
@@ -2005,13 +2049,7 @@ class WhisperWriterApp(QObject):
         # report through it (#51); a rebuild sets none and shows no stages.
         with load_progress.reporting(_load_progress_for(self)):
             model = self._build_engine(None)
-        lock = getattr(self, '_engine_lock', None) or threading.Lock()
-        with lock:
-            if not getattr(self, '_shutting_down', False):
-                self._arriving_engine = model
-                return model
-        _close_engine(model)
-        return None
+        return _hand_over(self, model)
 
     def _engine_loaded(self, model, error):
         """GUI thread: the first engine is built (or failed). Adopt it, tell the tray, start
@@ -2203,7 +2241,8 @@ class WhisperWriterApp(QObject):
         store = getattr(self, 'load_times', None)
         last_seconds = store.get(self._reload_key) if store is not None else None
         self._show_reloading(True, last_seconds)
-        self._run_off_gui(lambda: self._build_engine(old), self._engine_rebuilt)
+        self._leaving_engine, self._engine_changed = old, (changed := threading.Event())
+        self._run_off_gui(lambda: _change_engine(self, old, changed), self._engine_rebuilt)
 
     def _build_engine(self, old):
         """Worker thread: release the old engine's resources, then make the new engine."""
@@ -2214,6 +2253,8 @@ class WhisperWriterApp(QObject):
             from whispernib import engine_gate
             with engine_gate.GATE.exclusive():
                 close()
+        if getattr(self, '_shutting_down', False):
+            return None         # #505: the card is for the program that a restart starts
         _warm_opencc_in_background()
         engine = None
         if not ConfigManager.get_config_value('model_options', 'use_api'):
@@ -2224,6 +2265,12 @@ class WhisperWriterApp(QObject):
         return engine
 
     def _engine_rebuilt(self, model, error):
+        with getattr(self, '_engine_lock', None) or threading.Lock():
+            self._arriving_engine = None
+            if getattr(self, '_shutting_down', False):
+                return          # cleanup() or the worker has closed it
+            if error is None:
+                self.local_model = model
         self._backend_reloading = False
         self._show_reloading(False)
         started = getattr(self, '_reload_started', None)
@@ -2241,7 +2288,6 @@ class WhisperWriterApp(QObject):
         else:
             self._engine_error = None
             self._engine_diagnosis = None
-            self.local_model = model
             _run_logged('the model check', lambda: _check_the_file_beside(self, model))
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
@@ -3255,6 +3301,7 @@ class WhisperWriterApp(QObject):
             # #247: a recording still being written; an update ends the process without joining
             # threads
             _run_logged('the recordings', _finish_recordings)
+            _run_logged('the engine that is being changed', lambda: _end_engine_change(self))
             _close_engine(arriving)
             # The whisper.cpp backend owns a server process that must be gone before a restart.
             close = getattr(engine, 'close', None)
