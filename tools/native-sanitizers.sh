@@ -11,8 +11,8 @@
 #   asan          AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer
 #   tsan          ThreadSanitizer
 #   --control     build a fork with one fault put back, and succeed only when the sanitizer reports it:
-#                 asan without patch 0014 (a use after free of stock v1.9.6), tsan with a `begin` route
-#                 that takes no lock (a data race)
+#                 asan without patch 0014 (a use after free of stock v1.9.6) and with q8_0 tiles that write one
+#                 column too far, tsan with a `begin` route that takes no lock (a data race)
 #   --work DIR    the source, the build, the model and the logs. Default: a new temporary folder
 #   --source DIR  a whisper.cpp clone that has the pinned commit, instead of a download from GitHub. Not changed
 #   --jobs N      parallel compiler processes. Default: all cores
@@ -25,6 +25,7 @@
 # OpenMP is off. The release builds have it, but its library is not instrumented: ThreadSanitizer does not see its
 # barriers and reported 51 races in ggml's own kernels at the first request. With ggml's thread pool there is none,
 # so there is no list of suppressions. What this does not cover: Vulkan, the quantised models, OpenMP, Windows.
+# Of the quantised kinds only the products of q8_0 weights are computed (q8_tiles.cpp, #366): the tiny model has none.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -93,6 +94,9 @@ server_test=()
 if [ -n "$control" ] && [ "$kind" = asan ]; then
     step 'control: patch 0014 is taken out'
     git -C "$src" apply -R "$REPO"/packaging/whisper.cpp/patches/0014-*.patch
+    step 'control: the q8_0 tiles write one column too far'
+    sed -i 's/(char \*)dst->data + ir0\*nb1,/(char *)dst->data + (ir0 + 1)*nb1,/' "$src/ggml/src/ggml-cpu/ggml-cpu.c"
+    [ "$(git -C "$src" diff --numstat -- ggml | cut -f1,2)" = $'1\t1' ] || die 'the call of the tiles was not found'
     server_test=(--only kv_growth)
     wanted='AddressSanitizer: heap-use-after-free'
 elif [ -n "$control" ]; then
@@ -106,12 +110,28 @@ step "build ($flags, $jobs jobs)"
 cmake -S "$src" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_C_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" -DCMAKE_CXX_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" \
     -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF \
-    -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+    -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_LLAMAFILE=ON \
     -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF > "$work/cmake.log" || { tail -n 30 "$work/cmake.log" >&2; exit 1; }
 start=$SECONDS
 ninja -C "$work/build" -j "$jobs" whisper-server whisper-stream-encode whisper-stream-decode > "$work/build.log" \
     || { tail -n 60 "$work/build.log" >&2; exit 1; }
 echo "built in $((SECONDS - start)) s"
+
+step 'the products of q8_0 weights'
+g++ -std=c++17 -O1 -g1 -fno-omit-frame-pointer $flags -I "$src/ggml/include" "$REPO/tools/whispercpp-q8-tiles/q8_tiles.cpp" \
+    -o "$work/q8_tiles" -Wl,--start-group $(find "$work/build" -name 'libggml*.a') -Wl,--end-group -lpthread -ldl
+tiles=0; start=$SECONDS
+UBSAN_OPTIONS="$UBSAN_OPTIONS:halt_on_error=1" "$work/q8_tiles" --linked > "$work/q8_tiles.log" 2>&1 || tiles=$?
+if [ -n "$control" ] && [ "$kind" = asan ]; then
+    # the kernel's file in the summary: it is the tiles that ran, not the old way (the name of the kernel's class
+    # is not in the report of every compiler)
+    grep -q 'SUMMARY: AddressSanitizer: heap-buffer-overflow .*/llamafile/sgemm\.cpp' "$work/q8_tiles.log" \
+        || { tail -n 40 "$work/q8_tiles.log"; die 'the control of the tiles was not reported'; }
+    echo 'control: the fault in the tiles was reported'
+else
+    [ "$tiles" = 0 ] || { tail -n 80 "$work/q8_tiles.log"; die "the products of q8_0 weights: exit $tiles"; }
+    echo "$(tail -n 1 "$work/q8_tiles.log") after $((SECONDS - start)) s"
+fi
 
 step 'the tiny model'
 "$python" "$REPO/tools/streaming-d/tiny_model.py" --vocabulary "$src/models/for-tests-ggml-large.bin" --out "$work/model"

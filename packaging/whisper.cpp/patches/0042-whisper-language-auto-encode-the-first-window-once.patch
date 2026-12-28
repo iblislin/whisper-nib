@@ -1,0 +1,58 @@
+From f3d04d39f55787f9d26885acb0afc74bbcd673c1 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 18:52:21 +0800
+Subject: [PATCH 42/43] whisper : language auto, encode the first window once
+
+The language detection encodes the first window, and the transcription encoded
+the same window again. When the place and the width are the same, the cross
+attention cache already holds the result, and it is used.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 8521d8b6..b2630c96 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8589,6 +8589,11 @@ int whisper_full_with_state(
+         }
+     }
+ 
++    // The language detection encodes the first window. The first window of the transcription is often the same
++    // one, with the same width of the encoder: then the cross attention cache already holds its result.
++    int encoded_seek      = -1;
++    int encoded_audio_ctx = -1;
++
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
+         std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+@@ -8605,6 +8610,9 @@ int whisper_full_with_state(
+             WHISPER_LOG_ERROR("%s: failed to auto-detect language\n", __func__);
+             return -3;
+         }
++        encoded_seek      = 0;
++        encoded_audio_ctx = state->exp_n_audio_ctx;
++
+         state->lang_id = lang_id;
+         params.language = whisper_lang_str(lang_id);
+ 
+@@ -8826,10 +8834,13 @@ int whisper_full_with_state(
+         }
+ 
+         // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
++        if (seek == encoded_seek && state->exp_n_audio_ctx == encoded_audio_ctx) {
++            WHISPER_LOG_INFO("%s: the language detection has encoded this window\n", __func__);
++        } else if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
+             WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;
+         }
++        encoded_seek = -1;
+ 
+         // if there is a very short audio segment left to process, we remove any past prompt since it tends
+         // to confuse the decoder and often make it repeat or hallucinate stuff
+-- 
+2.56.1
+

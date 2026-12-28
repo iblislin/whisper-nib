@@ -23,6 +23,7 @@ on:
       - packaging/linux/pins.env
       - packaging/linux/common.sh
       - tools/native-sanitizers.sh
+      - tools/whispercpp-q8-tiles/q8_tiles.cpp
       - tools/streaming-d/wcpp_server_test.py
       - tools/streaming-d/wcpp_server.py
       - tools/streaming-d/wcpp_adapter.py

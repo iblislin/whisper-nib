@@ -60,13 +60,15 @@ build_whispercpp() {
     # The options of packaging/windows/build-whispercpp.ps1: loadable backends and every CPU
     # variant, so the build machine's CPU never leaks in and a host without libvulkan.so.1
     # runs on the CPU instead of failing to start. RPATH $ORIGIN: the libraries are found beside
-    # the program whatever LD_LIBRARY_PATH the app passes on.
+    # the program whatever LD_LIBRARY_PATH the app passes on. GGML_LLAMAFILE: whisper.cpp leaves it
+    # off (llama.cpp has it on); q8_0 on the processor needs it, see patch 0041 (#366).
     cmake -S "$src" -B "$build" \
         -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_SHARED_LIBS=ON \
         -DGGML_NATIVE=OFF \
         -DGGML_BACKEND_DL=ON \
         -DGGML_CPU_ALL_VARIANTS=ON \
+        -DGGML_LLAMAFILE=ON \
         -DGGML_VULKAN=ON \
         -DWHISPER_BUILD_TESTS=OFF \
         -DWHISPER_SDL2=OFF \
