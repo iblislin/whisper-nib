@@ -5430,6 +5430,16 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
         <translation>只適用於安裝版的程式。</translation>
     </message>
     <message>
+        <source>&quot;Run as administrator&quot; is still set for a WhisperNib that is no longer there:
+{paths}</source>
+        <translation>下面的 WhisperNib 已經不在了，「以系統管理員身分執行」的設定卻還留著：
+{paths}</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
         <source>The setting could not be changed</source>
         <translation>無法變更這個設定</translation>
     </message>

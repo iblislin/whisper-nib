@@ -243,6 +243,62 @@ class TheLogonToggle(BlockCase):
         self.assertTrue(block.task_toggle.isEnabled())
 
 
+OLD_EXE = r'D:\tools\WhisperNib\WhisperNib.exe'
+
+
+class SettingsOfAnotherFolder(BlockCase):
+    """#475: whoever has a setting turned on can turn it off, wherever the program was then."""
+
+    def moved(self, data='~ RUNASADMIN', present=False, **kwargs):
+        block = self.block(**kwargs)
+        self.reg.values[OLD_EXE] = (data, 1)
+        block.exists = lambda path: present
+        return self.shown(block)
+
+    def test_it_is_said_with_the_path_and_can_be_removed(self):
+        block = self.moved()
+        self.assertFalse(block.leftover_message.isHidden())
+        self.assertIn(OLD_EXE, block.leftover_message.text().replace('\u200b', ''))
+        self.assertFalse(block.layer_toggle.isChecked(), 'the switch speaks for this program')
+        self.assertEqual(self.reg.writes, [])
+        self.assertEqual((block.leftover_button.text(), block.leftover_button.variant), ('移除', 'red'))
+        block.leftover_button.click()
+        self.assertNotIn(OLD_EXE, self.reg.values)
+        assert_within(self, lambda: block.leftover_message.isHidden() and not block.busy(), 'read again')
+
+    def test_the_other_layers_of_that_path_stay(self):
+        block = self.moved(data='~ WIN8RTM RUNASADMIN')
+        block.leftover_button.click()
+        self.assertEqual(self.reg.values[OLD_EXE], ('~ WIN8RTM', 1))
+
+    def test_nothing_is_said_without_one(self):
+        self.assertTrue(self.shown(self.block(layer=True)).leftover_message.isHidden())
+        self.assertTrue(self.moved(present=True).leftover_message.isHidden())
+
+    def test_a_failure_to_remove_it_is_said(self):
+        block = self.moved()
+        with mock.patch.object(ra, 'set_layer', side_effect=OSError('access is denied')):
+            block.leftover_button.click()
+        self.assertIn('access is denied', block.message.text())
+        assert_within(self, lambda: not block.busy(), 'read again')
+        self.assertFalse(block.leftover_message.isHidden())
+
+    def test_a_long_path_does_not_widen_the_page(self):
+        short = self.shown(self.block()).minimumSizeHint().width()
+        block = self.block()
+        self.reg.values['D:\\' + 'a-rather-long-folder\\' * 20 + 'WhisperNib.exe'] = ('RUNASADMIN', 1)
+        block.exists = lambda path: False
+        self.shown(block)
+        self.assertFalse(block.leftover_message.isHidden())
+        self.assertLessEqual(block.minimumSizeHint().width(), max(short, 400))
+
+    def test_the_task_of_another_folder_is_turned_off_by_its_name(self):
+        block = self.shown(self.block(exe=r'E:\elsewhere\WhisperNib.exe', task=True, admin=False))
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted')
+        self.assertIn('/Delete /TN "WhisperNib at logon (someone)"', self.system.calls[0][2])
+
+
 RISK_ZH = '這個開關有風險：電腦裡如果有惡意程式，它可能藉此取得系統管理員權限。需要時才打開。'
 RISK_EN = ('This switch has a risk: malware on this computer could use it to get administrator '
            'rights. Turn it on only when you need it.')

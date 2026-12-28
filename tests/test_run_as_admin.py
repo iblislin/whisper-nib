@@ -72,6 +72,12 @@ class FakeWinreg:
             raise FileNotFoundError(name)
         return self.values[name]
 
+    def EnumValue(self, key, index):
+        if index >= len(self.values):
+            raise OSError('no more data')       # as winreg ends the list
+        name = list(self.values)[index]
+        return (name, *self.values[name])
+
     def SetValueEx(self, key, name, reserved, kind, value):
         self.writes.append(('set', name, kind, value))
         self.values[name] = (value, kind)
@@ -166,6 +172,39 @@ class Layers(unittest.TestCase):
 
     def test_a_value_of_another_type_is_ignored(self):
         self.assertFalse(ra.layer_set(EXE, winreg=FakeWinreg({EXE: (1, FakeWinreg.REG_DWORD)})))
+
+
+MOVED = r'D:\tools\WhisperNib\WhisperNib.exe'        # where the folder was before
+
+
+class LayersOfAnotherFolder(unittest.TestCase):
+    """#475: the layer is kept under the program's full path, so a moved or deleted folder leaves it."""
+
+    def stale(self, values, present=(), exe=EXE, **reg):
+        return ra.stale_layers(exe, FakeWinreg(values, **reg), exists=lambda path: path in present)
+
+    def test_a_folder_that_is_gone(self):
+        self.assertEqual(self.stale({MOVED: ('~ RUNASADMIN', 1)}), [MOVED])
+
+    def test_the_name_is_compared_as_windows_does(self):
+        other = MOVED.replace('WhisperNib.exe', 'whispernib.EXE')
+        self.assertEqual(self.stale({other: ('RUNASADMIN', 1)}), [other])
+
+    def test_a_program_that_is_still_there_keeps_its_setting(self):
+        self.assertEqual(self.stale({MOVED: ('~ RUNASADMIN', 1)}, present={MOVED}), [])
+
+    def test_nothing_else_is_taken(self):
+        self.assertEqual(self.stale({
+            EXE: ('~ RUNASADMIN', 1),                               # this program: its own switch
+            EXE.upper(): ('~ RUNASADMIN', 1),                       # the same file, written differently
+            r'D:\gone\other.exe': ('~ RUNASADMIN', 1),              # another program
+            r'D:\gone\WhisperNib.exe': ('~ WIN8RTM', 1),            # no RUNASADMIN
+            r'E:\gone\WhisperNib.exe': (1, 4),                      # not a text
+            'SIGN.MEDIA=1A WhisperNib.exe': ('RUNASADMIN', 1),      # not a path
+        }), [])
+
+    def test_no_layers_key_at_all(self):
+        self.assertEqual(self.stale({}, key_exists=False), [])
 
 
 class LogonTask(unittest.TestCase):
