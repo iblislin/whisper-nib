@@ -34,7 +34,7 @@ from whispernib.ui.widgets.checkbox import RowCheck  # noqa: E402
 from whispernib.ui.widgets.long_table import PART_ROWS, LongTable  # noqa: E402
 from whispernib.ui.widgets.table import Table  # noqa: E402
 
-HEADERS = ('', 'Name', 'Number', '')
+HEADERS = ('', 'Name', 'N', '')         # (a title wider than the numbers would hide the width of a part)
 NAMES = ('short', 'a longer name that takes two or three lines in a narrow column', '測試用的檔案名稱',
          'averyveryverylongwordwithoutanyspaceinitatallforatest')
 
