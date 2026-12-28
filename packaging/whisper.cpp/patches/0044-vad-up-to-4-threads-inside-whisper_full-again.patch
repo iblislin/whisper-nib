@@ -1,0 +1,56 @@
+From b4ffaa863adbe96945e80074d76dcd7c16fc0ce5 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Tue, 29 Dec 2026 03:27:29 +0800
+Subject: [PATCH] vad : up to 4 threads inside whisper_full again
+
+One thread was right while each graph held one window, about 0.1 ms of work.
+Since a graph holds 32 windows there is enough work to share. The voice
+detection alone, ms:
+
+  sound     threads   1     2     4     8
+   3.1 s   (1)       70    35    21    14
+   8.1 s   (1)      183    91    54    40
+  19.8 s   (1)      445   219   128    93
+  19.8 s   (2)      137    84    55    47
+
+  (1) Xeon E5, AVX, 8 cores, Windows   (2) Xeon Gold 6230, AVX-512, 8 cores
+
+Not more than 4: when other programs kept 2 of 8 cores busy, 4 threads took the
+same time as before, and with 8 threads the slowest tenth of the calls took 2 to
+9 seconds. And not more than the caller has, at every call: a state keeps its
+voice detection from one call to the next.
+
+The result is the same in all bits for 1, 2, 4 and 8 threads (969 windows on
+Linux and on Windows).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 0790ac3..5d9c216 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -8426,7 +8426,6 @@ static bool whisper_vad(
+ 
+     if (state->vad_context == nullptr) {
+         struct whisper_vad_context_params vad_ctx_params = whisper_vad_default_context_params();
+-        vad_ctx_params.n_threads = 1; // 32 ms of sound are about 0.1 ms of work: threads cost more than they do
+         struct whisper_vad_context * vctx = whisper_vad_init_from_file_with_params(params.vad_model_path, vad_ctx_params);
+         if (vctx == nullptr) {
+             WHISPER_LOG_ERROR("%s: failed to initialize VAD context\n", __func__);
+@@ -8435,6 +8434,10 @@ static bool whisper_vad(
+         state->vad_context = vctx;
+     }
+     auto vctx = state->vad_context;
++    // A graph of 32 windows (1 s of sound) is enough work for a few threads. Not more: they wait for each other after
++    // each node, and one that has no core of its own holds up all the others, for seconds on a busy computer.
++    constexpr int n_threads_max = 4;
++    vctx->n_threads = std::max(1, std::min(n_threads_max, params.n_threads));
+ 
+     const whisper_vad_params & vad_params = params.vad_params;
+ 
+-- 
+2.56.1
+

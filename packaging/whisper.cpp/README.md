@@ -53,12 +53,26 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0041-ggml-cpu-multiply-q8_0-weights-in-tiles-with-the-sam.patch` | 處理器上的 q8_0：幾列與幾欄一起相乘。要用 `-DGGML_LLAMAFILE=ON` 建置才有作用。只給有 AVX2 的處理器，見下面（#366） | `ggml/src/ggml-cpu/ggml-cpu.c` +37 / −45 |
 | `0042-whisper-language-auto-encode-the-first-window-once.patch` | 語言設為自動偵測時，第一個窗格只編碼一次。以前編碼兩次（#366） | `src/whisper.cpp` +12 / −1 |
 | `0043-vad-compute-32-windows-with-one-graph.patch` | 語音偵測一次計算 32 個窗格，不再一個一個來（#366） | `src/whisper.cpp` +76 / −60 |
+| `0044-vad-up-to-4-threads-inside-whisper_full-again.patch` | `whisper_full` 裡的語音偵測最多用 4 個執行緒，也不超過呼叫的程式給的數量。取代 0018 的設定（#338） | `src/whisper.cpp` +4 / −1 |
 
-43 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+44 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0040 與 0041 改的是 ggml 的檔案，其他 patch 都沒有。** 換新版的 ggml 時，先看這兩個。
 
-**0040–0043 的結果，每一個位元都不變。** 比對的方法和 0018–0024 相同。
+**0040–0044 的結果，每一個位元都不變。** 0040–0043 比對的方法和 0018–0024 相同。0044 比對的是每個窗格的機率。
+
+**0044 改回 0018 的決定。** 0018 的時候，一次只計算一個窗格，一個執行緒最快。0043 一次計算 32 個，工作夠分給幾個執行緒。
+
+20 秒的聲音，語音偵測的時間（毫秒）：
+
+| 處理器，8 個核心 | 1 個執行緒 | 2 | 4 | 8 |
+|---|---|---|---|---|
+| Xeon E5（只有 AVX） | 445 | 219 | 128 | 93 |
+| Xeon Gold 6230（AVX-512） | 137 | 84 | 55 | 47 |
+| 同上，別的程式佔用 2 個核心 | 137 | 84 | 55 | 145，最慢的十分之一超過 9 秒 |
+
+- 最多 4 個，因為執行緒會互相等待。只要一個分不到核心，全部都要等它。
+- 以後再改這一段的計算量，要重新量執行緒的數量，也要量電腦忙碌的時候。
 
 **0041 對舊的處理器沒有作用。** ggml 為每一種處理器各建一個函式庫。啟動時選這台電腦能用的最好的一個。
 
@@ -112,7 +126,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`8fd4af78e3a4dea8cd93d5e86b9d06f8c3ea087f`，43 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`0a523e0a7b333cc2583acb657d559059709988f5`，44 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
