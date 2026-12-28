@@ -36,8 +36,8 @@ IMAGES = os.path.join(REPO, 'deploy', 'images')
 NAMES = ('gateway', 'accounts', 'cuda', 'vulkan')
 PUBLIC_REGISTRIES = ('docker.io', 'ghcr.io', 'quay.io')
 
-# Never copied into an image: the host's driver libraries (server/README.md: proprietary, tied to
-# one driver version), key files, secrets, model weights.
+# Never copied into an image: the host's driver libraries (proprietary, tied to one driver
+# version), key files, secrets, model weights.
 FORBIDDEN_COPY = re.compile(
     r'nvlibs|\.api_key|\.env\b|\.key\b|\.pem\b|\.p12\b|id_rsa|\.bin\b|\.gguf\b|\.ggml\b|'
     r'\.safetensors\b|\.onnx\b|\.pt\b|\.pth\b|hf-cache|/models/', re.I)

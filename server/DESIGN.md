@@ -47,8 +47,8 @@ flowchart LR
   deleted after decoding.
 - **Shared GPU hosts:** bind 127.0.0.1 by default, choose the GPU explicitly (the rule used on the remote GPU machine:
   GPU 1 only, never disturb others).
-- **Old hosts:** the nvidia-container-cli 1.2.0 driver-injection workaround (`nvlibs/`, see
-  README) stays a documented local build step, never part of a published image.
+- **Old hosts:** the nvidia-container-cli 1.2.0 driver-injection workaround (`nvlibs/`) was a local
+  build step of the first server's image; it is never part of a published image.
 
 ## Prior art (checked 2026-12-05) — evaluate BEFORE building the front
 
@@ -121,7 +121,8 @@ What we add:
 
 Flagged by an automated security review of the snapshot commit (2026-12-05) and fixed first in
 0.3.0, because 127.0.0.1 on a shared host is reachable by every local user. Tests:
-`tests/test_server_security.py`.
+`tests/test_server_security.py`. The first server's `server.py` and `serve.sh`, named below, are
+deleted (#467): fixes 1 and 2 live on in `keyauth.py`, 3 and 4 went with the script.
 
 1. **Fail-open auth** (`server.py`, `keyauth.py`): a missing or empty key file used to disable
    auth. The server now refuses to start without a key, unless `ALLOW_NO_AUTH=1` is set exactly;

@@ -86,7 +86,7 @@ class Headers(unittest.TestCase):
                    and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
                         or rel.startswith(SOURCE_FOLDERS))]
         self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
-        for rel in ('src/whispernib/main.py', 'src/whispernib/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
+        for rel in ('src/whispernib/main.py', 'src/whispernib/utils.py', 'tools/keyprobe.py', 'server/keyauth.py', 'bin/whisperwriter'):
             self.assertIn(rel, sources, 'control: ' + rel)
         untagged = []
         for rel in sources:

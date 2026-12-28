@@ -19,7 +19,7 @@ On the GPU host, `$SPIKE_DIR`:
 
 ```
 code/      this folder's files; code/tools/server_bench.py; code/src/whispernib/{__init__,evalset/__init__,evalset/metrics}.py;
-           server/server.py and server/keyauth.py (the baseline)
+           server.py and keyauth.py (the baseline; see below)
 clips/     made by prepare_clips.py
 models/ct2/    the CTranslate2 files of the model round
 models/hf/     the same files as a Hugging Face cache: models--local--<name>/{refs/main,snapshots/<rev>/...}, with a
@@ -32,6 +32,9 @@ run/       key (one random key, mode 600) and curl.conf (`header = "Authorizatio
 The whisper.cpp image: put the patched tree (`packaging/whisper.cpp/README.md`) into a folder as
 `whisper.cpp/` and build `whispercpp.Dockerfile` with that folder as the context. It compiles for
 all GPU generations of a released build, about 20 minutes with 20 jobs.
+
+The `base` arm is the first single-file server, deleted in #467. Its `server.py`, `keyauth.py` and
+the `Dockerfile` of its image `whisper-server:cuda12.4` are in the tag `v0.4.2`, folder `server/`.
 
 ## Running
 

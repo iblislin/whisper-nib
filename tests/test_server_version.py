@@ -43,7 +43,7 @@ from whispernib.utils import ConfigManager  # noqa: E402
 BASE = 'http://127.0.0.1:9/v1'
 OTHER = 'http://127.0.0.2:9/v1'
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7
-# What the snapshot server (server/server.py) answers: no `version`, but its own two fields.
+# What the first single-file server (deleted, #467) answers: no `version`, but its own two fields.
 SNAPSHOT = {'status': 'ok', 'model': 'large-v3', 'compute_type': 'float16'}
 # What whisper.cpp's whisper-server answers (#129): not a WhisperNib server.
 WHISPER_CPP = {'status': 'ok'}

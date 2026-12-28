@@ -1,8 +1,9 @@
-# Runtime state and secrets on the host — never commit.
+# Runtime state and secrets on the host — never commit. A checkout that ran the first server
+# (deleted, #467) may still hold these, so they stay ignored.
 .api_key
 .port
 hf-cache/
 logs/
 # Host NVIDIA driver libraries copied in for the old nvidia-container-cli workaround
-# (proprietary, host- and driver-version-specific; see README).
+# (proprietary, host- and driver-version-specific).
 nvlibs/

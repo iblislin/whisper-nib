@@ -1,29 +1,69 @@
-# WhisperNib API server (snapshot)
+# WhisperNib API server
 
-The self-hosted, OpenAI-compatible transcription server that WhisperNib's API mode talks to.
-These files were copied on 2026-12-05 (unchanged until the 2026-12-09 security fixes, #17) from `~/whisper-server/` on the remote GPU machine, where the
-server has run since 2026-09-23 (Docker image `whisper-server:cuda12.4`, managed by `serve.sh`).
-This snapshot exists so the code has history; the redesign is planned for 0.3.0 — see
-[`DESIGN.md`](DESIGN.md).
+The self-hosted, OpenAI-compatible transcription server that WhisperNib's API mode talks to. It is
+a gateway in front of a decoding backend. Install it with the Compose project in
+[`deploy/compose/`](../deploy/compose/README.md); its design is in [`DESIGN.md`](DESIGN.md).
 
-| File | Role |
+| Folder or file | Role |
 |---|---|
-| `server.py` | FastAPI app: `GET /health`, `POST /v1/audio/transcriptions` (OpenAI fields + WhisperNib extension fields `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`), bearer key read from `/work/.api_key` |
-| `keyauth.py` | Key-file loading (fail closed) and constant-time key check, imported by `server.py` |
-| `Dockerfile` | python:3.11-slim + faster-whisper 1.0.2 / CTranslate2 4.2.1 + cuBLAS/cuDNN 8 wheels |
-| `serve.sh` | start / stop / status on the shared host: binds 127.0.0.1 only, GPU 1 by default, key kept out of argv; `ensure-key` creates the key file (0600) and announces its path |
+| `gateway/` | the API: keys, limits, `/health`, server-side post-processing |
+| `keyauth.py` | loads the static key file (fail closed) and checks a key in constant time |
+| `accounts/` | the optional web app where people sign in and issue their own keys |
+| `skill/` | the agent skill that sets a server up |
 
-**Deployment (0.3.0): Compose replaces `serve.sh`.** The gateway, a backend image and the key store
-run as the Compose project in [`deploy/compose/`](../deploy/compose/README.md): one published
-port on `127.0.0.1`, the backend on an internal network, keys as files, one named GPU
-(`GPU_ID`) on a shared host, `docker compose down -v` to remove everything. `serve.sh` and the
-snapshot `Dockerfile` stay until 0.3.x so the running server can be moved over without a gap, then
-they are deleted (the repository-layout rule: an obsolete script is removed, not parked).
+## If you still run the first server
 
-**Authentication.** The key file holds one key per line. The server refuses to start when the file
-is missing or has no key, unless the environment variable `ALLOW_NO_AUTH=1` is set — then it runs
-without authentication and logs a warning at start-up. `serve.sh` always provisions a key, so this
-only matters when running the image by hand.
+The first server (`server.py`, started by `serve.sh`, image `whisper-server:cuda12.4`) is deleted.
+Nobody updates its packages. Move to the Compose project.
+
+1. Install the Compose project with [its guide](../deploy/compose/README.md). Set these in `.env`:
+   - `GPU_ID`: the first server used GPU 1 by default, the guide's example is 0.
+   - `MODEL_ID` and `MODEL_REVISION`: the model you ran. The example is a small test model.
+     `serve.sh` used `deepdml/faster-whisper-large-v3-turbo-ct2` unless you named another one.
+   - `PORT`: another port than the first server's, while both run. Both start at 18180.
+2. Make a first key with `keyctl` (step 5 of the guide). The Compose gateway needs a key store.
+3. Test the new server with a real recording. Stop the first one only then
+   (`docker rm -f whisper-server-srv`).
+
+**Your old keys stay usable.** The gateway still reads a key file with one key per line. The
+Compose project does not mount one by itself. In `deploy/compose/`, copy the file, so that the
+gateway (UID 10001) can read it in your private `secrets/` folder:
+
+```bash
+install -m 0644 ~/whisper-server/.api_key secrets/client-keys
+```
+
+Put this in `compose.local.yaml`, and add `-f compose.local.yaml` to `$FILES`:
+
+```yaml
+services:
+  gateway:
+    volumes:
+      - ./secrets/client-keys:/run/secrets/whisper-api-keys:ro
+```
+
+A key from this file has no end date and no model limit. A file that the gateway cannot read stops
+it at start.
+
+**What changes for the program's settings:**
+
+- **API address:** `http://<host>:<PORT>/v1`. The program stores a key for each address, so enter
+  the key again when the address changes.
+- **Model:** keep `whisper-1`, which means the server's default model. The first server ignored the
+  name. The gateway refuses a name that it does not serve.
+- **Two settings have no effect with the CUDA backend:** "condition on previous text" and the
+  temperature steps for a retry. The hotwords and the voice activity filter work as before.
+
+**An old GPU host.** The first image copied the host's NVIDIA driver libraries (`nvlibs/`) for a
+very old `nvidia-container-cli`. The released images do not. Whether your host needs them is not
+tested: keep the first server until the new one has used the GPU
+([The GPU is not used](../deploy/compose/README.md#the-gpu-is-not-used)).
+
+## Keys and limits
+
+**Authentication.** The gateway takes keys from a key store, a key file (`WHISPERNIB_KEY_FILE`, one
+key per line) or both. With neither it refuses to start, unless `ALLOW_NO_AUTH=1` is set. Then it
+runs without authentication and logs a warning at start-up.
 
 **Gateway API keys (0.3.0).** The gateway (`gateway/`) also reads a SQLite key store
 (`WHISPERNIB_KEY_DB`) next to, or instead of, the key file. A key is `wn_` plus 43 random
@@ -290,13 +330,6 @@ carries the authorization code and state. Repeated refused sign-ins are audited 
 (once per provider for unverifiable tokens) per ten minutes, and the admin page shows the newest
 50 audit events and the newest 200 keys. Not in this version: per-key limits an admin can set (the
 gateway's limits are global settings today).
-
-Not in the repository (see `.gitignore`):
-
-- `.api_key`, `.port`, `hf-cache/`, `logs/` — runtime state and the secret.
-- `nvlibs/` — the host's NVIDIA driver libraries (580.105.08) copied into the image because the
-  host's nvidia-container-cli 1.2.0 does not inject them. They are proprietary, tied to that host's
-  driver version, and must be copied from the host at build time; never commit or publish them.
 
 Licence: written for this fork — Copyright 2026 Iblis Lin, Apache-2.0. It is a separate program
 that talks to WhisperNib over HTTP, so the app's licence (Apache-2.0 from 0.2.0-rc.8, GPL-3.0

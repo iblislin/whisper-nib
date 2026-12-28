@@ -7,7 +7,7 @@ Status: draft, 2026-12-05. Design only; implementation is planned to start with 
 | Artefact | For | Notes |
 |---|---|---|
 | **Container images** `whisper-server:<ver>-cuda`, `whisper-server:<ver>-vulkan` | everyone | one front, two backends (see `DESIGN.md`); multi-stage build, non-root user, no weights or keys inside |
-| **Docker Compose** file (`deploy/compose/`) | a single host | the replacement for `serve.sh` |
+| **Docker Compose** file (`deploy/compose/`) | a single host | took the place of the [first server](README.md#if-you-still-run-the-first-server) |
 | **Helm chart** (`deploy/helm/whisper-server/`) | Kubernetes | the de-facto packaging for third-party apps on Kubernetes |
 | Plain manifests rendered from the chart (`helm template`) | Kustomize / GitOps users | generated in CI, never hand-edited, so they cannot drift |
 
@@ -37,7 +37,7 @@ artefact; Kustomize users get the rendered manifests.
 |---|---|---|
 | Compose | `deploy.resources.reservations.devices` (driver `nvidia`, count/ids) | `devices: ["/dev/dri:/dev/dri"]` + render group |
 | Kubernetes | NVIDIA device plugin / GPU Operator → `resources.limits: nvidia.com/gpu: 1` | AMD device plugin `amd.com/gpu`, Intel `gpu.intel.com/i915` |
-| Old hosts (nvidia-container-cli 1.2.0, e.g. the remote GPU machine) | local build with the `nvlibs/` workaround only — never in a published image | — |
+| Old hosts (nvidia-container-cli 1.2.0, e.g. the remote GPU machine) | no image of ours carries the host's driver libraries (`nvlibs/`) | — |
 
 ## Chart / Compose parameters
 

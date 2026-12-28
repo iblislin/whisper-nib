@@ -80,8 +80,9 @@ def _series(version):
 
 def is_snapshot(health):
     """True for the answer of the snapshot server that predates version reporting
-    (`{"status": "ok", "model": ..., "compute_type": ...}`, server/server.py): the only server
-    without a `version` that is recognisably a WhisperNib one."""
+    (`{"status": "ok", "model": ..., "compute_type": ...}`, the first single-file server, deleted
+    in #467 but maybe still running): the only server without a `version` that is recognisably a
+    WhisperNib one."""
     return isinstance(health, dict) and 'version' not in health \
         and 'model' in health and 'compute_type' in health
 
