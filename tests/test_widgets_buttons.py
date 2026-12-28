@@ -40,7 +40,7 @@ from test_fomantic_theme import run_probe  # noqa: E402
 from fomantic_qt.button import EXTRA_TOKENS  # noqa: E402
 from whispernib.ui import tokens  # noqa: E402
 from whispernib.ui.widgets.buttons import (  # noqa: E402
-    Button, ButtonGroup, Buttons, LabeledButtonGroup, is_loading, set_loading,
+    AnyButton, Button, ButtonGroup, Buttons, LabeledButton, LabeledButtonGroup, is_loading, set_loading,
 )
 
 VARIANTS = ('default', 'primary', 'basic', 'red')
@@ -480,6 +480,18 @@ class Choosing(unittest.TestCase):
         group = self.make()
         group.buttons[0].setToolTip('first')
         self.assertEqual(group.buttons[0].toolTip(), 'first')
+
+
+class OneLabeledButton(unittest.TestCase):
+    def test_a_coloured_label_joined_to_a_button(self):
+        pair, plain = LabeledButton('Go', '1 waits', colour='orange'), LabeledButton('Go', '1 waits')
+        for one in (pair, plain):
+            self.addCleanup(one.deleteLater)
+            self.assertEqual((one.text(), one.label()), ('Go', '1 waits'))
+            self.assertIsInstance(one.button, AnyButton)
+        self.assertIsInstance(Button('Go'), AnyButton)
+        self.assertEqual(pair.sizeHint(), plain.sizeHint())
+        self.assertNotEqual(pair.grab().toImage(), plain.grab().toImage(), 'the colour is drawn')
 
 
 class Labeled(unittest.TestCase):

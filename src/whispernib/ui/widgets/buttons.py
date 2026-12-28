@@ -23,7 +23,9 @@ the faded disabled state), the icon forms, the loading ring (`Button.set_loading
   focus, as in Fomantic. An option can be greyed out (`set_option_enabled`) or hidden
   (`set_option_visible`); `attached='top'` is `ui top attached buttons`;
 * `LabeledButtonGroup`: the same choice over fomantic-qt's `LabeledButton` (a button joined to a
-  basic label that carries its unit).
+  basic label that carries its unit);
+* `LabeledButton`: one such pair with a coloured label, for a notice and the button that answers it;
+* `AnyButton`: what every button here is, the one inside a `LabeledButton` too. Only for `isinstance`.
 """
 import os
 
@@ -36,8 +38,10 @@ from PySide6.QtWidgets import QHBoxLayout, QLayout, QSizePolicy, QWidget
 from whispernib import app_paths
 from whispernib.ui.widgets.equal_columns_layout import RowOrStackLayout
 
-__all__ = ['Button', 'ButtonGroup', 'Buttons', 'LabeledButtonGroup', 'app_icon', 'is_loading',
-           'set_loading']
+__all__ = ['AnyButton', 'Button', 'ButtonGroup', 'Buttons', 'LabeledButton', 'LabeledButtonGroup',
+           'app_icon', 'is_loading', 'set_loading']
+
+AnyButton = FomanticButton
 
 VARIANTS = ('default', 'primary', 'basic', 'red')
 _registered_from = {}       # app icon name -> the folder its files were read from (app_icon)
@@ -366,6 +370,16 @@ class ButtonGroup(QWidget):
         button.variant = 'primary' if chosen else 'default'
         button.set_active(chosen)
         _settle(button)
+
+
+class LabeledButton(FomanticLabeledButton):
+    """`ui labeled button`, a text and no icon, whose label has a Fomantic `colour`. Its `clicked` comes
+    for a click on the label too; `button.clicked` for the button alone."""
+
+    def __init__(self, text='', label='', colour=None, parent=None):
+        super().__init__(text, label, 'default', parent)
+        if colour is not None:
+            self.label_widget.variant['colour'] = colour    # (the library has no argument for it)
 
 
 class LabeledButtonGroup(ButtonGroup):

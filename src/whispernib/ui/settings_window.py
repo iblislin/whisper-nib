@@ -48,10 +48,9 @@ from whispernib.ui.widgets.form import Field  # noqa: E402
 from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
 from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
-from fomantic_qt.button import Button as FomanticButton, LabeledButton  # noqa: E402
 from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whispernib.ui.widgets.message import Message  # noqa: E402
-from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
+from whispernib.ui.widgets.buttons import AnyButton, Button, ButtonGroup, Buttons, LabeledButton  # noqa: E402
 from whispernib.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.vertical_tabs import VerticalTabs
@@ -199,7 +198,7 @@ NO_COMPOSITOR = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QPushButton, FomanticButton, FomanticDropdown)
+                QPushButton, AnyButton, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -1540,10 +1539,9 @@ class SettingsWindow(Window):
         # #486: what waits for a restart, said once for the whole window, whatever tab is in front
         # (#505: a `ui labeled button`, so that both are of one height; grey: one main action in a row, and
         # that is OK)
-        self.restart_pair = LabeledButton(translate('settings_window', 'Restart now'))
+        self.restart_pair = LabeledButton(translate('settings_window', 'Restart now'), colour='orange')
         self.restart_notice, self.restart_now_button = self.restart_pair.label_widget, self.restart_pair.button
         self.restart_notice.setObjectName('settings_restart_notice')
-        self.restart_notice.variant['colour'] = 'orange'       # (the library has no argument for it)
         self.restart_now_button.setObjectName('settings_restart_now_button')
         # the button's own signal: that of the pair comes for a click on the label too, which only tells
         self.restart_now_button.clicked.connect(self.restart_clicked)
