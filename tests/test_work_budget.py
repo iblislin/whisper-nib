@@ -40,9 +40,10 @@ BUDGETS = {
     'first 詞庫': {'file_calls': 1, 'layouts': 15, 'painted_px': 10269070, 'paints': 224, 'polishes': 1,
                  'refreshes': 1, 'resizes': 342, 'table_layouts': 2},
     # #497: the list makes the rows in view when it is shown, 20 of 100 here. Until then all rows were made
-    # before this count began. Its 9 table layouts are of those 20 rows or of none
-    'first 逐字稿': {'file_calls': 111, 'layouts': 53, 'painted_px': 19695203, 'paints': 265, 'polishes': 634,
-                  'refreshes': 1, 'resizes': 632, 'rows_made': 20, 'table_layouts': 9},
+    # before this count began. Its 9 table layouts are of those 20 rows or of none.
+    # #456: so does the queue; of its 60 files here 50 are new in the probe, and each is a file call
+    'first 逐字稿': {'file_calls': 161, 'layouts': 44, 'painted_px': 20605290, 'paints': 283, 'polishes': 314,
+                  'refreshes': 1, 'resizes': 144, 'rows_made': 20, 'table_layouts': 9},
     # #460: each heading of 「診斷」 is two widgets, the library's header and the one that holds its margins,
     # where it was one label: 30 resizes, 20 polishes and 8 layouts more, and not one pass more over the page
     'first 診斷': {'file_calls': 24, 'layouts': 34, 'painted_px': 28279505, 'paints': 264, 'polishes': 60,
@@ -88,7 +89,8 @@ BUDGETS = {
     'scroll_model_page': {'painted_px': 102570519, 'paints': 636},
     'scroll_history': {'painted_px': 24232000, 'paints': 120},
     'scroll_dictionary': {'painted_px': 76615478, 'paints': 349},
-    'scroll_transcripts': {'painted_px': 95240495, 'paints': 523},
+    # (#456: two rows of the queue come near the view on the way and are made)
+    'scroll_transcripts': {'layouts': 4, 'painted_px': 95240495, 'paints': 523, 'polishes': 38, 'resizes': 10},
     # ten characters
     'type_a_correction': {'painted_px': 5304590, 'paints': 112},
     'type_in_a_setting': {'field_heights': 24, 'layouts': 12, 'painted_px': 115276, 'paints': 27,
@@ -110,8 +112,10 @@ BUDGETS = {
     'resize_model_page': {'field_heights': 99, 'layouts': 14,
                           'painted_px': 61495163, 'paints': 422, 'resizes': 775, 'table_layouts': 5},
     'resize_history': {'painted_px': 45263040, 'paints': 310, 'resizes': 180},
-    # #376: 38 paints and 25 resizes more in all five, for the block of a window's sound; it has no rows
-    'resize_transcripts': {'painted_px': 58016002, 'paints': 425, 'resizes': 310, 'table_layouts': 5},
+    # #376: 38 paints and 25 resizes more in all five, for the block of a window's sound; it has no rows.
+    # #456: a higher window makes a row of the queue
+    'resize_transcripts': {'layouts': 2, 'painted_px': 58016002, 'paints': 433, 'polishes': 19, 'resizes': 323,
+                           'table_layouts': 5},
     # 13 frames of the row that leaves (#346); the file calls are the deletion itself. #358: 4 more for its
     # note, which says what labels and sounds there were; the same number however many rows there are
     'delete_an_entry': {'file_calls': 28, 'layouts': 9, 'list_layouts': 1, 'painted_px': 6017510,
@@ -124,19 +128,9 @@ SLACK = {'paints': 15, 'painted_px': 1_200_000, 'layouts': 5, 'resizes': 5, 'pol
 FINDINGS = {    # (interaction, kind): what is wrong
 }
 GROWS = {
-    ('scroll_transcripts', 'paints'): 'the queue has widgets for each file, in view or not',
-    ('resize_transcripts', 'paints'): 'the same',
-    ('resize_transcripts', 'resizes'): 'the same',
-    ('first 逐字稿', 'resizes'): 'the same: they are made on the first visit',
-    ('first 逐字稿', 'layouts'): 'the same',
-    ('first 逐字稿', 'polishes'): 'the same',
     ('first 逐字稿', 'file_calls'): 'the page looks for the files of each transcript in its list',
     ('first 詞庫', 'resizes'): 'the table has a button and a toggle in each row',
 }
-# Growth that need not show in every run. Since #376 a block stands over the queue, so less of the queue is
-# in view and its paints with many rows are only about SLACK above those with few (468 and 516, 395 and
-# 425). The `resizes` above have the same cause and say when it is gone; take these out with it.
-NEAR_THE_LIMIT = {('scroll_transcripts', 'paints'), ('resize_transcripts', 'paints')}
 
 FAULTS = {      # the name in the probe: (interaction, the kind that must go over its budget)
     'progress_refreshes': ('download_ticks', 'refreshes'),              # 0.3.6-rc.1
@@ -269,7 +263,7 @@ class WorkBudget(unittest.TestCase):
                 if not grew(few, many, kind):
                     del new[interaction, kind]
         self.assertEqual(new, {}, '(few rows, many rows, the widgets with the most)')
-        self.assertEqual(set(GROWS) - set(grown) - NEAR_THE_LIMIT, set(), 'grows no more: take it out of GROWS')
+        self.assertEqual(set(GROWS) - set(grown), set(), 'grows no more: take it out of GROWS')
 
     def test_a_finding_that_is_repaired_leaves_the_list(self):
         for (interaction, kind), what in FINDINGS.items():

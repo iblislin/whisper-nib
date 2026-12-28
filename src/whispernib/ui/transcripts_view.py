@@ -72,6 +72,7 @@ from whispernib.ui.failure_words import (
     DETAIL_HINT, FAILED_DETAIL_HINT, detail, failure_text, no_ffmpeg_text, recording_end,
 )
 from whispernib.ui.kept_copies import KeptCopies
+from whispernib.ui.queue_list import QueueList
 from whispernib.ui.transcript_source import TranscriptSource, is_another_file, source_problem
 from whispernib.ui.window_base import em
 
@@ -253,10 +254,12 @@ class QueueItem(QFrame):
     tooltip), then the progress bar, the time left and 「取消」, the item's one button. A click
     anywhere else on the item, or Enter on it, shows its detail (`clicked(tid)`)."""
     clicked = Signal(str)
+    cancelClicked = Signal(str)
 
     def __init__(self, tid, name, path, parent=None):
         super().__init__(parent)
         self.tid = tid
+        self._running = None
         self.setObjectName('transcripts_queue_item')
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
@@ -287,14 +290,31 @@ class QueueItem(QFrame):
         self.eta_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.eta_label)
         self.cancel_button = Button(translate(CONTEXT, CANCEL))
+        self.cancel_button.clicked.connect(self._cancel)
         row.addWidget(self.cancel_button)
         layout.addLayout(row)
+
+    @Slot()
+    def _cancel(self):
+        self.cancelClicked.emit(self.tid)
+
+    def set_file(self, name, path, running):
+        """What the queue says of the file now. A file that begins to run starts from nothing."""
+        if (name, path) != (self.name_label.text(), self.name_label.toolTip()):
+            self.name_label.setText(name)
+            self.name_label.setToolTip(path)
+        if running != self._running:
+            self._running = running
+            self.progress.set_percent(0, '' if running else translate(CONTEXT, WAITING))
+            self.eta_label.setText('')
 
     def is_open(self):
         return bool(self.property('open'))
 
     def set_open(self, on):
         """Mark the item whose detail is shown."""
+        if bool(on) == self.is_open():
+            return
         self.setProperty('open', bool(on))
         self.style().unpolish(self)
         self.style().polish(self)
@@ -363,7 +383,8 @@ class TranscriptsView(QWidget):
         self._stale = False         # the queue or the store went on while the page was hidden
         self._past_said = None      # what each row of the list says, to build it only for a change
         self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
-        self._items = {}            # id -> the QueueItem of a queue row
+        self._queued = {}           # id -> (name, path, whether it runs) of the queue's rows
+        self._adding = False        # files are being added: the lists are looked at once, after the last
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
         self._scroll = None         # (following the newest row, scroll offset) of the open list
@@ -452,10 +473,7 @@ class TranscriptsView(QWidget):
         self.file_buttons.add_button(self.delete_button)
         left_layout.addWidget(self.file_buttons, 0, Qt.AlignLeft)
         self.queue_header = DividingHeader(translate(CONTEXT, QUEUE_HEADER))
-        self.queue_box = QWidget()
-        self.queue_layout = QVBoxLayout(self.queue_box)
-        self.queue_layout.setContentsMargins(0, 0, 0, 0)
-        self.queue_layout.setSpacing(0)
+        self.queue_box = QueueList(self._queue_item)        # a row's widgets are made when it is seen (#456)
         left_layout.addWidget(self.queue_header)
         left_layout.addWidget(self.queue_box)
         self.queue_header.hide()        # nothing is in the queue or the list before `begin`
@@ -783,28 +801,26 @@ class TranscriptsView(QWidget):
     def refresh_lists(self):
         """The queue's items and the list, from the queue and the store. Once they are built, a hidden
         page only remembers that it has to look when it is shown."""
+        if self._adding:
+            return
         self._stale = not self.isVisible() and self._past_said is not None
         if self._stale:
             return
         current = self.queue.current_id()
         active = ([current] if current is not None else []) + list(self.queue.queued_ids())
-        rows = []
+        rows = {}
         for tid in active:
             try:
                 transcript = self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 continue
-            rows.append((tid, transcript, tid == current))
-        self._clear_queue()
-        for tid, transcript, running in rows:
-            item = QueueItem(tid, transcript.source_name, transcript.source_path)
-            item.clicked.connect(self.open_transcript)
-            item.cancel_button.clicked.connect(lambda _=False, t=tid: self.queue.cancel(t))
-            item.set_open(self.source is not None and self.source.tid == tid)
-            if not running:
-                item.progress.set_percent(0, translate(CONTEXT, WAITING))
-            self._items[tid] = item
-            self.queue_layout.addWidget(item)
+            rows[tid] = transcript.source_name, transcript.source_path, tid == current
+        if rows != self._queued:
+            self._queued = rows
+            for tid, item in self.queue_box.made().items():
+                if tid in rows:
+                    item.set_file(*rows[tid])
+            self.queue_box.set_rows({tid: name for tid, (name, _path, _running) in rows.items()})
         self._show_progress_now(current)
         has_queue = bool(rows)
         self.queue_header.setVisible(has_queue)
@@ -848,19 +864,26 @@ class TranscriptsView(QWidget):
             return box
         return old[1] if old is not None and old[0] == value else self._past_action(tid, value)
 
-    def _clear_queue(self):
-        for item in self._items.values():
-            self.queue_layout.removeWidget(item)
-            item.hide()
-            item.deleteLater()
-        self._items = {}
+    def _queue_item(self, tid):
+        """The widget of a row of the queue (`QueueList`)."""
+        name, path, running = self._queued[tid]
+        item = QueueItem(tid, name, path)
+        item.clicked.connect(self.open_transcript)
+        item.cancelClicked.connect(self._cancel_file)
+        item.set_file(name, path, running)
+        item.set_open(self.source is not None and self.source.tid == tid)
+        return item
+
+    @Slot(str)
+    def _cancel_file(self, tid):
+        self.queue.cancel(tid)
 
     def queue_ids(self):
         """The ids of the queue's items, from the top (the running file first)."""
-        return list(self._items)
+        return self.queue_box.ids()
 
     def queue_item(self, tid):
-        return self._items.get(tid)
+        return self.queue_box.item(tid)
 
     @staticmethod
     def _name_text(transcript):
@@ -962,17 +985,17 @@ class TranscriptsView(QWidget):
 
     def _on_progress(self, tid, processed_s, total_s):
         self._last_progress = {tid: (processed_s, total_s)}
-        item = self._items.get(tid)
+        item = self.queue_item(tid)
         if item is not None:
             self._show_progress(item, processed_s, total_s)
         self._update_status_line()
 
     def _show_progress_now(self, current):
-        """Rebuilt items start from the last progress the running file reported."""
-        if current is None or current not in self._items or current not in self._last_progress:
+        """A new item starts from the last progress the running file reported."""
+        if current is None or current not in self._queued or current not in self._last_progress:
             return
         processed_s, total_s = self._last_progress[current]
-        self._show_progress(self._items[current], processed_s, total_s)
+        self._show_progress(self.queue_item(current), processed_s, total_s)
 
     def _show_progress(self, item, processed_s, total_s):
         percent = 100.0 * processed_s / total_s if total_s and total_s > 0 else 0.0
@@ -1010,7 +1033,12 @@ class TranscriptsView(QWidget):
         if not supported:
             return []
         dialog_folder.used('media_open', supported[-1])
-        return self.queue.add(supported)
+        self._adding = True         # the store and the queue speak after each file
+        try:
+            return self.queue.add(supported)
+        finally:
+            self._adding = False
+            self.refresh_lists()
 
     @staticmethod
     def _dropped_paths(mime):
@@ -1165,7 +1193,7 @@ class TranscriptsView(QWidget):
             self._scroll = (self.source.transcript().status in LIVE, 0)
             self._apply_scroll()
             QTimer.singleShot(0, self._apply_scroll)    # the list has its size only after this
-        for item_id, item in self._items.items():
+        for item_id, item in self.queue_box.made().items():
             item.set_open(item_id == tid)
         self._sync_open_row()
         self._refresh_review()
