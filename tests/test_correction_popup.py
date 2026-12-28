@@ -38,6 +38,7 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
+from whispernib.ui import correction_panel as cpn
 from whispernib.ui import correction_popup as cp
 from whispernib.audio_player import AudioPlayer
 from label_writes import workers_done
@@ -428,6 +429,30 @@ class PopupCase(unittest.TestCase):
         QTest.keyClick(self.popup.edit, Qt.Key_Return)      # Enter pastes it again
         self.wait_paste(2)
         self.assertEqual(self.pasted[-1][0], '改過的句子')
+
+    def test_enter_after_a_label_pastes_the_text_shown_and_leaves_the_label_as_strong(self):
+        """#519: who labelled first and wants the text in the other window presses Enter."""
+        for row, text, action in ((0, '改過的句子', 'edit'), (1, None, 'accept')):
+            with self.subTest(action):
+                self.popup.open_popup()
+                self.popup.list.setCurrentRow(row)
+                if text:
+                    self.popup.edit.setPlainText(text)
+                QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
+                self.wait_no_paste()
+                self.popup.close()
+                self.popup.open_popup()
+                self.popup.list.setCurrentRow(row)
+                shown, before = self.popup.edit.toPlainText().strip(), len(self.pasted)
+                self.popup._last_submit = 0.0
+                QTest.keyClick(self.popup.edit, Qt.Key_Return)
+                self.wait_paste(before + 1)
+                workers_done()
+                self.assertEqual(self.pasted[-1][0], shown)
+                self.assertEqual(shown, text or shown)
+                wav = WAV_NAMES[11 - row]
+                self.assertEqual(cpn.label_statuses([wav]), {wav: action})      # as the files say
+                self.assertEqual(self.popup.list.item(row).data(Qt.UserRole), action)
 
     def test_label_button_labels_but_neither_pastes_nor_closes(self):
         self.popup.open_popup()
