@@ -136,26 +136,26 @@ class Text(str):
     __hash__ = str.__hash__
 
 
-class Counted(difflib.SequenceMatcher):
-    """Counts the pairs of equal tokens that the matcher walks over: its time, whatever the computer."""
+class Counted(getattr(text_diff, '_Matcher', difflib.SequenceMatcher)):
+    """Counts the tokens and the pairs of equal ones that the matcher walks over: its time, whatever the computer."""
     steps = 0
 
     def find_longest_match(self, alo=0, ahi=None, blo=0, bhi=None):
         ahi = len(self.a) if ahi is None else ahi
-        Counted.steps += sum(len(self.b2j.get(self.a[i], ())) for i in range(alo, ahi))
+        Counted.steps += ahi - alo + sum(len(self.b2j.get(self.a[i], ())) for i in range(alo, ahi))
         return super().find_longest_match(alo, ahi, blo, bhi)
 
 
 def as_it_was(old, new):
     """`diff_ranges` with every token compared with every token, as for every length before #508."""
-    with mock.patch.object(text_diff, 'WORK_LIMIT', float('inf')):
+    with mock.patch.multiple(text_diff, WORK_LIMIT=float('inf'), SCAN_LIMIT=float('inf')):
         return text_diff.diff_ranges(old, new)
 
 
 class AVeryLongText(unittest.TestCase):
     """#508: the choice of a record of 18,900 characters held the window for 5 s."""
     LENGTH = 20000
-    MOST = 600_000      # steps. That pause was about 15 million; this is about 0.2 s of the same computer
+    MOST = 750_000     # steps. That pause was about 15 million; this is about 0.2 s of the same computer
     SENTENCE = '今天的會議把時程往後移了兩個星期，請大家看一下。'
 
     def texts(self):
@@ -177,7 +177,7 @@ class AVeryLongText(unittest.TestCase):
 
     def steps(self, old, new):
         Counted.steps = 0
-        with mock.patch.object(text_diff.difflib, 'SequenceMatcher', Counted):
+        with mock.patch.object(text_diff, '_Matcher', Counted):
             found = text_diff.diff_ranges(Text(old), Text(new))
         return found, Counted.steps
 
@@ -189,6 +189,18 @@ class AVeryLongText(unittest.TestCase):
                               ('many places', self.edited(text, spread)), ('another text', other), ('empty', '')):
                 with self.subTest(name, what=what):
                     self.assertLessEqual(self.steps(text, new)[1], self.MOST)
+
+    def test_a_long_list_with_other_marks_between_its_words(self):
+        """Hardly two words are equal, so there are few pairs; but the matcher found one word at a time and walked
+        over the rest each time: 2 to 16 s."""
+        han = [chr(0x4E00 + n) for n in range(self.LENGTH // 2)]
+        for name, words in (('Han', han), ('Latin', [f'w{n:04}' for n in range(self.LENGTH // 6)])):
+            with self.subTest(name):
+                (old, new), steps = self.steps('，'.join(words), '。'.join(words))
+                self.assertLessEqual(steps, self.MOST)
+                size = len(words[0])
+                self.assertEqual(old, [(at, at + 1) for at in range(size, len('，'.join(words)), size + 1)])
+                self.assertEqual(new, old)
 
     def test_control_the_whole_comparison_costs_far_more(self):
         text = self.SENTENCE * 200
@@ -276,7 +288,7 @@ class AVeryLongText(unittest.TestCase):
                     marked += i2 - i1 + j2 - j1
                     before = i, j = i2, j2
                 self.assertEqual(old[i:], new[j:], (old, new, limit))
-                if limit > 60 and not text_diff._once(old).keys() & text_diff._once(new).keys():    # (no anchor)
+                if limit > 60 and not {*text_diff._once(old, 4)} & {*text_diff._once(new, 4)}:      # (no anchor)
                     self.assertEqual(marked, least(old, new), (old, new))
                     shortest += 1
         self.assertGreater(shortest, 200)

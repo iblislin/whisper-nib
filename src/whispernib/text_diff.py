@@ -37,10 +37,14 @@ _TOKEN = re.compile(f'{_HAN}|{_WORD}|.', re.DOTALL)
 # How many pairs of equal words the matcher may walk over: some 4,000 characters of speech. 5,000 took 0.3 s
 # and 19,000 took 5 s on a slow computer (#508).
 WORK_LIMIT = 200_000
+# And how many words. It walks over what is left for each run that it finds: 40,000 words for 3,400 characters of
+# speech with many corrections, 14 million for a list of 3,800 different words with another mark between them.
+SCAN_LIMIT = 100_000
 # How many words `_in_parts` may look at for a longer text. An hour of speech with every twentieth character
 # changed needs an eighth of it; all of it is about 0.1 s of that computer.
 PARTS_LIMIT = 100_000
 ANCHOR = 4          # words in a row. Fewer come more than once; more are rarer between many changes
+LONG_PART = 400     # words of both texts: a part that has more is divided once more, at single words
 STEP = 5_000        # of PARTS_LIMIT, for one step through a part that is too much as a whole
 
 
@@ -58,12 +62,29 @@ def _trimmed(text, tokens):
     return solid[0][0], solid[-1][1]
 
 
+class _TooMuch(Exception):
+    pass
+
+
+class _Matcher(difflib.SequenceMatcher):
+    scanned = 0
+
+    def find_longest_match(self, alo=0, ahi=None, blo=0, bhi=None):
+        self.scanned += (len(self.a) if ahi is None else ahi) - alo
+        if self.scanned > SCAN_LIMIT:
+            raise _TooMuch
+        return super().find_longest_match(alo, ahi, blo, bhi)
+
+
 def _changes(old, new):
     """The changed runs of two lists of words, as `(i1, i2, j1, j2)`."""
     counts = collections.Counter(new)
     if sum(counts[word] for word in old) <= WORK_LIMIT:
-        matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-        return [run for tag, *run in matcher.get_opcodes() if tag != 'equal']
+        try:
+            matcher = _Matcher(None, old, new, autojunk=False)
+            return [run for tag, *run in matcher.get_opcodes() if tag != 'equal']
+        except _TooMuch:
+            pass
     # what is the same at both ends goes first: mostly that is all but one place
     i1, i2, j1, j2 = _without_equal_ends(old, new, 0, len(old), 0, len(new))
     return [(i1 + a, i1 + b, j1 + c, j1 + d) for a, b, c, d in _in_parts(old[i1:i2], new[j1:j2])]
@@ -80,9 +101,12 @@ def _without_equal_ends(old, new, i1, i2, j1, j2):
 def _in_parts(old, new):
     """The changed runs of two long lists: what lies between the anchors is compared part by part, the small
     parts first, until PARTS_LIMIT is used up. What is left of a part then is one run."""
-    found, work = [], PARTS_LIMIT
-    parts = [_without_equal_ends(old, new, *part) for part in _between_anchors(old, new)]
-    for i1, i2, j1, j2 in sorted(parts, key=lambda part: part[1] - part[0] + part[3] - part[2]):
+    def size(part):
+        return part[1] - part[0] + part[3] - part[2]
+    found, work, parts = [], PARTS_LIMIT, []
+    for part in _between_anchors(old, new, ANCHOR, 0, len(old), 0, len(new)):
+        parts += _between_anchors(old, new, 1, *part) if size(part) > LONG_PART else [part]
+    for i1, i2, j1, j2 in sorted(parts, key=size):
         go = work // 2          # enough for most parts as a whole; a part that needs more is followed in steps
         while i1 < i2 and j1 < j2 and work > 0:
             runs, i, j, used = _few_changes(old[i1:i2], new[j1:j2], min(go, work))
@@ -99,23 +123,22 @@ def _in_parts(old, new):
     return joined
 
 
-def _between_anchors(old, new):
-    """The parts of two lists between their anchors, as `(i1, i2, j1, j2)`. An anchor is a row of ANCHOR words
-    that each list has exactly once; anchors come in the same order in both lists."""
-    places = _once(new)
-    pairs = [(i, places[row]) for row, i in _once(old).items() if row in places]
-    i = j = 0
-    for a, b in _in_order(pairs):
+def _between_anchors(old, new, length, i, i2, j, j2):
+    """What lies between the anchors of `old[i:i2]` and `new[j:j2]`, as such places, without equal words at the
+    ends. An anchor is a row of `length` words that each of the two has exactly once; anchors come in the same
+    order in both."""
+    here, there = _once(old[i:i2], length), _once(new[j:j2], length)
+    pairs = [(i + a, j + there[row]) for row, a in here.items() if row in there]
+    for a, b in [*_in_order(pairs), (i2, j2)]:
         if a >= i and b >= j:
             if a > i or b > j:
-                yield i, a, j, b
-            i, j = a + ANCHOR, b + ANCHOR
-    yield i, len(old), j, len(new)
+                yield _without_equal_ends(old, new, i, a, j, b)
+            i, j = a + length, b + length
 
 
-def _once(words):
-    """Where the rows of ANCHOR words are that come only once."""
-    rows = list(zip(*(words[n:] for n in range(ANCHOR))))
+def _once(words, length):
+    """Where the rows of `length` words are that come only once."""
+    rows = list(zip(*(words[n:] for n in range(length))))
     places = {row: place for place, row in enumerate(rows)}
     counts = collections.Counter(rows)
     return {row: place for row, place in places.items() if counts[row] == 1}
