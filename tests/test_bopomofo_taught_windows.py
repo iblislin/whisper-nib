@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -162,9 +163,11 @@ class AnotherProgram(unittest.TestCase):
         self.assertEqual(bt._KEPT, [])
         self.assertEqual([t for t in threading.enumerate() if isinstance(t, threading.Timer) and not t.finished.is_set()], [])
 
-    def test_the_other_calls(self):
+    def test_a_program_that_runs_is_found(self):
+        """as_administrator is not asked here: it needs PySide6."""
         self.assertIs(bt.tool_runs(), False)
-        self.assertIn(bt.as_administrator(), (True, False))
+        with mock.patch.object(bt, 'TOOL', os.path.basename(sys.executable).lower()):
+            self.assertIs(bt.tool_runs(), True, 'control: this Python is in the list')
 
 
 if __name__ == '__main__':
