@@ -210,20 +210,76 @@ class AVeryLongText(unittest.TestCase):
                 added = text[:3000] + '器器' + text[3000:12000] + text[12004:]
                 self.assertEqual(text_diff.diff_ranges(text, added), ([(12000, 12004)], [(3000, 3002)]))
 
+    def test_an_hour_with_every_twentieth_character_changed_is_marked_place_by_place(self):
+        """Up to 0.5.0-rc.5 200 changed places used up the work, and all between the first and the last was one
+        mark."""
+        pick, text = random.Random(5), self.texts()['spoken']
+        places = sorted(pick.sample(range(self.LENGTH), self.LENGTH // 20))
+        (old, new), steps = self.steps(text, self.edited(text, places))
+        self.assertLessEqual(steps, self.MOST)
+        self.assertGreater(len(old), 0.8 * len(places))      # (neighbours are one mark)
+        self.assertLess(max(end - start for start, end in old), 12)
+        self.assertLess(sum(end - start for start, end in old), 1.05 * len(places))
+        self.assertEqual(len(new), len(old))
+
+    def test_a_sentence_that_is_the_same_is_not_marked_whatever_else_changed(self):
+        """Beyond every limit: all sentences but every third one are others."""
+        pick, common = random.Random(3), [chr(0x4E00 + 37 * n) for n in range(600)]
+
+        def sentence():
+            return ''.join(pick.choices(common, k=20)) + '。'
+        kept = [sentence() for _ in range(300)]
+        old, new = (''.join(one + sentence() + sentence() for one in kept) for _ in range(2))
+        with mock.patch.object(text_diff, 'PARTS_LIMIT', 1000):
+            for text, ranges in zip((old, new), text_diff.diff_ranges(old, new)):
+                marked = set()
+                for start, end in ranges:
+                    marked.update(range(start, end))
+                free = sum(marked.isdisjoint(range(at, at + 20)) for at in range(0, len(text), 63))
+                self.assertGreaterEqual(free, 298)
+
+    def test_a_text_that_repeats_itself_is_marked_as_far_as_the_work_goes(self):
+        """No row of its words comes only once, so nothing is surely the same."""
+        text = self.texts()['one sentence again and again']
+        places = random.Random(7).sample(range(self.LENGTH), self.LENGTH // 20)
+        old, _new = text_diff.diff_ranges(text, self.edited(text, places))
+        self.assertGreater(len(old), 300)
+
     def test_two_texts_with_little_in_common_are_marked_whole(self):
-        text, other = self.texts()['spoken'], 'x y ' * 5000 + '，' * 9000
-        with mock.patch.object(text_diff, 'WORK_LIMIT', 20_000):
-            self.assertEqual(text_diff.diff_ranges(text, other), ([(0, len(text))], [(0, len(other))]))
+        text, other = self.texts()['spoken'].replace('，', ''), 'x y ' * 5000 + '，' * 9000
+        self.assertEqual(text_diff.diff_ranges(text, other), ([(0, len(text))], [(0, len(other))]))
 
     def test_what_the_way_for_long_texts_leaves_unmarked_is_the_same(self):
-        pick = random.Random(1986)
-        for _ in range(400):
-            old, new = (pick.choices('abcd', k=pick.randrange(0, 30)) for _ in range(2))
-            i = j = 0
-            for i1, i2, j1, j2 in [*text_diff._few_changes(old, new), (len(old), len(old), len(new), len(new))]:
-                self.assertEqual(old[i:i1], new[j:j1], (old, new))
-                self.assertTrue(i1 < i2 or j1 < j2 or i1 == len(old), 'no empty run')
-                i, j = i2, j2
+        """And with work enough no comparison marks less (against the table of all pairs)."""
+        def least(old, new):
+            row = list(range(len(new) + 1))
+            for i, word in enumerate(old, 1):
+                last, row[0] = row[0], i
+                for j, other in enumerate(new, 1):
+                    last, row[j] = row[j], last if word == other else 1 + min(row[j], row[j - 1])
+            return row[-1]
+        pick, shortest = random.Random(1986), 0
+        for number in range(1200):
+            letters = pick.choice(['abcd', 'abcdefghijklmnopqrstuvwxyz'])
+            old = pick.choices(letters, k=pick.randrange(0, 40))
+            new = pick.choices(letters, k=pick.randrange(0, 40)) if number % 2 else [
+                other for word in old for other in pick.choice([word] * 8 + ['', word + 'x', 'y'])]
+            for limit in (1_000_000, 60, 0):        # enough, soon used up, none
+                with mock.patch.multiple(text_diff, PARTS_LIMIT=limit,STEP=min(limit, 20)):
+                    runs = text_diff._in_parts(old, new)
+                i = j = marked = 0
+                before = None
+                for i1, i2, j1, j2 in runs:
+                    self.assertEqual(old[i:i1], new[j:j1], (old, new, limit))
+                    self.assertTrue(i1 < i2 or j1 < j2, 'no empty run')
+                    self.assertNotEqual((i1, j1), before, 'two that touch are one')
+                    marked += i2 - i1 + j2 - j1
+                    before = i, j = i2, j2
+                self.assertEqual(old[i:], new[j:], (old, new, limit))
+                if limit > 60 and not text_diff._once(old).keys() & text_diff._once(new).keys():    # (no anchor)
+                    self.assertEqual(marked, least(old, new), (old, new))
+                    shortest += 1
+        self.assertGreater(shortest, 200)
 
     def test_an_ordinary_text_is_marked_as_before(self):
         pick, texts = random.Random(106), self.texts()
