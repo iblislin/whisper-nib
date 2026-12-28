@@ -30,9 +30,9 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QFontInfo  # noqa: E402
+from PySide6.QtGui import QAccessible, QFontInfo  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QListWidget, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -229,6 +229,17 @@ class Activation(Case):
         t.set_active_row(2)
         self.assertEqual(t.focusPolicy(), Qt.StrongFocus)
         self.assertEqual(t.active_row(), 2)
+
+    def test_a_screen_reader_cannot_mark_another_row_than_the_active_one(self):
+        """In a QListWidget it could, and the text beside the list stayed that of the row before (#442). The
+        lists of 詞庫, of the models and of 逐字稿 are this table. When the library gives it a selection for
+        screen readers, `rowActivated` has to follow it: then this fails."""
+        t, _chosen = self.make_list()
+        t.set_active_row(1)
+        self.assertIsNone(QAccessible.queryAccessibleInterface(t).selectionInterface())
+        control = QListWidget()
+        self.addCleanup(dispose, control)
+        self.assertIsNotNone(QAccessible.queryAccessibleInterface(control).selectionInterface())
 
 
 class ReviewFocus(Case):
