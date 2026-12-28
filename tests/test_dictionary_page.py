@@ -707,7 +707,7 @@ class AClickBeforeTheAnswer(Case):
             job = page._executor.submit(lambda: None)
             wait_for(job.done)
             APP.processEvents()
-            return page.answer.number == page._asked and not page._including
+            return page.answer.number == page._asked and not getattr(page, '_including', None)
         assert_within(self, idle, 'the answers to all that was asked')
 
     def excluded(self):
