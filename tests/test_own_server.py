@@ -38,6 +38,7 @@ from whispernib import error_log  # noqa: E402
 from whispernib import own_server  # noqa: E402
 from whispernib import whisper_stream_wcpp  # noqa: E402
 from whispernib import whispercpp_backend as wcpp  # noqa: E402
+from whispernib import whispercpp_preview as wp  # noqa: E402
 
 TEXT = ' 第一段 第二段'
 BODY = b'{"status":"ok"}'
@@ -242,6 +243,31 @@ class ThePreviewWhileSomebodySpeaks(test_whisper_stream_wcpp.Case):
         worker, emitted = self.worker(engine)       # and the next recording has a preview again
         self.say(worker, 4.05)
         self.wait(lambda: emitted, 'the next preview')
+
+
+class AStockServerThatEndsWithZero(test_whisper_stream_wcpp.Case):
+    """whisper.cpp's own server ends with status 0 after its usage, for a flag that it does not know (the
+    preview's), as a script does that let somebody else start the server."""
+
+    def test_a_foreign_program_on_its_port_does_not_cost_the_engine(self):
+        foreign, free, given = Foreign(self), wcpp.free_port, []
+
+        def port():
+            given.append(foreign.port if not given else free())
+            return given[-1]
+        wait_ready = wcpp.WhisperCppServer._wait_ready
+
+        def looks_late(server, *args):      # (it ends within a few hundredths of a second)
+            if server.opts.get('stream_adapter'):
+                server.proc.wait(30)
+            return wait_ready(server, *args)
+        with mock.patch.object(wcpp, 'free_port', port), \
+                mock.patch.object(wcpp.WhisperCppServer, '_wait_ready', looks_late):
+            b = self.start(using='Vulkan0')         # no `stream`: a stock server
+        self.assertEqual(b.preview.reason, wp.SERVER_UNSUPPORTED)
+        self.assertEqual(b.transcribe(SILENCE), TEXT)
+        foreign.end()
+        self.assertEqual(foreign.received, [])
 
 
 class ScriptCase(Case):
