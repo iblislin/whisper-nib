@@ -1521,8 +1521,12 @@ class CorrectionState(CorrectionSource):
             return              # taken already, or something newer was read
         self._read = None
         if read.error is not None:
-            self._read_again = False
-            self._not_read(read.error)
+            again, self._read_again = self._read_again, False
+            if again:           # asked for since it began: nobody else would ask, and it may go well now
+                self._begin_read()
+                self._read.window_goes_on = True
+            else:
+                self._not_read(read.error)
         elif read.labels_written != self._labels_written:       # it may hold the labels of before
             self._read_again = False
             self._begin_read()
