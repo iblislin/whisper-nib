@@ -498,7 +498,7 @@ class TranscriptsView(QWidget):
         right_layout.addWidget(self.missing_message)
         yield
         # in place of the review: a transcript that is in the list, but its lines cannot be read (#324)
-        self.unreadable_message = Message(translate(CONTEXT, UNREADABLE_HEADER), variant='warning')
+        self.unreadable_message = Message(translate(CONTEXT, UNREADABLE_HEADER), variant='warning', anywhere=True)
         self.unreadable_message.setObjectName('transcripts_unreadable')
         self.unreadable_button = Button(translate(CONTEXT, OPEN_FOLDER), 'basic')
         self.unreadable_button.clicked.connect(self._open_unreadable_folder)
@@ -1079,9 +1079,8 @@ class TranscriptsView(QWidget):
         kept = [self.store.folder(tid) for tid in ids if tid not in failed]
         kept = [folder for folder in kept if os.path.isdir(folder)]
         if kept:
-            # (as the unreadable path below: Qt breaks no line after `\`, and the box cuts the end off)
-            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE), translate(CONTEXT, OTHERS_STAY_TEXT).format(
-                folders='\n'.join(kept).replace('\\', '\\\u200b')))
+            Modal.message(self, translate(CONTEXT, OTHERS_STAY_TITLE),
+                          translate(CONTEXT, OTHERS_STAY_TEXT).format(folders='\n'.join(kept)), anywhere=True)
         return not failed
 
     # -- the review --------------------------------------------------------------------------
@@ -1216,12 +1215,10 @@ class TranscriptsView(QWidget):
         damaged = self._unreadable is not None
         if damaged:
             path = self._unreadable_path()
-            # Qt breaks a line after `/`, not after `\`: a zero-width space, or the end is cut off
             self.unreadable_message.set_header(
                 translate(CONTEXT, GONE_HEADER if self._gone else UNREADABLE_HEADER))
             self.unreadable_message.setText(
-                translate(CONTEXT, GONE_TEXT if self._gone else UNREADABLE_TEXT) + '\n'
-                + path.replace('\\', '\\\u200b'))
+                translate(CONTEXT, GONE_TEXT if self._gone else UNREADABLE_TEXT) + '\n' + path)
             self.unreadable_message.setToolTip(path)
             self.unreadable_button.setVisible(os.path.isdir(os.path.dirname(path)))
         self.unreadable_message.setVisible(damaged)

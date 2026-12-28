@@ -52,13 +52,14 @@ from fomantic_qt import modal as fomantic_modal
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QPainter, QRegion, QTransform
 from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in this one
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLabel, QWidget
 from shiboken6 import isValid
 
 from whispernib.ui import motion, tokens
 from whispernib.ui.rec_indicator import needs_mask, x11_compositor_running
 from whispernib.ui.widgets.colour import qcolor
 from whispernib.ui.widgets.page_picture import WindowPicture, fade_over_picture, to_window_pixels
+from whispernib.ui.widgets.wrapping_text import WrappingText
 
 ACCEPT = 'accept'
 REJECT = 'reject'
@@ -88,7 +89,12 @@ class Modal(fomantic_modal.Modal):
     Rejected = 0
     _running = []       # the modals whose exec() is waiting, the newest last
 
-    def __init__(self, title, text='', parent=None, *, content=None, rich=False, blocking=True):
+    def __init__(self, title, text='', parent=None, *, content=None, rich=False, blocking=True, anywhere=False):
+        if anywhere and (rich or content is not None):
+            raise ValueError('a text that breaks anywhere is plain, and is the content')
+        self._body = None
+        if anywhere:
+            content = WrappingText('')
         window = parent.window() if parent is not None else None
         if window is not None and not (window.isVisible() and not window.isMinimized()):
             window = None
@@ -98,12 +104,20 @@ class Modal(fomantic_modal.Modal):
         self._box_picture = None
         if self._standalone is not None:
             self._standalone.resize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
+        is_rich = not anywhere and (rich or QtGuiNamespace.mightBeRichText(text))
         super().__init__(
-            self._standalone or window, title, text, (), 'tiny', content=content,
-            text_format='rich' if rich or QtGuiNamespace.mightBeRichText(text) else 'plain', selectable=True, open_links=True,
+            self._standalone or window, title, '' if anywhere else text, (), 'tiny', content=content,
+            text_format='rich' if is_rich else 'plain', selectable=True, open_links=True,
             closable=False, duration=0 if motion.motion_reduced() else tokens.DURATION_FAST_MS,
             dimmer=self._standalone is None, blocking=blocking,
             scrolling=self._standalone is None, width_follows_em=True)
+        if anywhere:
+            # the label that the library made, and leaves empty here, has the font and the colour
+            self._body = content
+            content.set_line_height(f"{float(fomantic_modal.TOKENS['contentLineHeight']) * 100:g}%")
+            content.look_like(self.findChild(QLabel))
+            content.say(text)
+            self.setAccessibleDescription(text)
         if self._standalone is not None:
             self._standalone.setWindowTitle(title)
         self._role = None
@@ -163,8 +177,16 @@ class Modal(fomantic_modal.Modal):
         super().set_title(title)
         self._refit()
 
+    def text(self):
+        return self._body.said() if self._body is not None else super().text()
+
     def set_text(self, text):
-        super().set_text(text)
+        if self._body is None:
+            super().set_text(text)
+        else:
+            self._body.say(text)
+            self.setAccessibleDescription(text)
+            self.relayout()
         self._refit()
 
     def set_content(self, widget):
@@ -405,12 +427,12 @@ class Modal(fomantic_modal.Modal):
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
-    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None):
+    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None, anywhere=False):
         """Ask; True when the primary action (`yes`, default OK) was chosen. `variant`: the look of
-        that button, 'red' when it deletes (ui-design.md)."""
+        that button, 'red' when it deletes (ui-design.md). `anywhere`: the text names a path (#510)."""
         yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
         no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
-        m = cls(title, text, parent)
+        m = cls(title, text, parent, anywhere=anywhere)
         m.add_action(no, REJECT)
         m.add_action(yes, ACCEPT, primary=True, variant=variant)
         try:
@@ -419,10 +441,10 @@ class Modal(fomantic_modal.Modal):
             m.dispose()
 
     @classmethod
-    def message(cls, parent, title, text, ok=None):
-        """Tell; one primary action (default OK) closes it."""
+    def message(cls, parent, title, text, ok=None, *, anywhere=False):
+        """Tell; one primary action (default OK) closes it. `anywhere`: the text names a path (#510)."""
         ok = ok if ok is not None else QCoreApplication.translate('widgets', 'OK')
-        m = cls(title, text, parent)
+        m = cls(title, text, parent, anywhere=anywhere)
         m.add_action(ok, ACCEPT, primary=True)
         try:
             m.exec()
