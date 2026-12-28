@@ -187,7 +187,7 @@ class LayersOfAnotherFolder(unittest.TestCase):
         self.assertEqual(self.stale({MOVED: ('~ RUNASADMIN', 1)}), [MOVED])
 
     def test_the_name_is_compared_as_windows_does(self):
-        other = MOVED.replace('WhisperNib.exe', 'whispernib.EXE')
+        other = MOVED.replace('WhisperNib.exe', 'WHISPERNIB.EXE')
         self.assertEqual(self.stale({other: ('RUNASADMIN', 1)}), [other])
 
     def test_a_program_that_is_still_there_keeps_its_setting(self):
