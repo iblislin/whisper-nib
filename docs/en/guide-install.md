@@ -30,6 +30,7 @@ The link in the README downloads the first file. All files are on the [page of t
 - Without a model, download one in Settings › Model options. The API mode needs no model.
 - Before you unzip a portable version, right-click the zip and choose "Properties". Tick "Unblock" and press "OK".
 - The portable versions cannot update themselves.
+- Before you move or delete the folder of a portable version, read [the two switches](guide-troubleshooting.md#the-two-switches-and-the-portable-version).
 - Some older releases also have `WhisperWriter-zhTW-<version>-f16.msi`. Now you download the [f16 model](guide-models.md) in the program.
 
 A version with `-rc.N` is a test version. The download page marks it as "Pre-release".
