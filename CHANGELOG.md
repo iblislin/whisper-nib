@@ -5,13 +5,18 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
-## 0.5.0-rc.5
+## 0.5.0-rc.6
 
 ### 修正
 
 - **聲音只送給 WhisperNib 自己啟動的辨識伺服器**（#425）。以前同一台電腦上的別的程式佔了同一個 port，就可能收到你的聲音。
   - 用腳本在容器裡啟動 `whisper-server` 的人，要改用 [API 模式](docs/guide-api.md#用容器裡的-whisper-server)。
   - 沒有改的話，引擎不會啟動，通知會說明原因。
+
+## 0.5.0-rc.5
+
+### 修正
+
 - **AppImage：「逐字稿」不必再另外安裝 FFmpeg**（#509）。程式本來就附了一份，以前卻找不到它。Windows 沒有這個問題。
 - **在「修正」點選很長的一筆，視窗不會再停住**（#508）。以前一小時的口述要等 5 秒。
 - **模型還在重新載入時重新啟動，會先等引擎結束**（#505）。以前新舊兩個引擎可能同時佔用顯示卡。
