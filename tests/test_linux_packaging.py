@@ -77,6 +77,14 @@ class Pins(unittest.TestCase):
         self.assertGreater(len(windows), 5)
         self.assertEqual(components(read('packaging', 'linux', 'build-native.sh')), windows)
 
+    def test_ffmpeg_lies_where_the_program_looks(self):
+        """#509: the program looked for ffmpeg.exe."""
+        from whispernib.transcripts import media
+        script = read('packaging', 'linux', 'build-native.sh')
+        folder = re.search(r'url="https://ffmpeg\.org/.* out="\$OUT/(\w+)"', script).group(1)
+        name = re.search(r'cp "\$WORK/ffmpeg-dest/usr/local/bin/([\w.]+)" "\$out/"', script).group(1)
+        self.assertEqual(media.BUNDLED_FFMPEG['linux'], (folder, name))
+
 
 class Requirements(unittest.TestCase):
     GROUPS = {'main', 'appimage', 'build'}
@@ -552,8 +560,18 @@ class SmokeReport(unittest.TestCase):
                 'token_probe_count': expected['token_probe_count'], 'token_probe_table': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 40, 'noto_flags': 10},
-                'raw_text': 'what your country can do for you'}
+                'raw_text': 'what your country can do for you', 'transcript': self.TRANSCRIPT}
         return check_report.selftest_problems(dict(good, **changes), expected, '0.3.2')
+
+    TRANSCRIPT = {'ffmpeg': 'bundled', 'own_libraries': 5, 'other_libraries': [], 'status': 'done', 'error': None,
+                  'text': 'what your country can do for you'}
+
+    def test_a_file_that_was_not_transcribed_with_the_bundled_ffmpeg_is_named(self):
+        """#509: the AppImage carried an FFmpeg that the program never found."""
+        for change in ({'ffmpeg': None}, {'ffmpeg': '/usr/bin/ffmpeg'}, {'own_libraries': 0},
+                       {'other_libraries': ['/usr/lib/libavutil.so.61']}, {'status': 'failed'}, {'text': ''}):
+            self.assertEqual(len(self.report(transcript=dict(self.TRANSCRIPT, **change))), 1, change)
+        self.assertEqual(self.report(transcript=None), ['no file was transcribed'])
 
     def test_a_good_report_passes_and_each_fault_is_named(self):
         self.assertEqual(self.report(), [])

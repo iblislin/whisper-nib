@@ -64,6 +64,21 @@ def selftest_problems(report, expected, version):
                  if not (report.get('fomantic_qt') or {}).get(kind)]
     if WORD not in (report.get('raw_text') or '').lower():
         problems.append(f'the transcript lacks "{WORD}"')
+    return problems + transcript_problems(report.get('transcript'))
+
+
+def transcript_problems(found):
+    """--transcript (#509): a file was transcribed to its end with the FFmpeg of the AppImage and the libraries
+    beside it."""
+    if not found:
+        return ['no file was transcribed']
+    problems = [f'transcript of a file: {key}: {found.get(key)!r}, expected {value!r}'
+                for key, value in (('ffmpeg', 'bundled'), ('other_libraries', []), ('status', 'done'))
+                if found.get(key) != value]
+    if not found.get('own_libraries'):
+        problems.append('transcript of a file: control: no library of FFmpeg was seen')
+    if WORD not in (found.get('text') or '').lower():
+        problems.append(f'transcript of a file: it lacks "{WORD}"')
     return problems
 
 

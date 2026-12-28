@@ -5,7 +5,8 @@
 # /smoke holds this folder, /data the recording, /model.bin the model, /out takes the results.
 #
 #   in-container.sh mount       the AppImage mounts itself (fuse3, no libfuse2)
-#   in-container.sh selftest    the headless check, one CPU transcription (--selftest)
+#   in-container.sh selftest    the headless check: a CPU transcription, and one of a file through the
+#                               bundled FFmpeg (--selftest)
 #   in-container.sh local       a whole dictation in the running program, local engine on the CPU
 #   in-container.sh api         the same against the server at $SMOKE_SERVER (API mode)
 #
@@ -26,7 +27,18 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 if [ "$mode" = selftest ]; then
     mkdir -p "$config/models"
     ln -s /model.bin "$config/models/ggml-base.bin"
-    exec /app.AppImage --selftest /data/jfk.wav --report /out/selftest.json
+    # A file is transcribed as well, with the bundled FFmpeg (#509): this system has none. The user of
+    # this one has other libraries of the same names in LD_LIBRARY_PATH; they are empty, so whoever
+    # loads them does not start.
+    ! command -v ffmpeg || { echo 'this system has an FFmpeg'; exit 1; }
+    (cd /tmp && /app.AppImage --appimage-extract 'usr/lib/whispernib/ffmpeg/*' > /dev/null)
+    mkdir /tmp/others
+    for library in /tmp/squashfs-root/usr/lib/whispernib/ffmpeg/lib*.so.*; do
+        : > "/tmp/others/$(basename "$library")"
+    done
+    [ -e /tmp/others/libavutil.so.* ]
+    LD_LIBRARY_PATH=/tmp/others exec /app.AppImage --selftest /data/jfk.wav --transcript /data/jfk.wav \
+        --report /out/selftest.json
 fi
 
 (cd /tmp && /app.AppImage --appimage-extract > /dev/null)

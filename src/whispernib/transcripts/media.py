@@ -9,7 +9,7 @@ memory for a short clip (decode_clip, what the correction panel plays), or cut i
 file of its own at the source's sample rate and channels (cut_clip, #123: the audio of each
 transcript segment). FFmpeg runs as a child process, never linked in: the Windows build ships an
 LGPL FFmpeg next to the app (`<install dir>/ffmpeg/ffmpeg.exe`; it decodes, and writes only these
-formats), Linux uses the `ffmpeg` on PATH.
+formats), and so does the AppImage (`ffmpeg/ffmpeg`); a source install uses the `ffmpeg` on PATH.
 
 Everything that goes wrong is a MediaError whose `kind` the window turns into a sentence:
 
@@ -39,7 +39,8 @@ from whispernib import pdeathsig
 from whispernib import win_job
 from whispernib.transcripts import priority
 FFMPEG_ENV = 'WHISPERNIB_FFMPEG'
-BUNDLED_FFMPEG = ('ffmpeg', 'ffmpeg.exe')   # relative to the install dir, frozen build only
+# relative to the install dir, frozen build only; the name on Windows and that in the AppImage (#509)
+BUNDLED_FFMPEG = {'win32': ('ffmpeg', 'ffmpeg.exe'), 'linux': ('ffmpeg', 'ffmpeg')}
 
 SAMPLE_RATE = 16000
 POLL_S = 0.1                # how often decode_to_pcm looks at `cancelled()`
@@ -74,14 +75,30 @@ def ffmpeg_path(frozen=None, executable=None, environ=None):
     names, then `ffmpeg` on PATH.
     """
     environ = os.environ if environ is None else environ
-    if app_paths.is_frozen(frozen):
-        bundled = os.path.join(app_paths.install_dir(frozen, executable), *BUNDLED_FFMPEG)
-        if os.path.isfile(bundled):
-            return bundled
+    bundled = _bundled_ffmpeg(frozen, executable)
+    if bundled is not None:
+        return bundled
     override = environ.get(FFMPEG_ENV)
     if override and os.path.isfile(override):
         return override
     return shutil.which('ffmpeg', path=environ.get('PATH', ''))
+
+
+def _bundled_ffmpeg(frozen=None, executable=None):
+    """The file of a frozen build, None without one."""
+    name = BUNDLED_FFMPEG.get(sys.platform)
+    if name is None or not app_paths.is_frozen(frozen):
+        return None
+    path = os.path.join(app_paths.install_dir(frozen, executable), *name)
+    return path if os.path.isfile(path) else None
+
+
+def ffmpeg_environment(ffmpeg):
+    """The environment to start `ffmpeg` with, None: the program's own. The one of the AppImage finds its
+    libraries beside itself, but a folder in the user's LD_LIBRARY_PATH would go first: it is left out (#509)."""
+    if not sys.platform.startswith('linux') or 'LD_LIBRARY_PATH' not in os.environ or ffmpeg != _bundled_ffmpeg():
+        return None
+    return {name: value for name, value in os.environ.items() if name != 'LD_LIBRARY_PATH'}
 
 
 def _last_line(text):
@@ -109,6 +126,9 @@ def _spawn(cmd, low_priority=False, **kwargs):
         raise MediaError('no_ffmpeg', 'ffmpeg was not found')
     kwargs.setdefault('stdin', subprocess.DEVNULL)
     kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    environ = ffmpeg_environment(cmd[0])
+    if environ is not None:
+        kwargs['env'] = environ
     if low_priority:
         kwargs['creationflags'] |= priority.child_creationflags()
         nice = priority.child_nice()

@@ -3,7 +3,8 @@
 """
 Headless self-test: config -> local backend -> transcription -> post-processing, no GUI.
 
-    WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <seconds>]
+    WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--transcript <file>]
+                   [--hold <seconds>]
 
 Used by the Windows MSI workflow, whose runners have no GPU and no user at the keyboard,
 to prove that the frozen app finds its config, starts the bundled whisper-server, gets
@@ -454,6 +455,54 @@ def add_tokenizer(report):
           flush=True)
 
 
+TRANSCRIPT_LIMIT_S = 300.0
+
+
+def libraries_of(program, environ=None, prefixes=('libav', 'libsw')):
+    """(those beside `program`, the others): where the loader of Linux finds its libraries whose names begin with
+    one of `prefixes`, in `environ`. Asked of the loader; the program itself does not run."""
+    import subprocess
+    environ = dict(os.environ if environ is None else environ, LD_TRACE_LOADED_OBJECTS='1')
+    said = subprocess.run([program], env=environ, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=60).stdout
+    folder, own, other = os.path.dirname(os.path.realpath(program)), [], []
+    for line in said.splitlines():
+        name, _arrow, found = line.strip().partition(' => ')
+        if name.startswith(prefixes):
+            path = found.rpartition(' (')[0] or f'{name}: {found}'      # `not found` has no address behind it
+            (own if os.path.dirname(os.path.realpath(path)) == folder else other).append(path)
+    return own, other
+
+
+def add_transcript(report, path, model):
+    """--transcript (#509): the file `path` made into a transcript the way 「逐字稿」 does it, from the search for
+    FFmpeg to the end of the job. `ffmpeg`: 'bundled', or the path of another one, or None; on Linux also whose
+    libraries it takes. CI's clean systems have no FFmpeg, so the bundled one has to be found and to work there."""
+    from types import SimpleNamespace
+    from whispernib import app_paths
+    from whispernib.transcripts import job, media
+    ffmpeg, found = media.ffmpeg_path(), {}
+    bundled = ffmpeg is not None and app_paths.is_frozen() and os.path.realpath(ffmpeg).startswith(
+        os.path.realpath(app_paths.install_dir()) + os.sep)
+    found['ffmpeg'] = 'bundled' if bundled else ffmpeg
+    if ffmpeg is not None and sys.platform.startswith('linux'):
+        own, found['other_libraries'] = libraries_of(ffmpeg, media.ffmpeg_environment(ffmpeg))
+        found['own_libraries'] = len(own)
+    texts, until = [], time.monotonic() + TRANSCRIPT_LIMIT_S
+
+    def finished(status, error):
+        found.update(status=status, error=None if error is None else str(error))
+    heard = {'cues': lambda cues, _until_s: texts.extend(cue.text for cue in cues), 'finished': finished}
+    events = SimpleNamespace(**{name: SimpleNamespace(emit=heard.get(name, lambda *_: None)) for name in (
+        'phase', 'progress', 'waiting', 'engineChanged', 'cues', 'finished')})
+    job.run_job(path, ffmpeg=ffmpeg, engine=lambda: model, unavailable=lambda: None, events=events,
+                cancelled=lambda: time.monotonic() > until, log=lambda _line: None)
+    found['text'] = ' '.join(texts)
+    report['transcript'] = found
+    print(f'selftest: transcript of a file: ffmpeg {found["ffmpeg"]}, {found["status"]}, '
+          f'{len(found["text"])} chars, error {found["error"]}', flush=True)
+
+
 def run_no_model(report, options):
     """The no-model case: nothing is started, and the report proves it."""
     from whispernib import models
@@ -568,6 +617,8 @@ def run(args):
         print(f'selftest: backend {report["backend"]}, load {report["load_s"]} s, '
               f'transcribe {report["transcribe_s"]} s, raw {report["raw_chars"]} chars, '
               f'post-processed {report["post_chars"]} chars', flush=True)
+        if getattr(args, 'transcript', None):
+            add_transcript(report, args.transcript, model)
 
     # rc.5 item 21: the 「狀態」 page's measurements, with the server up and just used
     from whispernib import resources
@@ -592,6 +643,8 @@ def main(argv):
     ap.add_argument('--no-gpu', action='store_true', help='run whisper-server on the CPU (-ng)')
     ap.add_argument('--load-only', action='store_true',
                     help='start the engine and stop: no hotwords probe, no transcription (CI)')
+    ap.add_argument('--transcript', metavar='FILE',
+                    help='also transcribe this media file as the Transcripts page does, with FFmpeg (CI, #509)')
     ap.add_argument('--hold', type=float, default=0.0,
                     help='keep the backend running this many seconds after the report')
     args = ap.parse_args(argv)

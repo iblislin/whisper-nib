@@ -2084,7 +2084,7 @@ class FFmpegInTheBuild(unittest.TestCase):
 
     def test_the_folder_is_where_media_looks(self):
         from whispernib.transcripts import media
-        self.assertEqual((ci.FFMPEG_DIR, ci.FFMPEG_EXE), media.BUNDLED_FFMPEG)
+        self.assertEqual((ci.FFMPEG_DIR, ci.FFMPEG_EXE), media.BUNDLED_FFMPEG['win32'])
 
     def test_stage_copies_ffmpeg_folder(self):
         t = self.tmp.name

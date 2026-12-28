@@ -112,6 +112,30 @@ class LoadOnly(unittest.TestCase):
         self.assertNotIn('load_only', report)
         self.assertGreater(report['post_chars'], 0)
 
+    def test_a_file_is_transcribed_as_on_the_transcripts_page(self):
+        """--transcript (#509): FFmpeg, found as the page finds it, and the job to its end."""
+        import numpy as np
+        from whispernib.transcripts import media
+        self.assertIsNotNone(media.ffmpeg_path(), 'this test needs FFmpeg (docs/dev-setup.md)')
+        file = os.path.join(REPO, 'tests', 'fixtures', 'transcripts', 'tones.mp4')
+        with (mock.patch.object(selftest, '_read_wav', lambda path: np.zeros(16000, dtype=np.int16)),
+              mock.patch.object(transcription, 'transcribe_timed',
+                                lambda audio, model, context=None: [transcription.TimedText(0.0, 0.5, 'tone')])):
+            found = self.run_selftest(transcript=file)['transcript']
+            self.assertEqual((found['status'], found['error']), ('done', None))
+            self.assertIn('tone', found['text'])
+            self.assertEqual(found['ffmpeg'], media.ffmpeg_path(), 'not the bundled one, so its path')
+            with mock.patch.object(media, 'ffmpeg_path', lambda: None):
+                found = self.run_selftest(transcript=file)['transcript']
+            self.assertEqual((found['ffmpeg'], found['status']), (None, 'failed'))
+            self.assertNotIn('transcript', self.run_selftest())
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'asks the loader of Linux')
+    def test_the_loader_says_whose_libraries_a_program_takes(self):
+        own, other = selftest.libraries_of(sys.executable, prefixes=('libc.',))
+        self.assertEqual(own, [])
+        self.assertEqual([os.path.basename(path) for path in other], ['libc.so.6'])
+
     def test_a_load_only_run_exits_zero(self):
         with mock.patch.object(selftest, 'run', lambda args: (None, {'load_only': True, 'resource_problems': []})):
             with contextlib.redirect_stdout(io.StringIO()):

@@ -115,13 +115,31 @@ class FfmpegPath(unittest.TestCase):
         return path
 
     def test_ffmpeg_path_frozen_prefers_install_dir(self):
-        bundled = self.touch('app', 'ffmpeg', 'ffmpeg.exe')
+        """Each system has its own name for the file (#509: the AppImage never found its FFmpeg)."""
         env_file = self.touch('other', 'ffmpeg')
         on_path = self.touch('bin', 'ffmpeg', executable=True)
         environ = {media.FFMPEG_ENV: env_file, 'PATH': os.path.dirname(on_path)}
-        got = media.ffmpeg_path(frozen=True, executable=os.path.join(self.dir, 'app', 'WhisperNib.exe'),
-                                environ=environ)
-        self.assertEqual(got, bundled)
+        for platform, name, program in (('win32', 'ffmpeg.exe', 'WhisperNib.exe'), ('linux', 'ffmpeg', 'WhisperNib')):
+            with self.subTest(platform), mock.patch.object(sys, 'platform', platform):
+                bundled = self.touch(platform, 'ffmpeg', name)
+                got = media.ffmpeg_path(frozen=True, executable=os.path.join(self.dir, platform, program),
+                                        environ=environ)
+                self.assertEqual(got, bundled)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'the loader variable of Linux')
+    def test_the_bundled_one_gets_no_library_folder_of_the_user(self):
+        """Its libraries lie beside it, and LD_LIBRARY_PATH would go first (#509). Another FFmpeg may need it."""
+        bundled = self.touch('app', 'ffmpeg', 'ffmpeg')
+        with (mock.patch.object(sys, 'frozen', True, create=True),
+              mock.patch.object(sys, 'executable', os.path.join(self.dir, 'app', 'WhisperNib')),
+              mock.patch.dict(os.environ, LD_LIBRARY_PATH='/somewhere', KEPT='yes')):
+            environ = media.ffmpeg_environment(bundled)
+            self.assertNotIn('LD_LIBRARY_PATH', environ)
+            self.assertEqual(environ['KEPT'], 'yes')
+            self.assertIsNone(media.ffmpeg_environment(self.touch('bin', 'ffmpeg')), 'as it is inherited')
+            with mock.patch.object(media.pdeathsig, 'spawn') as spawn, mock.patch.object(media.win_job, 'bind_to_app'):
+                media._spawn([bundled])
+        self.assertEqual(spawn.call_args.kwargs['env'], environ)
 
     def test_ffmpeg_path_frozen_without_bundled_file_falls_through(self):
         env_file = self.touch('other', 'ffmpeg')
