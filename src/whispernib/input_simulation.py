@@ -785,6 +785,10 @@ class X11Route:
         """At the end of the program: is there a text that would be gone with it? leave() sees to it here."""
         return False
 
+    def has_the_clipboard(self):
+        """Has the paste under way lent its text, so that leave() knows of it? Any thread."""
+        return self._loan is not None
+
     @staticmethod
     def wait_at_the_end(done, seconds):
         end = time.monotonic() + seconds
@@ -1163,6 +1167,9 @@ class WindowsRoute(X11Route):
     _waiting = None        # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
     _taking = False         # it is waiting for it now
+
+    def has_the_clipboard(self):
+        return self._taking or self._loan is not None       # (in this order, see leave())
 
     def recording_started(self):
         # while the user speaks: a picture or a large table takes time to read (#257)
@@ -2097,6 +2104,18 @@ class InputSimulator:
         finally:
             self.route.over_at = None
 
+    _has_begun = False      # the text under way is on the clipboard, or its characters are being typed
+
+    def limit_what_has_not_begun(self, deadline):
+        """The program ends while the typing worker has a dictation (#511). True when nothing of it is anywhere
+        yet, because a key of the user's is still down or a window comes to the front: then it is like one that
+        waits, sends no key and takes no clipboard after `deadline`, and somebody has to wait for it. One that
+        has begun is cleanup()'s."""
+        if self._has_begun or self.route.has_the_clipboard():
+            return False
+        self.route.over_at = deadline       # (it may begin at this moment: then it has this limit too)
+        return True
+
     def typewrite(self, text, replace=None, target=REMEMBERED, only_there=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
@@ -2127,6 +2146,7 @@ class InputSimulator:
                     return self._typewrite(text, replace)
                 return self._typewrite(text, replace, target, only_there)
             finally:
+                self._has_begun = False
                 self.route.paste_over()
                 ending, self.route.ending = self.route.ending, None
                 if ending is not None and not ending.expected:
@@ -2151,6 +2171,7 @@ class InputSimulator:
                     raise TargetWindowGone(target)
                 return self._typewrite(text, None, target)
             finally:
+                self._has_begun = False
                 self.route.paste_over()
 
     def _typewrite(self, text, replace, target=REMEMBERED, only_there=None):
@@ -2182,6 +2203,7 @@ class InputSimulator:
         else:
             window = None
         self.route.stop_when_over()
+        self._has_begun = True
         if method == 'pynput':
             self._type_with_pynput(text, delay, window)
         elif method == 'ydotool':
@@ -2267,6 +2289,7 @@ class InputSimulator:
 
         route.stop_when_over()
         route.set_selections(text)
+        self._has_begun = True
         route.settle()
         if only_there is not None and wayland_session.is_wayland():     # (elsewhere press_paste() looks itself)
             route.only_into(target, text)

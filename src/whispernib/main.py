@@ -106,7 +106,8 @@ from whispernib.correction_ipc import ipc_name  # noqa: E402
 from whispernib.correction_paste import paste_correction  # noqa: E402
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whispernib.continuous_session import OfSession, SessionBuffer  # noqa: E402
-from whispernib.input_simulation import InputSimulator, PasteNotSent, TakeText, TargetWindowGone  # noqa: E402
+from whispernib.input_simulation import (InputSimulator, PasteNotSent, TakeText, TargetWindowGone,  # noqa: E402
+                                         TimeIsOver)
 from whispernib.late_transcription import LateTranscriber  # noqa: E402
 from whispernib.key_listener import InputEvent, KeyCode, KeyListener, parse_key_names  # noqa: E402
 from whispernib.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
@@ -1187,10 +1188,18 @@ def _say_ending(host, why):
         pass
 
 
+def _report_paste(error):
+    """On the typing worker: a job of it has failed. That the program ended first is no failure to tell; the text
+    is with the recording, on 「修正」."""
+    if not isinstance(error, TimeIsOver):
+        error_log.report(error, stage='paste')
+
+
 def _end_typing(host, seconds):
     """The program ends: close the typing worker. The dictations that are finished and still wait for their
-    paste get `seconds` first, all together (#496); without one there is no wait. A correction, the end of a
-    take and the like are dropped as ever. After the time no key goes out and no clipboard is taken
+    paste get `seconds` first, all together (#496), also the one that the worker has just taken and that is not
+    on the clipboard yet (#511); without one there is no wait. A correction, the end of a take and the like are
+    dropped as ever. After the time no key goes out and no clipboard is taken
     (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s."""
     typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
     if typist is None:
@@ -1204,7 +1213,11 @@ def _end_typing(host, seconds):
 
     def paste_them():
         deadline = time.monotonic() + seconds
-        if typist.keep_only(is_a_dictation, functools.partial(simulator.until, deadline)) > 0:
+        waits = typist.keep_only(is_a_dictation, functools.partial(simulator.until, deadline)) > 0
+        running = typist.running()          # (after keep_only: none is missed between the two)
+        if running is not None and is_a_dictation(*running):
+            waits = simulator.limit_what_has_not_begun(deadline) or waits
+        if waits:
             route = simulator.route
             route.begin_the_end()
             route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), seconds)
@@ -1965,8 +1978,7 @@ class WhisperWriterApp(QObject):
         mic_noise.set_current(self.mic_noise)
         self.input_simulator = InputSimulator()
         # a job that raises (the paste) is a failure the user is told about (#69)
-        self.typist = OrderedWorker(
-            'typing', on_error=lambda error: error_log.report(error, stage='paste'))
+        self.typist = OrderedWorker('typing', on_error=_report_paste)
         # every failure, from whichever thread, comes out as a toast and the label's reason (#69)
         self._error_listener = self._error_reported
         error_log.add_listener(self._error_listener)

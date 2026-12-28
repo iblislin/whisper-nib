@@ -150,9 +150,67 @@ class TheEnd(bounded.Case):
         lend.assert_not_called()
         put.assert_not_called()
 
+    def taken_but_not_at_the_clipboard(self, submit=None):
+        """The worker has taken the dictation from the queue and waits for the user to let go of a key."""
+        taken, let_go = threading.Event(), threading.Event()
+
+        def modifiers():
+            taken.set()
+            return let_go.wait(LONG)
+        patch = mock.patch.object(input_simulation, 'wait_for_modifiers_released', modifiers)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(let_go.set)
+        (submit or (lambda: self.typist.submit(self.sim.typewrite, 'TAKEN')))()
+        self.assertTrue(taken.wait(RETURNS_WITHIN_S))
+        return let_go
+
+    def test_one_that_was_just_taken_from_the_queue_is_pasted_too(self):
+        """#511: it neither waited nor had the clipboard, so nobody waited for it, and the program ended."""
+        self.taken_and_pasted(None)
+
+    def test_a_session_that_was_just_taken_from_the_queue_is_pasted_too(self):
+        self.taken_and_pasted(lambda: self.typist.submit(self.host._deliver_session, str(WORD), 'TAKEN', 2, 'id'))
+
+    def taken_and_pasted(self, submit):
+        let_go = self.taken_but_not_at_the_clipboard(submit)
+        timer = threading.Timer(0.2, let_go.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.end(LONG)
+        self.assertEqual((self.pasted, self.windows.text(), self.errors), (['TAKEN'], 'OLD', []))
+
+    def test_one_that_was_just_taken_has_the_same_limit(self):
+        let_go = self.taken_but_not_at_the_clipboard()
+        self.assertLess(self.end(0.2), RETURNS_WITHIN_S / 2)
+        with mock.patch.object(self.clipboard, 'lend') as lend, mock.patch.object(self.clipboard, 'put') as put:
+            let_go.set()
+            self.wait_for_the_worker()
+        self.assertEqual((self.keys(), self.windows.text()), ([], 'OLD'))
+        lend.assert_not_called()
+        put.assert_not_called()
+        with mock.patch.object(main.error_log, 'report') as report:
+            main._report_paste(*self.errors)
+            report.assert_not_called()      # nobody is left to be told
+            main._report_paste(PasteNotSent('x'))
+            report.assert_called_once()
+
+    def test_a_paste_that_has_the_clipboard_is_left_to_the_clean_up(self):
+        """It has the time of a paste there (WINDOWS_LEAVE_S), which on Linux is none (#285)."""
+        at_the_key, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+        self.on_v = lambda: at_the_key.set() or go_on.wait(LONG)
+        self.typist.submit(self.sim.typewrite, 'UNDER WAY')
+        self.assertTrue(at_the_key.wait(RETURNS_WITHIN_S))
+        began = time.monotonic()
+        main._end_typing(self.host, LONG)
+        self.assertLess(time.monotonic() - began, LONG / 2)
+        self.assertIsNone(self.sim.route.over_at, 'and it has no limit')
+
     def test_the_owner_of_the_clipboard_hangs(self):
         """The one that waited has its turn, and Windows waits for another program. At the limit it is given up,
-        and the end does not wait for WINDOWS_LEAVE_S on top."""
+        and the end does not wait for WINDOWS_LEAVE_S on top. The limit comes when Windows waits, however slow
+        this computer is (#511). That time ends the wait too: test_a_paste_that_hangs_holds_nothing_up..."""
         asked, release = threading.Event(), threading.Event()
 
         def hangs(seconds=None):
@@ -162,11 +220,18 @@ class TheEnd(bounded.Case):
         self.addCleanup(release.set)
         self.something_runs()
         self.typist.submit(self.sim.typewrite, 'SECOND')
-        self.goes_on_after(0)
+        route = self.sim.route
+
+        def the_limit(done, seconds):
+            self.go_on.set()        # (it still waited when the end began)
+            self.assertTrue(asked.wait(RETURNS_WITHIN_S), 'control: it is at the clipboard')
+            self.assertFalse(done())
+            route.over_at = time.monotonic()
         with mock.patch.object(input_simulation, 'WINDOWS_LEAVE_S', LONG), \
-                mock.patch.object(win_clipboard, 'LEND_S', LONG):
-            self.assertLess(self.end(1), LONG / 2)
-            self.assertTrue(asked.is_set(), 'control: it was at the clipboard')
+                mock.patch.object(win_clipboard, 'LEND_S', LONG), \
+                mock.patch.object(route, 'wait_at_the_end', the_limit):
+            self.assertLess(self.end(LONG), LONG / 2)
+            self.assertTrue(asked.is_set())
             self.wait_for_the_worker()
         self.assertEqual(self.keys(), [])
 

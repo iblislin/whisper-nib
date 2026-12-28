@@ -28,6 +28,7 @@ class OrderedWorker:
         self._jobs = collections.deque()    # those that wait, (work, args, kwargs)
         self._idle = threading.Condition()  # for everything here but the start of the thread
         self._pending = 0                 # submitted and not yet finished
+        self._running = None              # the job that the thread has taken, (work, args)
         self._closed = False
         self._no_more = False             # keep_only() was called
         self._thread = None
@@ -64,6 +65,12 @@ class OrderedWorker:
             self._idle.notify_all()
         return len(kept)
 
+    def running(self):
+        """The job that the thread has taken and not finished, as `(work, args)`, or None. Asked after
+        keep_only(), each job was either among those that waited there, or is this one, or is over."""
+        with self._idle:
+            return self._running
+
     def close(self):
         """Drop what is still queued and let the thread end after the job it is running (a
         job in progress cannot be interrupted). Does not wait."""
@@ -88,6 +95,7 @@ class OrderedWorker:
                 if self._closed:
                     return
                 work, args, kwargs = self._jobs.popleft()
+                self._running = (work, args)
             try:
                 work(*args, **kwargs)
             except Exception as error:
@@ -95,5 +103,6 @@ class OrderedWorker:
                 self._report(error)
             finally:
                 with self._idle:
+                    self._running = None
                     self._pending -= 1
                     self._idle.notify_all()

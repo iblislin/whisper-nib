@@ -888,6 +888,8 @@ offered to the status page as the fact `last_api_timing`.
 - `_end_typing(host, seconds)` (#496): the finished dictations (`typewrite` or `_deliver_session` with a text that
   is not blank) that still wait in the typing worker's queue run in their order, all together for at most
   `seconds`: `WAITING_PASTE_S` (2) in `begin_cleanup()`, `WAITING_PASTE_OUTSIDE_S` (1) in `_end_paste()`.
+  So does one that the worker has taken (`OrderedWorker.running`) and that is neither on the clipboard nor being
+  typed yet (#511, `InputSimulator.limit_what_has_not_begun`); one that is, is `InputSimulator.cleanup()`'s.
   Everything else in the queue is dropped (`OrderedWorker.keep_only`), and without such a dictation nothing is
   waited for. `InputSimulator.until` stops one whose time is over before the clipboard is taken and before each
   key. Then `typist.close()`.
