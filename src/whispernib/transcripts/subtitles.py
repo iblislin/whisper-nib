@@ -13,7 +13,9 @@ like. `support()` says which of the four a format can carry (ASS and WebVTT all,
 colour, TXT none); `encode()` writes the style as far as the format can, and a default style writes
 exactly what an export without one always wrote.
 """
+import bisect
 import codecs
+import itertools
 import math
 import os
 import re
@@ -116,6 +118,104 @@ BREAK_CHARS = '，。！？、；：,.!?;:'
 _EPS = 1e-9                          # float tolerance for the seven-second and width comparisons
 _WIDTH_LIMIT = MAX_LINES * LINE_WIDTH
 
+# -- what must not be cut apart (#492) -------------------------------------------------------------
+# A Latin (or Hangul, Greek ...) word or a number, with what stands inside or around it: 3.2, 1,250,
+# 12:30, km/h, example.com, -3.5%, $100. Han and kana are not letters here.
+_LETTER = r'(?:(?![\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])[^\W_])'
+_TOKEN = re.compile(rf'[+\-−±$＄]?{_LETTER}+(?:(?:://|[./\-_\'’&@]|(?<=\d)[,:](?=\d)){_LETTER}+)*'
+                    r'[+#%％‰℃°]*')
+# after a number: its sign of percent, or a short unit in Latin letters (km, GB, mmHg, km/h)
+_NUMBER_TAIL = re.compile(r' ?(?:[%％‰℃°]|(?=[^\W\d_])([A-Za-z/]+)(?![A-Za-z0-9]))')
+_CHINESE_NUMBER = re.compile('[〇零一二兩三四五六七八九十百千萬億點]{2,}')
+_NOT_FIRST = '」』）)】》〉”’' + BREAK_CHARS    # a part does not begin with one of these,
+_NOT_LAST = '「『（(【《〈“‘'                   # and does not end with one of these
+
+_installed = None        # the getter of the dictionary, made at the first long cue or line
+
+
+def _dictionary():
+    """The dictionary for cutting words (lexicon.Words), or None when it cannot be had: then cues and
+    lines are cut as before #492. Imported here: a short text never loads it."""
+    global _installed
+    try:
+        if _installed is None:
+            from whispernib.homophone_candidates import InstalledLexicon
+            _installed = InstalledLexicon().get
+        return _installed()
+    except Exception as error:      # an export must not fail for the sake of a nicer cut
+        print(f'subtitles: words are not looked for ({type(error).__name__})')
+        return None
+
+
+def _units(text, lexicon):
+    """[(start, end)] of what is one thing: each word, and each number with its unit."""
+    from whispernib.word_cutting import is_han, segment
+    units, words, at = [], {}, 0      # words: start -> end of each dictionary word
+    while at < len(text):
+        if not is_han(text[at]):
+            at += 1
+            continue
+        end = at + 1
+        while end < len(text) and is_han(text[end]):
+            end += 1
+        for length in segment(lexicon, text[at:end]):
+            words[at] = at + length
+            units.append((at, at + length))
+            at += length
+    numbers = [m.span() for m in _CHINESE_NUMBER.finditer(text)]
+    for match in _TOKEN.finditer(text):
+        units.append(match.span())
+        if match.group()[-1].isdigit() or match.group()[-1] in '%％‰':
+            numbers.append(match.span())
+    for start, end in numbers:
+        units.append((start, end))
+        tail = _NUMBER_TAIL.match(text, end)
+        if tail and (tail[1] is None or len(tail[1]) <= 4 or '/' in tail[1]):
+            units.append((start, tail.end()))
+            continue
+        after = end + 1 if text[end:end + 1] == ' ' else end
+        if after in words:
+            units.append((start, words[after]))
+    return units
+
+
+def _places(text, units, fits):
+    """(marks, allowed): where a part may end after punctuation, and where it may end at all. A unit
+    that does not fit the limits by itself (`fits(start, end)`) is no unit: it is cut as before."""
+    inside = set()
+    for start, end in units:
+        if fits(start, end):
+            inside.update(range(start + 1, end))
+    allowed = [p for p in range(1, len(text))
+               if p not in inside and text[p] not in _NOT_FIRST and text[p - 1] not in _NOT_LAST]
+    marks = [p for p in range(1, len(text)) if text[p - 1] in BREAK_CHARS and p not in inside
+             and p - 1 not in inside]
+    return marks, allowed
+
+
+def _lonely(text, cut, start, separators):
+    """Whether a cut at `cut` leaves a single character alone: between it and the start of its part,
+    the end of the text, or the nearest punctuation or space."""
+    before = max([p for p in separators if start < p < cut], default=start)
+    after = min([p for p in separators if p > cut], default=len(text))
+    return len(text[before:cut].strip()) == 1 or len(text[cut:after].strip()) == 1
+
+
+def _nearest(text, places, target, start, separators):
+    """The place nearest `target`; the one beside it when it would leave a character alone."""
+    at = min(range(len(places)), key=lambda i: (abs(places[i] - target), places[i]))
+    if _lonely(text, places[at], start, separators):
+        beside = [places[i] for i in (at - 1, at + 1)
+                  if 0 <= i < len(places) and not _lonely(text, places[i], start, separators)]
+        if beside:
+            return min(beside, key=lambda p: (abs(p - target), p))
+    return places[at]
+
+
+def _separators(text, marks):
+    return sorted(set(marks) | {i for i, ch in enumerate(text) if ch == ' '}
+                  | {i + 1 for i, ch in enumerate(text) if ch == ' '})
+
 # ASS header with one default style: bottom-centre (Alignment 2 is the 19th field, index 18).
 ASS_HEADER = (
     '[Script Info]\n'
@@ -165,20 +265,24 @@ def text_width(text):
     return sum(_char_width(ch) for ch in text)
 
 
+def _widths(text):
+    """`widths[i]` is the width of text[:i]."""
+    return list(itertools.accumulate((_char_width(ch) for ch in text), initial=0.0))
+
+
 def _fits(piece, seconds):
     return seconds <= MAX_CUE_S + _EPS and text_width(piece) <= _WIDTH_LIMIT
 
 
-def _split_points(text, pieces, use_punctuation):
+def _split_points(text, pieces, use_punctuation, punctuation):
     """Interior boundaries that cut `text` into `pieces` parts, or None when they cannot be strictly
     increasing inside the text.
 
     Boundary k aims at the proportional character position k * len / pieces. With use_punctuation
-    it moves to the punctuation nearest that position, among those after the previous boundary;
+    it moves to the nearest of `punctuation` (positions), among those after the previous boundary;
     without punctuation ahead, or with use_punctuation False, it is the exact (rounded) position.
     """
     length = len(text)
-    punctuation = [i + 1 for i, ch in enumerate(text) if ch in BREAK_CHARS and i + 1 < length]
     bounds = []
     previous = 0
     for k in range(1, pieces):
@@ -212,56 +316,121 @@ def _timed(start, end, text, edges):
     return [cue for cue in cues if cue.text] or cues    # a piece of only spaces is no cue
 
 
-def shape_cue(start, end, text):
-    """Split one timed text into the fewest cues that each fit MAX_CUE_S and two lines.
-
-    Break points are the punctuation nearest the proportional character position. When that split
-    does not fit at a given piece count, the exact-position split is tried before adding a piece.
-    Times are shared out by character count (spec 5.3). A text that no split can fit (for example a
-    single character longer than MAX_CUE_S) comes back one character per cue.
-    """
-    span = end - start
-    if not text or (span <= MAX_CUE_S + _EPS and text_width(text) <= _WIDTH_LIMIT):
-        return [Cue(start, end, text)]
+def _split_as_before(text, span, punctuation):
+    """(edges, pieces) of the split by punctuation and exact position: the whole rule until #492, and
+    still the rule where every cut falls on punctuation or there is no dictionary."""
     length = len(text)
     fewest = max(1,
                  math.ceil(span / MAX_CUE_S - _EPS),
                  math.ceil(text_width(text) / _WIDTH_LIMIT - _EPS))
     for pieces in range(fewest, length + 1):
         for use_punctuation in (True, False):
-            bounds = _split_points(text, pieces, use_punctuation)
+            bounds = _split_points(text, pieces, use_punctuation, punctuation)
             if bounds is None:
                 continue
             edges = [0] + bounds + [length]
             if all(_fits(text[a:b], span * (b - a) / length) for a, b in zip(edges, edges[1:])):
-                return _timed(start, end, text, edges)
-    return _timed(start, end, text, list(range(length + 1)))
+                return edges, pieces
+    return list(range(length + 1)), length
+
+
+def _split_between_words(text, span, marks, allowed, units, at_least):
+    """Edges of `at_least` or more cues whose cuts are punctuation or else between words, each cue
+    fitting the limits in time and, on two lines cut between words, in width. None when there are
+    no such edges."""
+    length = len(text)
+    widths = _widths(text)
+    places = [0] + allowed + [length]
+    # what is wider than a line and still one unit cannot be helped on its line
+    long_words = [(a, b) for a, b in units if widths[b] - widths[a] > LINE_WIDTH]
+
+    def good(a, b):
+        total = widths[b] - widths[a]
+        if not (span * (b - a) / length <= MAX_CUE_S + _EPS and total <= _WIDTH_LIMIT):
+            return False
+        if total <= LINE_WIDTH or any(a <= x and y <= b for x, y in long_words):
+            return True
+        return any(widths[p] - widths[a] <= LINE_WIDTH and widths[b] - widths[p] <= LINE_WIDTH
+                   for p in places[bisect.bisect_right(places, a):bisect.bisect_left(places, b)])
+
+    # need[p]: the fewest cues that the text from p can be cut into
+    need = {length: 0}
+    for i in range(len(places) - 2, -1, -1):
+        best = math.inf
+        for q in places[i + 1:]:
+            if span * (q - places[i]) / length > MAX_CUE_S + _EPS or widths[q] - widths[places[i]] > _WIDTH_LIMIT:
+                break
+            if need[q] + 1 < best and good(places[i], q):
+                best = need[q] + 1
+        need[places[i]] = best
+    if need[0] == math.inf:
+        return None
+    pieces = max(need[0], min(at_least, len(places) - 1))
+    separators = _separators(text, marks)
+    edges = [0]
+    for k in range(1, pieces):
+        start, rest = edges[-1], pieces - k
+        first = bisect.bisect_right(places, start)
+        ahead = [q for i, q in enumerate(places[first:-1], first)
+                 if need[q] <= rest <= len(places) - 1 - i and good(start, q)]
+        target = length * k / pieces
+        marked = [q for q in ahead if q in marks]
+        edges.append(min(marked, key=lambda p: (abs(p - target), p)) if marked
+                     else _nearest(text, ahead, target, start, separators))
+    return edges + [length]
+
+
+def shape_cue(start, end, text):
+    """Split one timed text into the fewest cues that each fit MAX_CUE_S and two lines.
+
+    Break points are the punctuation nearest the proportional character position, and where there is
+    none, the nearest boundary of a word (#492; see _split_between_words, which may need one cue
+    more than a cut inside a word would). Without the dictionary it is the exact position. Times are
+    shared out by character count (spec 5.3). A text that no split can fit (for example a single
+    character longer than MAX_CUE_S) comes back one character per cue.
+    """
+    span = end - start
+    if not text or (span <= MAX_CUE_S + _EPS and text_width(text) <= _WIDTH_LIMIT):
+        return [Cue(start, end, text)]
+    length = len(text)
+    lexicon = _dictionary()
+    if lexicon is None:
+        marks = [i + 1 for i, ch in enumerate(text) if ch in BREAK_CHARS and i + 1 < length]
+        return _timed(start, end, text, _split_as_before(text, span, marks)[0])
+    units = _units(text, lexicon)
+    marks, allowed = _places(text, units,
+                             lambda a, b: _fits(text[a:b].strip(), span * (b - a) / length))
+    edges, pieces = _split_as_before(text, span, marks)
+    if not set(edges[1:-1]) <= set(marks):
+        edges = _split_between_words(text, span, marks, allowed, units, pieces) or edges
+    return _timed(start, end, text, edges)
 
 
 def wrap_lines(text):
-    """At most MAX_LINES lines: break after the punctuation nearest the middle, else at LINE_WIDTH."""
+    """At most MAX_LINES lines: break after the punctuation nearest the middle, else at the boundary
+    of a word nearest to the end of the first LINE_WIDTH."""
     total = text_width(text)
     if total <= LINE_WIDTH:
         return [text]
     middle = total / 2
-    best = None                       # (distance from the middle, boundary)
-    acc = 0.0
-    for i, ch in enumerate(text[:-1]):
-        acc += _char_width(ch)
-        if ch in BREAK_CHARS:
-            distance = abs(acc - middle)
-            if best is None or distance < best[0]:
-                best = (distance, i + 1)
-    if best is not None:
-        cut = best[1]
+    widths = _widths(text)
+    lexicon = _dictionary()
+    if lexicon is None:
+        units, allowed = [], []
+        marks = [i + 1 for i, ch in enumerate(text[:-1]) if ch in BREAK_CHARS]
     else:
-        cut = 1
-        acc = 0.0
-        for i, ch in enumerate(text[:-1]):
-            acc += _char_width(ch)
-            if acc > LINE_WIDTH:
-                break
-            cut = i + 1
+        units = _units(text, lexicon)
+        marks, allowed = _places(text, units,
+                                 lambda a, b: text_width(text[a:b].strip()) <= LINE_WIDTH)
+    if marks:
+        cut = min(marks, key=lambda p: (abs(widths[p] - middle), p))
+    else:
+        cut = max([p for p in range(1, len(text)) if widths[p] <= LINE_WIDTH], default=1)
+        most = max(LINE_WIDTH, total - widths[cut])
+        between = [p for p in allowed
+                   if widths[p] <= LINE_WIDTH and total - widths[p] <= most]
+        if between:
+            cut = _nearest(text, between, cut, 0, _separators(text, marks))
     return [text[:cut], text[cut:]]
 
 
