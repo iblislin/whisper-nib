@@ -1173,12 +1173,16 @@ class OpeningFromTheList(Case):
 
     def active_rows(self, window):
         # #205: the rows of fomantic-qt's table carry their state (`tr.active`)
-        table = window.past_table
-        return [row for row in range(table.row_count()) if table.rows[row].state == 'active']
+        found = []
+        for row in range(window.past_table.row_count()):
+            table, at = window.past_table.place_of(row)
+            if table.rows[at].state == 'active':
+                found.append(row)
+        return found
 
     def click_cell(self, window, row, column, at=None):
-        table = window.past_table
-        rect = table.cell_rect(row, column)
+        table, number = window.past_table.place_of(row)
+        rect = table.cell_rect(number, column)
         point = rect.center().toPoint() if at is None else (rect.topLeft() + at).toPoint()
         QTest.mouseClick(table, Qt.LeftButton, Qt.NoModifier, point)
 
@@ -1228,7 +1232,7 @@ class OpeningFromTheList(Case):
 
     def test_a_press_that_ends_in_another_cell_ticks_nothing(self):
         window, _rows = self.three()
-        table = window.past_table
+        table, _row = window.past_table.place_of(0)
         first, second = ((table.cell_rect(row, 0).topLeft() + QPointF(2, 2)).toPoint() for row in (0, 1))
         QTest.mousePress(table, Qt.LeftButton, Qt.NoModifier, first)
         QTest.mouseRelease(table, Qt.LeftButton, Qt.NoModifier, second)

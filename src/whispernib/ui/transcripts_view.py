@@ -56,7 +56,8 @@ from whispernib.ui.widgets.field_row import FieldRow
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui.widgets.labelled_progress import LabelledProgress
-from whispernib.ui.widgets.table import Table, scroll_area_of
+from whispernib.ui.widgets.long_table import LongTable
+from whispernib.ui.widgets.table import scroll_area_of
 from whispernib.ui.widgets.modal import Modal
 from whispernib.ui.stylesheet import ROLE
 from whispernib.transcripts import audio_export, failure, media, store as transcript_store
@@ -81,7 +82,8 @@ COLUMN_EM = 30              # what a column needs: below twice this the two colu
 # mov, matroska, mp3, wav, flac, ogg, aac). AVI, WMA and MPEG need demuxers it does not have.
 MEDIA_EXTENSIONS = ('mp4', 'm4v', 'mkv', 'mov', 'webm', '3gp', 'm4a', 'aac', 'mp3', 'wav', 'flac',
                     'ogg', 'opus')
-RESUME_COLUMN = 5          # of the list: the cell with 「繼續」
+TICK_COLUMN = 0             # of the list: the tick box
+RESUME_COLUMN = 5           # and the cell with 「繼續」
 AT_BOTTOM_PX = 2          # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)
@@ -360,7 +362,6 @@ class TranscriptsView(QWidget):
         self._past_ids = []         # the id of each row of the list
         self._stale = False         # the queue or the store went on while the page was hidden
         self._past_said = None      # what each row of the list says, to build it only for a change
-        self._past_cells = {}       # id -> (its check box, what its last cell says, that cell)
         self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
@@ -461,15 +462,15 @@ class TranscriptsView(QWidget):
         self.queue_box.hide()
         yield
         # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
-        self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
-                                 translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
-                                 ''], collapsing=(0, 2, 3, 4, 5), overflow_wrap='anywhere')
+        # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript; a row's
+        # widgets are made when it is seen (#497)
+        self.past_table = LongTable(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
+                                     translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES), ''],
+                                    self._past_widget, wrapping=1, inert_columns=(TICK_COLUMN,))
         # a name breaks where it must: its longest word would otherwise set the width of the page,
         # which has no horizontal scroll bar (#374)
         # (the tick box, the date, the length, the cue count and the buttons on one line each,
         # as wide as their text: only the file name gives way and wraps)
-        # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript
-        self.past_table.enable_row_activation(inert_columns=(0,))
         self.past_table.rowActivated.connect(self._past_row_activated)
         self.past_table.inertCellClicked.connect(self._box_cell_clicked)
         left_layout.addWidget(self.past_table)
@@ -823,8 +824,7 @@ class TranscriptsView(QWidget):
 
     def _show_past(self, shown):
         """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table
-        is built only for a change, and a transcript that stays keeps its widgets (300 rows took 0.2 s at
-        each step)."""
+        is built only for a change, and a transcript that stays keeps its widgets."""
         can_start = self.can_start()
         said = []
         for t in shown:
@@ -832,17 +832,21 @@ class TranscriptsView(QWidget):
             said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
                          hms(t.duration_s), str(t.line_count), action))
         if said != self._past_said:
-            cells = {}
-            for tid, name, *_texts, action in said:
-                box, was, cell = self._past_cells.get(tid) or (self._check_box(tid), None, '')
-                box.setAccessibleName(name)
-                cells[tid] = box, action, cell if action == was else self._past_action(tid, action)
-            self._past_said, self._past_cells = said, cells
+            self._past_said = said
             self._past_ids = [tid for tid, *_rest in said]
-            self.past_table.set_rows([[cells[tid][0], *texts, cells[tid][2]]
-                                      for tid, *texts, _action in said])
-        for tid, (box, _action, _cell) in self._past_cells.items():
+            self.past_table.set_rows([(tid, ((name,), name, *texts, action or ''))
+                                      for tid, name, *texts, action in said])
+        for tid, box in self.past_table.widgets_of(TICK_COLUMN).items():
             box.setChecked(tid in self._checked)
+
+    def _past_widget(self, tid, column, value, old):
+        """A widget of the list (`LongTable`): the tick box, whose value is the name of its row, or
+        「繼續」."""
+        if column == TICK_COLUMN:
+            box = old[1] if old is not None else self._check_box(tid)
+            box.setAccessibleName(*value)
+            return box
+        return old[1] if old is not None and old[0] == value else self._past_action(tid, value)
 
     def _clear_queue(self):
         for item in self._items.values():
@@ -887,8 +891,11 @@ class TranscriptsView(QWidget):
 
     def set_checked(self, tid, on=True):
         """Tick or untick a past transcript in the list (what clicking its box does)."""
-        if tid in self._past_cells:
-            self._past_cells[tid][0].setChecked(on)
+        if tid in self._past_ids:
+            box = self.past_table.widgets_of(TICK_COLUMN).get(tid)
+            if box is not None:
+                box.setChecked(on)
+            self._set_checked(tid, on)      # also where nobody has seen the row yet
 
     def _buttons(self, entries):
         """A cell of icon buttons (Phosphor icon, the word as tooltip and accessible name, as
@@ -907,10 +914,8 @@ class TranscriptsView(QWidget):
 
     def _past_action(self, tid, action):
         """The last cell: 「繼續」 for a transcript that the queue can continue (interrupted, or failed
-        on the way, #271), nothing otherwise (a click on the row opens it, #122). `action`: (the word,
-        whether it can be pressed), or None."""
-        if action is None:
-            return ''
+        on the way, #271); the other rows have none (a click on the row opens it, #122). `action`: (the
+        word, whether it can be pressed)."""
         word, enabled = action
         host = self._buttons([('play', word, lambda _=False: self._resume(tid), enabled)])
         host.setProperty('tid', tid)
