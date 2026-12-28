@@ -497,6 +497,11 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
 - Step 7: a thread of our own takes the selection and answers every request until somebody else copies.
   When that fails, `pyperclip` as in §6, and the log says so. A text that is only put there for the user
   (§4.7a, §5.3a) goes the same way.
+- Before the first key (#299): when the target has read the text already, it is a program that reads each new
+  clipboard, to send it on. Remmina's VNC leaves out one that comes within 1 s after the last one it sent. So when the
+  clipboard changed less than 1.2 s (`SENT_ON_S`) before step 7, or nobody knows when, the text is offered once more
+  when that time is over, with `CLIPBOARD_SETTLE_DELAY` once more behind it. A correction, on the GUI thread, does not wait: there the old
+  clipboard can still be pasted.
 - Directly before the key: when somebody has copied since step 7, that is read and kept, and the text
   lent again.
 - Step 10 is done on a thread `clipboard-later`; the paste returns at once. It waits up to
