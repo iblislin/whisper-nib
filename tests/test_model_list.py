@@ -917,6 +917,32 @@ class ProgressReports(ListCase):
         self.assertEqual(self.list.status_text('f16'), '檢查中… 10%')
         self.assertEqual(self.list.status_text('q8_0'), '使用中')
 
+    def test_a_file_that_is_read_shows_no_percentage_while_the_checksums_are_awaited(self):
+        """#432: its last report was 「檢查中… 100%」, and the row stayed on that until the checksums came."""
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'f' * 10)
+        os.utime(os.path.join(self.dir, F16), (1, 1))        # q8_0 is the newest: in use
+        come, real, shown = threading.Event(), models.fetch_expected, []
+        self.addCleanup(come.set)
+
+        def late(*args):
+            come.wait(60)
+            return real(*args)
+
+        def note(_key):
+            shown.append(self.list.status_text('f16'))
+        self.ctl.rowChanged.connect(note)
+        self.addCleanup(self.ctl.rowChanged.disconnect, note)
+        with mock.patch.object(models, 'fetch_expected', late):
+            self.show_list()
+            self.assertTrue(pump(lambda: shown and not self.ctl._waiting))
+            self.assertIn('檢查中… 100%', shown, 'the control: the file was read before the eyes')
+            self.assertTrue(self.ctl.checking(), 'the checksums are awaited')
+            self.assertEqual(self.list.status_text('f16'), '檢查中…')
+            come.set()
+            self.assertTrue(pump(lambda: not self.ctl.checking()))
+        self.assertEqual(self.state('f16'), 'mismatch')
+
     def test_the_end_of_a_download_is_a_change_of_every_row(self):
         self.slow_model()
         self.show_list()

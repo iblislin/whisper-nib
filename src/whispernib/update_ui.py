@@ -1525,7 +1525,10 @@ class ModelController(QObject):
         # a file that could not be read, or changed while it was, has no digest: it counts as
         # not there (models.verdict) until the list looks again
         known = [(p, cache.known(p)) for p in models.local_candidates(remote)]
-        self._set_check(key, self._verdict(remote, known) if known else None)
+        check = self._verdict(remote, known) if known else None
+        if check == VERIFYING == self._checks.get(key):
+            self.rowChanged.emit(key)       # it waits for the sums now: the percentage goes (#432)
+        self._set_check(key, check)
 
     def _set_check(self, key, check):
         if self._checks.get(key) != check:
