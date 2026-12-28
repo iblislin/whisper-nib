@@ -85,6 +85,13 @@ The underlying facts:
    it. Call it from Python in the slot, as `rec_indicator._delete_later` does
    (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
    Scan: `tests/test_worker_scan.py` (#134).
+   **A QObject that is no widget dies on the thread that frees it** (#513, 2026-12-28): only a widget is sent to
+   the main thread. When a timer of it runs, Qt cannot take the timer out of the main thread's list, says
+   `QObject::~QObject: Timers cannot be stopped from another thread`, and the next event loop there reads freed
+   memory (5 of 5 processes), seconds later and in code without a fault. So an object with a timer has a Qt parent
+   or lives as long as the program, and a test deletes the one that it made without a parent, on the main thread
+   (`deleteLater` and the deferred delete). Scan of `src/`: `tests/test_timer_owners.py`; the parallel runner
+   fails the test in which Qt says that line, which is mostly not the test that left the object behind.
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
    order. Until 2026-12-23 `TranscriptSource` depended on it: its `QThreadPool` had to be made before
    the relay, or the relay died under a running job (#118). A relay without a parent (rule 3) removed
