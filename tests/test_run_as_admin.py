@@ -297,10 +297,32 @@ class Relaunch(unittest.TestCase):
         _, environ = self.relaunch(FakeSystem(), layer=True, environ=environ)
         self.assertNotIn(ra.COMPAT_ENV, environ)
 
+    def test_our_own_override_is_dropped_from_among_other_words(self):
+        """Windows adds `RunAsAdmin` to it, for the layer in the registry (#486): the whole value was not ours
+        any more, so every later restart inherited the override and started without asking."""
+        for there, left in (('RunAsInvoker RunAsAdmin', 'RunAsAdmin'),
+                            ('RunAsAdmin RunAsInvoker', 'RunAsAdmin'),
+                            ('HighDpiAware RunAsInvoker Win7RTM', 'HighDpiAware Win7RTM'),
+                            ('HighDpiAware RUNASINVOKER RunAsAdmin runasinvoker', 'HighDpiAware RunAsAdmin'),
+                            (' runasinvoker ', None)):
+            with self.subTest(there):
+                how, environ = self.relaunch(FakeSystem(), layer=True, environ=dict(ENV, **{ra.COMPAT_ENV: there}))
+                self.assertEqual((how, environ.get(ra.COMPAT_ENV)), ('shell', left))
+
     def test_a_compat_layer_set_by_someone_else_is_left_alone(self):
-        environ = dict(ENV, **{ra.COMPAT_ENV: 'HighDpiAware'})
-        _, environ = self.relaunch(FakeSystem(), layer=True, environ=environ)
-        self.assertEqual(environ[ra.COMPAT_ENV], 'HighDpiAware')
+        for there in ('HighDpiAware', '~ Win7RTM  HighDpiAware', 'RunAsInvokerX', 'RunAsAdmin', ''):
+            with self.subTest(there):
+                _, environ = self.relaunch(FakeSystem(), layer=True, environ=dict(ENV, **{ra.COMPAT_ENV: there}))
+                self.assertEqual(environ[ra.COMPAT_ENV], there)
+
+    def test_after_a_refusal_the_users_own_words_go_on(self):
+        for there, given in (('HighDpiAware Win7RTM', 'RunAsInvoker HighDpiAware Win7RTM'),
+                             ('RunAsInvoker RunAsAdmin', 'RunAsInvoker'),       # the second No
+                             ('runasadmin HighDpiAware', 'RunAsInvoker HighDpiAware')):
+            with self.subTest(there):
+                how, _ = self.relaunch(FakeSystem(cancel_shell=True), layer=True,
+                                       environ=dict(ENV, **{ra.COMPAT_ENV: there}))
+                self.assertEqual((how, self.popen_calls[0][1]['env'][ra.COMPAT_ENV]), ('invoker', given))
 
 
 class AProcessOfTheShell(unittest.TestCase):

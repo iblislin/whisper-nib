@@ -224,13 +224,30 @@ def wants_elevation(exe, own_elevated, task_on, winreg=None):
     return layer_set(exe, winreg) or (own_elevated and task_on)
 
 
+def _without(word, value):
+    """The words of a layer value but `word`, in any case, as Windows reads them."""
+    return [w for w in value.split() if w.upper() != word.upper()]
+
+
+def _drop_override(environ):
+    """Take our own word out of the variable. Windows adds RunAsAdmin beside it for the layer in the
+    registry (#486), and the user may have words of their own there: those stay."""
+    value = environ.get(COMPAT_ENV) or ''
+    others = _without(RUN_AS_INVOKER, value)
+    if len(others) == len(value.split()):
+        return
+    if others:
+        environ[COMPAT_ENV] = ' '.join(others)
+    else:
+        del environ[COMPAT_ENV]
+
+
 def relaunch(exe, args, system, winreg=None, task_on=False, cwd=None, environ=None,
              popen=subprocess.Popen):
     """Start `exe` with `args` again, elevated or not as the settings now ask (module docstring).
     Returns how: 'shell', 'unelevated' or 'invoker' (UAC refused: started without elevation)."""
     environ = os.environ if environ is None else environ
-    if (environ.get(COMPAT_ENV) or '').strip().lower() == RUN_AS_INVOKER.lower():
-        environ.pop(COMPAT_ENV, None)      # our own override from an earlier refusal; not again
+    _drop_override(environ)         # from an earlier refusal; not again
     params = subprocess.list2cmdline(args)
     own = bool(system.own_elevated())
     if own and not wants_elevation(exe, own, task_on, winreg):
@@ -247,7 +264,8 @@ def relaunch(exe, args, system, winreg=None, task_on=False, cwd=None, environ=No
             raise
     _log.info('the UAC prompt was refused; starting without elevation')
     env = dict(environ)
-    env[COMPAT_ENV] = RUN_AS_INVOKER
+    # the user's own words go on; RunAsAdmin would ask for what was just refused
+    env[COMPAT_ENV] = ' '.join([RUN_AS_INVOKER, *_without(LAYER, env.get(COMPAT_ENV) or '')])
     flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     popen([exe, *args], env=env, cwd=cwd, creationflags=flags, close_fds=True)
     return 'invoker'
