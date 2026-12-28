@@ -91,7 +91,8 @@ class DropZone(QWidget):
         return self._state
 
     def set_state(self, state):
-        """IDLE, OVER (a drag the page will take is over it) or REFUSED."""
+        """IDLE, OVER (a drag the page will take is over it) or REFUSED (one that it does not take); a drag that
+        leaves is told as IDLE."""
         self._refused_timer.stop()
         self._state = state
         self.segment.set_header(self.header_text(), self.header.icon_name(), self._types)
@@ -101,12 +102,11 @@ class DropZone(QWidget):
             for key, header in self.strip_headers.items():
                 if (key == state) == shown:
                     header.setVisible(shown)
-        if state == REFUSED:
-            self._refused_timer.start()
 
     def flash_refused(self):
         """「不支援這種檔案」 for a moment: a drop or a choice held files the page does not take."""
         self.set_state(REFUSED)
+        self._refused_timer.start()
 
     def set_available(self, available, reason=''):
         """Greyed (with the reason as its tooltip) while the page cannot start a transcript."""

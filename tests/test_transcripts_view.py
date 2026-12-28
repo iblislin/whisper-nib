@@ -36,6 +36,7 @@ from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import (  # noqa: E402
     QAccessible, QDesktopServices, QDragEnterEvent, QDropEvent, QImage, QRegion)
 from PySide6.QtTest import QTest  # noqa: E402
+from wait_support import wait_out_timers  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QFileDialog, QLabel, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
@@ -453,6 +454,22 @@ class DropZoneOfThePage(Case):
         self.assertEqual(window.drop_zone.state(), dz.REFUSED)
         wait_until(lambda: window.drop_zone.state() == dz.IDLE, timeout=5.0,
                    what='the refusal to go by itself')
+
+    def test_the_refusal_stays_as_long_as_the_file_is_held_over_the_page(self):
+        """Until 0.5.0-rc.5 the time of the drop ran here too, and the red went while the file was still there."""
+        window = self.window(None)
+        zone, bad = window.drop_zone, self.media_file('b.txt')
+        zone._refused_timer.setInterval(20)
+        self.enter(window, [bad])
+        wait_out_timers(self, 20)
+        self.assertEqual(zone.state(), dz.REFUSED)
+        self.leave(window)
+        self.assertEqual(zone.state(), dz.IDLE)
+        # the time of a choice before does not end it either
+        window.add_files([bad])
+        self.enter(window, [bad])
+        wait_out_timers(self, 20)
+        self.assertEqual(zone.state(), dz.REFUSED)
 
     def test_choosing_files_and_dropping_go_through_the_same_add_to_the_queue(self):
         window = self.window(None)
