@@ -393,7 +393,9 @@ is built last, on a worker thread (§9.1).
    started by `KeyListener`'s own constructor, the [QUIRK] of key_listener.md §5.2), and
    `on_activation` reads all three. 0.2.0 set `local_model` only after building the engine, and
    a chord pressed during the load raised `AttributeError` in the pynput callback (#50).
-4. `key_listener = KeyListener()` (no arguments). Callbacks by name: `"on_activate"` →
+4. `key_listener = KeyListener(on_gui=self._on_gui)`: an import of evdev does not hold up the tray. It
+   begins with `key_listener.import_evdev()`, right after "tray shown" is logged, and the backend listens
+   after it (#426, key_listener.md §5.1). Callbacks by name: `"on_activate"` →
    `self.on_activation`, `"on_deactivate"` → `self.on_deactivation`. The input simulator keeps a
    `last_paste` tracker; set `last_paste.monitor_ok` to a zero-argument function returning
    whether the listener's current backend (`key_listener.active_backend`, may be none) has a

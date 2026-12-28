@@ -144,7 +144,7 @@ The base class cannot be instantiated.
 
 ## 5. `class KeyListener`
 
-### 5.1 Construction — `KeyListener()`
+### 5.1 Construction — `KeyListener(on_gui=None)`
 
 In this order:
 
@@ -152,8 +152,15 @@ In this order:
 2. Load activation keys (§5.3).
 3. Create one instance of each available backend class, in the order **evdev, then pynput**, keeping
    them in `backends`. A class is skipped when its `is_available()` is false. Backend classes are
-   looked up as the module globals `EvdevBackend` / `PynputBackend` at call time.
+   looked up as the module globals `EvdevBackend` / `PynputBackend` at call time. When the setting is
+   `'pynput'` and pynput is available, evdev is not asked at all (#426).
 4. Select the active backend from `recording_options.input_backend` (§5.2).
+
+**With `on_gui`** (a function that runs a job on the main thread; `main.py` gives it, #426), on Linux and
+when evdev has to be asked, steps 3 and 4 wait for `import_evdev()`, which `main.py` calls once the tray is
+there: a thread imports evdev, then they run through `on_gui`, followed by `start()` if it was called meanwhile. Until then `backends` is empty, `active_backend` is
+`None` and `start()` only notes the wish. `stop()` ends the wait for good. `wait_until_settled()` blocks
+until the choice is made or the wait has ended. Pinned by `tests/test_tray_before_evdev.py`.
 
 Attributes after construction: `backends`, `active_backend`, `key_chord`, `callbacks`, and
 `capture_hook` (class attribute, default `None`).
@@ -177,7 +184,7 @@ Making a backend active always sets the instance's `on_input_event` to the liste
 
 - `set_active_backend(cls)` with an unavailable class raises
   `ValueError('Backend <ClassName> is not available')`.
-- `update_backend()` re-runs `select_backend_from_config()`. (No caller in the app today.)
+- `update_backend()` re-runs steps 3 and 4 of §5.1, keeping the instances there are. (No caller in the app today.)
 - **[QUIRK]** With `'auto'` the constructor leaves the backend stopped (`main.py` starts it when
   the main window emits `startListening`); with an explicit backend the constructor starts it, and
   `startListening` then starts it a second time. For pynput a second start is designed to replace
@@ -256,7 +263,8 @@ and a repeat of a hotkey key with `True`. Not affected by `capture_hook`. An alw
 ## 6. `EvdevBackend` (Linux)
 
 - `reports_activity` is `False`; it never calls `on_activity`.
-- `is_available()`: whether `import evdev` succeeds.
+- `is_available()`: whether `import evdev` succeeds; an error other than `ImportError` is printed and
+  counts as no.
 - Construction does nothing observable (no import, no devices).
 - `start()`:
   1. imports evdev and builds its key map (§6.1);
