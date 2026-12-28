@@ -520,11 +520,9 @@ def load_token(bundle_dir):
 def installed_variant(install_dir):
     """'q8_0' / 'f16' / 'app' from models/variant.txt, which ci.py stage writes ('appimage' in the
     Linux AppImage, packaging/linux/); None if unknown."""
-    try:
-        with open(os.path.join(install_dir, 'models', 'variant.txt'), encoding='utf-8-sig') as f:
-            v = f.read().strip()
-    except OSError:
-        return None
+    from whispernib import app_paths
+    v = app_paths.variant_mark(install_dir)
+    # None for the portable package too (app_paths.is_portable reads the same mark)
     return v if v in VARIANTS or v == APPIMAGE_VARIANT else None
 
 

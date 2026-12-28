@@ -87,6 +87,24 @@ def install_dir(frozen=None, executable=None):
     return _REPO_ROOT
 
 
+PORTABLE_VARIANT = 'portable'   # what models/variant.txt says in the portable package (ci.py portable-zip)
+
+
+def variant_mark(folder):
+    """What models/variant.txt under the install folder `folder` says, or None."""
+    try:
+        with open(os.path.join(folder, 'models', 'variant.txt'), encoding='utf-8-sig') as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def is_portable(frozen=None, executable=None):
+    """Whether this program is the unzipped portable package (#475): no installer put it where it is, and
+    its folder can be moved or deleted. A folder that says nothing is not taken for it."""
+    return is_frozen(frozen) and variant_mark(install_dir(frozen, executable)) == PORTABLE_VARIANT
+
+
 def _has_content(folder, markers):
     """Whether `folder` holds any of `markers` (names of files or sub-folders). Only looks."""
     return any(os.path.exists(os.path.join(folder, name)) for name in markers)

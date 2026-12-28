@@ -519,3 +519,10 @@ def installed_exe(frozen=None, executable=None):
     if not app_paths.is_frozen(frozen):
         return None
     return os.path.abspath(executable or sys.executable)
+
+
+def portable(exe):
+    """Whether `exe` (installed_exe()'s answer, None from source) is the portable version (#475): both
+    settings keep its full path, and its folder can be moved or deleted."""
+    from whispernib import app_paths
+    return exe is not None and app_paths.is_portable(True, exe)
