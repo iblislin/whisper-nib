@@ -299,6 +299,49 @@ class SettingsOfAnotherFolder(BlockCase):
         self.assertIn('/Delete /TN "WhisperNib at logon (someone)"', self.system.calls[0][2])
 
 
+PORTABLE_ZH = '免安裝版不能打開：資料夾移走或刪除後，登入時的工作會留著。'
+
+
+class ThePortableVersion(BlockCase):
+    """#475, way A for the logon task: it cannot be turned on there; off stays possible."""
+
+    def portable(self, **kwargs):
+        block = self.block(**kwargs)
+        patch = mock.patch.object(ra, 'portable', return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.shown(block)
+
+    def test_it_cannot_be_turned_on_and_says_why_beside_it(self):
+        block = self.portable()
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertTrue(block.portable_message.isVisibleTo(block))
+        self.assertEqual(block.portable_message.text(), PORTABLE_ZH)
+        self.assertTrue(block.task_toggle.toolTip().startswith(PORTABLE_ZH))
+        self.assertFalse(block.risk_message.isVisibleTo(block), 'nothing to turn on')
+        self.assertTrue(block.layer_toggle.isEnabled(), 'the other switch is as it was')
+
+    def test_a_task_that_exists_can_be_turned_off_and_then_not_on(self):
+        block = self.portable(task=True)        # an administrator: only the portable version stops it
+        self.assertTrue(block.task_toggle.isEnabled())
+        self.assertTrue(block.risk_message.isVisibleTo(block))
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted')
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertFalse(block.task_toggle.isChecked())
+
+    def test_no_task_is_made_even_when_the_switch_is_reached(self):
+        block = self.portable()
+        block._task_toggled(True)
+        self.assertFalse(block.busy())
+        self.assertEqual(self.system.calls, [])
+
+    def test_the_installed_program_says_nothing_of_it(self):
+        block = self.shown(self.block())
+        self.assertTrue(block.portable_message.isHidden())
+        self.assertTrue(block.task_toggle.isEnabled())
+
+
 RISK_ZH = '這個開關有風險：電腦裡如果有惡意程式，它可能藉此取得系統管理員權限。需要時才打開。'
 RISK_EN = ('This switch has a risk: malware on this computer could use it to get administrator '
            'rights. Turn it on only when you need it.')

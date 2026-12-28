@@ -114,6 +114,8 @@ To make the task yourself:
 Both switches keep the full path of `WhisperNib.exe`.
 If you move or delete the folder, they stay and point to nothing.
 
+The portable version cannot turn on the logon switch. It can turn off one that is on.
+
 Before you move or delete the folder:
 
 1. Turn both switches off in Settings › Misc, below "Compatibility".
