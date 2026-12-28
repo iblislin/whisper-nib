@@ -75,10 +75,10 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 
 | 函式庫 | 位元相同嗎 |
 |---|---|
-| `x64`、`sse42`、`sandybridge`、`ivybridge`、`piledriver`、`haswell`、`skylakex`、`cascadelake` | 相同。每個函式庫各比對 1,296 次相乘，沒有一次不同 |
-| `cannonlake`、`icelake`、`cooperlake`、`zen4`、`alderlake`、`sapphirerapids` | 沒有執行過，所以沒有證明 |
+| `x64`、`sse42`、`sandybridge`、`ivybridge`、`piledriver`、`haswell`、`skylakex`、`cascadelake`、`alderlake` | 相同。每個函式庫各比對 1,296 次相乘，沒有一次不同 |
+| `cannonlake`、`icelake`、`cooperlake`、`zen4`、`sapphirerapids` | 沒有執行過，所以沒有證明 |
 
-- 從原始碼看，後面六個和 `haswell` 走同一段 `vec_dot`，加法順序和新的算法相同。
+- 從原始碼看，後面五個和 `haswell` 走同一段 `vec_dot`，加法順序和新的算法相同。
 - 整數相乘的指令依函式庫而不同（`vpmaddubsw` 或 `vpdpbusd`）。同一個函式庫裡，兩種算法用同一個指令。
 - `sapphirerapids` 的 AMX 有自己的算法，會先被選用。0041 沒有改它。
 - 完整的錄音只在 AVX2 與 AVX-512 上比對過。其他的只比對了矩陣相乘。
