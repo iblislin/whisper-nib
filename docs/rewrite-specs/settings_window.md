@@ -374,7 +374,7 @@ Signals:
 |---|---|---|
 | `settings_closed` | none | emitted when the window is actually closing (§9.2) |
 | `settings_applied` | `str`, `list` | (strongest `apply` level of the settings Apply just changed, their dotted paths) — see §8.2 |
-| `restart_requested` | none | the bottom row's 「立即重新啟動」 button was pressed |
+| `restart_requested` | none | the bottom row's restart button was pressed, and what was not applied is applied (§8.4) |
 
 `SettingsWindow(environment=None)`:
 
@@ -449,7 +449,7 @@ A horizontal row below the tabs, the same on every tab:
 
 - left: `Revert` (object name `settings_reset_button`, a plain grey button like Apply: no
   variant, no `theme.mark`; its tooltip is `Reset to saved settings`), which runs `reset_settings`;
-- after it, only while something waits for a restart: the restart notice and `Restart now` (§8.4).
+- after it, only while something waits for a restart: the restart button joined to its notice (§8.4).
   `Revert` stays in the corner: a button does not move because a notice comes;
 - a stretch;
 - right: one `ui.widgets.buttons.Buttons` group (a Semantic `ui buttons`: the buttons look like one
@@ -637,21 +637,30 @@ Applies; then closes — **unless** the result is `None` (invalid), or it is `'r
 waits for a restart (the notice has to be seen). A result of `''`, `'live'` or `'reload_backend'` closes the window. `OK` is
 enabled while the form is valid even with nothing to apply, and then just closes.
 
-### 8.4 The restart notice (#486)
+### 8.4 The restart notice (#486, #505)
 
-`restart_notice` (a Fomantic `ui orange basic label`) and `restart_now_button` (`Restart now`, object
+`restart_pair` (fomantic-qt's `LabeledButton`, a Fomantic `ui labeled button`: one height, no gap) follows
+`Revert` in the action bar, hidden while nothing waits. Its parts are `restart_now_button` (object
 name `settings_restart_now_button`, a plain grey button, because a row has one main action and that
-is `OK`; `clicked` re-emits `restart_requested`) follow `Revert` in the action bar, both hidden while
-nothing waits. The program never restarts by
-itself; `main.py` acts on `restart_requested` and asks about unapplied changes first.
+is `OK`) and `restart_notice` (the orange basic label). A click on the label does nothing: only the button acts.
+
+- With unapplied changes, whatever they need, the button reads `Apply and restart`; else `Restart now`.
+- `restart_clicked()`: flush the lists; with unapplied changes `apply_settings()`, and when that is `None`
+  (invalid, or the save failed, which it has said) nothing else; then emit `restart_requested`.
+- With unapplied changes the button is disabled where `Apply` is (an invalid value, a read-only file), with
+  its tooltip, and while the engine reloads. With nothing to apply it is always enabled.
+
+The program never restarts by itself; `main.py` acts on `restart_requested`. Its question about unapplied
+changes finds none then. Its other questions (a transcript that runs, a recording) come as at every restart.
 
 What waits is one state of the program, not of a window: `ConfigManager.restart_state()`
 (`restart_state.py`) keeps the configuration as the program was started with it, and the
 administrator switch of Windows as one more entry. `pending_restart` is computed: the dotted paths,
-in the order of the form, whose `apply_level` is `'restart'` and whose stored value differs from the
-start, then `restart_state.ADMIN` when the switch differs. A value put back does not wait any more.
+in the order of the form, whose `apply_level` is `'restart'` and whose value differs from the
+start, then `restart_state.ADMIN` when the switch differs. The value is the stored one, and for a setting
+that is not applied yet what stands in the form. A value put back does not wait any more.
 
-`refresh_restart_notice()` (from `mark_clean()`, `showEvent` and a change of the switch) sets the text
+`refresh_restart_notice()` (from `show_form_state()`, so at every edit, `showEvent` and a change of the switch) sets the text
 to `%n setting(s) need a restart`, the tooltip to one `• ` line per name, and the accessible
 description of both widgets to the names joined with `config_models.list_separator()`.
 
@@ -672,7 +681,7 @@ any other address the field does not mention it; 「a key saved here does not ta
 
 `reset_settings()`: `ConfigManager.reload_config()`, `update_widgets_from_config()`, `mark_clean()`.
 It goes back to what was last applied (or loaded), not to the start. It changes nothing that is
-stored, so the restart notice stays as it is.
+stored, so the restart notice tells of the stored values again.
 
 `update_widgets_from_config()`: for every setting, `set_value` with the value
 `ConfigManager.get_config_value(category, [sub_category,] key)` as stored (**not** passed through
@@ -784,6 +793,7 @@ Context `settings_window` (all are looked up with `translate('settings_window', 
 |---|---|
 | `Settings` | 設定 |
 | `Restart now` | 立即重新啟動 |
+| `Apply and restart` | 套用並重新啟動 |
 | `Revert` | 還原 |
 | `Reset to saved settings` (tooltip) | 還原成已儲存的設定 |
 | `Apply` | 套用 |

@@ -169,11 +169,16 @@ class EveryPageEnglish(unittest.TestCase):
         state = restart_state.RestartState({})
         state.note(restart_state.ADMIN, False)
         state.note(restart_state.ADMIN, True)
-        with mock.patch.object(sw.ConfigManager, 'restart_state', return_value=state):
-            window.refresh_restart_notice()
+        edited = window.settings['misc.print_to_terminal']
+        before = edited.value()
+        with mock.patch.object(sw.ConfigManager, 'restart_state', return_value=state), \
+                mock.patch.object(type(window), 'pending_restart', [restart_state.ADMIN] * 28):    # two digits
+            edited.set_value(not before)        # #505: 「套用並重新啟動」, the longer text
+            self.addCleanup(edited.set_value, before)
+            window.refresh_validation()
             self.show_page(window.tabs.indexOf(window.tab_pages[window.tab_categories[0]]))
-            row = [window.reset_button, window.restart_notice, window.restart_now_button,
-                   window.apply_button, window.ok_button]
+            self.assertIn(window.restart_now_button.text(), ('Apply and restart', '套用並重新啟動'))
+            row = [window.reset_button, window.restart_pair, window.apply_button, window.ok_button]
             boxes = [QRect(w.mapTo(window, QPoint(0, 0)), w.size()) for w in row]
             self.assertEqual(window.width(), self.base_width())
             for widget, box in zip(row, boxes):
@@ -183,8 +188,10 @@ class EveryPageEnglish(unittest.TestCase):
             for left, right in zip(boxes, boxes[1:]):
                 self.assertLessEqual(left.right(), right.left(), f'{left} {right}')
             print(f'\n{self.language}: the row ends at {boxes[-1].right()} of {window.width()} px, the gap '
-                  f'before the group is {boxes[3].left() - boxes[2].right()} px', file=sys.stderr)
-        window.refresh_restart_notice()
+                  f'before the group is {boxes[2].left() - boxes[1].right()} px', file=sys.stderr)
+            edited.set_value(before)
+        window.refresh_validation()
+        self.assertTrue(window.restart_pair.isHidden(), 'control')
 
     def check_every_page(self):
         count = self.window.tabs.count()

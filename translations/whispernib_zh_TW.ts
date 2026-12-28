@@ -6257,6 +6257,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         </translation>
     </message>
     <message>
+        <source>Apply and restart</source>
+        <translation>套用並重新啟動</translation>
+    </message>
+    <message>
         <source>Cannot save</source>
         <translation>無法儲存</translation>
     </message>

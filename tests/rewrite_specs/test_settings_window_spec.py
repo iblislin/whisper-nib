@@ -1323,11 +1323,12 @@ class Structure(Case):
         self.assertIs(layout.itemAt(0).widget(), w.tabs)
         row = layout.itemAt(1).layout()
         self.assertIs(row.itemAt(0).widget(), w.reset_button)     # never moved by the notice
-        self.assertIs(row.itemAt(1).widget(), w.restart_notice)
-        self.assertIs(row.itemAt(2).widget(), w.restart_now_button)
-        self.assertIsNotNone(row.itemAt(3).spacerItem())
+        self.assertIs(row.itemAt(1).widget(), w.restart_pair)
+        self.assertIs(w.restart_notice.parentWidget(), w.restart_pair)
+        self.assertIs(w.restart_now_button.parentWidget(), w.restart_pair)
+        self.assertIsNotNone(row.itemAt(2).spacerItem())
         self.assertEqual(layout.count(), 2)
-        group = row.itemAt(4).widget()
+        group = row.itemAt(3).widget()
         self.assertIs(group, w.apply_button.parentWidget())
         self.assertIs(group, w.ok_button.parentWidget())
 
@@ -1336,11 +1337,11 @@ class Structure(Case):
         names = [b.objectName() for b in w.findChildren(Button)
                  if b.objectName().startswith('settings_')]
         self.assertEqual(sorted(names), ['settings_apply_button', 'settings_ok_button',
-                                         'settings_reset_button', 'settings_restart_now_button'])
+                                         'settings_reset_button'])
         self.assertIs(self.button(w, 'reset'), w.reset_button)
         self.assertIs(self.button(w, 'apply'), w.apply_button)
         self.assertIs(self.button(w, 'ok'), w.ok_button)
-        self.assertIs(self.button(w, 'restart_now'), w.restart_now_button)
+        self.assertEqual(w.restart_now_button.objectName(), 'settings_restart_now_button')
         self.assertEqual(w.reset_button.text(), 'Revert')
         self.assertEqual(w.reset_button.toolTip(), 'Reset to saved settings')
         self.assertEqual(w.apply_button.text(), 'Apply')
@@ -1349,7 +1350,7 @@ class Structure(Case):
         self.assertEqual(w.reset_button.kind, 'default')     # plain grey, like Apply (not basic)
         self.assertEqual(w.apply_button.kind, 'default')
         self.assertEqual(w.ok_button.kind, PRIMARY_VARIANT)
-        self.assertEqual(w.restart_now_button.kind, 'default')     # one main action in a row: OK
+        self.assertEqual(w.restart_now_button.variant, 'default')    # one main action in a row: OK
         self.assertEqual(w.apply_button.corners, (True, False, False, True))
         self.assertEqual(w.ok_button.corners, (False, True, True, False))
 
@@ -1363,8 +1364,7 @@ class Structure(Case):
 
     def test_the_restart_notice_and_its_button_start_hidden(self):
         w = self.make()
-        self.assertTrue(w.restart_notice.isHidden())
-        self.assertTrue(w.restart_now_button.isHidden())
+        self.assertTrue(w.restart_pair.isHidden())
         self.assertEqual(w.pending_restart, [])
 
     def test_restart_now_asks_the_program_to_restart(self):
@@ -2058,11 +2058,11 @@ class Applying(Case):
 
     def test_a_restart_setting_shows_the_message_naming_every_pending_setting(self):
         w = self.make()
-        self.assertTrue(w.restart_notice.isHidden())
+        self.assertTrue(w.restart_pair.isHidden())
         w.settings[RESTART].set_value('en')
         w.apply_settings()
         label = w.settings[RESTART].label
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         self.assertEqual(w.restart_notice.text(), '1 setting(s) need a restart')
         self.assertEqual(w.restart_notice.toolTip(), f'• {label}')
         self.assertEqual(w.restart_notice.accessibleDescription(), label)
@@ -2083,7 +2083,7 @@ class Applying(Case):
         toggle_widget(w.settings[LIVE])
         w.apply_settings()
         self.assertEqual(w.pending_restart, [RESTART_2, RESTART])
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         # put back to what the program was started with, it does not wait any more
         w.settings[RESTART].set_value('auto')
         w.apply_settings()
@@ -2099,7 +2099,7 @@ class Applying(Case):
         self.assertEqual(self.applied, [('restart', ['misc.flag'])])
         self.assertEqual(self.saves(), 1)
         self.assertEqual(w.pending_restart, ['misc.flag'])
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         toggle_widget(w.settings['misc.flag'])
         w.ok_clicked()
         self.assertFalse(w.isVisible())                # put back: nothing waits, OK closes
@@ -2108,7 +2108,7 @@ class Applying(Case):
         w = self.make()
         toggle_widget(w.settings[RELOAD])
         w.apply_settings()
-        self.assertTrue(w.restart_notice.isHidden())
+        self.assertTrue(w.restart_pair.isHidden())
 
     def test_the_restart_message_in_the_interface_language(self):
         use_language('zh_TW')
@@ -2171,7 +2171,7 @@ class OkButton(Case):
         w.settings[RESTART].set_value('en')
         w.ok_button.click()
         self.assertTrue(w.isVisible())
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         self.assertEqual(self.closed, [])
         self.assertEqual(self.applied, [('restart', [RESTART])])
 
@@ -2254,7 +2254,7 @@ class Reset(Case):
         w.settings[RESTART].set_value('en')
         w.apply_settings()
         w.reset_settings()
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         self.assertEqual(w.pending_restart, [RESTART])
 
     def test_the_reset_button_resets(self):
@@ -2441,7 +2441,7 @@ class Closing(Case):
             w.close()
         self.assertTrue(w.isVisible())
         self.assertEqual(self.closed, [])
-        self.assertFalse(w.restart_notice.isHidden())
+        self.assertFalse(w.restart_pair.isHidden())
         self.assertEqual(self.applied, [('restart', [RESTART])])
 
     def test_apply_and_close_with_an_invalid_field_stays_and_writes_nothing(self):

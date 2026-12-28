@@ -894,6 +894,8 @@ class AppWindow(SettingsWindow):
     def lock_action_bar(self):
         for button in (self.reset_button, self.apply_button, self.ok_button):
             button.setEnabled(False)
+        if self.unapplied:              # #505: it would apply them; with nothing to apply it may restart
+            self.restart_now_button.setEnabled(False)
 
     def unlock_action_bar(self):
         self.reset_button.setEnabled(True)

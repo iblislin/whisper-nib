@@ -21,7 +21,9 @@ The program listens for the hotkey as soon as it starts. There is no Start or Pa
 The settings are below the heading "Settings".
 
 - "Apply" saves your changes. "OK" saves them and closes the window. "Revert" drops them.
-- Most changes work at once. For a setting with the mark "Restart required", also press "Restart now".
+- Most changes work at once after that.
+- When you change a setting with the mark "Restart required", the button "Apply and restart" appears at the bottom. It saves all changes, then restarts.
+- For changes that are applied already, the button says "Restart now".
 - If you close the window with changes that are not applied, the program asks what to do.
 - "Interface language" is in Settings › Misc.
 

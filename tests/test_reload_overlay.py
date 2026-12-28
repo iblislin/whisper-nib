@@ -200,6 +200,20 @@ class ActionBar(unittest.TestCase):
         self.w.set_reloading(False)
         self.assertTrue(self.w.apply_button.isEnabled())
 
+    def test_apply_and_restart_waits_too_and_a_mere_restart_does_not(self):
+        """#505"""
+        setting = next(s for s in self.w.settings.values() if s.kind == 'toggle')
+        before = setting.value()
+        for value, during in ((not before, False), (before, True)):
+            setting.set_value(value)
+            self.w.refresh_validation()
+            self.assertTrue(self.w.restart_now_button.isEnabled())
+            self.w.set_reloading(True)
+            self.w.refresh_validation()
+            self.assertEqual(self.w.restart_now_button.isEnabled(), during)
+            self.w.set_reloading(False)
+            self.assertTrue(self.w.restart_now_button.isEnabled())
+
     def test_a_validation_refresh_while_it_is_up_does_not_wake_the_bar(self):
         self.w.set_reloading(True)
         self.w.refresh_validation()

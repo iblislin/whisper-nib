@@ -48,7 +48,7 @@ from whispernib.ui.widgets.form import Field  # noqa: E402
 from whispernib.ui.widgets.text_area import TextArea  # noqa: E402
 from whispernib.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
-from fomantic_qt.label import Label as FomanticLabel  # noqa: E402
+from fomantic_qt.button import Button as FomanticButton, LabeledButton  # noqa: E402
 from whispernib.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whispernib.ui.widgets.message import Message  # noqa: E402
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
@@ -199,7 +199,7 @@ NO_COMPOSITOR = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QPushButton, Button, FomanticDropdown)
+                QPushButton, FomanticButton, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -1263,6 +1263,7 @@ class SettingsWindow(Window):
         self.category_settings = {}
         self.messages = {}          # path -> what is wrong with its value, as the last check found
         self.unapplied = set()      # the settings marked as not applied yet
+        self._restart_settings = None   # see pending_restart
         self.shared = []            # the settings that share a field with another (`ui(beside=...)`)
         self.check_everything = True    # the next edit checks the whole form (setting_edited)
         self.upgrade_asked = False
@@ -1537,19 +1538,19 @@ class SettingsWindow(Window):
             button.setAutoDefault(True)
         self.ok_button.setDefault(True)
         # #486: what waits for a restart, said once for the whole window, whatever tab is in front
-        self.restart_notice = FomanticLabel('', 'orange', basic=True)
+        # (#505: a `ui labeled button`, so that both are of one height; grey: one main action in a row, and
+        # that is OK)
+        self.restart_pair = LabeledButton(translate('settings_window', 'Restart now'))
+        self.restart_notice, self.restart_now_button = self.restart_pair.label_widget, self.restart_pair.button
         self.restart_notice.setObjectName('settings_restart_notice')
-        # grey: one main action in a row, and that is OK
-        self.restart_now_button = Button(translate('settings_window', 'Restart now'))
+        self.restart_notice.variant['colour'] = 'orange'       # (the library has no argument for it)
         self.restart_now_button.setObjectName('settings_restart_now_button')
-        self.restart_now_button.setAutoDefault(True)
-        self.restart_now_button.clicked.connect(self.restart_requested)
-        self.restart_notice.hide()
-        self.restart_now_button.hide()
+        # the button's own signal: that of the pair comes for a click on the label too, which only tells
+        self.restart_now_button.clicked.connect(self.restart_clicked)
+        self.restart_pair.hide()
         row = QHBoxLayout()
         row.addWidget(self.reset_button)    # in the corner: a notice never moves it
-        row.addWidget(self.restart_notice, 0, Qt.AlignVCenter)     # its own height, not a button's
-        row.addWidget(self.restart_now_button)
+        row.addWidget(self.restart_pair)
         row.addStretch(1)
         row.addWidget(group)
         self.main_layout.addLayout(row)
@@ -1776,6 +1777,11 @@ class SettingsWindow(Window):
                 setting=setting.label, message=message)
         self.apply_button.setToolTip(tip)
         self.ok_button.setToolTip(tip)
+        # (with nothing to apply it only restarts, whatever the form says)
+        blocked = bool(self.unapplied) and bool(invalid or read_only)
+        self.restart_now_button.setEnabled(not blocked)
+        self.restart_now_button.setToolTip(tip if blocked else '')
+        self.refresh_restart_notice()
 
     # what is unapplied -----------------------------------------------------------------------
     def widget_values(self):
@@ -1797,8 +1803,7 @@ class SettingsWindow(Window):
         self.scoped_baseline = {s.keys: s.value() for s in self.settings.values()
                                 if s.scope_toggle is not None}
         self.refresh_links()
-        self.refresh_validation()
-        self.refresh_restart_notice()
+        self.refresh_validation()       # (and the restart notice)
 
     def refresh_links(self):
         """The lists another page edits (#224) may have become longer or shorter."""
@@ -1959,14 +1964,26 @@ class SettingsWindow(Window):
     @property
     def pending_restart(self):
         """The paths of what differs from the start of the program and needs a restart, in the order
-        of the form; the administrator switch of Windows is restart_state.ADMIN."""
+        of the form, applied or not (#505): of an edit that is not applied what stands in the form counts. The
+        administrator switch of Windows, which takes effect at once, is restart_state.ADMIN."""
         state = ConfigManager.restart_state()
         config = ConfigManager.get_config_section()
-        waiting = [setting.path for setting in self.settings.values()
-                   if self.level_of(setting.path) == 'restart' and state.differs(setting.keys, config)]
+        if self._restart_settings is None:      # (asked for each character that is typed)
+            self._restart_settings = [s for s in self.settings.values() if self.level_of(s.path) == 'restart']
+        waiting = [setting.path for setting in self._restart_settings
+                   if (state.is_other(setting.keys, setting.peek()) if setting in self.unapplied
+                       else state.differs(setting.keys, config))]
         if state.waits(restart_state.ADMIN):
             waiting.append(restart_state.ADMIN)
         return waiting
+
+    def restart_clicked(self):
+        """「套用並重新啟動」, or 「立即重新啟動」 with nothing to apply. Nothing restarts when the form could not
+        be applied, which says so itself."""
+        self.flush_lists()
+        if self.has_unsaved_changes() and self.apply_settings() is None:
+            return
+        self.restart_requested.emit()
 
     def refresh_restart_notice(self):
         """Show how many settings wait for a restart, which ones in the tooltip; nothing when none."""
@@ -1974,15 +1991,16 @@ class SettingsWindow(Window):
         names = [translate('run_as_admin_block', 'Run as administrator')
                  if path == restart_state.ADMIN else self.settings[path].label for path in waiting]
         if names:
-            self.restart_notice.set_text(translate(
+            self.restart_pair.set_label(translate(
                 'settings_window', '%n setting(s) need a restart', '', len(names)))
+            self.restart_pair.set_text(translate('settings_window', 'Apply and restart') if self.unapplied
+                                       else translate('settings_window', 'Restart now'))
         self.restart_notice.setToolTip('\n'.join(f'{BULLET}{name}' for name in names))
         self.restart_notice.setAccessibleName(self.restart_notice.text() if names else '')
         said = config_models.list_separator().join(names)
         self.restart_notice.setAccessibleDescription(said)
         self.restart_now_button.setAccessibleDescription(said)
-        self.restart_notice.setVisible(bool(names))
-        self.restart_now_button.setVisible(bool(names))
+        self.restart_pair.setVisible(bool(names))
 
     def _admin_layer_known(self, on):
         ConfigManager.restart_state().note(restart_state.ADMIN, on)

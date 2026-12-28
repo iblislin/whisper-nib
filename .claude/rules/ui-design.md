@@ -629,8 +629,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   model; a test fails for a field without it). A `restart` setting carries a small orange
   Fomantic basic label 「需要重新啟動」 (fomantic-qt's `Label`, in the label row of the field's
   `FormField`, #16 F4) next to its title — after the switch
-  for a toggle — and no other setting carries one. Applying a changed `restart` setting shows a
-  Message with 「立即重新啟動」; the program never restarts by itself.
+  for a toggle — and no other setting carries one. The program never restarts by itself.
+- **What waits for a restart is said in the bottom row, on every tab, as soon as it is changed** (#486, #505,
+  maintainer 2026-12-28), not only after 「套用」: a `ui labeled button` (fomantic-qt's `LabeledButton`), the grey
+  button and the orange label 「2 項設定需重新啟動」 joined and of one height, the names in the label's tooltip. Changed
+  back, it goes. The button is 「套用並重新啟動」 while anything is not applied, and does both without another
+  question; else 「立即重新啟動」. An invalid value or a failed save restarts nothing. Only the button acts, not the
+  label. Never a label beside a button of another height for two things that belong together.
 - The window's bottom action bar is fixed: a plain `ui button` 「還原」 on the left (grey, no
   border, the same look as 「套用」; its tooltip is the full sentence 「還原成已儲存的設定」);
   on the right one `ui buttons` group, 「套用」 (grey, stays open) then 「確定」 (PRIMARY, Enter, closes).

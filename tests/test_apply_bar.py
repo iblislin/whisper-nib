@@ -29,7 +29,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
@@ -108,8 +108,7 @@ class Base(unittest.TestCase):
 class TheBar(Base):
     def test_buttons_and_no_cancel(self):
         names = [b.objectName() for b in self.w.findChildren(Button)
-                 if b.objectName().startswith('settings_')
-                 and b.objectName() != 'settings_restart_now_button']
+                 if b.objectName().startswith('settings_')]
         self.assertEqual(names, ['settings_reset_button', 'settings_apply_button',
                                  'settings_ok_button'])
         self.assertEqual(self.button('reset').text(), '還原')
@@ -226,7 +225,7 @@ class TheOkButton(Base):
         self.choose_language()
         self.button('ok').click()
         self.assertTrue(self.w.isVisible())
-        self.assertFalse(self.w.restart_notice.isHidden())
+        self.assertFalse(self.w.restart_pair.isHidden())
 
     def test_ok_closes_when_the_change_put_the_start_value_back(self):
         start = self.w.settings[RESTART_KEY].value()
@@ -270,18 +269,163 @@ class TheRestartNotice(Base):
         self.button('apply').click()
 
     def shown(self, window=None):
-        window = window or self.w
-        notice, button = window.restart_notice, window.restart_now_button
-        self.assertEqual(notice.isHidden(), button.isHidden())
-        return not notice.isHidden()
+        return not (window or self.w).restart_pair.isHidden()
 
-    def test_hidden_until_a_restart_setting_is_applied(self):
+    def text(self):
+        return self.w.restart_now_button.text()
+
+    def test_it_comes_with_the_change_and_not_only_with_apply(self):
+        """#505"""
+        start = self.w.settings[RESTART_KEY].value()
         self.assertFalse(self.shown())
         self.toggle(LIVE_KEY)
+        self.assertFalse(self.shown(), 'this one needs no restart')
+        for _ in range(2):
+            self.choose_language()
+            self.assertTrue(self.shown())
+            self.assertEqual(self.w.pending_restart, [RESTART_KEY])
+            self.assertEqual(self.w.restart_notice.text(), '1 項設定需重新啟動')
+            self.choose_language(start)
+            self.assertFalse(self.shown())
+        ConfigManager.save_config.assert_not_called()
+
+    def test_what_stands_in_the_form_counts_not_what_was_applied_before(self):
+        start = self.w.settings[RESTART_KEY].value()
+        self.apply_language()
+        self.choose_language(start)
+        self.assertFalse(self.shown())
+        self.button('reset').click()            # (the reload of this test gives the start's file)
+        self.assertFalse(self.w.has_unsaved_changes())
+        self.apply_language()
+        self.w.settings[RECORDINGS].set_value('/tmp/elsewhere')
+        self.assertEqual(self.w.restart_notice.text(), '2 項設定需重新啟動')
+
+    def test_a_path_that_is_emptied_again_is_back_at_the_start(self):
+        self.assertIsNone(self.w.settings[RECORDINGS].value(), 'control: nothing is set')
+        self.w.settings[RECORDINGS].set_value('/tmp/elsewhere')
         self.button('apply').click()
+        self.w.settings[RECORDINGS].set_value('')
         self.assertFalse(self.shown())
-        self.choose_language()                  # chosen, not stored yet
-        self.assertFalse(self.shown())
+
+    def test_the_button_says_whether_it_applies_first(self):
+        self.choose_language()
+        self.assertEqual(self.text(), '套用並重新啟動')
+        self.button('apply').click()
+        self.assertEqual(self.text(), '立即重新啟動')
+        self.toggle(LIVE_KEY)                   # needs no restart, and would be lost with one
+        self.assertEqual(self.text(), '套用並重新啟動')
+        self.toggle(LIVE_KEY)
+        self.assertEqual(self.text(), '立即重新啟動')
+
+    def test_it_applies_everything_and_restarts_without_a_question(self):
+        question = self.ask('keep')
+        order = []
+        self.w.settings_applied.connect(lambda *_: order.append('applied'))
+        self.w.restart_requested.connect(lambda: order.append(
+            ('restart', self.w.has_unsaved_changes(), self.w.settle_unapplied(program_ends=True))))
+        self.toggle(LIVE_KEY)
+        self.choose_language()
+        self.w.restart_now_button.click()
+        self.assertEqual(order, ['applied', ('restart', False, True)])
+        self.assertEqual([(level, sorted(paths)) for level, paths in self.applied],
+                         [('restart', sorted([LIVE_KEY, RESTART_KEY]))])
+        ConfigManager.save_config.assert_called_once()
+        self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), False)
+        question.assert_not_called()
+
+    def test_from_another_tab_and_with_the_keyboard(self):
+        self.choose_language()
+        self.w.tabs.setCurrentIndex(0)
+        now = self.w.restart_now_button
+        self.assertTrue(now.isVisible())
+        now.setFocus()
+        QTest.keyClick(now, Qt.Key_Return)
+        self.assertEqual(self.restarts, [1])
+        self.assertTrue(self.w.isVisible(), 'and not OK, which would close it')
+
+    def test_a_value_that_is_not_valid_is_not_applied_and_nothing_restarts(self):
+        self.choose_language()
+        self.toggle(RELOAD_KEY)                 # API mode: the address is shown
+        address = self.w.settings['model_options.api.base_url']
+        address.widget.setText('ftp://nope')
+        now = self.w.restart_now_button
+        self.assertTrue(self.shown())
+        self.assertFalse(now.isEnabled())
+        self.assertIn(address.label, now.toolTip())
+        self.assertEqual(now.toolTip(), self.button('apply').toolTip())
+        now.click()
+        self.w.restart_clicked()                # however it is called
+        self.assertEqual((self.restarts, self.applied), ([], []))
+        ConfigManager.save_config.assert_not_called()
+        address.widget.setText('https://example.org/v1')
+        self.assertTrue(now.isEnabled())
+        self.assertEqual(now.toolTip(), '')
+        now.click()
+        self.assertEqual(self.restarts, [1])
+
+    def test_a_save_that_fails_restarts_nothing_and_is_said(self):
+        self.choose_language()
+        ConfigManager.save_config.side_effect = OSError(28, 'No space left on device')
+        with mock.patch.object(sw.Modal, 'message') as said:
+            self.w.restart_now_button.click()
+        said.assert_called_once()
+        self.assertEqual(self.restarts, [])
+        self.assertTrue(self.w.has_unsaved_changes(), 'the edit stays in the form')
+        self.assertTrue(self.shown())
+
+    def test_a_file_of_a_newer_version_can_only_restart(self):
+        self.w._admin_layer_known(False)
+        self.w._admin_layer_known(True)
+        with mock.patch.object(self.w, 'is_read_only', return_value=True):
+            self.w.refresh_validation()
+            self.assertTrue(self.w.restart_now_button.isEnabled(), 'nothing to save')
+            self.toggle(LIVE_KEY)
+            self.assertFalse(self.w.restart_now_button.isEnabled())
+
+    def test_a_click_on_the_label_restarts_nothing(self):
+        """It says what waits; only the button acts."""
+        self.apply_language()
+        QTest.mouseClick(self.w.restart_notice, Qt.LeftButton)
+        self.assertEqual(self.restarts, [])
+        QTest.mouseClick(self.w.restart_now_button, Qt.LeftButton)
+        self.assertEqual(self.restarts, [1], 'control')
+
+    def test_the_label_and_the_button_are_one_and_of_one_height(self):
+        self.choose_language()
+        APP.processEvents()
+        notice, now = self.w.restart_notice, self.w.restart_now_button
+        self.assertIs(notice.parentWidget(), now.parentWidget())
+        self.assertEqual((notice.y(), notice.height()), (now.y(), now.height()))
+        self.assertEqual(now.height(), self.button('reset').height())
+        self.assertLessEqual(notice.x(), now.geometry().right() + 1, 'no gap')
+        self.assertEqual(notice.variant['colour'], 'orange')
+
+    def test_typing_elsewhere_does_not_touch_it(self):
+        """No flicker: while nothing about it changes, nothing of it is painted or placed again."""
+        self.toggle(RELOAD_KEY)
+        self.choose_language()
+        APP.processEvents()
+        seen = []
+
+        class Watch(QObject):
+            def eventFilter(self, watched, event):
+                if event.type() in (QEvent.Type.Paint, QEvent.Type.Hide, QEvent.Type.Show, QEvent.Type.Resize,
+                                    QEvent.Type.Move):
+                    seen.append((watched, event.type()))
+                return False
+        watch, pair = Watch(), self.w.restart_pair
+        for widget in (pair, self.w.restart_notice, self.w.restart_now_button):
+            widget.installEventFilter(watch)
+            self.addCleanup(widget.removeEventFilter, watch)
+        address = self.w.settings['model_options.api.base_url'].widget
+        for text in ('https://example.org/v1', 'https://example.org/v2'):
+            address.setText(text)
+            APP.processEvents()
+        self.assertEqual(seen, [])
+        pair.update()
+        self.w.restart_notice.update()
+        APP.processEvents()
+        self.assertNotEqual(seen, [], 'control')
 
     def test_how_many_wait_and_which_ones(self):
         self.apply_language()
@@ -293,7 +437,7 @@ class TheRestartNotice(Base):
         self.assertEqual(self.w.restart_now_button.accessibleDescription(), label)
         now = self.w.restart_now_button
         self.assertEqual(now.text(), '立即重新啟動')
-        self.assertEqual(now.kind, 'default')            # one main action in a row: OK
+        self.assertEqual(now.variant, 'default')         # one main action in a row: OK
         self.assertEqual(self.button('ok').kind, PRIMARY_VARIANT)
 
     def test_revert_does_not_move_when_the_notice_comes(self):
@@ -304,9 +448,7 @@ class TheRestartNotice(Base):
         APP.processEvents()
         self.assertTrue(self.shown())
         self.assertEqual(self.button('reset').geometry(), before)
-        notice, now = self.w.restart_notice.geometry(), self.w.restart_now_button.geometry()
-        self.assertLess(before.right(), notice.left())
-        self.assertLess(notice.right(), now.left())
+        self.assertLess(before.right(), self.w.restart_pair.geometry().left())
 
     def test_two_settings_are_counted_and_both_named(self):
         start = self.w.settings[RECORDINGS].value()
@@ -375,13 +517,12 @@ class TheRestartNotice(Base):
         self.w._admin_layer_known(False)
         self.assertEqual(self.w.pending_restart, [RESTART_KEY])
 
-    def test_restart_now_asks_the_app_to_restart_and_drops_nothing_itself(self):
-        # main.restart_app asks about what is not applied (tests/test_exit_questions.py)
+    def test_restart_now_writes_nothing_when_all_is_applied(self):
         self.apply_language()
-        self.toggle(LIVE_KEY)
+        ConfigManager.save_config.reset_mock()
         self.w.restart_now_button.click()
         self.assertEqual(self.restarts, [1])
-        self.assertTrue(self.w.has_unsaved_changes())
+        ConfigManager.save_config.assert_not_called()
 
     def test_every_restart_setting_is_marked_in_the_form(self):
         marked, unmarked = [], []
@@ -436,7 +577,7 @@ class WhatIsUnapplied(Base):
         self.choose_language()
         self.w.close()
         self.assertTrue(self.w.isVisible())
-        self.assertFalse(self.w.restart_notice.isHidden())
+        self.assertFalse(self.w.restart_pair.isHidden())
 
     def test_apply_and_close_with_an_invalid_field_stays(self):
         self.ask('apply')

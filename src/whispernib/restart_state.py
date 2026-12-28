@@ -21,8 +21,13 @@ class RestartState:
 
     def differs(self, keys, config):
         """Whether the setting `keys` of `config` is not what the program was started with."""
-        return (config_models.lookup(self._start, keys, None)
-                != config_models.lookup(config, keys, None))
+        return self.is_other(keys, config_models.lookup(config, keys, None))
+
+    def is_other(self, keys, value):
+        """The same for a `value` of it, such as one that is not applied yet. Nothing set is None in a file and
+        may be an empty text in a form."""
+        start = config_models.lookup(self._start, keys, None)
+        return start != value and not (start in (None, '') and value in (None, ''))
 
     def note(self, name, value):
         """What a state outside the configuration is now. The first one told is that of the start."""

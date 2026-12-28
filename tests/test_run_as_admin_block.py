@@ -374,7 +374,7 @@ class InTheSettingsWindow(unittest.TestCase):
             block.layer_toggle.click()
             self.assertEqual(block.layer_toggle.isChecked(), on)
             self.assertEqual(win.pending_restart, [restart_state.ADMIN] if on else [])
-            self.assertEqual(win.restart_notice.isHidden(), not on)
+            self.assertEqual(win.restart_pair.isHidden(), not on)
         assert_within(self, lambda: not block.busy(), 'the last read')
         self.assertEqual(win.pending_restart, [])
 
@@ -387,7 +387,7 @@ class InTheSettingsWindow(unittest.TestCase):
             main._note_admin_layer()
         win._admin_layer_known(False)           # turned off since the start
         self.assertEqual(win.pending_restart, [restart_state.ADMIN])
-        self.assertFalse(win.restart_notice.isHidden())
+        self.assertFalse(win.restart_pair.isHidden())
 
     def test_a_revisit_creates_no_widget(self):
         win = env_window(self, ENVIRONMENTS['win32'])

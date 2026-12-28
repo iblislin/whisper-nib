@@ -378,8 +378,7 @@ class SettingsClose(unittest.TestCase):
     def test_buttons_row(self):
         names = [b.objectName() for b in self.w.findChildren(Button)
                  if b.objectName().startswith('settings_')]
-        self.assertEqual(names, ['settings_reset_button', 'settings_restart_now_button',
-                                 'settings_apply_button', 'settings_ok_button'])
+        self.assertEqual(names, ['settings_reset_button', 'settings_apply_button', 'settings_ok_button'])
         # rc.5 item 4: no Cancel / Close button; the title bar's X closes
         self.assertEqual(self.w.findChild(Button, 'settings_ok_button').text(), '確定')
 
