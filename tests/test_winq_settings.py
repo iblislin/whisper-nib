@@ -24,7 +24,8 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -196,6 +197,56 @@ class Panel(unittest.TestCase):
         self.assertTrue(w.win_hotkey_panel.isHidden())
         w = settings(self, WIN, c)
         self.assertFalse(w.win_hotkey_panel.isHidden())
+
+
+class NothingIsCutOff(unittest.TestCase):
+    """The panel kept the height that its message has at its preferred width: narrower, the end of the text, the
+    lower border and the button could be neither seen nor pressed (Windows, 0.5.0-rc.3)."""
+
+    def look(self, base_pt, width, picture=None):
+        from i18n_support import use_language
+        from theme_support import apply_theme_fresh
+        from whispernib.ui import theme
+        with mock.patch.object(theme, 'BASE_FONT_PT', base_pt):
+            apply_theme_fresh(APP, self.addCleanup)
+        self.addCleanup(use_language, 'zh_TW')
+        for language in ('zh_TW', 'en'):
+            use_language(language)
+            c, *_ = controller()
+            w = settings(self, WIN, c)
+            w.tabs.setCurrentIndex(w.tabs.indexOf(w.tab_pages[w.win_hotkey_setting.tab]))
+            w.show()
+            w.resize(width or w.minimumWidth(), 700)
+            for _ in range(20):
+                APP.processEvents()
+            panel, message = w.win_hotkey_panel, w.win_hotkey_panel.message
+            where = f'{language}, {base_pt} pt, {w.width()} px'
+            if picture is not None:
+                w.grab().save(picture.format(language=language, width=w.width(), base_pt=base_pt))
+            with self.subTest(where):
+                self.assertTrue(panel.free_button.isVisible(), 'control')
+                self.assertGreaterEqual(message.height(), message.heightForWidth(message.width()))
+                for child in panel.findChildren(QWidget):
+                    if child.isVisible():
+                        box = QRect(child.mapTo(panel, QPoint(0, 0)), child.size())
+                        self.assertTrue(panel.rect().contains(box), f'{type(child).__name__} {box} in {panel.rect()}')
+                self.assertTrue(panel.parentWidget().rect().contains(panel.geometry()))
+                # and no more room than it needs, above or below
+                self.assertLessEqual(panel.height(), panel.heightForWidth(panel.width()) + 1)
+                layout = panel.parentWidget().layout()
+                rest = layout.itemAt(layout.indexOf(panel) - 1).geometry()
+                self.assertLessEqual(panel.y() - rest.bottom(), layout.spacing() + 2)
+            w.hide()
+
+    def test_at_the_smallest_width(self):
+        self.look(13, None)
+
+    def test_at_a_wide_window(self):
+        self.look(13, 1500)
+
+    def test_with_a_larger_text(self):
+        self.look(18, None)
+        self.look(18, 1500)
 
 
 class TrayAndPopup(unittest.TestCase):
