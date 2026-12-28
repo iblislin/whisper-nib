@@ -322,13 +322,13 @@ class AServerThatIsNoChild(ScriptCase):
                 except ProcessLookupError:
                     pass
 
-    def assertToldSoon(self, options, **control):
-        """The start ends with the user's words after three servers, far below the limit of a start."""
+    def assertToldSoon(self, options, starts=wcpp.BIND_ATTEMPTS, **control):
+        """The start ends with the user's words after `starts` servers, far below the limit of a start."""
         t0 = time.monotonic()
         with self.assertRaises(wcpp.ServerNotOurs) as caught:
             self.backend(options, **control)
         self.assertLess(time.monotonic() - t0, wcpp.START_TIMEOUT_S / 2)
-        self.assertEqual(len(self.argvs()), wcpp.BIND_ATTEMPTS)
+        self.assertEqual(len(self.argvs()), starts)
         self.assertEqual(self.requests(), [])
         return caught.exception
 
@@ -362,7 +362,16 @@ class AServerThatIsNoChild(ScriptCase):
         with open(wait, 'w', encoding='utf-8') as f:
             f.write(answers)
         port = 'while [ "$1" != --port ]; do shift; done'
-        self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"'))
+        # one start: each further one would leave one more server behind, with the model on the card
+        self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"'), starts=1)
+
+        # with another code it is no such script, and the port may have been lost to somebody
+        os.remove(self.record)
+        self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"', 'exit 1'))
+
+    def test_the_script_ends_a_moment_after_the_service_answers(self):
+        with mock.patch.object(wcpp, 'HAND_OVER_WAIT_S', 30):
+            self.assertToldSoon(self.script(self.service(), 'sleep 1'), starts=1)
 
     def test_with_a_preview_and_a_card_it_is_told_as_soon(self):
         opts = dict(self.opts(self.script(self.service(), 'exec sleep 600'), stream={}),

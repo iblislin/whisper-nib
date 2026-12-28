@@ -142,6 +142,8 @@ BIND_ATTEMPTS = 3
 
 _PROMPT_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 _BIND_FAILED = "couldn't bind"
+_USAGE = re.compile(r'usage: ')
+HAND_OVER_WAIT_S = 1.0         # `docker run -d` ends a moment after the port of its container is open
 
 # whisper.cpp model_options.whispercpp.flash_attn; 'auto' = off on Intel, upstream default
 # (on, in v1.9.6) elsewhere.
@@ -1153,23 +1155,40 @@ class WhisperCppServer:
                 return
             except WhisperCppError as e:
                 last_error = e
+                handed_over = self._handed_over(mark)
                 if isinstance(e, PortTaken):
                     self._own.end_children()    # what a script of the user's started, `docker run` for example
                 self.stop()
                 # another process took the port between free_port() and the bind: retry
-                if any(_BIND_FAILED in line for line in self.logs.since(mark)):
-                    continue
-                if not isinstance(e, PortTaken):
+                lost = any(_BIND_FAILED in line for line in self.logs.since(mark))
+                if not lost and not isinstance(e, PortTaken):
                     if getattr(e, 'timed_out', True) or not own_server.answers(self.port):
                         raise
                     # a script that ended, and what it had started goes on
                     last_error = PortTaken(f'another program answers on port {self.port}')
+                if handed_over and not lost:    # no second try: each would leave one more server, with its model
+                    self._start_event(f'{last_error}; the program that was started has ended with code 0')
+                    break
                 if abort_if is not None and abort_if(self):     # the program ends: no server after this one
                     raise EarlyRestart() from e
-                self._start_event(f'{last_error}; whisper-server gets another port')
+                self._start_event(f'another program answers on port {self.port}; whisper-server gets another port')
         if isinstance(last_error, PortTaken):
             raise ServerNotOurs() from last_error
         raise last_error
+
+    def _handed_over(self, mark):
+        """Whether what we started has ended with code 0, or does so within HAND_OVER_WAIT_S, and was a
+        script: whisper.cpp's own server ends with 0 too, after its usage, for a flag that it does not know."""
+        proc = self.proc
+        if proc is None:
+            return False
+        try:
+            if proc.wait(timeout=HAND_OVER_WAIT_S) != 0:
+                return False
+        except subprocess.TimeoutExpired:
+            return False
+        self._join_log_reader()
+        return not any(_USAGE.match(line) for line in self.logs.since(mark))
 
     def _drain(self, proc, device_log, stream_log):
         stream = proc.stdout
