@@ -38,6 +38,9 @@ A continuous recording of several segments was pasted in one piece, so where the
 and Shift+Enter send all of it (#321, `_submit_session`): each segment's text as its box would show
 it, joined as the paste was. The segments that were edited get their labels then; one that nobody
 touched is never called right. 「只貼這一段」 in the menu sends the one segment.
+
+Shift+Enter without a change, in a dictation or in all of such a recording, only labels the selected
+one and sends nothing (#519).
 """
 import errno
 import functools
@@ -3865,6 +3868,10 @@ class CorrectionPanel(QWidget):
         session = state.session_of(wav)
         if len(session.segments) < 2 or wav not in dict(session.segments):
             return False
+        if verified and all(self._unchanged(key, indexed, new if key == wav else state.drafts.get(key))
+                            for key, indexed in session.segments):
+            self._only_mark(wav, state.display_text(wav, dict(session.segments)[wav]), new)
+            return True
         pieces, texts, submissions = [], {}, []
         for key, indexed in session.segments:
             original = state.display_text(key, indexed)
@@ -3877,7 +3884,9 @@ class CorrectionPanel(QWidget):
             # (an unchanged one exactly as it was pasted, and the space behind it stays)
             pieces.append(indexed if text == original.strip()
                           else text + indexed[len(original):])
-            if draft or key not in state.statuses:
+            if verified and key == wav and self._has_label(key, original, text):
+                state.labelGiven.emit(key)
+            elif draft or key not in state.statuses:
                 choices = [choice for _before, choice in state.picks.get(key, ())]
                 submissions.append((key, original, text, verified and key == wav,
                                     choices if text != original.strip() else None))
@@ -3909,9 +3918,36 @@ class CorrectionPanel(QWidget):
         self.state.set_label(
             wav, action if action != 'weak' or shown in (None, 'weak') else None, new)
 
+    # Shift+Enter without a change only marks (#519, the maintainer 2026-12-28); Enter pastes again.
+
+    def _unchanged(self, key, indexed, typed):
+        """Whether `typed` (None or empty: nothing) is what the box of this entry starts with: its saved
+        correction, else the recognition. One marked 「這段沒有說話」 is a change: its text is to go."""
+        return ((typed or '').strip() in ('', self._seed_text(key, indexed).strip())
+                and not self.state.is_silent(key))
+
+    def _has_label(self, key, original, text):
+        """Whether the strong label that `text` would get is there already, with this text."""
+        status = self.state.statuses.get(key)
+        if text == original.strip():
+            return status == 'accept'
+        return status == 'edit' and self.state.committed.get(key) == text
+
+    def _only_mark(self, wav, original, new):
+        if self._has_label(wav, original, new):
+            self.state.labelGiven.emit(wav)         # no second row; the light says that the key was heard
+            return
+        try:
+            action = self._record(wav, original, new, True, False)
+            if action is not None:
+                self._show_label(wav, action, new)
+        except OSError as e:
+            print(f'correction popup: could not record the label: {e}')
+
     def submit(self, verified=False, only_this=False):
         """Label the selected row and hand its text on, or that of the whole continuous recording it
-        is a segment of (#321), unless `only_this`."""
+        is a segment of (#321), unless `only_this`. `verified` (Shift+Enter) and nothing changed: only the
+        label."""
         # The debounce below is for a key tapped twice (a held one does not get here); one Enter on the list is
         # kept to one submit by eventFilter (#187).
         if not self.isVisible():
@@ -3944,6 +3980,9 @@ class CorrectionPanel(QWidget):
             # As in _submit_session (#350): its right text is nothing, so the label stays and there
             # is nothing to paste, as with an emptied box.
             self.closeRequested.emit()
+            return
+        if verified and self.state.manages_records and self._unchanged(wav, indexed, new):
+            self._only_mark(wav, original, new)
             return
         try:
             action = self._record(wav, original, new, verified, False)

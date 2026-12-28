@@ -34,7 +34,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_correction_popup import FakeStream, read_jsonl  # noqa: E402
 from test_replace_paste import FakeClock, Rig  # noqa: E402
 from label_writes import workers_done  # noqa: E402
-from wait_support import assert_within  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 from whispernib import error_log, input_simulation, main  # noqa: E402
 from whispernib.audio_player import AudioPlayer  # noqa: E402
@@ -186,10 +186,47 @@ class WhatIsSent(Case):
                 self.popup.close()
                 self.popup.open_popup()
                 self.select(2, minute=minute)
-                keys = self.send(verified=True)
+                keys = self.send()
                 self.assertEqual(self.sent[-1][0], whole)
-                self.assertEqual(keys[1:3], [backspaces(whole), PASTE])
-                self.assertIn('[replaced]', self.rig.messages[0])
+                self.assertEqual(keys, [('copy', whole), PASTE, ('copy', 'OLD')])
+
+    def only_marks(self):
+        """Shift+Enter: nothing is handed on and no key or copy goes out. `send` is the control."""
+        self.rig.events.clear()
+        before = len(self.sent)
+        self.popup._last_submit = 0.0
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
+        workers_done()
+        self.assertEqual((len(self.sent), self.rig.sends()), (before, []))
+
+    def test_shift_enter_without_a_change_only_marks_the_selected_segment(self):
+        """#519"""
+        self.open()
+        self.select(2)
+        for _twice in range(2):
+            self.only_marks()
+            self.assertEqual([(row['wav'], row['action']) for row in self.rows()], [(wav(2), 'accept')])
+        self.assertEqual(self.rows('corrections-weak.jsonl'), [])
+        self.assertTrue(self.popup.isVisible())
+
+    def test_shift_enter_again_after_a_correction_was_sent_only_marks(self):
+        self.open()
+        self.select(1, '第一段化')
+        self.send(verified=True)
+        self.only_marks()
+        self.assertEqual([(row['wav'], row['action']) for row in self.rows()], [(wav(1), 'edit')])
+
+    def test_a_changed_segment_is_pasted_and_the_marked_one_gets_no_second_row(self):
+        whole = self.open()
+        self.select(2)
+        self.only_marks()
+        self.select(1, '第一段化')
+        self.select(2)
+        self.assertEqual(self.send(verified=True)[:3],
+                         [('copy', '第一段化 第二段話 第三段話 '), backspaces(whole), PASTE])
+        self.assertEqual([(row['wav'], row['action']) for row in self.rows()],
+                         [(wav(2), 'accept'), (wav(1), 'edit')])
 
     def test_shift_enter_replaces_the_whole_with_every_changed_segment(self):
         whole = self.open()
@@ -282,7 +319,8 @@ class WhatIsSent(Case):
         self.record(('甲 ', '丙 ', '乙 '), numbers=(1, 3, 2))
         whole = self.deliver(('甲 ', '乙 ', '丙 '))
         self.popup.open_popup()
-        self.assertEqual(self.send(verified=True)[:2], [('copy', '甲 乙 丙 '), backspaces(whole)])
+        self.select(1, '丁')
+        self.assertEqual(self.send(verified=True)[:2], [('copy', '丁 乙 丙 '), backspaces(whole)])
 
     def test_a_segment_without_speech_is_left_out_and_keeps_its_label(self):
         whole = self.open()
@@ -359,7 +397,7 @@ class AMarkEndsTheOldDraft(Case):
         workers_done()
         self.assertEqual(self.popup.edit.toPlainText(), self.CORRECTION)
         self.select(3)
-        self.send(verified=True)
+        self.send()
         self.assertEqual(self.sent[-1][0], f'第一段話 {self.CORRECTION} 第三段話 ')
         self.assertEqual(self.labelled(2), 'edit')
 
@@ -431,10 +469,16 @@ class NothingIsDeleted(Case):
         self.assertEqual(len(self.rig.refusals), 1)
         self.assertEqual(len(self.rig.messages), 1)
 
+    def refuses_to_replace(self, whole, **how):
+        """Shift+Enter with the row shown corrected (it is the last segment, and `whole` ends with it):
+        the corrected whole is pasted, and nothing is deleted."""
+        self.popup.edit.setPlainText(self.popup.edit.toPlainText().strip() + '呢')
+        self.refused(self.send(verified=True, **how), whole.rstrip() + '呢 ')
+
     def test_when_a_segment_was_deleted(self):
         self.open()
         self.state.delete(wav(1))
-        self.refused(self.send(verified=True), '第二段話 第三段話 ')
+        self.refuses_to_replace('第二段話 第三段話 ')
         self.assertIn('請手動刪除原本的文字', self.rig.messages[0])
         self.send()
         self.assertIn('少了幾段', self.rig.messages[0])
@@ -443,43 +487,44 @@ class NothingIsDeleted(Case):
         self.record(('甲 ', '丙 '), numbers=(1, 3))
         self.deliver(('甲 ', '乙 ', '丙 '))
         self.popup.open_popup()
-        self.refused(self.send(verified=True), '甲 丙 ')
+        self.refuses_to_replace('甲 丙 ')
 
     def test_but_a_segment_that_failed_was_not_pasted_either(self):
         self.record(('甲 ', '丙 '), numbers=(1, 3))
         whole = self.deliver(('甲 ', '丙 '))
         self.popup.open_popup()
+        self.popup.edit.setPlainText('丁')
         self.assertIn(backspaces(whole), self.send(verified=True))
 
     def test_when_the_user_typed_after_the_paste(self):
         whole = self.open()
         self.rig.key()
-        self.refused(self.send(verified=True), whole)
+        self.refuses_to_replace(whole)
 
     def test_when_the_last_paste_was_another_session_with_the_same_text(self):
         whole = self.open()
         self.deliver(self.TEXTS, '20261225-080000-000')
-        self.refused(self.send(verified=True), whole)
+        self.refuses_to_replace(whole)
 
     def test_when_nobody_said_which_session_was_pasted(self):
         whole = self.open()
         self.deliver(self.TEXTS, None)
-        self.refused(self.send(verified=True), whole)
+        self.refuses_to_replace(whole)
 
     def test_when_a_newer_dictation_is_in_the_list(self):
         whole = self.open()
         self.record(('新的 ',), sid=None, minute=9)
         self.state.reload()
         self.select(3)
-        self.refused(self.send(verified=True), whole)
+        self.refuses_to_replace(whole)
 
     def test_for_one_segment_of_a_pasted_whole(self):
         self.open()
-        self.refused(self.send(verified=True, only_this=True), '第三段話 ')
+        self.refuses_to_replace('第三段話 ', only_this=True)
 
     def test_when_it_is_too_long(self):
         whole = self.open(('長' * 600 + ' ', '話' * 600 + ' '))
-        self.refused(self.send(verified=True), whole)
+        self.refuses_to_replace(whole)
 
     def test_while_the_session_is_still_going_on(self):
         self.record(self.TEXTS[:2])
@@ -487,7 +532,7 @@ class NothingIsDeleted(Case):
         self.running.set_session_id(SID)
         self.deliver(('以前的話 ',), None)
         self.popup.open_popup()
-        self.refused(self.send(verified=True), '第一段話 第二段話 ')
+        self.refuses_to_replace('第一段話 第二段話 ')
         self.assertEqual(self.send()[1:], [PASTE, ('copy', 'OLD')])
         self.assertIn('少了幾段', self.rig.messages[0])
 
@@ -606,6 +651,7 @@ class SingleDictationsAndThePage(Case):
 
     def test_a_session_of_one_segment_is_a_single_dictation(self):
         whole = self.open(('只有一段 ',))
+        self.popup.edit.setPlainText('只有一句')
         self.assertEqual(self.key_table(), ['貼上修正後的文字', '確認，並取代上次貼上的內容'])
         self.popup.panel._prepare_record_menu(wav(1))
         self.assertFalse(self.popup.panel.only_this_action.isVisible())

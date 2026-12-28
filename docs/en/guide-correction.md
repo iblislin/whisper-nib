@@ -68,10 +68,13 @@ The list never changes your text by itself.
 | Key | What it does |
 |---|---|
 | Enter | Pastes the corrected text. The old text stays |
-| Shift+Enter | Confirms the text and replaces the last paste. Without a change, it confirms that the text is right |
+| Shift+Enter | With a change: confirms the text and replaces the last paste. Without a change: only stores the label and pastes nothing |
 | Alt+Up, Alt+Down | Goes to the previous or the next dictation |
 | Esc | Closes the window |
 | Ctrl+0 | Goes back to the default size (Windows) |
+
+"Without a change" means that the text is as it was when you opened it. A correction that you stored before is no change.
+To paste the text again, press Enter.
 
 The program pastes all segments of a recording in the mode "Continuous" at one time. Thus it also sends them together:
 
@@ -83,7 +86,8 @@ The program pastes all segments of a recording in the mode "Continuous" at one t
 
 Correct all the segments first, then press the key one time. Each segment that you changed becomes a label.
 
-- A segment with the label "No speech in this segment" is not sent.
+- If no segment was changed, Shift+Enter only labels the selected segment and pastes nothing.
+- A segment with the label "No speech in this segment" is not sent. This counts as a change.
 - If the text has more than 1000 characters, or if a segment is missing, the program pastes the corrected text beside the old text. It deletes nothing, and it tells you so.
 - With "Find the pasted text and replace it", there is no limit for the length in the programs where it works.
 

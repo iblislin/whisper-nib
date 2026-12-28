@@ -271,10 +271,9 @@ class PopupCase(unittest.TestCase):
     def test_a_weak_enter_does_not_downgrade_a_strong_label_on_screen(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)   # accept
-        self.wait_paste()
         self.popup._last_submit = 0.0                                      # skip debounce
         QTest.keyClick(self.popup.edit, Qt.Key_Return)                     # weak
-        self.wait_paste(2)
+        self.wait_exactly_one_paste()
         workers_done()          # a row shows a label once it is saved (#373)
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
@@ -378,7 +377,6 @@ class PopupCase(unittest.TestCase):
     def test_new_label_shows_on_next_open(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
-        self.wait_paste()
         self.popup.open_popup()
         workers_done()          # a row shows a label once it is saved (#373)
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
@@ -393,13 +391,43 @@ class PopupCase(unittest.TestCase):
         dst = os.path.join(self.tmp, 'labeled', WAV_NAMES[11])
         self.assertEqual(os.stat(src).st_ino, os.stat(dst).st_ino)
         self.assertEqual(self.weak(), [])
-        self.assertEqual(self.pasted, [('測試句子編號11 hello 11', '0xACTIVE')])
+        self.assertEqual(self.pasted, [])
+
+    def shift_enter_only_marks(self, action):
+        """No paste, the clipboard as it was, one row for the record, and its light (#519)."""
+        lit = []
+        self.popup.state.labelGiven.connect(lit.append)
+        QApplication.clipboard().setText('the user copied this')
+        self.popup._last_submit = 0.0
+        QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
+        self.wait_no_paste()
+        workers_done()
+        self.popup.state.labelGiven.disconnect(lit.append)
+        self.assertEqual(QApplication.clipboard().text(), 'the user copied this')
+        self.assertEqual([row['action'] for row in self.corrections()], [action])
+        self.assertEqual(lit, [WAV_NAMES[11]])
+        self.assertTrue(self.popup.isVisible())
 
     def test_shift_enter_on_unchanged_text_is_a_verified_label(self):
         self.popup.open_popup()
+        for _twice in range(2):
+            self.shift_enter_only_marks('accept')
+            self._assert_verified_label()
+
+    def test_shift_enter_on_a_correction_that_was_saved_before_only_marks(self):
+        self.popup.open_popup()
+        self.popup.edit.setPlainText('改過的句子')
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_paste()
-        self._assert_verified_label()
+        self.popup.close()
+        self.popup.open_popup()
+        self.assertEqual(self.popup.edit.toPlainText(), '改過的句子')
+        self.shift_enter_only_marks('edit')
+        self.assertEqual(len(self.pasted), 1)
+        self.popup._last_submit = 0.0
+        QTest.keyClick(self.popup.edit, Qt.Key_Return)      # Enter pastes it again
+        self.wait_paste(2)
+        self.assertEqual(self.pasted[-1][0], '改過的句子')
 
     def test_label_button_labels_but_neither_pastes_nor_closes(self):
         self.popup.open_popup()
