@@ -63,6 +63,13 @@ class BelongsToItsDictionary(unittest.TestCase):
         self.assertIn('問題', self.lexicon.words_of(hc.word_key(('wen', 'ti'))))
         self.assertGreater(self.lexicon.frequency('我們'), self.lexicon.frequency('卡住'))
 
+    def test_it_has_the_readings_of_taiwan_beside_the_others(self):    # #480
+        for word, *sounds in (('垃圾', 'la ji', 'le se'), ('刊載', 'kan zai'), ('口吃', 'kou chi', 'kou ji')):
+            for sound in sounds:
+                with self.subTest(word, sound=sound):
+                    self.assertIn(word, self.lexicon.words_of(hc.word_key(sound.split())))
+        self.assertEqual([r.tones for r in self.lexicon.readings_of('刊載')], [(1, 3), (1, 4)])
+
 
 class TheProgramUsesIt(unittest.TestCase):
     def load(self, shipped=FILE):

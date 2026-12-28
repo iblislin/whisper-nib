@@ -102,7 +102,7 @@ class Dictionary(unittest.TestCase):
             '# comment', 'not a line', 'ABC ABC [A B C] /letters/',
             '一二三四五 一二三四五 [yi1 er4 san1 si4 wu3] /too long/',
             '兒 儿 [r5 er2] /reading count differs/', '好 好 [hao3] /good/']))
-        self.assertEqual(entries, [('好', ['hao3'], True)])
+        self.assertEqual(entries, [('好', ['hao3'], True, [])])
 
     def test_an_obsolete_form_gives_its_reading_but_is_never_offered(self):
         lx = lexicon()

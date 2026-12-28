@@ -51,8 +51,8 @@ CC-CEDICT of 2026-12-21 ((c) its contributors, published by MDBG, https://cc-ced
 word frequencies counted in Chinese Wikipedia (dump of 2026-12-01, (c) its contributors,
 https://zh.wikipedia.org) and in sentences of Common Voice zh-TW (CC0 1.0). It is a data file of
 its own under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), not under the Apache
-License. Changed: only words of 1 to 4 Han characters, their readings and their number of lines are
-kept, without the English; the frequencies are added.
+License. Changed: only words of 1 to 4 Han characters, their readings (also the ones noted for
+Taiwan) and their number of lines are kept, without the English; the frequencies are added.
 
 Language model of the list of candidates. The packages contain zhwiki-20261201-s2tw-3gram.ngram, a
 character trigram of Chinese Wikipedia (dump of 2026-12-01, (c) its contributors,

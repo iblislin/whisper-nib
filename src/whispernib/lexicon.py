@@ -154,6 +154,10 @@ CEDICT_LINE = re.compile(r'^(\S+) (\S+) \[([^\]]+)\] /(.*)/\s*$')
 OBSOLETE_SENSE = re.compile(
     r'^(?:old |archaic |ancient |Japanese |obscure |erroneous |\(old\) |\(archaic\) )*'
     r'(?:variant of|used in|surname|see )', re.I)
+# The reading of Taiwan, which a line gives in its text (#480): 「Taiwan pr. [le4 se4]」, mostly written without
+# spaces ([kan1zai4], [zhuo2zhuo2-shi1bai4]), alone or at the end of a sense, once with three readings behind it.
+TAIWAN_NOTE = re.compile(r'Taiwan pr\. (\[[^\]]*\](?:, \[[^\]]*\])*)')
+SYLLABLE = re.compile(r'[A-Za-z:]+[1-5]')
 
 
 class Words:
@@ -220,17 +224,20 @@ class Lexicon(Words):
         self.readings = defaultdict(list)
         self.senses = defaultdict(int)
         self.offered = set()
-        for entry in entries:
-            self.add(*entry)
+        noted = []
+        for word, syllables, offered, taiwan in entries:
+            self.senses[word] += 1
+            if offered:
+                self.offered.add(word)
+            self._add_reading(word, syllables)
+            noted += [(word, reading) for reading in taiwan]
+        # Behind the readings of all lines: `span_readings` takes the first four of a character
+        for word, syllables in noted:
+            self._add_reading(word, syllables)
         self._build()
 
-    def add(self, word, syllables, offered=True):
-        """One dictionary line. A word every line of which is `offered=False` (an obsolete form)
-        still gives its reading to the spans it is part of, but is never suggested."""
+    def _add_reading(self, word, syllables):
         reading = Reading(*zip(*map(split_tone, syllables)))
-        self.senses[word] += 1
-        if offered:
-            self.offered.add(word)
         if reading not in self.readings[word]:
             self.readings[word].append(reading)
 
@@ -265,9 +272,10 @@ class Lexicon(Words):
 
 
 def parse_cedict(lines):
-    """(traditional word, [numbered syllables], offered) per CC-CEDICT line: Han-only words of 1
-    to 4 characters whose reading has one syllable per character. `offered` is False when every
-    sense of the line is an obsolete form (OBSOLETE_SENSE)."""
+    """(traditional word, [numbered syllables], offered, [the syllables of each reading that the line notes
+    for Taiwan]) per CC-CEDICT line: Han-only words of 1 to 4 characters whose reading has one syllable per
+    character. `offered` is False when every sense of the line is an obsolete form (OBSOLETE_SENSE): such a
+    word still gives its reading to the spans it is part of, but is never suggested."""
     for line in lines:
         if line.startswith('#'):
             continue
@@ -278,7 +286,10 @@ def parse_cedict(lines):
         if (1 <= len(word) <= Lexicon.MAX_LENGTH and len(syllables) == len(word)
                 and all(is_han(c) for c in word)):
             senses = [x.strip() for x in m.group(4).split('/') if x.strip()]
-            yield word, syllables, not all(OBSOLETE_SENSE.match(x) for x in senses)
+            taiwan = [SYLLABLE.findall(reading) for note in TAIWAN_NOTE.findall(m.group(4))
+                      for reading in note.split(', ')]
+            yield (word, syllables, not all(OBSOLETE_SENSE.match(x) for x in senses),
+                   [reading for reading in taiwan if len(reading) == len(word)])
 
 
 def load_cedict(path):
@@ -303,14 +314,14 @@ OFFERED = 128
 FREQUENCY_STEPS = 8         # of the block freqN in one nat
 NOTICE = ('Made from CC-CEDICT, (c) its contributors, published by MDBG, https://cc-cedict.org, '
           'licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/. Changed: '
-          'only words of 1 to 4 Han characters, their readings and their number of lines are kept, '
-          'without the English. This file has the same licence.')
+          'only words of 1 to 4 Han characters, their readings (also the ones noted for Taiwan) and their '
+          'number of lines are kept, without the English. This file has the same licence.')
 
 
 # The file that comes with the program, lexicon-1.bin beside this module (#373), and the dictionary it was made
 # from: tools/build_lexicon.py makes the same bytes from that CC-CEDICT and the counts that the head names. A
 # new file is a new line here (tests/test_lexicon_file.py).
-SHIPPED = {'sha256': '10217568303ede674955d8bbd147e19f51358405d0c6c1cc94eb26a2dc94be73',
+SHIPPED = {'sha256': 'b182b5949abbc8ad90a72c10608ed2f1be24c23eaa37f227fd4532c9f9553935',
            'cedict': '9a7e32a38cfcaab5fd0314980eaada0914fea00f088c18f30efecd331e3184e3', 'date': '2026-12-21'}
 
 

@@ -113,7 +113,7 @@ of (d) are not in it: they follow from the text of the syllable. The questions a
 - **Time** [M]. Opened in 0.7 ms. One question: is it a word 0.8 µs (0.2 in the dict), its readings 2.0 µs (0.4), the words of a sound 9.4
   µs (0.3). A whole list: see (b).
 - **Memory** [M]. 2.4 MB after opening and 3.3 MB after three lists, against 82 MB.
-- **It ships** (2026-12-26, #373): `src/whispernib/lexicon-1.bin`, with the frequencies of the mixed `s2tw` counts, 2,353,904 bytes. `lexicon.SHIPPED` names the file
+- **It ships** (2026-12-26, #373): `src/whispernib/lexicon-1.bin`, with the frequencies of the mixed `s2tw` counts, 2,356,184 bytes (#480). `lexicon.SHIPPED` names the file
   and the CC-CEDICT it was made from; the same input gave the same bytes again. `homophone_candidates.lexicon_path` is the one place that says where the file lies. Only when
   the shipped one is missing or damaged does the program make one from a downloaded CC-CEDICT, without frequencies.
 - **Tests.** Over the whole CC-CEDICT, `tools/build_lexicon.py check`: 0 answers differ for every word, reading, line count, one neighbour
@@ -680,11 +680,24 @@ is anywhere in the list) [M]. That is an upper limit for the ranking, not a meas
 
 **The check.** (1) Share of the list's words of two to four characters that CC-CEDICT has, by length. (2) The same, weighted by how often
 each word stands in public Taiwan text (Legislative Yuan speeches). (3) For words in both: does CC-CEDICT have the Taiwan reading? It marks
-many as "Taiwan pr."; the reader of today ignores that mark. (4) A sample of 200 missing words, sorted by hand: name, old word, real gap.
+many as "Taiwan pr.", and the program reads that mark (below). (4) A sample of 200 missing words, sorted by hand: name, old word, real gap.
 **Target:** at least 97 % by (2). Real gaps go to CC-CEDICT as proposals; a small list of our own, written by us, is the second way.
 
-The 「Taiwan pr.」 readings should be read by `tools/build_lexicon.py` too. That changes the results, so it is a step of its own after the
-equality test of (a).
+### The readings of Taiwan (2026-12-28, #480)
+
+`lexicon.parse_cedict` reads the notes 「Taiwan pr. [...]」 of CC-CEDICT. Such a reading stands behind the readings of all lines of the
+word, so nothing that was there is lost from the first four readings of a character. The format of the file is the same (version 1); it
+grows from 2,353,904 to 2,356,184 bytes.
+
+- 553 lines have the words "Taiwan pr". 551 of them note 559 readings: 451 are new, 92 are on another line of the word already, 16 are the
+  same note on a second line. The other two are 臺灣省 ("Taiwan province") and 樂色 ("pun on the Taiwan pr. of 垃圾").
+- Of the 450 words with a new reading, 169 get a sound under which the list did not find them. 271 differ only in the tone (刊載), 10
+  only in what the list treats as one sound (zh and z, -ng and -n).
+- **Measured** on the public cases, dev and test, with a rule written before: 9,956 clicks on errors of the same sound. The right word
+  comes into the first nine in 47 clicks and drops out of them in 8. 30 of the 47 are one word (姊姊 for 姐姐).
+- **What gets worse.** Of 1,977 clicks on *right* characters, 59 (3.0 %) show a word in the first nine that the list did not have before.
+  The limit of the rule was 2 %, so it is missed. Most of them come from single characters with a second reading (從, 和, 肋).
+- The time to open the file is the same, 0.9 ms. A list takes 0.6 % longer in the median and 1.8 % at the 95th percentile.
 
 ## How a list is measured
 

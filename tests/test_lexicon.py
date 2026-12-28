@@ -119,6 +119,75 @@ class SameAnswers(unittest.TestCase):
         self.assertEqual(lx.check(lx.CompactLexicon(packed(reference([]))), reference([])), [])
 
 
+# Lines of CC-CEDICT, shortened; the last one is made up
+TAIWAN = """\
+垃圾 垃圾 [la1 ji1] /trash; refuse; garbage/(coll.) of poor quality/Taiwan pr. [le4 se4]/
+刊載 刊载 [kan1 zai3] /to publish/Taiwan pr. [kan1zai4]/
+口吃 口吃 [kou3 chi1] /to stammer/Taiwan pr. [kou3ji2]/
+垃圾桶 垃圾桶 [la1 ji1 tong3] /trash can/Taiwan pr. [le4se4tong3]/
+著著失敗 着着失败 [zhao1 zhao1 shi1 bai4] /to fail at every step/Taiwan pr. [zhuo2zhuo2-shi1bai4]/
+傍 傍 [bang4] /near/Taiwan pr. [pang2], [bang1], [bang4]/
+帆 帆 [fan1] /sail/Taiwan pr. [fan2], except 帆布[fan1 bu4] canvas/
+和 和 [he2] /(joining two nouns) and; together with (Taiwan pr. [han4])/peace/
+和 和 [he4] /to join in the singing/
+樂色 乐色 [le4 se4] /(slang) trash (pun on the Taiwan pr. of 垃圾[la1 ji1])/
+臺灣省 台湾省 [Tai2 wan1 sheng3] /Taiwan province (PRC term)/
+綠 绿 [lu:4] /a note with too many syllables/Taiwan pr. [lu:4 se4]/
+""".splitlines()
+
+
+class TaiwanReadings(unittest.TestCase):
+    """#480: what a line notes as 「Taiwan pr.」 is a reading beside the other one."""
+
+    def setUp(self):
+        self.theirs = reference(TAIWAN)
+        self.ours = lx.CompactLexicon(packed(self.theirs))
+
+    def readings(self, word):
+        return [' '.join(f'{s}{t}' for s, t in zip(*r)) for r in self.ours.readings_of(word)]
+
+    def test_a_word_is_found_by_both_sounds(self):
+        for word, both in (('垃圾', (('la', 'ji'), ('le', 'se'))), ('口吃', (('kou', 'chi'), ('kou', 'ji')))):
+            for sound in both:
+                with self.subTest(word, sound=sound):
+                    self.assertIn(word, self.ours.words_of(hc.word_key(sound)))
+
+    def test_the_reading_of_the_line_stays_the_first(self):
+        self.assertEqual(self.readings('垃圾'), ['la1 ji1', 'le4 se4'])
+        self.assertEqual(self.readings('口吃'), ['kou3 chi1', 'kou3 ji2'])
+
+    def test_another_tone_alone_is_a_reading_too_and_the_word_stands_once_under_its_sound(self):
+        self.assertEqual(self.readings('刊載'), ['kan1 zai3', 'kan1 zai4'])
+        self.assertEqual(list(self.ours.words_of(hc.word_key(('kan', 'zai')))), ['刊載'])
+
+    def test_every_way_the_note_is_written(self):
+        for word, wanted in (('垃圾桶', ['la1 ji1 tong3', 'le4 se4 tong3']),
+                             ('著著失敗', ['zhao1 zhao1 shi1 bai4', 'zhuo2 zhuo2 shi1 bai4']),
+                             ('傍', ['bang4', 'pang2', 'bang1']),
+                             ('帆', ['fan1', 'fan2'])):
+            with self.subTest(word):
+                self.assertEqual(self.readings(word), wanted)
+
+    def test_the_readings_of_all_lines_come_before_the_noted_ones(self):
+        # a span asks only for the first four readings of a character
+        self.assertEqual(self.readings('和'), ['he2', 'he4', 'han4'])
+
+    def test_what_is_no_such_note(self):
+        for word, wanted in (('樂色', ['le4 se4']), ('臺灣省', ['tai2 wan1 sheng3']), ('綠', ['lv4'])):
+            with self.subTest(word):
+                self.assertEqual(self.readings(word), wanted)
+
+    def test_a_note_is_no_second_line_of_the_dictionary(self):
+        self.assertEqual((self.ours.lines('垃圾'), self.ours.lines('和')), (1, 2))
+
+    def test_both_dictionaries_answer_the_same(self):
+        self.assertEqual(lx.check(self.ours, self.theirs), [])
+
+    def test_the_list_offers_the_word_that_was_heard_with_its_taiwan_sound(self):
+        engine = hc.CandidateEngine(lambda: self.ours, hc.PriorRanker)
+        self.assertIn('垃圾', [s.text for s in engine.suggest('樂色', 0, 2)])
+
+
 class TheFile(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

@@ -421,11 +421,11 @@ def app_audio_entries(folder, repo):
 
 
 DICTIONARY_CHANGES = (
-    'Changed: only words of 1 to 4 Han characters, their readings and their number of lines are kept, without '
-    'the English, in a binary form. Added: how common each word is, counted in Chinese Wikipedia (dump of '
-    '2026-12-01, (c) its contributors, CC BY-SA 4.0, https://zh.wikipedia.org) and in sentences of Common Voice '
-    'zh-TW (CC0 1.0, https://commonvoice.mozilla.org). The file is under CC BY-SA 4.0, not under the licence '
-    'of the program.')
+    'Changed: only words of 1 to 4 Han characters, their readings (also the ones noted for Taiwan) and their '
+    'number of lines are kept, without the English, in a binary form. Added: how common each word is, counted '
+    'in Chinese Wikipedia (dump of 2026-12-01, (c) its contributors, CC BY-SA 4.0, https://zh.wikipedia.org) '
+    'and in sentences of Common Voice zh-TW (CC0 1.0, https://commonvoice.mozilla.org). The file is under '
+    'CC BY-SA 4.0, not under the licence of the program.')
 
 
 CANDIDATE_MODEL_CHANGES = (
