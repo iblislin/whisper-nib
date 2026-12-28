@@ -81,6 +81,11 @@ faster-whisper（CTranslate2）引擎已經移除（#272）。whisper.cpp 是唯
 ## 運作方式
 
 - App 啟動時（`create_local_model()`）在 `127.0.0.1` 的隨機空閒 port 上啟動一個常駐的 `whisper-server` 子行程，模型只載入一次；用 `/health` 等到 200 才算就緒。App 結束（`cleanup()`，含設定存檔後的重啟）以及 Python `atexit` 時會停掉它。
+- **聲音只送給自己啟動的 server**（#425）。每次連線後、送出資料前，先向作業系統查是哪個行程接的。
+  - 接的必須是啟動的那個行程，或它的子行程。所以 `server_path` 可以是啟動 server 的腳本。
+  - 是別的程式時，換一個 port 重試，最多三次。log 會寫 `another program answers on port N`。
+  - 這不需要我們的 patch，原版 `whisper-server` 也一樣檢查。
+  - server 不能跑在另外的容器裡（例如用 `docker run` 的腳本）。查不到是誰接的連線不會使用。
 - 每次聽寫把 16 kHz 錄音包成 WAV，POST 到 `/inference`，回應用 `response_format=text`，每行一個 segment，原樣串接（與 iOS app 相同），再交給既有的 `post_process_transcription()`。
 - server 的 stdout 與 stderr 合成一條 pipe：每一行進記憶體裡最後 200 行的 ring（prompt 探測與啟動失敗訊息用），也寫進 `whisper-server.log`（見「記錄檔」）。`print_realtime` 關著時兩者都不含聽寫文字；`extra_args` 帶 `-pr`／`--print-realtime` 會直接拒絕，segment 格式（`[00:00:00.000 --> …]`）的行也一律丟掉。
 - server 一律帶 `-pp`（`--print-progress`，0.3.0 浮動標籤的進度條）：每個請求每個解碼窗格在 stderr 印一行 `whisper_print_progress_callback: progress =  28%`，不含文字。實測（v1.9.6，77 秒錄音、`-ng`）印出 28、56、71、100 四行。這幾行只交給進度條，不進 ring、也不寫進 `whisper-server.log`；沒有任何進度條在等的時候直接丟掉。
