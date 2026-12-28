@@ -84,6 +84,29 @@ OpenAI 的 API 沒有這個欄位，所以 `api.openai.com` 不會收到。
 
 想自己動手架設，見 [Compose 的安裝說明](../deploy/compose/README.md)（英文）。
 
+## 用容器裡的 whisper-server
+
+你可能已經有一個放在容器裡的 `whisper-server`（whisper.cpp 的伺服器）。
+本機模型只用 WhisperNib 自己啟動的 `whisper-server`。
+容器裡的要走 API 模式：
+
+1. 自己啟動容器。`whisper-server` 要加上下面的參數。
+2. 打開「設定 › 模型」。
+3. 在「辨識方式」選「API」。
+4. 在「API 網址」填 `http://127.0.0.1:8080/v1`。
+5. 在「模型」輸入 `whisper-1`。
+6. 按「套用」。
+
+```bash
+docker run -d -p 127.0.0.1:8080:8080 <你的 image 和 volume> \
+    whisper-server -m <模型檔> --host 0.0.0.0 --port 8080 \
+    --inference-path /v1/audio/transcriptions
+```
+
+- `-p 127.0.0.1:8080:8080` 只讓這台電腦連得到它。`whisper-server` 沒有金鑰。
+- 換了 port，網址也要跟著改。
+- API 模式沒有[即時預覽](guide-recording.md)。
+
 ## 更新與移除 skill
 
 安裝後，同一個按鈕顯示已安裝的版本。

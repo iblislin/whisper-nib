@@ -786,6 +786,48 @@ class ModuleImportTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn('Ran 3 tests', proc.stdout)
 
+    def test_a_timer_that_was_freed_on_another_thread_fails_the_test(self):
+        """#513: Qt only says it, and the process dies later in a test without a fault."""
+        try:
+            import PySide6.QtCore  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_a='''
+                import sys
+                import threading
+                import unittest
+                from PySide6.QtCore import QObject, QTimer
+                from PySide6.QtWidgets import QApplication
+
+                APP = QApplication.instance() or QApplication(sys.argv)
+
+                class T(unittest.TestCase):
+                    def drop(self, on_a_worker):
+                        owner = QObject()
+                        QTimer(owner).start(3600 * 1000)
+                        held = [owner]
+                        del owner
+                        if on_a_worker:
+                            thread = threading.Thread(target=held.clear)
+                            thread.start()
+                            thread.join()
+
+                    def test_1_here(self):
+                        self.drop(False)
+
+                    def test_2_on_a_worker(self):
+                        self.drop(True)
+
+                    def test_3_here_again(self):
+                        self.drop(False)
+            ''')
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                entry = json.load(handle)['modules']['test_a']
+        self.assertEqual([e['id'] for e in entry['errors']], ['test_a.T.test_2_on_a_worker'], proc.stdout)
+        self.assertIn('another thread', entry['errors'][0]['traceback'])
+        self.assertNotEqual(proc.returncode, 0)
+
     def test_what_a_collected_widget_schedules_is_deleted_before_the_next_module(self):
         # an animation's helper goes with deleteLater() when its widget is destroyed (live_animation)
         try:

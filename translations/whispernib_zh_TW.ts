@@ -3898,6 +3898,10 @@ This cannot be undone.</source>
         <translation>請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
     </message>
     <message>
+        <source>WhisperNib did not start the server that answered. A script must run whisper-server itself, with exec. For a server in a container, use Settings › Model options (Recognition: API)</source>
+        <translation>回答的伺服器不是 WhisperNib 啟動的。用腳本時，腳本要自己用 exec 執行 whisper-server。伺服器在容器裡時，請改用「設定 › 模型」（辨識方式：API）</translation>
+    </message>
+    <message>
         <source>Try again; the details are below</source>
         <translation>請再試一次；詳細資料在下方</translation>
     </message>

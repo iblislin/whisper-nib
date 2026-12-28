@@ -739,9 +739,20 @@ caller either (§13).
 and keep the minimum size under it. With `available` = `QGuiApplication.primaryScreen()
 .availableGeometry()` and `column` = `tabs.column_reserve()` (the width of the left column of
 tabs): width = `max(1, min(PREFERRED_SIZE[0] + column, available.width() - FRAME_ALLOWANCE[0]))`,
-height = `max(1, min(PREFERRED_SIZE[1], available.height() - FRAME_ALLOWANCE[1]))`; minimum size =
-`(min(MINIMUM_SIZE[0] + column, width), min(MINIMUM_SIZE[1], height))`; resize; then
-`center_on_screen()`. `AppWindow` calls it again after adding tabs.
+height = `max(1, min(max(opening_height(width), minimum_height(w)), available.height() - FRAME_ALLOWANCE[1]))`;
+minimum size = `(w, min(minimum_height(w), height))` with `w` = `min(MINIMUM_SIZE[0] + column +
+minimum_room(), width)`; resize; then `center_on_screen()`. `AppWindow` calls it again after adding tabs.
+
+`minimum_room()` is 0, `minimum_height(width)` is `MINIMUM_SIZE[1]` and `opening_height(width)` is
+`PREFERRED_SIZE[1]` here. `AppWindow` overrides them: room for file names (#374), and the heights at which
+「修正」 needs no scroll bar for the whole page (#518): with 4 rows in its list for the minimum, with all 10
+for the opening. They are asked of the page's layout and of the parts around it, so they follow font and
+language.
+
+The minimum belongs to the screen that the window is on (#518). `follow_screen()` runs at each show: it
+sets the minimum for that screen, cuts a window that is higher than the free area (its width stays: it may
+be stretched over two screens), and listens to the screen. A change of the free area (resolution, scaling, taskbar) does the same again. When the window
+is moved to another screen, only the minimum changes; a window that is smaller grows to it.
 
 `control_width_at_minimum()`: `MINIMUM_SIZE[0] - form_overhead()`: the width a control gets in a
 field on the page when the window is at its minimum width. #58 replaced the old constant

@@ -30,6 +30,7 @@ import httpx  # noqa: E402
 
 from whispernib import app_sign_in  # noqa: E402
 from whispernib import local_http  # noqa: E402
+from whispernib import own_server  # noqa: E402
 from whispernib import server_version  # noqa: E402
 from whispernib import transcription  # noqa: E402
 from whispernib import whispercpp_backend  # noqa: E402
@@ -90,8 +91,11 @@ class LocalRequestsBypassTheProxy(unittest.TestCase):
     def test_the_whisper_server_requests_go_direct(self):
         with local_http.urlopen_direct(self.url, timeout=5) as response:
             self.assertEqual(response.status, 200)
-        default = whispercpp_backend.WhisperCppServer.__init__.__defaults__
-        self.assertIn(local_http.urlopen_direct, default)
+        # (it answers only to its own child, #425: here this process stands in for that)
+        server = whispercpp_backend.WhisperCppServer({})
+        server._own = own_server.OwnServer(mock.Mock(pid=os.getpid(), poll=lambda: None))
+        with server._urlopen(self.url, timeout=5) as response:
+            self.assertEqual(response.status, 200)
 
     def test_the_health_probe_goes_direct(self):
         self.assertEqual(server_version._fetch(self.url, 5), {'status': 'ok'})

@@ -75,7 +75,6 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup
         themed(cls)
 
     def host(self, widget, width=600, height=400):

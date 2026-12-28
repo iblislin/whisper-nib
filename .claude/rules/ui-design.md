@@ -667,7 +667,12 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
   minimum width is the form's plus the column's plus `MAIN_WINDOW_ROOM_EM` (#374), and no page asks for
-  more than its viewport there (`tests/test_window_min_width.py`).
+  more than its viewport there (`tests/test_window_min_width.py`). **Its minimum height is what 「修正」 needs
+  without a scroll bar for the whole page** (#518, maintainer 2026-12-28), counted with 4 rows in its list (the lead session's
+  choice of that day, not yet seen by the maintainer; it opens with the height for 10 where the screen has
+  it), asked of the layout
+  (`AppWindow.minimum_height`), never a number; a screen too low for it gives it up and the page scrolls. So a
+  row added to 「修正」 makes the whole window higher: look at the height first.
   **The selected item's white box glides to the chosen item** (#147, maintainer 2026-12-17, who
   chose today's tab over a glass-like capsule): one highlight owned by the column, over the
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
@@ -832,7 +837,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   press, that whole row and no other; never at a refresh, not with less motion. A light ends with its row.
   Guarded by `tests/test_label_glow.py`.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
-  height; the result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
+  10 rows as long as the page has the height for them with both boxes at their minimum; on a lower window it
+  gives way, whole row by whole row, down to 4, before the page scrolls (#518, 2026-12-28: `CorrectionPage`
+  decides, the chosen row stays in view). The result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the
   page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
   splits its fixed height the same way and never grows the popup. Guarded by

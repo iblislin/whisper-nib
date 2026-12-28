@@ -93,6 +93,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -432,16 +433,46 @@ class WatchedResult(unittest.TextTestResult):
     names the wait. The parent reports the shard's modules as having no result.
 
     What a test and its cleanups scheduled for deletion goes behind them, as a cleanup of the same test:
-    only that of tests/modal_guard.py comes later, so a modal that a deletion opens has its name."""
+    only that of tests/modal_guard.py comes later, so a modal that a deletion opens has its name.
+
+    A test during which Qt says LOST_TIMER fails (#513): from then on the process can die at each event loop."""
 
     def startTest(self, test):
         super().startTest(test)
+        self._log_read = log_since(None)[1]
         test.addCleanup(flush_deferred_deletes)
         faulthandler.dump_traceback_later(test_limit_s(), exit=True, file=sys.__stderr__)
 
     def stopTest(self, test):
         faulthandler.cancel_dump_traceback_later()
+        if LOST_TIMER in log_since(self._log_read)[0]:
+            self.errors.append((test, LOST_TIMER_TEXT))
         super().stopTest(test)
+
+
+# What Qt says when an object with a running timer is destroyed on another thread than its own.
+LOST_TIMER = 'QObject::~QObject: Timers cannot be stopped from another thread'
+LOST_TIMER_TEXT = (
+    f'Qt said "{LOST_TIMER}" during this test. A QObject whose timer ran was freed on a worker thread, mostly by '
+    "Python's collector, and mostly one that an EARLIER test of the module has left behind. Its timer stays in the "
+    'list of the main thread, whose next event loop reads freed memory. Delete such an object at the end of its '
+    'test, on the main thread (tests/test_timer_owners.py).')
+
+
+def log_since(position):
+    """(what this process has written to its log from `position` on, where the log ends now). The log is
+    stderr, when that is a file, as in a shard; else nothing. None: only the end."""
+    try:
+        if not stat.S_ISREG(os.fstat(2).st_mode):
+            return '', 0
+        end = os.fstat(2).st_size
+        if position is None or end == position:
+            return '', end
+        with open('/proc/self/fd/2', 'rb') as log:
+            log.seek(position)
+            return log.read().decode('utf-8', 'replace'), end
+    except OSError:                     # (no /proc)
+        return '', 0
 
 
 def cpu_times(path='/proc/self/schedstat'):

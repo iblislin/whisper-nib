@@ -97,9 +97,9 @@ from whispernib import app_paths
 from whispernib import config_models
 from whispernib import cpu_threads
 from whispernib import load_progress
-from whispernib import local_http
 from whispernib import model_details
 from whispernib import models
+from whispernib import own_server
 from whispernib import device_check
 from whispernib import pdeathsig
 from whispernib import pe_resources
@@ -142,6 +142,8 @@ BIND_ATTEMPTS = 3
 
 _PROMPT_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 _BIND_FAILED = "couldn't bind"
+_USAGE = re.compile(r'usage: ')
+HAND_OVER_WAIT_S = 1.0         # `docker run -d` ends a moment after the port of its container is open
 
 # whisper.cpp model_options.whispercpp.flash_attn; 'auto' = off on Intel, upstream default
 # (on, in v1.9.6) elsewhere.
@@ -213,6 +215,22 @@ class ServerDied(WhisperCppError):
     def __init__(self, message, timed_out=False):
         super().__init__(message)
         self.timed_out = timed_out
+
+
+class PortTaken(ServerDied):
+    """#425: another program answered on the port that was meant for the server."""
+
+
+class ServerNotOurs(WhisperCppError):
+    """#425: that, on every port that was tried. So the server_path is a script that lets somebody else start
+    the server (a container, a service), and no other model file helps: it is no ServerDied. The words are
+    for the user."""
+
+    server_not_ours = True      # (error_log has a code for it)
+
+    def __init__(self):
+        from whispernib import error_log
+        super().__init__(error_log.code_advice(error_log.SERVER_NOT_OURS))
 
 
 class ServerStoodStill(ServerDied):
@@ -1017,17 +1035,19 @@ class WhisperCppServer:
     """
     One whisper-server child process: start, health-wait, POST, stop.
 
-    `popen` and `urlopen` are injectable so the lifecycle can be tested with a fake server.
+    `popen` and `urlopen` are injectable so the lifecycle can be tested with a fake server. The usual
+    `urlopen` sends nothing to a program that is not this child (own_server, #425).
     """
 
-    def __init__(self, opts, popen=subprocess.Popen, urlopen=local_http.urlopen_direct,
+    def __init__(self, opts, popen=subprocess.Popen, urlopen=None,
                  start_timeout=START_TIMEOUT_S, request_timeout=REQUEST_TIMEOUT_S,
                  log=print, bind=win_job.bind_to_app, server_log=None, spawn=pdeathsig.spawn,
                  stream_start_timeout=STREAM_START_TIMEOUT_S):
         self.opts = opts
         self._popen = popen
         self._spawn = spawn
-        self._urlopen = urlopen
+        self._urlopen = urlopen or own_server.urlopen_for(self._owner)
+        self._own = None            # the OwnServer of `proc`
         self._bind = bind
         self.in_job = False
         self.start_timeout = start_timeout
@@ -1054,6 +1074,17 @@ class WhisperCppServer:
     def alive(self):
         proc = self.proc        # (read once: stop() takes it away on another thread)
         return proc is not None and proc.poll() is None
+
+    def _owner(self):
+        own = self._own
+        if own is None:
+            raise ConnectionError('whisper-server is not running')
+        return own
+
+    def _start_event(self, message):
+        self._log(f'whisper.cpp: {message}')
+        if self._server_log is not None:
+            self._server_log.event(message)
 
     def start(self, abort_if=None):
         """
@@ -1086,9 +1117,7 @@ class WhisperCppServer:
             how = ('as UTF-8 (the server manifest sets its code page)' if utf8 else
                    f'as the 8.3 short name {ntpath.basename(model_arg)}')
             note = f'the model path has non-ASCII characters; whisper-server is given it {how} (#79)'
-            self._log(f'whisper.cpp: {note}')
-            if self._server_log is not None:
-                self._server_log.event(note)
+            self._start_event(note)
         for _ in range(BIND_ATTEMPTS):
             self.port = free_port()
             cmd = build_server_command(opts, self.port, (model_arg, vad_arg))
@@ -1107,6 +1136,7 @@ class WhisperCppServer:
                     **({'cwd': cwd} if cwd else {}))   # Windows: the server's own folder
             except OSError as e:
                 raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
+            self._own = own_server.OwnServer(self.proc)
             # Windows: kill the server with the app even on a crash or a forced kill
             # (win_job.py). A failure leaves only the crash case uncovered, so it is
             # reported and the server is used anyway.
@@ -1125,11 +1155,40 @@ class WhisperCppServer:
                 return
             except WhisperCppError as e:
                 last_error = e
+                handed_over = self._handed_over(mark)
+                if isinstance(e, PortTaken):
+                    self._own.end_children()    # what a script of the user's started, `docker run` for example
                 self.stop()
-                if not any(_BIND_FAILED in line for line in self.logs.since(mark)):
-                    raise
                 # another process took the port between free_port() and the bind: retry
+                lost = any(_BIND_FAILED in line for line in self.logs.since(mark))
+                if not lost and not isinstance(e, PortTaken):
+                    if getattr(e, 'timed_out', True) or not own_server.answers(self.port):
+                        raise
+                    # a script that ended, and what it had started goes on
+                    last_error = PortTaken(f'another program answers on port {self.port}')
+                if handed_over and not lost:    # no second try: each would leave one more server, with its model
+                    self._start_event(f'{last_error}; the program that was started has ended with code 0')
+                    break
+                if abort_if is not None and abort_if(self):     # the program ends: no server after this one
+                    raise EarlyRestart() from e
+                self._start_event(f'another program answers on port {self.port}; whisper-server gets another port')
+        if isinstance(last_error, PortTaken):
+            raise ServerNotOurs() from last_error
         raise last_error
+
+    def _handed_over(self, mark):
+        """Whether what we started has ended with code 0, or does so within HAND_OVER_WAIT_S, and was a
+        script: whisper.cpp's own server ends with 0 too, after its usage, for a flag that it does not know."""
+        proc = self.proc
+        if proc is None:
+            return False
+        try:
+            if proc.wait(timeout=HAND_OVER_WAIT_S) != 0:
+                return False
+        except subprocess.TimeoutExpired:
+            return False
+        self._join_log_reader()
+        return not any(_USAGE.match(line) for line in self.logs.since(mark))
 
     def _drain(self, proc, device_log, stream_log):
         stream = proc.stdout
@@ -1171,7 +1230,7 @@ class WhisperCppServer:
     def _wait_ready(self, t0, abort_if=None):
         url = f'http://127.0.0.1:{self.port}/health'
         limit = t0 + self.start_timeout
-        model_loaded = False
+        model_loaded = unknown = False
         while True:
             if abort_if is not None and abort_if(self):
                 self.stop()
@@ -1186,8 +1245,13 @@ class WhisperCppServer:
                     if resp.status == 200:
                         self.features = _features_of(resp)
                         return
-            except (urllib.error.URLError, ConnectionError, OSError):
-                pass   # not listening yet, or 503 "loading model"
+            except (urllib.error.URLError, ConnectionError, OSError) as e:
+                # else: not listening yet, or 503 "loading model"
+                if own_server.is_foreign(e):
+                    raise PortTaken(f'another program answers on port {self.port}') from e
+                if own_server.is_unknown(e) and not unknown:
+                    unknown = True      # said once
+                    self._start_event(f'whisper-server listens on port {self.port} and does not answer yet')
             now = time.monotonic()
             if not model_loaded and 'model' in self.stream_log.done:
                 model_loaded = True     # the port opens only once the preview's stream is warmed up
@@ -1207,6 +1271,8 @@ class WhisperCppServer:
         proc, self.proc = self.proc, None
         if proc is None:
             return
+        if self._own is not None:
+            self._own.give_up()     # a connection that is just looked at: also for a server that nothing ends
         if proc.poll() is None:
             proc.terminate()
             try:
@@ -1220,6 +1286,10 @@ class WhisperCppServer:
                     self._log(f'whisper.cpp: whisper-server (process {proc.pid}) could not be ended.')
 
     # requests
+
+    def connection(self, timeout):
+        """An http.client connection for the preview's requests. It sends nothing to another program."""
+        return own_server.Connection('127.0.0.1', self.port, own=self._owner, timeout=timeout)
 
     def infer(self, fields, wav):
         """POST one /inference request; returns the body text. Raises on transport or HTTP error."""

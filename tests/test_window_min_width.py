@@ -15,6 +15,9 @@ one row at this width goes on several, and until 0.4.1 the status page kept the 
 The 逐字稿 page is also looked at in its states (empty, a message, a list, a queue, an open
 transcript), with the drop zone inside the viewport in each.
 
+At the smallest height 「修正」 has no scroll bar for the whole page (#518), in the states that a user
+meets; on a screen too low for that it scrolls, and no part stands on another.
+
 Every name and text here is invented.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_window_min_width
@@ -40,7 +43,7 @@ from button_form import has_square, wrong_forms  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 
-from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Signal  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QWidget  # noqa: E402
 from whispernib.ui.widgets.buttons import Button  # noqa: E402
 
@@ -48,6 +51,22 @@ LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
 QWIDGETSIZE_MAX = 16777215      # Qt's "no limit"
 SMALL_SCREEN = (853, 480)      # 1280 x 720 at 150 %, in logical pixels
+
+
+class Screen(QObject):
+    """A screen with this much free, for what listens to it."""
+    availableGeometryChanged = Signal(QRect)
+
+    def __init__(self, width, height):
+        super().__init__()
+        self.free = QRect(0, 0, width, height)
+
+    def availableGeometry(self):  # noqa: N802
+        return self.free
+
+    def change(self, width, height):
+        self.free = QRect(0, 0, width, height)
+        self.availableGeometryChanged.emit(self.free)
 
 
 class EveryPageEnglish(unittest.TestCase):
@@ -369,6 +388,137 @@ class EveryPageEnglish(unittest.TestCase):
             wide.hide()
             wide.deleteLater()
             self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    # -- 「修正」 needs no scroll bar at the smallest height (#518) -------------------------------
+
+    def correction_at_the_minimum(self):
+        area = self.show_page(self.window.correction_index)
+        panel = self.window.correction_page.panel
+        assert_within(self, lambda: panel.list.count() > 0 or panel.is_empty, 'the list is read')
+        self.settle()
+        self.assertEqual(self.window.size(), self.window.minimumSize())
+        return area, panel
+
+    def assert_no_part_on_another(self, panel):
+        parts = [panel.list, panel.committed, panel.edit, panel.timeline]
+        for upper, lower in zip(parts, parts[1:]):
+            self.assertLess(upper.geometry().bottom(), lower.geometry().top(), lower)
+
+    def assert_all_in_view(self, area, panel):
+        self.assertEqual(area.verticalScrollBar().maximum(), 0)
+        button = panel.verify_button
+        bottom = button.mapTo(area.viewport(), QPoint(0, button.height())).y()
+        self.assertLessEqual(bottom, area.viewport().height())
+
+    def test_the_correction_page_needs_no_scroll_bar_at_the_smallest_height(self):
+        self.use_screen(1920, 1300)
+        area = self.show_page(self.window.correction_index)
+        self.use_screen(1920, 1300)     # as it opens
+        self.settle()
+        panel = self.window.correction_page.panel
+        self.assertEqual(panel.visible_rows(), 10)
+        self.assert_all_in_view(area, panel)
+        self.assertGreater(self.window.height(), self.window.minimumHeight())
+        area, panel = self.correction_at_the_minimum()
+        self.assertEqual(panel.visible_rows(), 4)
+        self.assert_all_in_view(area, panel)
+        self.assert_no_part_on_another(panel)
+        self.assertGreater(panel.list.verticalScrollBar().maximum(), 0, 'the list has its own')
+        self.addCleanup(self.window.fit_to_screen)
+        lower = self.window.minimumHeight() - 1
+        self.window.setMinimumHeight(1)
+        self.window.resize(self.window.width(), lower)
+        self.settle()
+        self.assertGreater(area.verticalScrollBar().maximum(), 0, 'control: one pixel less is too low')
+
+    def test_it_needs_none_in_the_states_that_a_user_meets(self):
+        from whispernib import skill_install
+        self.use_screen(1920, 1300)
+        area, panel = self.correction_at_the_minimum()
+        page, window = self.window.correction_page, self.window
+        group = page.actions.group
+
+        def skill(state):
+            seen = mock.Mock(state=state, edited=False, installed=True, app_version='0.5.0-rc.6',
+                             installed_version='0.5.0-rc.5', same_version=False)
+            return lambda: group.apply(seen)
+        states = {'none chosen': lambda: panel.list.clearSelection(),
+                  'the skill is there': skill(skill_install.CURRENT),
+                  'an older skill': skill(skill_install.UNKNOWN),
+                  'a newer skill': skill(skill_install.NEWER),
+                  'large figures': lambda: self.show_figures(30),
+                  'the notice of a restart': window.restart_pair.show}
+        self.addCleanup(group.apply, group.inspection)
+        self.addCleanup(window.restart_pair.hide)
+        for name, enter in states.items():
+            enter()
+            self.settle()
+            with self.subTest(name):
+                self.assert_all_in_view(area, panel)
+                self.assert_no_part_on_another(panel)
+        self.assertTrue(group.remove_button.isVisible(), 'control')
+        for name, note in (('a recording without a text', panel.waiting_note), ('no list', panel.empty_label)):
+            shown = [w for w in panel._content_widgets() if w.isVisible()]
+            hidden = [panel.committed, panel.edit] if note is panel.waiting_note else shown
+            for widget in hidden:
+                widget.hide()
+            note.show()
+            self.settle()
+            with self.subTest(name):
+                self.assertEqual(area.verticalScrollBar().maximum(), 0)
+            note.hide()
+            for widget in hidden:
+                widget.show()
+
+    def test_on_a_screen_too_low_the_correction_page_scrolls(self):
+        from whispernib.ui import settings_window as sw
+        self.use_screen(1366, 728)
+        self.assertEqual(self.window.minimumHeight(), 728 - sw.FRAME_ALLOWANCE[1])
+        self.assertEqual(self.window.height(), 728 - sw.FRAME_ALLOWANCE[1])
+        area, panel = self.correction_at_the_minimum()
+        self.assertGreater(area.verticalScrollBar().maximum(), 0)
+        self.assert_no_part_on_another(panel)       # until 0.5.0-rc.6 the boxes stood on the list
+
+    def test_a_window_stretched_over_two_screens_keeps_its_width_when_it_is_shown(self):
+        window = self.window
+        self.use_screen(1920, 1300)
+        self.addCleanup(window.follow_screen)
+        window.resize(2600, 1400)
+        with mock.patch.object(type(window), 'screen', lambda _self, screen=Screen(1920, 1080): screen):
+            window.follow_screen()
+        self.assertEqual(window.width(), 2600)
+        self.assertLess(window.height(), 1080, 'control: the height was cut')
+
+    def test_a_message_that_is_shown_now_does_not_change_the_smallest_height(self):
+        self.use_screen(1920, 1300)
+        before = self.window.minimumHeight()
+        actions = self.window.correction_page.actions
+        self.addCleanup(actions.set_hint, actions.hint())
+        actions.set_hint('Written.')
+        self.settle()
+        self.use_screen(1920, 1300)
+        self.assertEqual(self.window.minimumHeight(), before)
+
+    def test_the_smallest_height_follows_the_screen(self):
+        from whispernib.ui import settings_window as sw
+        window = self.window
+        self.use_screen(1920, 1300)
+        whole = window.minimumHeight()
+        large, low = Screen(1920, 1300), Screen(1280, 672)
+        self.addCleanup(window.follow_screen)
+        with mock.patch.object(type(window), 'screen', lambda _self: low):
+            window.follow_screen()      # as when it is shown there
+        self.assertEqual(window.minimumHeight(), 672 - sw.FRAME_ALLOWANCE[1])
+        self.assertEqual(window.height(), 672 - sw.FRAME_ALLOWANCE[1])
+        self.assertLess(window.height(), whole, 'control')
+        window._other_screen(large)     # dragged to the other one: it grows to what is needed
+        self.assertEqual(window.minimumHeight(), whole)
+        self.assertEqual(window.height(), whole)
+        low.change(1280, 500)           # nobody listens to that one any more
+        self.assertEqual(window.height(), whole)
+        large.change(1280, 672)         # another resolution or scaling
+        self.assertEqual(window.minimumHeight(), 672 - sw.FRAME_ALLOWANCE[1])
+        self.assertLessEqual(window.height(), 672)
 
     # -- the 逐字稿 page in its states ---------------------------------------------------------
 

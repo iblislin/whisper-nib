@@ -61,6 +61,7 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     infer_while   path: a non-probe /inference runs while that file exists, and its end is recorded
     take_s        dict: how long a non-probe /inference takes: {"gpu": S, "cpu": S} (#307)
     exit_plain_gpu bool: exit with status 6 when started on a GPU without --stream-adapter
+    reuse_port    bool: listen beside another program that allows it, as the real server does on Linux
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
                   request, in the format of whisper-server -pp (v1.9.6 measured): the app must
                   have started it with -pp for them to appear (the fake checks argv)
@@ -434,6 +435,7 @@ def main():
 
     host = arg(argv, '--host', default='127.0.0.1')
     port = int(arg(argv, '--port', default='8080'))
+    ThreadingHTTPServer.allow_reuse_port = control.get('reuse_port', False)
     try:
         server = ThreadingHTTPServer((host, port), Handler)
     except OSError:     # another process took the port meanwhile: the words of v1.9.6's server.cpp
