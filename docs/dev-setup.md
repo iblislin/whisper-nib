@@ -153,7 +153,7 @@ sudo apt install ffmpeg        # Debian / Ubuntu
 
 - **測試需要它。** `tests/test_transcript_media.py` 裡用真的 FFmpeg 解碼 `tests/fixtures/transcripts/` 的測試**不會略過**：找不到 FFmpeg 就失敗，並印出這一節的提示。FFmpeg 不在 `PATH` 時，用環境變數 `WHISPERNIB_FFMPEG` 指向它的執行檔。
 - **產生 fixtures 要完整版。** `tools/make_transcript_fixtures.py` 需要有編碼器（AAC、H.264、Opus 或 Vorbis、FLAC，MP3 可有可無）的完整 FFmpeg；一般發行版的套件就夠。fixtures 已經 commit，平常用不到這支工具。
-- **Windows MSI 不用這個。** MSI 帶的是 CI 另外建的 decode-only LGPL 版（放在安裝資料夾的 `ffmpeg\`），不使用 `PATH` 上的那個。
+- **Windows 版和 AppImage 不用這個。** 它們帶的是 CI 另外建的 decode-only LGPL 版，放在程式旁邊的 `ffmpeg` 資料夾。它們不使用 `PATH` 上的那個。
 
 ## 靜態檢查（ruff 與 pyright，#269）
 

@@ -631,7 +631,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `FormField`, #16 F4) next to its title — after the switch
   for a toggle — and no other setting carries one. The program never restarts by itself.
 - **What waits for a restart is said in the bottom row, on every tab, as soon as it is changed** (#486, #505,
-  maintainer 2026-12-28), not only after 「套用」: a `ui labeled button` (fomantic-qt's `LabeledButton`), the grey
+  maintainer 2026-12-28), not only after 「套用」: a `ui labeled button` (`ui/widgets/buttons.py` `LabeledButton`), the grey
   button and the orange label 「2 項設定需重新啟動」 joined and of one height, the names in the label's tooltip. Changed
   back, it goes. The button is 「套用並重新啟動」 while anything is not applied, and does both without another
   question; else 「立即重新啟動」. An invalid value or a failed save restarts nothing. Only the button acts, not the
