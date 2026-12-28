@@ -2364,7 +2364,8 @@ class SettingsWindow(Window):
             self.fit_minimum(screen.availableGeometry())
 
     def _room_changed(self, *_):
-        """Shown, or the free area of its screen changed: the window fits there."""
+        """Shown, or the free area of its screen changed: the window is no higher than that. Its width stays:
+        a window that somebody stretched over two screens is still that wide when it comes back."""
         if self._followed is None or not shiboken6.isValid(self._followed):
             return
         available = self._followed.availableGeometry()
@@ -2372,8 +2373,8 @@ class SettingsWindow(Window):
         self.fit_minimum(available)
         if self.isMaximized() or self.isFullScreen():
             return
-        if self.width() > available.width() or self.height() > available.height():
-            self.resize(self.size().boundedTo(self.room_on(available)))
+        if self.height() > available.height():
+            self.resize(self.width(), self.room_on(available).height())
         if self.size() != before:
             self.center_on_screen()
 

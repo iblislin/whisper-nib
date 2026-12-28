@@ -479,6 +479,16 @@ class EveryPageEnglish(unittest.TestCase):
         self.assertGreater(area.verticalScrollBar().maximum(), 0)
         self.assert_no_part_on_another(panel)       # until 0.5.0-rc.6 the boxes stood on the list
 
+    def test_a_window_stretched_over_two_screens_keeps_its_width_when_it_is_shown(self):
+        window = self.window
+        self.use_screen(1920, 1300)
+        self.addCleanup(window.follow_screen)
+        window.resize(2600, 1400)
+        with mock.patch.object(type(window), 'screen', lambda _self, screen=Screen(1920, 1080): screen):
+            window.follow_screen()
+        self.assertEqual(window.width(), 2600)
+        self.assertLess(window.height(), 1080, 'control: the height was cut')
+
     def test_a_message_that_is_shown_now_does_not_change_the_smallest_height(self):
         self.use_screen(1920, 1300)
         before = self.window.minimumHeight()

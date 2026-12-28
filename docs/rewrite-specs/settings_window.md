@@ -750,8 +750,8 @@ for the opening. They are asked of the page's layout and of the parts around it,
 language.
 
 The minimum belongs to the screen that the window is on (#518). `follow_screen()` runs at each show: it
-sets the minimum for that screen, cuts a window that is larger than the free area, and listens to the
-screen. A change of the free area (resolution, scaling, taskbar) does the same again. When the window
+sets the minimum for that screen, cuts a window that is higher than the free area (its width stays: it may
+be stretched over two screens), and listens to the screen. A change of the free area (resolution, scaling, taskbar) does the same again. When the window
 is moved to another screen, only the minimum changes; a window that is smaller grows to it.
 
 `control_width_at_minimum()`: `MINIMUM_SIZE[0] - form_overhead()`: the width a control gets in a

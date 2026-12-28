@@ -114,9 +114,10 @@ class Render(unittest.TestCase):
             done = self.render(out, HOME=decoy, APPDATA=appdata, XDG_CONFIG_HOME=decoy)
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             width, height = png_size(out)
-            # the window's default size at pixel ratio 1: a tab column plus 700 wide, 820 high
+            # the window's default size at pixel ratio 1: a tab column plus 700 wide, and as high as
+            # 「修正」 needs with all its rows (#518: AppWindow.opening_height; 820 until then)
             self.assertTrue(800 <= width <= 1100, width)
-            self.assertEqual(height, 820)
+            self.assertEqual(height, 934)
             self.assertEqual(listing(decoy), tree_before)
             self.assertEqual({p: os.stat(p).st_mtime_ns for p in before}, before)
             self.assertIn(f'{out}: {width} x {height} px', done.stdout)
@@ -126,7 +127,7 @@ class Render(unittest.TestCase):
             out = os.path.join(out_dir, 'shot.png')
             done = self.render(out, lang='zh_TW')
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-            self.assertEqual(png_size(out)[1], 820)
+            self.assertEqual(png_size(out)[1], 860)
 
 
 if __name__ == '__main__':
