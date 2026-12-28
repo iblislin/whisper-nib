@@ -23,6 +23,7 @@
 #     machine it runs on, so the build machine's CPU features never leak into the binary;
 #   - ggml-vulkan.dll is loaded at run time, so a PC without a Vulkan driver
 #     (vulkan-1.dll) still runs on the CPU instead of failing to start.
+# GGML_LLAMAFILE is off in whisper.cpp and on in llama.cpp; q8_0 on the processor needs it (patch 0041, #366).
 #
 # Output (-Out): whisper-server.exe, whisper.dll, ggml*.dll, the MSVC runtime DLLs
 # (app-local, since the target PC may lack the VC++ redistributable), LICENSE, samples/jfk.wav
@@ -86,6 +87,7 @@ cmake -S $src -B $build -A x64 `
     -DGGML_NATIVE=OFF `
     -DGGML_BACKEND_DL=ON `
     -DGGML_CPU_ALL_VARIANTS=ON `
+    -DGGML_LLAMAFILE=ON `
     -DGGML_VULKAN=ON `
     -DWHISPER_BUILD_TESTS=OFF `
     -DWHISPER_SDL2=OFF `

@@ -49,8 +49,39 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0037-server-a-request-s-sound-is-WAV-and-a-request-has-li.patch` | 請求裡的聲音只讀 WAV（PCM 或 float，8000 Hz 以上）。一個請求有上限，見下面「請求的上限」。log 不再印上傳檔案的名稱。自我測試是 `program`、`files`、`fields` | `examples/common-whisper.cpp` +35 / −10、`examples/common-whisper.h` +6 / −2、`examples/server/server.cpp` +60 / −10 |
 | `0038-whisper-a-call-needs-samples-and-voice-detection-cou.patch` | 沒有樣本的呼叫是錯誤，結果清空。`--processors` 大於 1 而沒有語音時，結果也清空。語音偵測用 64 位元計數。自我測試是 `files`、`fields` | `src/whisper.cpp` +33 / −7 |
 | `0039-server-start_prompt-keeps-its-last-64-KiB-as-the-pro.patch` | `start_prompt` 和 `prompt` 一樣，超過 64 KiB 時只用最後 64 KiB。自我測試是 `fields` | `examples/server/server.cpp` +22 / −14 |
+| `0040-ggml-cpu-attention-find-the-maximum-and-pack-the-key.patch` | 處理器上的 attention：找最大值與排列 key 時，一次處理 8 或 16 個值。以前一次一個（#366） | `ggml/src/ggml-cpu/ops.cpp` +43 / −1、`ggml/src/ggml-cpu/vec.h` +18 / −1 |
+| `0041-ggml-cpu-multiply-q8_0-weights-in-tiles-with-the-sam.patch` | 處理器上的 q8_0：幾列與幾欄一起相乘。要用 `-DGGML_LLAMAFILE=ON` 建置才有作用。只給有 AVX2 的處理器，見下面（#366） | `ggml/src/ggml-cpu/ggml-cpu.c` +37 / −45 |
+| `0042-whisper-language-auto-encode-the-first-window-once.patch` | 語言設為自動偵測時，第一個窗格只編碼一次。以前編碼兩次（#366） | `src/whisper.cpp` +12 / −1 |
+| `0043-vad-compute-32-windows-with-one-graph.patch` | 語音偵測一次計算 32 個窗格，不再一個一個來（#366） | `src/whisper.cpp` +76 / −60 |
 
-39 個 patch，合計 20 個檔；ggml 沒有改。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+43 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+
+**0040 與 0041 改的是 ggml 的檔案，其他 patch 都沒有。** 換新版的 ggml 時，先看這兩個。
+
+**0040–0043 的結果，每一個位元都不變。** 比對的方法和 0018–0024 相同。
+
+**0041 對舊的處理器沒有作用。** ggml 為每一種處理器各建一個函式庫。啟動時選這台電腦能用的最好的一個。
+
+| 函式庫 | 0041 有作用嗎 | 為什麼 |
+|---|---|---|
+| `haswell`、`skylakex`、`cannonlake`、`cascadelake`、`icelake`、`cooperlake`、`zen4`、`alderlake`、`sapphirerapids` | 有 | 有 AVX2。新舊兩種算法的加法順序相同 |
+| `sandybridge`、`ivybridge`、`piledriver` | 沒有，照舊 | 只有 AVX。舊的算法一次加兩個 block，新的一次加一個，最後一位會不同 |
+| `x64`、`sse42` | 沒有，照舊 | 沒有 AVX，新的算法不會編進去 |
+| ARM | 沒有，照舊 | 新的算法只給 x86 |
+
+條件是 `__AVX2__`，和舊的算法用的是同一個。它在編譯每個函式庫時決定。
+
+檢查的工具是 `tools/whispercpp_q8_tiles.py`。它用同一個函式庫算兩次，一次用新的算法，一次不用，再比對位元。
+
+| 函式庫 | 位元相同嗎 |
+|---|---|
+| `x64`、`sse42`、`sandybridge`、`ivybridge`、`piledriver`、`haswell`、`skylakex`、`cascadelake` | 相同。每個函式庫各比對 1,296 次相乘，沒有一次不同 |
+| `cannonlake`、`icelake`、`cooperlake`、`zen4`、`alderlake`、`sapphirerapids` | 沒有執行過，所以沒有證明 |
+
+- 從原始碼看，後面六個和 `haswell` 走同一段 `vec_dot`，加法順序和新的算法相同。
+- 整數相乘的指令依函式庫而不同（`vpmaddubsw` 或 `vpdpbusd`）。同一個函式庫裡，兩種算法用同一個指令。
+- `sapphirerapids` 的 AMX 有自己的算法，會先被選用。0041 沒有改它。
+- 完整的錄音只在 AVX2 與 AVX-512 上比對過。其他的只比對了矩陣相乘。
 
 **0018–0024 只讓處理器少做事，結果的每一個位元都不變**（文字、token、機率、時間）。8 秒的錄音在 RTX 5060 Ti 上從 338 ms
 降到 244 ms（Vulkan）。改到這幾段程式碼時，要用同一批公開錄音比對新舊兩個版本，並且準備一個故意改壞的版本，確認比對看得出差別。
@@ -74,14 +105,14 @@ git clone https://github.com/ggml-org/whisper.cpp && cd whisper.cpp
 git checkout v1.9.6                         # 96ec4d9
 git am <WhisperNib>/packaging/whisper.cpp/patches/*.patch
 # 不要 commit 的話：git apply <WhisperNib>/packaging/whisper.cpp/patches/*.patch
-cmake -B build -DGGML_VULKAN=ON             # 或 -DGGML_CUDA=ON；兩者都不加就是 CPU
+cmake -B build -DGGML_VULKAN=ON -DGGML_LLAMAFILE=ON   # 或 -DGGML_CUDA=ON；兩者都不加就是 CPU。LLAMAFILE 是 0041 要的
 cmake --build build --config Release --target whisper whisper-stream-encode whisper-stream-decode
 ```
 
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`079dee66b82b3e749d38de0417296f7cf9984161`，39 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`8fd4af78e3a4dea8cd93d5e86b9d06f8c3ea087f`，43 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 

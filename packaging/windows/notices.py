@@ -459,6 +459,11 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               text('LICENSE.txt', python_licence), 'https://www.python.org/'),
         Entry('whisper.cpp', whispercpp_version, 'MIT', text('LICENSE', whispercpp_licence),
               'https://github.com/ggml-org/whisper.cpp'),
+        # #366: compiled in by GGML_LLAMAFILE=ON; its header names a copyright holder of its own
+        Entry('llamafile sgemm (ggml/src/ggml-cpu/llamafile/sgemm.cpp, part of whisper.cpp)', '',
+              'MIT (Copyright 2024 Mozilla Foundation)',
+              text('LICENSE', os.path.join(LICENCES_DIR, 'llamafile-sgemm-LICENSE.txt')),
+              'https://github.com/ggml-org/whisper.cpp'),
         ffmpeg_entry(ffmpeg_dir),
         Entry('Phosphor Icons', '2.1.1', 'MIT',
               text('LICENSE', os.path.join(repo, 'assets', 'phosphor', 'LICENSE')),

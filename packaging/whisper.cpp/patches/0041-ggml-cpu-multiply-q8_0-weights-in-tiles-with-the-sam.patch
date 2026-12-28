@@ -1,0 +1,127 @@
+From cfcae36ff3cd93bc356ab85b5fb7c6c190bd8045 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 18:52:21 +0800
+Subject: [PATCH 41/43] ggml-cpu : multiply q8_0 weights in tiles, with the
+ same bits
+
+With GGML_LLAMAFILE=ON the matrix product of q8_0 weights goes through the
+tile kernel of llamafile (sgemm.cpp), which keeps several rows and columns in
+registers. For q8_0 it does the same arithmetic as the vec_dot for AVX2, so
+the result is the same in every bit. Processors with AVX alone (Sandy
+Bridge, Ivy Bridge, Piledriver) have another vec_dot, which rounds in another
+way; they keep it, and get nothing from this patch. The kernels for f16 and
+f32 round in another way too and stay off. The columns are handed out in small
+portions, so that a thread that is held up does not hold up the others.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cpu/ggml-cpu.c | 82 ++++++++++++++++--------------------
+ 1 file changed, 37 insertions(+), 45 deletions(-)
+
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index a76af848..374577e6 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1310,33 +1310,6 @@ void ggml_compute_forward_mul_mat(
+     //   compute by src0 rows
+ 
+     // TODO: extract to "extra_op"
+-#if GGML_USE_LLAMAFILE
+-    // broadcast factors
+-    const int64_t r2 = ne12 / ne02;
+-    const int64_t r3 = ne13 / ne03;
+-
+-    const bool src1_cont = ggml_is_contiguous(src1);
+-
+-    if (!params->use_ref && src1_cont) {
+-        for (int64_t i13 = 0; i13 < ne13; i13++)
+-            for (int64_t i12 = 0; i12 < ne12; i12++)
+-                if (!llamafile_sgemm(params,
+-                                     ne01, ne11, ne00/ggml_blck_size(src0->type),
+-                                     (const char *)src0->data + i12/r2*nb02 + i13/r3*nb03,
+-                                     nb01/ggml_type_size(src0->type),
+-                                     (const char *)src1->data + i12*nb12 + i13*nb13,
+-                                     nb11/ggml_type_size(src1->type),
+-                                     (char *)dst->data + i12*nb2 + i13*nb3,
+-                                     nb1/ggml_type_size(dst->type),
+-                                     src0->type,
+-                                     src1->type,
+-                                     dst->type))
+-                    goto UseGgmlGemm1;
+-        return;
+-    }
+-UseGgmlGemm1:;
+-#endif
+-
+     if (src1->type != vec_dot_type) {
+         char * wdata = params->wdata;
+ 
+@@ -1395,28 +1368,47 @@ UseGgmlGemm1:;
+ 
+     ggml_barrier(params->threadpool);
+ 
+-#if GGML_USE_LLAMAFILE
+-    if (!params->use_ref && src1->type != vec_dot_type) {
+-        const void* wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
++#if GGML_USE_LLAMAFILE && defined(__AVX2__)
++    // Q8_0 only: its tile kernel does the same arithmetic as vec_dot, so the result is the same in every bit. The
++    // kernels for F16 and F32 round in another way.
++    // AVX2 is the condition of that vec_dot. With AVX alone (FMA or not) vec_dot adds the numbers of two blocks in one step
++    // and the tile kernel those of one, so the sums round differently, and such a processor keeps vec_dot.
++    if (!params->use_ref && src0->type == GGML_TYPE_Q8_0 && src1->type != vec_dot_type && ne11 > 1 && ne12*ne13 == 1) {
+         const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+ 
+-        for (int64_t i13 = 0; i13 < ne13; i13++)
+-            for (int64_t i12 = 0; i12 < ne12; i12++)
+-                if (!llamafile_sgemm(params,
+-                                     ne01, ne11, ne00/ggml_blck_size(src0->type),
+-                                     (const char *)src0->data + i12/r2*nb02 + i13/r3*nb03,
+-                                     nb01/ggml_type_size(src0->type),
+-                                     (const char *)wdata + (i12*ne11 + i13*ne12*ne11)*row_size,
+-                                     row_size/ggml_type_size(vec_dot_type),
+-                                     (char *)dst->data + i12*nb2 + i13*nb3,
+-                                     nb1/ggml_type_size(dst->type),
+-                                     src0->type,
+-                                     vec_dot_type,
+-                                     dst->type))
+-                    goto UseGgmlGemm2;
++        // Many columns are handed out in portions: a thread that is held up does not hold up the others, and the
++        // columns of a portion stay in the cache while the kernel goes through the rows. The last portion takes the
++        // rest. A few columns are one portion, which the kernel splits between the threads by rows.
++        const bool    split  = ne11 >= 16 && ne11 >= 4*nth;
++        const int64_t dr     = split ? MAX(4, MIN(32, ne11/(4*nth)/4*4)) : ne11;
++        const int64_t nchunk = ne11/dr;
++
++        struct ggml_compute_params part = *params;
++        if (split) {
++            part.ith = 0;
++            part.nth = 1;
++        }
++
++        for (int64_t chunk = split ? ith : 0; chunk < nchunk;
++                chunk = split ? atomic_fetch_add_explicit(&params->threadpool->current_chunk, 1, memory_order_relaxed) : nchunk) {
++            const int64_t ir0 = chunk*dr;
++            const int64_t ir1 = chunk == nchunk - 1 ? ne11 : ir0 + dr;
++
++            const bool ok = llamafile_sgemm(&part,
++                                 ne01, ir1 - ir0, ne00/ggml_blck_size(src0->type),
++                                 (const char *)src0->data,
++                                 nb01/ggml_type_size(src0->type),
++                                 (const char *)params->wdata + ir0*row_size,
++                                 row_size/ggml_type_size(vec_dot_type),
++                                 (char *)dst->data + ir0*nb1,
++                                 nb1/ggml_type_size(dst->type),
++                                 src0->type,
++                                 vec_dot_type,
++                                 dst->type);
++            GGML_ASSERT(ok); // AVX2 has a kernel for 2 and more columns of Q8_0
++        }
+         return;
+     }
+-UseGgmlGemm2:;
+ #endif
+ 
+     // This is the size of the first dimension of the result, so we can iterate that way. (see the ASSERT above, these are the same numbers)
+-- 
+2.56.1
+

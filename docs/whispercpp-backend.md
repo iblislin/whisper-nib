@@ -366,13 +366,13 @@ python tests/local_engine_bridge.py --server <whisper-server> --model <ggml 模�
 改了 patch、測試或腳本之後，用對照組確認 sanitizer 還抓得到錯。它把一個已知的錯放回去，**抓到了才算通過**：
 
 ```bash
-tools/native-sanitizers.sh asan --control      # 拿掉 patch 0014：KV cache 的釋放後使用
+tools/native-sanitizers.sh asan --control      # 拿掉 patch 0014：KV cache 的釋放後使用；q8_0 的 tiles 多寫一欄：越界
 tools/native-sanitizers.sh tsan --control      # `/stream` 的 begin 不上鎖：資料競爭
 ```
 
 CI 上的對照組要手動啟動，勾選 `control`。
 
-這裡沒有檢查到的：Vulkan 與 CUDA、量化模型（q8_0）、Windows，以及發佈版使用的 OpenMP（它的函式庫沒有 sanitizer 的標記，ThreadSanitizer 會把它的每個同步點誤報成競爭，所以這裡關掉，改用 ggml 自己的執行緒）。`tsan` 不測「記憶體配置失敗」的情況。合成模型也看不出辨識結果對不對，所以發版前仍要用真的模型手動測。
+這裡沒有檢查到的：Vulkan 與 CUDA、完整的量化模型（q8_0 只檢查矩陣相乘）、Windows，以及發佈版使用的 OpenMP（它的函式庫沒有 sanitizer 的標記，ThreadSanitizer 會把它的每個同步點誤報成競爭，所以這裡關掉，改用 ggml 自己的執行緒）。`tsan` 不測「記憶體配置失敗」的情況。合成模型也看不出辨識結果對不對，所以發版前仍要用真的模型手動測。
 
 ## Vulkan 建置
 

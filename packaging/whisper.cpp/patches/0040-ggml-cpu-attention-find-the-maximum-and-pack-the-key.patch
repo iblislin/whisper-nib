@@ -1,0 +1,112 @@
+From 63ab129fbd6420227cbff487cbf5158d41b1b2c9 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sat, 26 Dec 2026 18:52:21 +0800
+Subject: [PATCH 40/43] ggml-cpu : attention, find the maximum and pack the
+ keys with SIMD
+
+The attention looked for the largest score of each row one value at a time,
+and widened the f16 keys one value at a time, again for every tile of queries.
+Both now take 8 or 16 values at once (AVX, AVX-512). The arithmetic is the
+same, and so is every bit of the result.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ ggml/src/ggml-cpu/ops.cpp | 44 ++++++++++++++++++++++++++++++++++++++-
+ ggml/src/ggml-cpu/vec.h   | 19 ++++++++++++++++-
+ 2 files changed, 61 insertions(+), 2 deletions(-)
+
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index eed5d69e..edc9bfcb 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -8944,6 +8944,31 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+     }
+ }
+ 
++#if defined(__AVX__) && defined(__F16C__)
++// 8 rows of 8 fp16 values, widened to f32 and written as columns: dst[i*stride + r] = rows[r][i]
++static inline void ggml_fa_pack_8x8_f16(float * dst, int64_t stride, const ggml_fp16_t * const rows[8]) {
++    __m256 r[8];
++    __m256 t[8];
++    for (int i = 0; i < 8; i++) {
++        r[i] = _mm256_cvtph_ps(_mm_loadu_si128((const __m128i *) rows[i]));
++    }
++    for (int i = 0; i < 8; i += 2) {
++        t[i + 0] = _mm256_unpacklo_ps(r[i], r[i + 1]);
++        t[i + 1] = _mm256_unpackhi_ps(r[i], r[i + 1]);
++    }
++    for (int i = 0; i < 8; i += 4) {
++        r[i + 0] = _mm256_shuffle_ps(t[i + 0], t[i + 2], 0x44);
++        r[i + 1] = _mm256_shuffle_ps(t[i + 0], t[i + 2], 0xEE);
++        r[i + 2] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0x44);
++        r[i + 3] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0xEE);
++    }
++    for (int i = 0; i < 4; i++) {
++        _mm256_storeu_ps(dst + (i + 0)*stride, _mm256_permute2f128_ps(r[i], r[i + 4], 0x20));
++        _mm256_storeu_ps(dst + (i + 4)*stride, _mm256_permute2f128_ps(r[i], r[i + 4], 0x31));
++    }
++}
++#endif
++
+ static void ggml_compute_forward_flash_attn_ext_tiled(
+         const ggml_compute_params * params,
+         ggml_tensor * dst,
+@@ -9122,7 +9147,24 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+ 
+             // Pack K tile transposed: K_f32[dk][kv] so KV_TILE is contiguous (SIMD dim)
+             // Zero-pad the last tile so the GEMM always operates on KV_TILE_SZ columns
+-            for (int tk = 0; tk < kv_tile; tk++) {
++            int tk0 = 0;
++#if defined(__AVX__) && defined(__F16C__)
++            if (kv_type == GGML_TYPE_F16 && DK % 8 == 0) {
++                for (; tk0 + 8 <= kv_tile; tk0 += 8) {
++                    const ggml_fp16_t * rows8[8];
++                    for (int r = 0; r < 8; r++) {
++                        rows8[r] = (const ggml_fp16_t *)((const char *)k->data + kv_row(ic + tk0 + r)*nbk1 + ik2*nbk2 + ik3*nbk3);
++                    }
++                    for (int64_t dk = 0; dk < DK; dk += 8) {
++                        ggml_fa_pack_8x8_f16(K_f32 + dk * KV_TILE_SZ + tk0, KV_TILE_SZ, rows8);
++                        for (int r = 0; r < 8; r++) {
++                            rows8[r] += 8;
++                        }
++                    }
++                }
++            }
++#endif
++            for (int tk = tk0; tk < kv_tile; tk++) {
+                 const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;
+                 if (kv_type == GGML_TYPE_F16) {
+                     const ggml_fp16_t * k_f16 = (const ggml_fp16_t *)k_data;
+diff --git a/ggml/src/ggml-cpu/vec.h b/ggml/src/ggml-cpu/vec.h
+index c54ed3f0..ae6dccaa 100644
+--- a/ggml/src/ggml-cpu/vec.h
++++ b/ggml/src/ggml-cpu/vec.h
+@@ -1716,7 +1716,24 @@ inline static void ggml_vec_sum_bf16_ggf(const int n, float * s, const ggml_bf16
+ inline static void ggml_vec_max_f32(const int n, float * s, const float * x) {
+ #ifndef GGML_USE_ACCELERATE
+     float max = -INFINITY;
+-    for (int i = 0; i < n; ++i) {
++    int i = 0;
++#if defined(__AVX512F__)
++    __m512 vmax = _mm512_set1_ps(-INFINITY);
++    for (; i + 15 < n; i += 16) {
++        vmax = _mm512_max_ps(vmax, _mm512_loadu_ps(x + i));
++    }
++    max = _mm512_reduce_max_ps(vmax);
++#elif defined(__AVX__)
++    __m256 vmax = _mm256_set1_ps(-INFINITY);
++    for (; i + 7 < n; i += 8) {
++        vmax = _mm256_max_ps(vmax, _mm256_loadu_ps(x + i));
++    }
++    __m128 vmax4 = _mm_max_ps(_mm256_castps256_ps128(vmax), _mm256_extractf128_ps(vmax, 1));
++    vmax4 = _mm_max_ps(vmax4, _mm_movehl_ps(vmax4, vmax4));
++    vmax4 = _mm_max_ss(vmax4, _mm_movehdup_ps(vmax4));
++    max = _mm_cvtss_f32(vmax4);
++#endif
++    for (; i < n; ++i) {
+         max = MAX(max, x[i]);
+     }
+     *s = max;
+-- 
+2.56.1
+
