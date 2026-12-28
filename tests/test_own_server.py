@@ -366,6 +366,7 @@ class AServerThatIsNoChild(ScriptCase):
         self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"'), starts=1)
 
         # with another code it is no such script, and the port may have been lost to somebody
+        self.end_services()     # the record names them: without it nobody ends them, and they outlive the tests
         os.remove(self.record)
         self.assertToldSoon(self.script(self.service(), port, f'"{sys.executable}" "{wait}" "$2"', 'exit 1'))
 
