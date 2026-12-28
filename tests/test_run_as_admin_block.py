@@ -232,6 +232,18 @@ class TheLogonToggle(BlockCase):
         self.assertIn('UAC 詢問被拒絕', block.message.text())
         self.assertFalse(block.task_toggle.isChecked())
 
+    def test_the_message_goes_when_the_next_try_works(self):
+        """Seen on Windows: No, then Yes; the task was gone, the message of the No stayed (#475)."""
+        block = self.shown(self.block(task=True, run_error=winerror(ra.ERROR_CANCELLED)))
+        block.task_toggle.click()
+        assert_within(self, lambda: not block.message.isHidden() and block.task_toggle.isEnabled(),
+                      'the message about the declined prompt')
+        self.assertTrue(self.run.exists)
+        self.system.run_error = None
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted and read back')
+        self.assertTrue(block.message.isHidden())
+
     def test_greyed_with_the_reason_for_a_standard_account(self):
         block = self.shown(self.block(admin=False))
         self.assertFalse(block.task_toggle.isEnabled())

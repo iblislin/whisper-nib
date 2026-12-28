@@ -256,6 +256,8 @@ class RunAsAdminBlock(InkRoom):
             return
         if value is not None:               # the task change failed or was declined
             self.show_message(tr(FAILED), value)
+        else:
+            self.message.hide()             # an earlier failure is over
         self.refresh()
 
     # actions ---------------------------------------------------------------------------------
