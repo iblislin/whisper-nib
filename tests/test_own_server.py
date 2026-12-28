@@ -14,7 +14,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import http.client
-import signal
 import socket
 import socketserver
 import subprocess
@@ -201,16 +200,13 @@ class AServerOfTheUser(Case):
     def test_a_script_that_starts_the_server(self):
         script = os.path.join(self.tmp.name, 'my-server')
         with open(script, 'w', encoding='utf-8') as f:
-            f.write(f'#!/bin/sh\n"{self.binary}" "$@"\nexit $?\n')      # not `exec`: a process of its own
+            # not `exec`: the server is a process of its own, and the script ends it
+            f.write(f'#!/bin/sh\n"{self.binary}" "$@" &\ntrap "kill $!" TERM\nwait\nwait\n')
         os.chmod(script, 0o755)
         b = self.backend({'server_path': script})
-        child = self.events()[0]['pid']
-        try:
-            self.assertNotEqual(child, b.server.proc.pid)
-            for _ in range(2):
-                self.assertEqual(b.transcribe(SILENCE), TEXT)
-        finally:
-            os.kill(child, signal.SIGKILL)      # the script's end does not end it
+        self.assertNotEqual(self.events()[0]['pid'], b.server.proc.pid)
+        for _ in range(2):
+            self.assertEqual(b.transcribe(SILENCE), TEXT)
 
 
 class OneConnection(unittest.TestCase):
