@@ -821,6 +821,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   width, a `BLUE` segment (corrected) and a `GREEN` one (exactly right) as wide as their shares of the
   labelled clips, no text, a tooltip with the count and percentage on each segment, an empty track when
   nothing is labelled. Guarded by `tests/test_correction_label_stats.py` and `tests/test_ratio_bar.py`.
+- **The row that a press changed lights up once, with Fomantic's `glow`** (#482, maintainer 2026-12-27 and
+  2026-12-28): the word that was added on 詞庫 (`Table.glow_row`), the entry whose label was given on 修正 and in
+  the correction window (`ui/widgets/row_glow.py`, for a list view). When the change is really shown, once for a
+  press, that whole row and no other; never at a refresh, not with less motion. A light ends with its row.
+  Guarded by `tests/test_label_glow.py`.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
   height; the result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the

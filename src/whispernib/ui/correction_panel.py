@@ -61,7 +61,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QPlainTextEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QPlainTextEdit, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
 )
 from shiboken6 import isValid
 
@@ -84,6 +84,7 @@ from whispernib.ui.widgets.fonts import base_font
 from whispernib.ui.widgets.leaving_rows import LeavingRows
 from whispernib.ui.widgets.loader import Loader
 from whispernib.ui.widgets.message import Message
+from whispernib.ui.widgets.row_glow import RowGlow
 from whispernib.ui.widgets.waveform import AudioTimeline
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 from whispernib.ui import motion, theme, waiting_note
@@ -1105,9 +1106,9 @@ class _RowDelegate(QStyledItemDelegate):
     PRIMARY line on the left of its rows and its header (rc.5 item 26). Every item keeps the one
     row height, so the list still shows exactly VISIBLE_ROWS of them."""
 
-    def __init__(self, base_px, parent=None):
+    def __init__(self, base_px, parent=None, glow=None):
         super().__init__(parent)
-        self._base_px = base_px
+        self._base_px, self._glow = base_px, glow
         self._elided = {}       # (text, room, font) -> the text as drawn
 
     def elided(self, text, font, room):
@@ -1146,11 +1147,29 @@ class _RowDelegate(QStyledItemDelegate):
         if index.data(HEADER_ROLE):
             self._paint_header(painter, option, index.data(Qt.DisplayRole) or '')
             return
-        super().paint(painter, option, index)
+        light = self._glow.light(index) if self._glow is not None else 0.0
+        if light:
+            self._paint_lit(painter, option, index, light)
+        else:
+            super().paint(painter, option, index)
         if index.data(GROUP_ROLE):
             rect = option.rect
             painter.fillRect(rect.left(), rect.top(), self.line_px(), rect.height(),
                              qcolor(theme.PRIMARY))
+
+    def _paint_lit(self, painter, option, index, light):
+        """The row in the light of its label (#482): the ground that it has now, the light, and on it the mark
+        and the text, which stay as they are."""
+        row = QStyleOptionViewItem(option)
+        self.initStyleOption(row, index)
+        style = row.widget.style() if row.widget is not None else QApplication.style()
+        ground = QStyleOptionViewItem(row)
+        ground.text, ground.icon = '', QIcon()
+        ground.state &= ~QStyle.State_HasFocus
+        style.drawControl(QStyle.CE_ItemViewItem, ground, painter, row.widget)
+        painter.fillRect(row.rect, self._glow.tint(light, qcolor(theme.PAGE_BACKGROUND)))
+        row.state &= ~(QStyle.State_Selected | QStyle.State_MouseOver)      # that is their ground
+        style.drawControl(QStyle.CE_ItemViewItem, row, painter, row.widget)
 
     def _paint_header(self, painter, option, text):
         rect = option.rect
@@ -1186,7 +1205,8 @@ class CorrectionSource(QObject):
     waitingChanged = Signal()           # `waiting_facts` of some row may say something else (#296)
     statusShown = Signal(object)        # `shown_status` of these keys may say something else (#373)
     labelsWritten = Signal()            # labels shown before are in the files now, or could not be (#373)
-    readingChanged = Signal()           # `is_first_reading`, `read_failed` or `is_unread` (#373)
+    labelGiven = Signal(str)            # the row of this key shows the label that a press has just given it (#482)
+    readingChanged = Signal()           #`is_first_reading`, `read_failed` or `is_unread` (#373)
 
     # What the panel offers for this source.
     can_verify = True       # the 標註 button (label without pasting)
@@ -1559,7 +1579,7 @@ class CorrectionState(CorrectionSource):
 
     def _mark(self, key, mark, original=''):
         before = _Before(self.unsaved.get(key), self.drafts_before_mark.get(key))
-        self._hand_over([key], write_mark, key, mark, original, mark=mark, before=before)
+        self._hand_over([key], write_mark, key, mark, original, mark=mark, before=before, pressed=key)
         if mark == NO_SPEECH:
             self.drafts_before_mark.pop(key, None)
             if key in self.drafts:
@@ -1657,22 +1677,23 @@ class CorrectionState(CorrectionSource):
     # Until its answer is here, a save is in `_saves`: whoever reads the files meanwhile lays it over what
     # they say (_lay_over), and whoever writes them otherwise waits for it first (_settled).
 
-    def record_together(self, submissions):
+    def record_together(self, submissions, pressed):
         """`record` for several rows, [(key, original, new, verified, choices)], in one write for each
-        file, the corrections first. Returns their label actions."""
+        file, the corrections first; `pressed`: the key of the row it was asked for on. Returns their label
+        actions."""
         labels = [self._label_for(key, original, new, verified, choices)
                   for key, original, new, verified, choices in submissions]
         given = [label for label in labels if label is not None]
         if given:
             rows = {row['wav']: row for _file, row in given}
             picks = {key: list(self.picks[key]) for key in rows if self.picks.get(key)}
-            self._hand_over(rows, write_labels, given, rows=rows, picks=picks)
+            self._hand_over(rows, write_labels, given, rows=rows, picks=picks, pressed=pressed)
         return [None if label is None else label[1]['action'] for label in labels]
 
     def record(self, key, original, new, verified, strong, choices=None):
         """See CorrectionSource. Nothing is raised: a label that cannot be written comes back to its row
         (_not_saved)."""
-        return self.record_together([(key, original, new, verified or strong, choices)])[0]
+        return self.record_together([(key, original, new, verified or strong, choices)], key)[0]
 
     def _label_for(self, key, original, new, verified, choices):
         """(file, row); None for a record excluded from training, which is never given a label, strong or
@@ -1764,6 +1785,11 @@ class CorrectionState(CorrectionSource):
         else:
             self._mark_answered(save, written)
         self.statusShown.emit(set(save.keys))
+        key = save.pressed
+        given = (save.rows.get(key, {}).get('action') if save.mark is None
+                 else {NO_SPEECH: SILENCE_ACTION, EXCLUDE: EXCLUDE_ACTION}.get(save.mark))
+        if key in written.saved and given is not None and self.shown_status(key) == given:
+            self.labelGiven.emit(key)       # (not a weak one under a label that says more, nor one taken back)
         self.labelsWritten.emit()
 
     def _mark_answered(self, save, written):
@@ -1912,7 +1938,8 @@ def _read_beside(read, relay):
 
 # A save: its Future and the keys it is about. Of labels: {key: its row}, and the candidates picked for them
 # (`picks`). Of a mark: which one, and what was there before, for the case that it fails.
-_Save = namedtuple('_Save', 'future keys rows picks mark before', defaults=(None, None, None, None))
+# `pressed`: the key of the row that the user pressed it on.
+_Save = namedtuple('_Save', 'future keys rows picks mark before pressed', defaults=(None,) * 5)
 _Before = namedtuple('_Before', 'unsaved draft')
 _LABEL_POOL = []
 
@@ -2132,7 +2159,8 @@ class CorrectionPanel(QWidget):
             f'QListWidget::item {{ height: {self._row_px}px; padding: 0px; border: none; }}'
             f'QListWidget::item:hover {{ background: {theme.ROW_HOVER}; color: {theme.ROW_HOVER_TEXT}; }}'
             f'QListWidget::item:selected {{ background: {theme.SELECTION_BACKGROUND}; color: {theme.TEXT}; }}')
-        self.list.setItemDelegate(_RowDelegate(base, self.list))   # session line + header
+        self.row_glow = RowGlow(self.list)      # #482
+        self.list.setItemDelegate(_RowDelegate(base, self.list, self.row_glow))   # session line + header
         self.leaving_rows = LeavingRows(self.list, qcolor(theme.PAGE_BACKGROUND))      # #346
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self._set_visible_rows(VISIBLE_ROWS)
@@ -2256,6 +2284,7 @@ class CorrectionPanel(QWidget):
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
         self.state.statusShown.connect(self._show_status)
+        self.state.labelGiven.connect(self._light_up)
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
         self.state.waitingChanged.connect(self._show_waiting)
@@ -2317,6 +2346,7 @@ class CorrectionPanel(QWidget):
 
     def hideEvent(self, event):
         super().hideEvent(event)
+        self.row_glow.clear()   # nothing runs that nobody sees
         self.player.stop()      # a hidden view never keeps talking
         self._set_play_when_read(False)     # nor starts to
         if not self._empty:
@@ -2689,6 +2719,12 @@ class CorrectionPanel(QWidget):
             if action != spec[3]:
                 self._set_status(self.list.item(row), action)
                 self._row_specs[row] = spec[:3] + (action,) + spec[4:]
+
+    def _light_up(self, key):
+        """The row of `key`, where it is listed, lights up once (#482)."""
+        row = next((row for row, spec in enumerate(self._row_specs) if spec[0] == 'entry' and spec[1] == key), None)
+        if row is not None:
+            self.row_glow.start(self.list.model().index(row, 0))
 
     def _entries_wav(self, row):
         """The wav of list row `row`; None for a header (or no such row)."""
@@ -3725,7 +3761,7 @@ class CorrectionPanel(QWidget):
                 submissions.append((key, original, text, verified and key == wav,
                                     choices if text != original.strip() else None))
         try:
-            actions = state.record_together(submissions)
+            actions = state.record_together(submissions, wav)
         except OSError as e:
             # As in submit(): the paste goes out. The drafts stay, for the next try.
             print(f'correction popup: could not record the labels: {e}')
