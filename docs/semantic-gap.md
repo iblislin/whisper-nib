@@ -185,13 +185,13 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QLabel` | 40 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 30 more |
+| `QLabel` | 41 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 31 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/dictionary_page.py DictionaryPage._build_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/dictionary_page.py DictionaryPage.__init__, ui/settings_window.py new_page |
 | `QStackedWidget` | 1 | (a layout widget, no look of its own) | ui/dictionary_page.py DictionaryPage.__init__ |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |
-| `QWidget` | 30 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/capture_block.py CaptureBlock.__init__ and 20 more |
+| `QWidget` | 29 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/capture_block.py CaptureBlock.__init__ and 20 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
