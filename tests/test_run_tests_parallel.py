@@ -786,6 +786,25 @@ class ModuleImportTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn('Ran 3 tests', proc.stdout)
 
+    def test_a_module_that_ends_in_a_dictation_does_not_stop_the_transcripts_of_the_next(self):
+        """2026-12-29: a test of the program's status left the engine's gate paused, and a transcript in a later
+        module of the shard waited for its turn until the shard was ended after 300 s."""
+        module = f'''
+                import sys
+                import unittest
+                sys.path.insert(0, {os.path.join(REPO, 'src')!r})
+                from whispernib import engine_gate
+
+                class T(unittest.TestCase):
+                    def test_gets_its_turn_and_leaves_it_paused(self):
+                        self.assertEqual(engine_gate.GATE.state()['paused_reasons'], [])
+                        engine_gate.GATE.set_paused('dictation', True)
+        '''
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(d, test_a=module, test_b=module)       # whichever of them comes second
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('Ran 3 tests', proc.stdout)
+
     def test_a_timer_that_was_freed_on_another_thread_fails_the_test(self):
         """#513: Qt only says it, and the process dies later in a test without a fault."""
         try:

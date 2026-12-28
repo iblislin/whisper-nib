@@ -307,6 +307,15 @@ def reset_fomantic_config():
             apply_variables({})         # the app's regular progress weight (theme.configure_fomantic)
 
 
+def reset_engine_gate():
+    """No dictation goes on when a module begins. One that ended with the program's status at "recording" left the
+    gate of the engine paused, and a transcript in a later module waited until the shard was ended (2026-12-29)."""
+    module = sys.modules.get('whispernib.engine_gate')
+    if module is not None:
+        for reason in module.GATE.state()['paused_reasons']:
+            module.GATE.set_paused(reason, False)
+
+
 def flush_deferred_deletes():
     """Really delete what was scheduled with `deleteLater()`: after each test, and between modules.
 
@@ -510,6 +519,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
         started, times = time.monotonic(), cpu_times()
         reset_application_look()
         reset_fomantic_config()        # before the import: a module may apply the theme there
+        reset_engine_gate()
         try:
             suite = loader.loadTestsFromName(name)
         except unittest.SkipTest as skip:
