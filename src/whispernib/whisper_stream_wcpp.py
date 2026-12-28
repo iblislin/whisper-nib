@@ -25,7 +25,6 @@ arrives late cannot end the next take.
 Any failure (the server is gone, an error, SLOW_STEPS slow steps in a row) ends the preview for the
 recording, with one line in the log. The log never has text from an answer.
 """
-import http.client
 import json
 import logging
 import queue
@@ -123,8 +122,9 @@ class ServerPreviewWorker:
     # -- requests -----------------------------------------------------------------------------
 
     def _post(self, route, body=b'', timeout=CONTROL_TIMEOUT_S):
-        """The JSON object the server answers a POST with. Directly to 127.0.0.1, never by a proxy."""
-        connection = http.client.HTTPConnection('127.0.0.1', self._server.port, timeout=timeout)
+        """The JSON object the server answers a POST with. Directly to 127.0.0.1, never by a proxy, and
+        only to the server that we started (#425)."""
+        connection = self._server.connection(timeout)
         try:
             connection.request('POST', f'/stream/{route}', body, {
                 'Content-Type': 'application/octet-stream', 'Connection': 'close'})
