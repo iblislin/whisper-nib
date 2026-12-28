@@ -234,6 +234,20 @@ class TheSource(Files):
                 self.write(data=whole)
                 self.assertEqual(self.words()[0], be.State('read', 3))
 
+    def test_half_a_file_that_ends_with_a_whole_line_is_read_again_when_it_is_finished(self):
+        """#477: nothing shows that such a half is not all of it, so it is taken. The next look at the finished
+        file reads it, without a wait, although the clock of the disk has not moved in between."""
+        self.write(HE, MULAN, ZHAN)
+        self.words()
+        with open(self.path, 'wb') as f:
+            f.write(exported(HE, MULAN))
+            f.flush()
+            half = os.stat(self.path)
+            self.assertEqual(self.words(), (be.State('read', 2), ['湛予禾', '沐嵐坊']))
+            f.write(exported(ZHAN)[len(MARK):])
+        os.utime(self.path, ns=(half.st_atime_ns, half.st_mtime_ns))
+        self.assertEqual(self.words(), (be.State('read', 3), ['湛予禾', '沐嵐坊', '雲杉筆']))
+
     def test_half_a_file_that_stays_so_is_taken_as_it_is(self):
         self.write(data=exported(HE, MULAN)[:-4])
         self.assertEqual(self.state(), be.State('cut'))
