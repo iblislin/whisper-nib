@@ -634,6 +634,7 @@ class TheCorrectionWindow(unittest.TestCase):
                 self.looks, self.state = 0, Qt.ApplicationActive
                 self.popup.open_popup('111')
                 self.popup._last_submit = 0.0
+                self.popup.edit.setPlainText(f'corrected {verified}')
                 self.popup.submit(verified)
                 assert_within(self, lambda: self.looks >= 2, 'the wait for the focus to leave')
                 self.assertFalse(self.popup.isVisible())
@@ -651,6 +652,7 @@ class TheCorrectionWindow(unittest.TestCase):
 
     def test_it_stays_until_shift_is_let_go(self):
         self.held, self.state = Qt.ShiftModifier, Qt.ApplicationInactive
+        self.popup.edit.setPlainText('corrected')
         self.popup.submit(verified=True)
         wait_out_timers(self, cp.PASTE_DELAY_MS + 5 * cp.POLL_MS)
         self.assertTrue(self.popup.isVisible())

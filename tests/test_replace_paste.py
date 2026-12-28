@@ -765,6 +765,7 @@ class PopupIntegrationTests(unittest.TestCase):
     def test_shift_enter_on_an_older_row_is_a_plain_paste_naming_the_row_guard(self):
         self.popup.open_popup()
         self.popup.list.setCurrentRow(1)
+        self.popup.edit.setPlainText('corrected')
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_for_the_paste()
         self.assertIn('not-newest-row', self.rig.messages[0])

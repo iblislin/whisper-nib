@@ -334,8 +334,9 @@ class NothingIsPasted(Case):
             with self.subTest(verified=verified):
                 self.rig.events.clear()
                 self.rig.messages.clear()
-                self.correct(1, 'one, corrected', verified)
-                self.left_there('one, corrected', self.CLOSED)
+                text = f'one, corrected {verified}'     # (Shift+Enter without a change pastes nothing, #519)
+                self.correct(1, text, verified)
+                self.left_there(text, self.CLOSED)
 
     def test_when_the_entry_is_from_before_the_restart(self):
         self.written(1, 'one')
