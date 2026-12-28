@@ -127,8 +127,8 @@ class ExitDuringADictation(unittest.TestCase):
         """((state, way), the finished process, whether the sound of the last take is on the disk)."""
         state, way = case
         with tempfile.TemporaryDirectory() as folder:
-            env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONPATH=os.path.join(REPO, 'src'),
-                       PYTHONUNBUFFERED='1')
+            env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONUNBUFFERED='1', PYTHONPATH=os.pathsep.join(
+                filter(None, (os.path.join(REPO, 'src'), os.environ.get('PYTHONPATH')))))
             # far below the 60 s of the long transcription and of the paste
             done = subprocess.run([sys.executable, '-c', PROGRAM, state, way, folder], capture_output=True,
                                   text=True, timeout=50, env=env)

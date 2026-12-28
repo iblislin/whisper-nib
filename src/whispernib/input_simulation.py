@@ -267,6 +267,16 @@ class PasteOvertaken(PasteNotSent):
         self.args = ('something else was put on the clipboard before a program had read the text',)
 
 
+class TimeIsOver(PasteNotSent):
+    """The program ends, and a dictation that waited for its paste did not get its key within the limit (#496,
+    InputSimulator.until, where this stays: nobody is left to be told). A PasteNotSent, because that is what
+    the ways of pressing a key let through."""
+
+    def __init__(self):
+        super().__init__(INTERRUPTED)
+        self.args = ('the program ended before the paste',)
+
+
 class ReplaceRequest(NamedTuple):
     """Ask the clipboard paste to first erase `chars` characters with BackSpace.
 
@@ -756,6 +766,30 @@ class X11Route:
     report = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
     deleted = 0             # how many characters of the old text the paste under way has deleted
     ending = None           # the Ending of the paste under way
+    over_at = None          # the paste under way has waited until the program ended (#496): no key after this moment
+    _end_began = None       # when the end of the program began to wait for such ones
+
+    def begin_the_end(self):
+        """The program ends and waits for the texts that still wait for their paste; leave() comes afterwards."""
+        self._end_began = time.monotonic()
+
+    def is_over(self):
+        return self.over_at is not None and time.monotonic() >= self.over_at
+
+    def stop_when_over(self):
+        """Before the clipboard is taken, and before a key."""
+        if self.is_over():
+            raise TimeIsOver
+
+    def not_read_yet(self):
+        """At the end of the program: is there a text that would be gone with it? leave() sees to it here."""
+        return False
+
+    @staticmethod
+    def wait_at_the_end(done, seconds):
+        end = time.monotonic() + seconds
+        while not done() and time.monotonic() < end:
+            time.sleep(x11_loan.POLL_S)
 
     def recording_started(self):
         """A recording began (on the key listener's thread): what must be ready for its paste."""
@@ -998,6 +1032,7 @@ class X11Route:
             if replaced and typist.last_paste.moves != moves:       # a click only now
                 self.set_selections(text)
                 raise PasteNotSent(INTERRUPTED)
+            self.stop_when_over()
         except Exception:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
@@ -1096,10 +1131,17 @@ class WindowsRoute(X11Route):
         the time it would have had, up to WINDOWS_LEAVE_S, and then the old content is back: never earlier,
         because the program in front would paste that. When the time is not enough, or the paste broke off,
         its text is really put there now; one that still waits for the clipboard is given up. Also because no window of ours may own the clipboard while Python
-        shuts down: its thread gets the GIL no more, and whoever copies then would wait for it (#278)."""
+        shuts down: its thread gets the GIL no more, and whoever copies then would wait for it (#278).
+
+        A paste whose time is over (#496) gets no clipboard any more. What the end has waited for such ones
+        is taken off the limit here, so that the whole is no longer than without them."""
+        if self._taking and self.is_over():
+            _windows_clipboard.give_up_lending()
+        waited = 0 if self._end_began is None else time.monotonic() - self._end_began
         # (in this order: _lend() sets `_loan` before it clears `_taking`, restore() `_waiting` before `_loan`)
         _windows_clipboard.wait_until(
-            lambda: not self._taking and self._loan is None and self._waiting is None, WINDOWS_LEAVE_S)
+            lambda: not self._taking and self._loan is None and self._waiting is None,
+            max(WINDOWS_LEAVE_S - waited, 0))
         if self._taking:
             if _windows_clipboard.give_up_lending():
                 # The owner is still busy. Nothing of ours is there; another call would only wait behind it.
@@ -1109,9 +1151,16 @@ class WindowsRoute(X11Route):
         # (its window goes a moment later when somebody is just reading, #372)
         _windows_clipboard.wait_until(_windows_clipboard.nobody_asks_us, win_clipboard.OPEN_S)
 
+    @staticmethod
+    def wait_at_the_end(done, seconds):
+        """On the GUI thread, which has to answer Windows: the worker brings a window to the front meanwhile."""
+        end = time.monotonic() + seconds
+        _windows_clipboard.watch().wait(seconds)    # (text that is typed has never needed its thread)
+        _windows_clipboard.wait_until(done, max(end - time.monotonic(), 0))
+
     _lending = False        # the next set_selections() is a paste's: it lends
     _loan = None            # the text of the paste under way
-    _waiting = None         # that of a paste whose keys are out, while its old content is not back yet
+    _waiting = None        # that of a paste whose keys are out, while its old content is not back yet
     _broken = None          # that of a paste that broke off, only on offer: somebody kept the clipboard open
     _taking = False         # it is waiting for it now
 
@@ -1448,8 +1497,10 @@ class WindowsRoute(X11Route):
             if clicked():
                 self._leave_there(text)
                 raise PasteNotSent(INTERRUPTED)
+            self.stop_when_over()
         hold = paste_key_hold_s()
         self._before_the_chord(max(hold, 0), target)
+        self.stop_when_over()
         with typist.last_paste.synthetic():
             self._press_ctrl_v(typist.keyboard, hold, right_before_v)
             typist.last_paste.arm(text, target)
@@ -1545,11 +1596,15 @@ class WaylandRoute(X11Route):
 
     def _wait_for_the_last(self):
         """A program that has not read the last text yet would paste the next one twice."""
-        loans = self._last
-        while loans and loans[0].key_at is not None and not loans[0].over and loans[0].ours() \
-                and not any(loan.was_read() for loan in loans) \
-                and time.monotonic() < loans[0].key_at + X11_READ_TIMEOUT_S + 1:
+        while self.not_read_yet():
             time.sleep(x11_loan.POLL_S)
+
+    def not_read_yet(self):
+        """What the compositor holds for us ends with this program, so its end asks this too."""
+        loans = self._last
+        return bool(loans) and loans[0].key_at is not None and not loans[0].over and loans[0].ours() \
+            and not any(loan.was_read() for loan in loans) \
+            and time.monotonic() < loans[0].key_at + X11_READ_TIMEOUT_S + 1
 
     def prepare(self):
         if threading.current_thread() is not threading.main_thread():
@@ -1757,6 +1812,7 @@ class WaylandRoute(X11Route):
                 self.read_selections()
                 self.set_selections(text)
                 self.settle()
+            self.stop_when_over()
             for loan in self._last:
                 loan.key_is_next()
 
@@ -2029,6 +2085,18 @@ class InputSimulator:
             if take == self.takes:
                 self.route.paste_over()
 
+    def until(self, deadline, work, *args, **kwargs):
+        """On the typing worker, for a text that waited when the program ended (#496): `work(...)`, one of the
+        two below, sends no key and takes no clipboard after `deadline` (time.monotonic())."""
+        self.route.over_at = deadline
+        try:
+            self.route.stop_when_over()
+            work(*args, **kwargs)
+        except TimeIsOver:
+            ConfigManager.console_print('Exit: a dictation that waited was not pasted in time.')
+        finally:
+            self.route.over_at = None
+
     def typewrite(self, text, replace=None, target=REMEMBERED, only_there=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
@@ -2113,6 +2181,7 @@ class InputSimulator:
             self.route.only_into(window, text, again=False)
         else:
             window = None
+        self.route.stop_when_over()
         if method == 'pynput':
             self._type_with_pynput(text, delay, window)
         elif method == 'ydotool':
@@ -2132,6 +2201,7 @@ class InputSimulator:
         stops it after the first character, a part of the text is there: TYPING_STOPPED."""
         checked = time.monotonic()
         for typed, char in enumerate(text):
+            self.route.stop_when_over()
             if time.monotonic() - checked >= _TYPING_CHECK_S:       # a long text takes seconds
                 reason = blocked_reason()
                 if reason is None and window and active_window_id() not in (window, None):  # (None: no answer)
@@ -2167,6 +2237,7 @@ class InputSimulator:
         on_the_gui = threading.current_thread() is threading.main_thread()
         not_now = (route.prepare() if _xdotool_is_through(X11_GUI_WAITS_S if on_the_gui else _KEY_TIMEOUT_S)
                    else PASTE_KEY_LATE)
+        route.stop_when_over()
         if not_now:
             route.set_selections(text)
             late, loan = _pressing, _x11_clipboard.last()
@@ -2194,6 +2265,7 @@ class InputSimulator:
             f'Pasting into window {target} (class {window_class(target) or "unknown"}) '
             f'with {paste_key}.')
 
+        route.stop_when_over()
         route.set_selections(text)
         route.settle()
         if only_there is not None and wayland_session.is_wayland():     # (elsewhere press_paste() looks itself)

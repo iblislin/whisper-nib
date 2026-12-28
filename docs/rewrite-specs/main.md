@@ -830,7 +830,7 @@ offered to the status page as the fact `last_api_timing`.
   worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
   A submission of the whole session that `_session` still is (#321, the same `session_id`) is handed on with
   `missing=True`: more is to come, so the user is told that a part is missing.
-  At the exit a correction that is still queued is dropped, as a dictation is.
+  At the exit a correction that is still queued is dropped; a dictation is not (#496, `_end_typing`).
   **Changed in #289**: `target` is only for the entry on top (no newer text was pasted), and only when the user
   chose `target` for it: `Submission.unrelated` is true when the correction window was opened from the tray, or
   before the entry was there. Any other entry goes into the window it was dictated in, which
@@ -869,7 +869,7 @@ offered to the status page as the fact `last_api_timing`.
   cannot be saved then (`transcripts_store.unsaved()`, #351) goes to another place with
   `save_copies()`, the temporary folder included, and the log says where. The two release, in this order, each only if present and truthy: `ipc_server.close()`;
   `win_hotkey.unregister()` (released before a restarted process registers it again);
-  `key_listener.stop()`; `resource_sampler.close()`; `typist.close()`; `input_simulator.cleanup()`;
+  `key_listener.stop()`; `resource_sampler.close()`; `_end_typing(self, WAITING_PASTE_S)` (below), which ends with `typist.close()`; `input_simulator.cleanup()`;
   `download_queue.close()` (#246); the engine's `close()` if it has a callable one (the whisper.cpp backend owns a server child
   that must stop before a restart starts the next); last, `single_instance.release()` (0.2.1:
   once nothing holds the socket, the hotkey or whisper-server, a restarted or updated process
@@ -878,6 +878,12 @@ offered to the status page as the fact `last_api_timing`.
   read directly (a missing attribute raises `AttributeError`; `key_listener` and
   `input_simulator` falsy → skipped); the others default to none. It does **not** stop a running
   recording thread and does not hide the tray.
+- `_end_typing(host, seconds)` (#496): the finished dictations (`typewrite` or `_deliver_session` with a text that
+  is not blank) that still wait in the typing worker's queue run in their order, all together for at most
+  `seconds`: `WAITING_PASTE_S` (2) in `begin_cleanup()`, `WAITING_PASTE_OUTSIDE_S` (1) in `_end_paste()`.
+  Everything else in the queue is dropped (`OrderedWorker.keep_only`), and without such a dictation nothing is
+  waited for. `InputSimulator.until` stops one whose time is over before the clipboard is taken and before each
+  key. Then `typist.close()`.
 - After the first engine, the worker that sweeps temporary files also finishes the deletions that an earlier
   run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
   only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
@@ -908,7 +914,7 @@ offered to the status page as the fact `last_api_timing`.
 - `run()`: `signal_wakeup.install(app, on_signal=sigterm.limit)` (#180: a signal's Python handler, the evdev
   backend's SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in
   tools/gnome-test; #282 below), then `sys.exit` with the code of `app.exec()`. In between (#285), first,
-  when `_shutting_down` (default False) is not set, `_end_paste(self)`: `typist.close()` and
+  when `_shutting_down` (default False) is not set, `_end_paste(self)`: `_end_typing(self, WAITING_PASTE_OUTSIDE_S)` and
   `input_simulator.cleanup()`, each if present, as `begin_cleanup()` does, so that a paste under way keeps the
   time its route gives it; then, however the loop ended, `_end_dictation(result_thread)`: a recorder that still runs gets `cancel()` and at
   most `DICTATION_EXIT_WAIT_S` (2 s). When it runs on (a transcription), a line is printed, the recordings
