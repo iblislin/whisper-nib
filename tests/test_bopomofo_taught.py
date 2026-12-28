@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import bopomofo_taught as bt  # noqa: E402
-from whispernib import config_models, elevated_window, engine_gate  # noqa: E402
+from whispernib import config_models, correction_ipc, elevated_window, engine_gate  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib.terms import Term  # noqa: E402
 import test_decode_log  # noqa: E402
@@ -243,11 +243,12 @@ class Files(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.path = os.path.join(self.tmp, 'TCEUDP.UPT')
-        self.now, self.on, self.calls, self.tool, self.admin = 100.0, True, Calls(), False, False
+        self.now, self.on, self.calls, self.tool, self.person = 100.0, True, Calls(), False, True
+        self.real_of_the_person = bt.of_the_person
         self.source = bt.TaughtDirectly(lambda: self.path if self.on else None, clock=lambda: self.now)
         self.said = io.StringIO()
         for name, value in (('_windows', lambda: self.calls), ('tool_runs', lambda: self.tool),
-                            ('as_administrator', lambda: self.admin)):
+                            ('of_the_person', lambda: self.person)):
             patch = mock.patch.object(bt, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -411,13 +412,26 @@ class WhenItIsRead(Files):
                 self.waits()
         self.assertEqual(self.state(), be.State('read', 1))
 
-    def test_not_as_administrator(self):
+    def test_not_under_another_account(self):
         self.write(taught(NAME))
         self.state()
-        self.admin, self.calls = True, Calls()
+        self.person, self.calls = False, Calls()
         with mock.patch.object(bt.os, 'stat', side_effect=AssertionError('looked')):
-            self.assertEqual(self.words(), (be.State('admin'), []))
+            for _ in range(3):
+                self.assertEqual(self.words(), (be.State('other account'), []))
         self.assertEqual(self.calls.log, [])
+        self.assertEqual(self.said.getvalue().count('\n'), 1, self.said.getvalue())
+        self.assertIn('account', self.said.getvalue())
+
+    def test_elevated_it_reads_as_ever(self):
+        """With user account control off, every program of an administrator is elevated."""
+        self.write(taught(NAME))
+        system = mock.Mock(own_elevated=lambda: True)
+        with mock.patch.object(elevated_window, 'default_system', return_value=system), \
+                mock.patch.object(bt, 'of_the_person', self.real_of_the_person), \
+                mock.patch.object(bt, 'desktop_user', return_value='PC\\Ming'), \
+                mock.patch.object(correction_ipc, 'windows_user', return_value='PC\\ming'):
+            self.assertEqual(self.words(), (be.State('read', 1), [NAME[0]]))
 
     def test_somebody_uses_it_then_later(self):
         self.write(taught(NAME))
@@ -589,12 +603,14 @@ class TheSetting(unittest.TestCase):
                 self.assertEqual(bt.file_in_use(), os.path.join('roaming', *bt.PLACE) if used else None)
         self.assertIsNone(bt.place({}))
 
-    def test_a_right_that_can_not_be_found_out_counts_as_administrator(self):
-        for system, elevated in ((None, False), (mock.Mock(own_elevated=lambda: 0), False),
-                                 (mock.Mock(own_elevated=lambda: 1), True),
-                                 (mock.Mock(own_elevated=mock.Mock(side_effect=OSError())), True)):
-            with mock.patch.object(elevated_window, 'default_system', return_value=system):
-                self.assertIs(bt.as_administrator(), elevated)
+    def test_whose_file_it_is(self):
+        for desktop, own, same in (('PC\\ming', 'PC\\Ming', True), ('PC\\ming', 'PC\\admin', False),
+                                   ('PC\\ming', 'CORP\\ming', False), ('PC\\ming', 'ming', False),
+                                   (None, 'PC\\ming', False), (OSError(), 'PC\\ming', False)):
+            with self.subTest(desktop=desktop, own=own), \
+                    mock.patch.object(bt, 'desktop_user', side_effect=[desktop]), \
+                    mock.patch.object(correction_ipc, 'windows_user', return_value=own):
+                self.assertIs(bt.of_the_person(), same)
 
 
 if __name__ == '__main__':

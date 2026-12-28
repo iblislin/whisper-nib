@@ -2041,7 +2041,7 @@ class TaughtDirectly(Case):
     def setUp(self):
         super().setUp()
         self.file = self.path('TCEUDP.UPT')
-        self.read, self.admin, self.tool = [], False, False
+        self.read, self.person, self.tool = [], True, False
 
         def guarded(path, size):
             self.read.append(path)
@@ -2049,7 +2049,7 @@ class TaughtDirectly(Case):
                 return f.read(size + 1)
         for owner, name, value in ((be, 'offered_here', lambda: True), (bt, 'place', lambda: self.file),
                                    (bt, 'read_guarded', guarded), (bt, 'tool_runs', lambda: self.tool),
-                                   (bt, 'as_administrator', lambda: self.admin), (bopomofo_block, 'LATER_MS', 20)):
+                                   (bt, 'of_the_person', lambda: self.person), (bopomofo_block, 'LATER_MS', 20)):
             patch = mock.patch.object(owner, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -2096,9 +2096,9 @@ class TaughtDirectly(Case):
     def test_what_it_says_when_there_are_none(self):
         page, block = self.block(on=True)
         self.says(block, '微軟注音裡還沒有可以提供的詞。')
-        self.admin = True
+        self.person = False
         block.look()
-        self.says(block, '以系統管理員身分執行 WhisperNib 時，不會讀取這些詞。')
+        self.says(block, 'WhisperNib 是用別的 Windows 帳號執行的，所以不會讀取這些詞。')
         self.assertTrue(block.switch.isChecked(), 'the choice of the person stays')
 
     def test_it_is_read_by_itself_when_the_tool_is_closed(self):
@@ -2121,7 +2121,7 @@ class TaughtDirectly(Case):
             self.says(block, '讀不到微軟注音的詞。你可以改用匯出的方式，在下面選檔案。', 'error')
 
     def test_every_state_has_a_line(self):
-        for kind in ('none', 'reading', 'read', 'waiting', 'admin', 'unreadable', 'unknown'):
+        for kind in ('none', 'reading', 'read', 'waiting', 'other account', 'unreadable', 'unknown'):
             for count in (0, 3):
                 text, _level = bopomofo_block.direct_line_of(be.State(kind, count), True)
                 self.assertTrue(text)

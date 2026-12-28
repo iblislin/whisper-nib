@@ -59,8 +59,8 @@ DIRECT_STATES = {
     'reading': QT_TRANSLATE_NOOP('bopomofo_block', 'Reading the words…'),
     'waiting': QT_TRANSLATE_NOOP(
         'bopomofo_block', 'The words can not be read at the moment. It is tried again shortly.'),
-    'admin': QT_TRANSLATE_NOOP(
-        'bopomofo_block', 'The words are not read while WhisperNib runs as administrator.'),
+    'other account': QT_TRANSLATE_NOOP(
+        'bopomofo_block', 'The words are not read, because WhisperNib runs under another account than the desktop.'),
     # faults
     'unreadable': QT_TRANSLATE_NOOP('bopomofo_block', 'The words of Microsoft Bopomofo could not be read.'),
     'unknown': QT_TRANSLATE_NOOP(

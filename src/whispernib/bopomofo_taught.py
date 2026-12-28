@@ -4,8 +4,8 @@
 The words a person has taught Microsoft Bopomofo (微軟注音), out of the file in which it keeps them itself, for the
 list of candidates (#439). A `terms.TermSource` beside bopomofo_export.BopomofoWords, which reads an export.
 
-**Only while the switch is on** (`misc.bopomofo_direct`, off by default), on Windows, and not while WhisperNib runs
-as administrator. Nothing is written, and no word, sound or path goes into a log or an error text.
+**Only while the switch is on** (`misc.bopomofo_direct`, off by default), on Windows, and under the account that is
+signed in at the desktop, elevated or not: another account has another person's words. Nothing is written, and no word, sound or path goes into a log or an error text.
 
 **Nobody may lose a word because we read.** The input method and its tool for user phrases open the file for
 themselves alone. Whoever has it open then without a lock makes them lose what the person just taught, without a
@@ -341,14 +341,38 @@ def tool_runs():
     return found
 
 
-def as_administrator():
-    """Whether WhisperNib runs elevated; also True when that cannot be found out."""
-    from whispernib import elevated_window
+def desktop_user():
+    """Who is signed in at the desktop of this process ("DOMAIN\\user"), or None. Windows only."""
+    import ctypes
+    from ctypes import wintypes as w
+    api = ctypes.WinDLL('wtsapi32', use_last_error=True)
+    api.WTSQuerySessionInformationW.argtypes = [w.HANDLE, w.DWORD, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p),
+                                                ctypes.POINTER(w.DWORD)]
+    api.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+    api.WTSFreeMemory.restype = None
+    names = []
+    for what in (7, 5):                             # WTSDomainName, WTSUserName
+        text, size = ctypes.c_void_p(), w.DWORD()
+        # this computer, the session of this process
+        if not api.WTSQuerySessionInformationW(None, 0xFFFFFFFF, what, ctypes.byref(text), ctypes.byref(size)):
+            return None
+        try:
+            names.append(ctypes.wstring_at(text))
+        finally:
+            api.WTSFreeMemory(text)
+    return '\\'.join(names) if all(names) else None
+
+
+def of_the_person():
+    """Whether WhisperNib runs under the account that is signed in at the desktop, so that the file is that of the
+    person who dictates. Elevated or not makes no difference: the account is the same, and only a file is read. False
+    when it cannot be found out."""
+    from whispernib import correction_ipc
     try:
-        system = elevated_window.default_system()
-        return system is not None and bool(system.own_elevated())
-    except OSError:
-        return True
+        person = desktop_user()
+    except (AttributeError, OSError):
+        return False
+    return person is not None and person.casefold() == correction_ipc.windows_user().casefold()
 
 
 def work_runs():
@@ -369,7 +393,7 @@ class _OwnFile(_File):
         super().__init__(path, clock)
         self._seen = None           # (the stamp at the last look, since when)
         self._faults = 0            # in a row
-        self._unknown_said = False
+        self._unknown_said = self._other_said = False
 
     def look(self, wait):
         if self._faults < FAULTS:
@@ -392,8 +416,12 @@ class _OwnFile(_File):
         self._faults = 0
 
     def _look_once(self):
-        if as_administrator():
-            self._read, self.held = None, ((), State('admin'))
+        if not of_the_person():
+            if not self._other_said:
+                print('the words of Microsoft Bopomofo are not read: WhisperNib does not run under the account that is '
+                      'signed in at the desktop')
+            self._other_said = True
+            self._read, self.held = None, ((), State('other account'))
             return
         try:
             info = os.stat(self.path)

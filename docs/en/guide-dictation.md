@@ -217,7 +217,7 @@ The line under the switch says how many words can be offered.
 - A word that you teach now can be offered after about 10 seconds.
 - The new Microsoft Bopomofo saves a word that you taught by typing late. Open its tool for user phrases once and close it. Then the word is found here.
 - Nothing is read during a recording or a recognition, or while that tool is open.
-- Nothing is read while WhisperNib runs as administrator.
+- Nothing is read while WhisperNib runs under another Windows account than the one that is signed in.
 
 It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
 

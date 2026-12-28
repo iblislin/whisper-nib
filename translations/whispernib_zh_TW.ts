@@ -716,8 +716,8 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>現在還不能讀取，等一下會再試。</translation>
     </message>
     <message>
-        <source>The words are not read while WhisperNib runs as administrator.</source>
-        <translation>以系統管理員身分執行 WhisperNib 時，不會讀取這些詞。</translation>
+        <source>The words are not read, because WhisperNib runs under another account than the desktop.</source>
+        <translation>WhisperNib 是用別的 Windows 帳號執行的，所以不會讀取這些詞。</translation>
     </message>
     <message>
         <source>The words of Microsoft Bopomofo could not be read.</source>

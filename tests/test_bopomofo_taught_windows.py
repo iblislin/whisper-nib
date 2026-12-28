@@ -14,6 +14,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ctypes
 import random
 import subprocess
 import tempfile
@@ -26,6 +27,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import bopomofo_taught as bt  # noqa: E402
+from whispernib import correction_ipc  # noqa: E402
 
 ROUNDS = 150
 SIZE = 150_000                  # that of the real file
@@ -125,7 +127,6 @@ class AnotherProgram(unittest.TestCase):
         self.assertGreater(errors.count(REFUSED), ROUNDS // 10)
 
     def test_while_somebody_has_it_alone_nothing_is_read(self):
-        import ctypes
         self.save()
         calls = bt.Windows()
         handle = calls._k.CreateFileW(self.path, 0xC0000000, 0, None, 3, 0, None)
@@ -164,10 +165,18 @@ class AnotherProgram(unittest.TestCase):
         self.assertEqual([t for t in threading.enumerate() if isinstance(t, threading.Timer) and not t.finished.is_set()], [])
 
     def test_a_program_that_runs_is_found(self):
-        """as_administrator is not asked here: it needs PySide6."""
         self.assertIs(bt.tool_runs(), False)
         with mock.patch.object(bt, 'TOOL', os.path.basename(sys.executable).lower()):
             self.assertIs(bt.tool_runs(), True, 'control: this Python is in the list')
+
+    def test_who_is_signed_in_at_the_desktop(self):
+        """The names of Windows itself. A runner has nobody at a desktop perhaps: then the answer is no."""
+        person, own = bt.desktop_user(), correction_ipc.windows_user()
+        print(f'somebody at the desktop: {person is not None}; it is this account: {bt.of_the_person()}; elevated: '
+              f'{bool(ctypes.windll.shell32.IsUserAnAdmin())}')
+        whoami = subprocess.run(['whoami'], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(own.casefold(), whoami.casefold())
+        self.assertIs(bt.of_the_person(), person is not None and person.casefold() == whoami.casefold())
 
 
 if __name__ == '__main__':
