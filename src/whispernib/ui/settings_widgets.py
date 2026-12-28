@@ -437,7 +437,8 @@ class WinHotkeyPanel(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.controller = None
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        # The height policy stays Qt's Preferred: with Maximum or Fixed a layout gives a widget whose height
+        # follows its width no more than sizeHint(), the height at another width, and cuts it off.
         self.message = Message(None, '', variant='info')
         layout.addWidget(self.message)
         self.free_button = Button('', 'primary')

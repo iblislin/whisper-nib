@@ -11,6 +11,7 @@ the `resultSignal` slot on the GUI thread, so the REC label's waveform froze for
 result took to type. `OrderedWorker` runs submitted jobs one at a time, in submission order,
 on one daemon thread, so results still reach the application in the order they were spoken.
 """
+import contextlib
 import queue
 import threading
 import traceback
@@ -29,13 +30,14 @@ class OrderedWorker:
         self._idle = threading.Condition()
         self._pending = 0                 # submitted and not yet finished
         self._closed = False
+        self._no_more = False             # keep_only() was called
         self._thread = None
         self._start_lock = threading.Lock()
 
     def submit(self, work, *args, **kwargs):
         """Queue `work(*args, **kwargs)`; returns at once. A job that raises is reported to
         stderr and the next one still runs."""
-        if self._closed:
+        if self._closed or self._no_more:
             return
         with self._idle:
             self._pending += 1
@@ -49,6 +51,22 @@ class OrderedWorker:
         """Wait until every submitted job has finished; True when they have, False on timeout."""
         with self._idle:
             return self._idle.wait_for(lambda: self._pending == 0, timeout)
+
+    def keep_only(self, wanted, run):
+        """The program ends (#496): take no new job, and of those that still wait keep the ones for which
+        `wanted(work, args)` is true. They run in their order as `run(work, *args, **kwargs)`. How many."""
+        self._no_more = True
+        waiting = []
+        with contextlib.suppress(queue.Empty):
+            while True:
+                waiting.append(self._jobs.get_nowait())
+        kept = [job for job in waiting if job is not None and wanted(job[0], job[1])]
+        with self._idle:
+            self._pending -= sum(job is not None for job in waiting) - len(kept)
+            self._idle.notify_all()
+        for work, args, kwargs in kept:
+            self._jobs.put((run, (work, *args), kwargs))
+        return len(kept)
 
     def close(self):
         """Drop what is still queued and let the thread end after the job it is running (a

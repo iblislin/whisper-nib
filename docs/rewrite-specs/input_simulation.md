@@ -741,6 +741,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     text, the text stays, really there. A `lend` that still waits for the owner counts as a paste that is not
     over; when the time is up it is given up at once: no key, and when the owner answers, the old content (or
     the text, when that could not be kept) is really put there. After it no window of ours owns the clipboard (#278).
+  - A dictation that waited for its paste when the program ended (#496) runs under `until(deadline, work, ...)`:
+    after the deadline it takes no clipboard and sends no key (`TimeIsOver`, on every route). What had
+    been taken before is left as after any paste that broke off. The time that the end has waited for such ones is
+    taken off `WINDOWS_LEAVE_S`.
   - A correction is pasted by the typing worker, in its turn behind the dictations
     (`waits_for_the_clipboard()`, main.md `paste_correction`). A paste on the GUI thread would still do all of
     step 10 on a thread `clipboard-later`, which reports a `PasteNotRead` itself;

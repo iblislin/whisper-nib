@@ -431,13 +431,14 @@ def _wrap_typing_and_chime(host):
             timing.expect(*(('paste', 'chime') if ConfigManager.get_config_value(
                 'misc', 'noise_on_completion') else ('paste',)))
 
-            def job():
+            @functools.wraps(work)      # the end of the program looks what waits (main._end_typing, #496)
+            def job(*args, **kwargs):
                 started = time.perf_counter()
                 try:
                     return work(*args, **kwargs)
                 finally:
                     timing.part_done('paste', time.perf_counter() - started)
-            return submit(job)
+            return submit(job, *args, **kwargs)
 
         _originals.append((typist, 'submit', submit))
         typist.submit = timed_submit

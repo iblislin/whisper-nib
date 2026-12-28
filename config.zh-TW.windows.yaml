@@ -140,12 +140,13 @@ post_processing:
   #   - ~cloud code=>Claude Code
   replacements: []
   # breeze-turbo-r3 repeats punctuation ("，，", "：：一直聽錯：：") and writes "！" at
-  # 1.6-3.6x the reference rate (measured 2026-10-01). Both are fixed after decoding,
+  # 1.6-3.6x the reference rate (measured 2026-10-01). Both can be fixed after decoding,
   # deterministically: a run of marks collapses to one (ellipses untouched), and "！"
-  # becomes "。" because this user seldom uses exclamations (their call, 2026-10-01).
+  # becomes "。". The second is off for a new installation (maintainer, 2026-12-28): it
+  # also changes an exclamation that was meant. Until 0.5.0-rc.3 it was on.
   # Question marks are left alone. Harmless for models that do neither.
   collapse_punctuation: true
-  exclamation_to_period: true
+  exclamation_to_period: false
   # A half-width "," next to Chinese text becomes "，" (Docker, 然後 -> Docker，然後;
   # the nearest character before or after it, not counting spaces, is CJK). The model
   # writes ASCII commas right after English words and Chinese text alike; the user writes

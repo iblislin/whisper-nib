@@ -85,6 +85,9 @@ class FakeRoute:
     def paste_over(self):               # counted apart, so the order of the steps stays readable
         self.over += 1
 
+    def stop_when_over(self):           # only at the end of the program (#496)
+        pass
+
     def __getattr__(self, name):        # prepare, activate, set_selections, settle, restore
         return lambda *args: self.events.append((name, *args))
 

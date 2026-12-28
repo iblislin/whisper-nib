@@ -156,8 +156,13 @@ RECORDINGS_EXIT_WAIT_S = 5.0
 # transcription ends when it is done, and nobody waits for a text that is dropped. With the wait above
 # below sigterm.LIMIT_S as long as the disk is not slow.
 DICTATION_EXIT_WAIT_S = 2.0
-# #296: the same for an old recording that is being transcribed. It has been told already, and is listed again
-# at the next start: only as long as a text that is there needs to be written.
+# #496: how long finished dictations that still wait for the paste of the one before get at the end, all
+# together. From outside it is less: at the end of its session Windows may stop the process at any moment, and
+# with SIGTERM everything here has to fit into sigterm.LIMIT_S.
+WAITING_PASTE_S = 2.0
+WAITING_PASTE_OUTSIDE_S = 1.0
+# #296: as DICTATION_EXIT_WAIT_S, for an old recording that is being transcribed. It has been told already, and
+# is listed again at the next start: only as long as a text that is there needs to be written.
 LATE_EXIT_WAIT_S = 0.3
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
@@ -1138,14 +1143,44 @@ def _say_ending(host, why):
         pass
 
 
+def _end_typing(host, seconds):
+    """The program ends: close the typing worker. The dictations that are finished and still wait for their
+    paste get `seconds` first, all together (#496); without one there is no wait. A correction, the end of a
+    take and the like are dropped as ever. After the time no key goes out and no clipboard is taken
+    (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s."""
+    typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
+    if typist is None:
+        return
+
+    def is_a_dictation(work, args):
+        work = getattr(work, '__wrapped__', work)       # (debug_trace)
+        text = (args[0] if work == simulator.typewrite else
+                args[1] if work == getattr(host, '_deliver_session', None) else None)
+        return bool(text and text.strip())
+
+    def paste_them():
+        deadline = time.monotonic() + seconds
+        if typist.keep_only(is_a_dictation, functools.partial(simulator.until, deadline)) > 0:
+            route = simulator.route
+            route.begin_the_end()
+            route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), seconds)
+            if not typist.drain(0):
+                print(f'Exit: not every dictation that waited was pasted within {seconds:g} s')
+    try:
+        if simulator is not None:
+            _run_logged('the dictations that wait for their paste', paste_them)
+    finally:
+        typist.close()
+
+
 def _end_paste(host):
     """After the event loop, when something else ended the program (an installer, SIGTERM): what
     begin_cleanup() does for a paste under way. Without it the program in front, which has the key
     already, finds neither the dictated text nor the user's own on the clipboard (#285). It takes as long
-    as the paste's route says (InputSimulator.cleanup): on Windows up to 4 s, on Linux no time."""
-    typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
-    if typist is not None:
-        typist.close()
+    as the paste's route says (InputSimulator.cleanup): on Windows up to 4 s, on Linux no time. A dictation that
+    waits behind it gets WAITING_PASTE_OUTSIDE_S, which is part of those 4 s."""
+    _end_typing(host, WAITING_PASTE_OUTSIDE_S)
+    simulator = getattr(host, 'input_simulator', None)
     if simulator is not None:
         _run_logged('the paste', simulator.cleanup)
 
@@ -3198,7 +3233,8 @@ class WhisperWriterApp(QObject):
         sampler = getattr(self, 'resource_sampler', None)
         if sampler:
             sampler.close()
-        for worker in (getattr(self, 'typist', None), getattr(self, '_record_worker', None),
+        _end_typing(self, WAITING_PASTE_S)      # (nothing new can come: the hotkeys are gone)
+        for worker in (getattr(self, '_record_worker', None),
                        getattr(self, '_shortcut_worker', None),
                        getattr(self, 'mic_noise', None)):
             if worker:

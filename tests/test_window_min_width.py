@@ -219,7 +219,7 @@ class EveryPageEnglish(unittest.TestCase):
         found = []
         for widget in area.widget().findChildren(QWidget):
             parent = widget.parentWidget()
-            if (not widget.isVisible() or widget.isWindow()
+            if (not widget.isVisible() or widget.isWindow() or isinstance(parent, QAbstractScrollArea)
                     or isinstance(parent.parentWidget(), QAbstractScrollArea)):
                 continue
             box, name = widget.geometry(), widget.objectName() or type(widget).__name__
@@ -269,6 +269,51 @@ class EveryPageEnglish(unittest.TestCase):
                     if index == self.window.status_index:
                         stacked.add(len({pair.y() for pair in heatmap.metric_group.pairs}))
         self.assertEqual(stacked, {1, 3}, 'control: the three figures in one row, and one under another')
+
+    def with_every_message(self, area):
+        """Show every message of a page, also one of another system, with a text of several lines; how many
+        there are. A panel round one that is hidden is shown with it. Not those of a tab in the page that is
+        not open, nor the WaitingNote's: it stands in the place of the text boxes, never with them."""
+        from PySide6.QtWidgets import QStackedWidget
+        from whispernib.ui.waiting_note import WaitingNote
+        from whispernib.ui.widgets.message import Message
+
+        def stands_elsewhere(widget):
+            while widget is not area.widget():
+                parent = widget.parentWidget()
+                if (isinstance(widget, WaitingNote)
+                        or isinstance(parent, QStackedWidget) and parent.currentWidget() is not widget):
+                    return True
+                widget = parent
+            return False
+        text = '這是一段比較長的說明，會分成好幾行。' * 12
+        messages = [m for m in area.widget().findChildren(Message) if not stands_elsewhere(m)]
+        for message in messages:
+            before = message.text()
+            self.addCleanup(message.setText, before)
+            message.setText(text)
+            widget = message
+            while widget is not area.widget():
+                if widget.isHidden():
+                    widget.show()
+                    self.addCleanup(widget.hide)
+                widget = widget.parentWidget()
+        return len(messages)
+
+    def test_no_message_is_cut_off(self):
+        """The message about Win+Q kept the height of a wider one, and its button lay outside (2026-12-28)."""
+        shown = 0
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)     # views that another test has replaced
+        for index in range(self.window.tabs.count()):
+            area, name = self.show_page(index), self.window.tabs.tabText(index)
+            shown += self.with_every_message(area)
+            for width in (self.window.minimumWidth(), 1100, 1700):
+                self.window.resize(width, 700)
+                self.settle()
+                with self.subTest(page=name, width=width):
+                    self.assertEqual(self.cut_off(area), [])
+            self.doCleanups()
+        self.assertGreater(shown, 10, 'control')
 
     def test_figures_one_under_another_do_not_touch(self):
         self.show_figures(1_000_000)

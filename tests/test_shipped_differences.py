@@ -39,10 +39,8 @@ MEANT = {
     'recording_options.activation_key': ['ctrl_right'],
     # Chinese text takes no space after it
     'post_processing.add_trailing_space': False,
-    # the model repeats punctuation and writes "！" far too often (measured 2026-10-01); the
-    # maintainer's choice to write "。"
+    # an earlier model repeated punctuation (measured 2026-10-01); a run of marks is not meant
     'post_processing.collapse_punctuation': True,
-    'post_processing.exclamation_to_period': True,
     # a space between Chinese and Latin letters or digits, the Taiwan way of writing
     'post_processing.cjk_latin_spacing': True,
     # Simplified characters to Traditional, no other vocabulary

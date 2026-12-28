@@ -90,6 +90,11 @@ def counts(rows):
 
 # -- the shipped configurations (ucf's "a value we shipped is not a user change") -----------
 
+# {setting: the values that the file of a new installation had before}: a computer that was set up then has
+# them, and nobody chose them. Only for the review of an import; a stored value is never changed by this.
+SHIPPED_BEFORE = {('post_processing', 'exclamation_to_period'): (True,)}       # until 0.5.0-rc.3
+
+
 def shipped_configs():
     """The configurations the program ships to seed a user's file, upgraded: the frozen bundle's
     default-config.yaml, and in a development checkout the committed templates."""
@@ -247,7 +252,8 @@ def import_rows(local, imported, defaults, local_overrides, imported_overrides, 
         shipped_values = [value for value in (config_models.lookup(c, keys, MISSING) for c in shipped)
                           if value is not MISSING]
         # (the default too: a file of an older version may have it where today's shipped one differs)
-        unchanged = any(same(keys, current, value) for value in [default, *shipped_values])
+        unchanged = any(same(keys, current, value) for value in [default, *shipped_values,
+                                                                    *SHIPPED_BEFORE.get(tuple(keys), ())])
         rows.append(Row(keys=keys, base=shipped_values[0] if shipped_values else default,
                         current=current, proposed=proposed, expanded=not unchanged, checked=True))
     for model in sorted(imported_overrides):

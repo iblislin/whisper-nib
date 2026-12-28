@@ -164,9 +164,25 @@ PROGRAM = textwrap.dedent('''
 def end_during_a_paste(system, during, way, window='', reads_after=READS_AFTER_S, end_after='key'):
     """`end_after`: the program ends 0.3 s after the 'key', or as soon as the text was 'read' (X11)."""
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PYTHONUNBUFFERED='1',
-               PYTHONPATH=os.pathsep.join((os.path.join(REPO, 'src'), os.path.join(REPO, 'tests'))))
+               PYTHONPATH=os.pathsep.join(filter(None, (
+                   os.path.join(REPO, 'src'), os.path.join(REPO, 'tests'), os.environ.get('PYTHONPATH')))))
     return subprocess.run([sys.executable, '-c', PROGRAM, system, during, way, window, str(reads_after), end_after,
                            OLD, NEW], capture_output=True, text=True, timeout=50, env=env)
+
+
+def with_a_second_one():
+    """PROGRAM with another dictation that waits behind the paste (#496); the program in front reads after each."""
+    changed = PROGRAM
+    for old, new in (("app.typist.submit(simulator.typewrite, new)\n",
+                      "app.typist.submit(simulator.typewrite, new)\n"
+                      "    app.typist.submit(simulator.typewrite, 'the second')\n"),
+                     ("        if not key_is_out.is_set():\n", "        if _key == 'v':\n"),
+                     # how long they are is not the question here, and a machine may stand still
+                     ("\nsigterm.install()", "\nmain.WAITING_PASTE_S = main.WAITING_PASTE_OUTSIDE_S = 10\n"
+                                              "sigterm.LIMIT_S = 20\nsigterm.install()")):
+        assert changed.count(old) == 1, old
+        changed = changed.replace(old, new)
+    return mock.patch.object(sys.modules[__name__], 'PROGRAM', changed)
 
 
 class OnWindows(unittest.TestCase):
@@ -185,6 +201,14 @@ class OnWindows(unittest.TestCase):
         for during in ('alone', 'dictation'):
             with self.subTest(during):
                 self.check(during, 'outside')
+
+
+    def test_the_dictation_that_waits_is_pasted_too(self):
+        for way in ('exit', 'outside'):
+            with self.subTest(way), with_a_second_one():
+                done = end_during_a_paste('windows', 'alone', way, reads_after=0.5)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(f"AT THE END {[NEW, 'the second']} {OLD} set()", done.stdout.splitlines(), done.stderr)
 
 
 class OnX11(test_x11_loan.Case):
@@ -211,6 +235,17 @@ class OnX11(test_x11_loan.Case):
             with self.subTest(way=way, during=during):
                 self.copy(OLD)
                 self.check(during, way, NEW)
+
+    def test_the_dictation_that_waits_is_pasted_too(self):
+        for way in ('exit', 'sigterm'):
+            with self.subTest(way), with_a_second_one():
+                self.copy(OLD)
+                program = test_x11_loan.Program(self, '0.5')
+                done = end_during_a_paste('x11', 'alone', way, program.window)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.within(lambda: len(program.pasted) == 2, 'both pastes')
+                self.assertEqual(program.pasted, [NEW, 'the second'], done.stdout)
+                program.end()
 
     def test_the_end_takes_longer_than_the_wait_for_a_reader(self):
         """#380: a transcription that still runs. Until its limit the old content came over the text, 3 of 3."""
