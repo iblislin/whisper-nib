@@ -28,7 +28,7 @@ import test_model_overrides as overrides  # noqa: E402
 import test_review_dialog as reviews  # noqa: E402
 from rewrite_specs import test_settings_window_spec as spec  # noqa: E402
 from whispernib import credentials, word_lists  # noqa: E402
-from whispernib.ui import dictionary_page  # noqa: E402
+from whispernib.ui import dictionary_page, settings_window  # noqa: E402
 from whispernib.ui.review_dialog import ReviewDialog  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -98,6 +98,39 @@ class Apply(spec.Case):
         self.assertEqual(self.unexpected_modals, ['Cannot save'])
         self.unexpected_modals.clear()
         self.assert_nothing_applied(w)
+
+    def test_nor_is_a_key_in_use_whose_file_cannot_be_written(self):
+        """The key goes into its own store first; the next dictation read it from there."""
+        for before in ('sk-old', None):
+            with self.subTest(before=before), mock.patch.object(settings_window.app_sign_in, 'forget') as forget:
+                stored = {'key': before}
+                self.credentials.get.side_effect = lambda _url: stored['key']
+                self.credentials.store.side_effect = lambda _url, key: stored.update(key=key)
+                self.credentials.delete.side_effect = lambda _url: stored.update(key=None)
+                w = self.window()
+                w.settings[spec.API_KEY].widget.setText('sk-new')
+                with no_save():
+                    self.assertIsNone(w.apply_settings())
+                self.assertEqual(self.unexpected_modals, ['Cannot save'])
+                self.unexpected_modals.clear()
+                self.assertEqual(stored['key'], before)
+                forget.assert_not_called()          # what is known of the old key still holds
+                self.assert_nothing_applied(w)
+                self.assertIsNotNone(w.apply_settings())        # the control: the same form, and a disk with room
+                self.assertEqual(stored['key'], 'sk-new')
+                forget.assert_called_once()
+                self.applied.clear()
+
+    def test_a_key_that_cannot_be_put_back_does_not_hide_why(self):
+        self.credentials.get.side_effect = None
+        self.credentials.get.return_value = 'sk-old'
+        self.credentials.store.side_effect = [None, credentials.CredentialWriteError('refused')]
+        w = self.window()
+        w.settings[spec.API_KEY].widget.setText('sk-new')
+        with no_save():
+            self.assertIsNone(w.apply_settings())
+        self.assertEqual(self.unexpected_modals, ['Cannot save'])
+        self.unexpected_modals.clear()
 
 
 class SavedChange(overrides.Case):

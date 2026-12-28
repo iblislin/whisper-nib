@@ -472,6 +472,18 @@ def tab_icon(name, base_px):
                       qcolor(theme.TEXT))
 
 
+def put_key_back(base_url, key):
+    """The settings could not be saved after the new API key was stored: the one before is in use again (None:
+    there was none). Best effort: what is told is why the settings were not saved."""
+    try:
+        if key:
+            credentials.store(base_url, key)
+        else:
+            credentials.delete(base_url)
+    except credentials.CredentialError as error:
+        print(f'Settings: the API key before could not be put back: {error}')
+
+
 def cannot_save(parent, error):
     """Say that a change was not saved, and why (`error`: one of SAVE_ERRORS)."""
     Modal.message(parent, translate('settings_window', 'Cannot save'), str(error))
@@ -1929,13 +1941,12 @@ class SettingsWindow(Window):
         key = values.get(API_KEY, ConfigManager.get_config_value(*API_KEY))
         if key:
             base_url = values.get(BASE_URL, ConfigManager.get_config_value(*BASE_URL))
+            key_before = credentials.get(base_url)
             try:
                 credentials.store(base_url, key)
             except credentials.CredentialError as error:
                 Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
                 return None
-            # a key typed in is not the one the sign-in details (or an "invalid" marker) described
-            app_sign_in.forget(base_url)
         values[API_KEY] = None
         try:
             with ConfigManager.saved_change():
@@ -1944,8 +1955,13 @@ class SettingsWindow(Window):
                 ConfigManager.set_config_values(list(values.items()),
                                                 baseline=getattr(self, 'scoped_baseline', None))
         except SAVE_ERRORS as error:
+            if key:
+                put_key_back(base_url, key_before)
             cannot_save(self, error)
             return None
+        if key:
+            # a key typed in is not the one the sign-in details (or an "invalid" marker) described
+            app_sign_in.forget(base_url)
         self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()

@@ -599,7 +599,8 @@ are one `ConfigManager.saved_change()`, which puts everything back when one of t
    `model_options.api.base_url`; the store reads the value back and compares it before it returns.
    When that raises a `credentials.CredentialError`, show a `Modal.message` titled
    「Cannot save the API key」 with the error's text and return `None`: nothing is saved or in force, the
-   typed key stays in the field and the form stays unapplied. Once it is stored, call
+   typed key stays in the field and the form stays unapplied. When step 4 or 5 fails, the key that was there before
+   is put back (`put_key_back`; none: the new one is removed). Once all is saved, call
    `app_sign_in.forget(base_url)` (#48 A6): what the app remembered of the signed-in account of
    that server (its key id, expiry, an "invalid" marker) described the OLD key. An empty field means "unchanged": nothing
    is stored, deleted or written, and `os.environ` is never touched (it holds only what the user
