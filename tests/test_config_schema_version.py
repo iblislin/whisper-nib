@@ -26,6 +26,7 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from whispernib import app_paths  # noqa: E402
 from whispernib import config_models  # noqa: E402
 from whispernib import config_upgrade  # noqa: E402
 from whispernib import utils  # noqa: E402
@@ -75,11 +76,13 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
-# For the templates these three values must load exactly as the file states them (checked
+# The last one is another value for new installations since 0.5.0-rc.4.
+# For the templates these four values must load exactly as the file states them (checked
 # separately); every other value is still compared with the golden file.
 NEUTRALISED_IN_TEMPLATES = (('model_options', 'common', 'hotwords'),
                             ('model_options', 'common', 'initial_prompt'),
-                            ('post_processing', 'replacements'))
+                            ('post_processing', 'replacements'),
+                            ('post_processing', 'exclamation_to_period'))
 TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 
 # #86: a stored old default that loads as the new default (config_defaults.HISTORICAL_DEFAULTS).
@@ -233,6 +236,42 @@ class NoEffectiveValueChanges(Case):
     def test_an_empty_file_loads_as_the_defaults(self):
         cm = self.load(self.write(''))
         self.assertEqual(cm.config, cm.load_default_config())
+
+
+class ANewShippedValueIsForNewInstallations(Case):
+    """0.5.0-rc.4: a new installation keeps 「！」; before, its file said `exclamation_to_period: true`. Who has
+    a file keeps what it says, and a file without the key means what it always meant, the program's default."""
+    KEYS = ('post_processing', 'exclamation_to_period')
+
+    def test_no_version_step_and_no_save_changes_it(self):
+        for version in range(config_models.SCHEMA_VERSION + 1):         # 0: a file from before the versions
+            for stored, means in ((True, True), (False, False), (None, False)):
+                with self.subTest(version=version, stored=stored):
+                    data = {'post_processing': {'collapse_punctuation': True}}
+                    if version:
+                        data['schema_version'] = version
+                    if stored is not None:
+                        data['post_processing']['exclamation_to_period'] = stored
+                    cm = self.load(self.write(data))
+                    self.assertIs(cm.get_config_value(*self.KEYS), means)
+                    cm.set_config_value(7, 'misc', 'save_recordings')
+                    cm.save_config(self.path())
+                    self.assertIn('save_recordings: 7', self.read().decode(), 'the control: it was saved')
+                    self.assertIs(self.load(self.path()).get_config_value(*self.KEYS), means)
+
+    def test_an_update_writes_nothing_into_a_file_that_is_there(self):
+        for text in ('post_processing:\n  exclamation_to_period: true\n', 'post_processing: {}\n'):
+            with self.subTest(text):
+                path = self.write(text)
+                self.assertFalse(app_paths.seed_user_config(path, SOURCES['template_zh_tw_windows']))
+                self.assertEqual(self.read().decode(), text)
+
+    def test_a_new_installation(self):
+        for name in TEMPLATES:
+            with self.subTest(name):
+                path = self.path(f'{name}.yaml')
+                self.assertTrue(app_paths.seed_user_config(path, SOURCES[name]))
+                self.assertIs(self.load(path).get_config_value(*self.KEYS), False)
 
 
 class TheTemplatesCarryTheVersion(unittest.TestCase):

@@ -254,7 +254,7 @@ On Linux there are also `ydotool` and `dotool`. They type it too, also on Waylan
 | Remove trailing period | Drops the full stop at the end |
 | Add trailing space | Ends the text with a space |
 | Collapse punctuation | Keeps only the last of several marks in a row |
-| Exclamation to period | `！` becomes `。` |
+| Exclamation to period | `！` becomes `。`, also one that you meant |
 | Full-width comma | `,` next to Chinese becomes `，` |
 | Numbers as digits | `五分鐘` becomes `5分鐘`; `一個` stays |
 | CJK–Latin spacing | `固定式IP` becomes `固定式 IP`; `5分鐘` becomes `5 分鐘`; `10%以上` becomes `10% 以上`; `看#420` becomes `看 #420` |

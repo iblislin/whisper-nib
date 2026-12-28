@@ -313,6 +313,15 @@ class AShippedValueIsNotAChange(unittest.TestCase):
             {}, {}, [{'misc': {'save_recordings': 500}}])
         self.assertEqual([(r.base, r.expanded) for r in rows], [(500, True)])
 
+    def test_a_value_that_was_shipped_before_is_no_change_either(self):
+        """「！」 → 「。」 was on in the file of every new installation until 0.5.0-rc.4."""
+        def rows(current, proposed):
+            return [(r.path, r.base, r.expanded) for r in config_review.import_rows(
+                with_values(post_processing__exclamation_to_period=current),
+                with_values(post_processing__exclamation_to_period=proposed), DEFAULTS, {}, {},
+                config_review.shipped_configs())]
+        self.assertEqual(rows(True, False), [('post_processing.exclamation_to_period', False, False)])
+
     def test_the_review_of_an_import_reads_the_shipped_files(self):
         """A new installation of the Linux AppImage or of the Windows installer: its file as built."""
         manager = mock.Mock(_overrides={})
