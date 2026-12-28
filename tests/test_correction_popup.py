@@ -420,6 +420,7 @@ class PopupCase(unittest.TestCase):
         self.popup.edit.setPlainText('改過的句子')
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
         self.wait_paste()
+        workers_done()          # or the light of this label comes late and is counted as one of the next press
         self.popup.close()
         self.popup.open_popup()
         self.assertEqual(self.popup.edit.toPlainText(), '改過的句子')
