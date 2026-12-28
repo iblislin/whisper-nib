@@ -79,9 +79,10 @@ class RestartBase(Base):
         host._confirm_unsaved_exit = lambda _go_on: True
         for name in ('notify', '_show_reloading', 'attach_backend_notices', 'refresh_model_review'):
             setattr(host, name, mock.Mock())
+        # (noted before the program hears of it, whose worker may have made an engine a moment later)
+        self.w.settings_applied.connect(lambda level, _paths: self.card.events.append(f'applied: {level}'))
         self.w.settings_applied.connect(host.on_settings_applied)
         self.w.restart_requested.connect(host.restart_app)
-        self.w.settings_applied.connect(lambda level, _paths: self.card.events.append(f'applied: {level}'))
         self.created = mock.Mock(side_effect=lambda: self.card.events.append('an engine is made') or Engine(self.card))
         sw.ConfigManager.save_config.side_effect = lambda *_: self.card.events.append('saved')
         for patch in (mock.patch.object(main, 'create_local_model', self.created),
