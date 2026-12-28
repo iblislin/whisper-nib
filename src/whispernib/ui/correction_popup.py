@@ -54,9 +54,10 @@ from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
 from whispernib import app_paths
 from whispernib.i18n import QT_TRANSLATE_NOOP
-from whispernib.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
+from whispernib.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, NO_WINDOW, active_window_id
 from whispernib.ui import theme
 from whispernib.ui.widgets.buttons import Button
+from whispernib.ui.widgets.widget_lists import top_level_widgets
 from whispernib.wayland.session import is_wayland
 # The content of the window is the correction panel (rc.5 item 5); everything that used to
 # be defined here for it stays importable from here (tests, main.py, tools).
@@ -264,7 +265,7 @@ class CorrectionPopup(QWidget):
         self._save_timer.setInterval(SAVE_POSITION_DELAY_MS)
         self._save_timer.timeout.connect(self._save_position)
         self._prev = None
-        self._from_tray = False         # see _submitted()
+        self._not_meant = False         # nobody chose `_prev` for a text, see _submitted()
         self._newest_then = ''          # the newest entry when `_prev` was set ('': there was none)
         # What to note for the window that has the focus: main.py gives the simulator's target_for,
         # which knows the windows that no text may go to (#254).
@@ -538,8 +539,11 @@ class CorrectionPopup(QWidget):
             # A second request while open must not re-read prev: it would now be us.
             self._take_focus()
             return
-        self._prev = prev if prev else self.target_for(active_window_id())
-        self._from_tray = from_tray
+        if prev:
+            self._prev, self._not_meant = prev, False
+        else:
+            self._note_front(active_window_id())
+        self._not_meant |= from_tray
 
         self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
         # Read fresh on every open, so a new label shows; both views follow the state.
@@ -573,9 +577,19 @@ class CorrectionPopup(QWidget):
         else:
             # The window the user is in right now is where the next paste should go.
             if prev:
-                self._prev = self.target_for(prev)
-                self._from_tray, self._newest_then = False, self._newest_wav()
+                self._note_front(prev)
+                self._newest_then = self._newest_wav()
             self._take_focus()
+
+    def _note_front(self, front):
+        """The next paste goes into `front`, the window that the user is in, unless that is one of ours: they
+        looked something up there, and it may have no text box (#519). Then each entry goes into the window it
+        was dictated in, and nowhere when nobody knows that one."""
+        self._prev = self.target_for(front)
+        self._not_meant = front is not None and any(
+            window.isVisible() and str(int(window.winId())) == front for window in top_level_widgets())
+        if self._not_meant and self._prev == front:
+            self._prev = NO_WINDOW
 
     def _newest_wav(self):
         return self._entries[0][0] if self._entries else ''
@@ -676,10 +690,11 @@ class CorrectionPopup(QWidget):
         Not so in a Wayland session (#141): a program cannot give the focus to a Wayland window,
         so the popup hides and the desktop gives it back to the window that had it before."""
         target = self._prev
-        # #289, #296: nobody chose `_prev` for this entry when the popup was opened from the tray, or before the
-        # entry was there (names are times). The paste goes into the window it was dictated in then.
+        # #289, #296: nobody chose `_prev` for this entry when the popup was opened from the tray or over a window
+        # of ours (#519), or before the entry was there (names are times). The paste goes into the window it was
+        # dictated in then.
         if submission is not None and submission.wav is not None:
-            submission = submission._replace(unrelated=self._from_tray or submission.wav > self._newest_then)
+            submission = submission._replace(unrelated=self._not_meant or submission.wav > self._newest_then)
         self.pastes_pending += 1
 
         def paste():

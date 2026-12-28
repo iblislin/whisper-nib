@@ -161,7 +161,7 @@ To add the text:
 - The text only shows in the list. The program does not paste it.
 - A dictation that you transcribed this way stays in the list until the program ends.
 - Enter pastes into the window of that dictation, as for any [older dictation](#correct-the-last-dictation).
-- If you open the window with Win+Q, the newest one goes into the window that you just used.
+- If you open the window with Win+Q, the newest one goes into the window that you just used. If that was a window of WhisperNib, it goes into the window of that dictation.
 - The program transcribes one at a time. While you dictate, it waits.
 - When it has started, a new dictation waits for it. With a very slow server, it lets the new dictation go first.
 - With "Save recordings" at 0, the program keeps no sound, so there are no such entries.

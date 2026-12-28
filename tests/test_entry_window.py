@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import numpy as np  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -244,6 +244,73 @@ class TheNewestEntryIsAsItWas(Case):
         self.rig.active = C
         self.correct(0, 'corrected')
         self.assertEqual(self.pasted, [(C, 'corrected')])
+
+
+class OpenedOverAWindowOfOurs(Case):
+    """#519: Win+Q with our main window in front. Nobody chose that window for the text: it took the correction's
+    Ctrl+V, had no text box for it, and what the user had copied was gone. The text goes where the entry was
+    dictated."""
+
+    def setUp(self):
+        super().setUp()
+        self.ours = QWidget()
+        self.addCleanup(close_and_delete, self.ours)
+        self.ours.show()
+        self.id = str(int(self.ours.winId()))
+        self.windows[self.id] = (os.getpid(), 'ours')
+
+    def test_the_newest_entry_goes_into_its_own_window(self):
+        for verified in (False, True):
+            with self.subTest(verified=verified):
+                self.dictate(1 + verified, 'one', A)
+                self.rig.active = self.id
+                self.popup.open_popup()
+                self.correct(0, 'corrected', verified)
+                self.assertEqual(self.pasted, [(A, 'corrected')])
+                self.popup.close()
+
+    def test_also_when_the_hotkey_comes_from_there_while_it_is_open(self):
+        self.dictate(1, 'one', A)
+        self.rig.active = C
+        self.popup.open_popup()
+        self.rig.active = self.id
+        with mock.patch.object(self.popup, 'isActiveWindow', lambda: False):
+            self.popup.toggle()
+        self.correct(0, 'corrected')
+        self.assertEqual(self.pasted, [(A, 'corrected')])
+        self.rig.active = C             # the control: a window that the user can mean
+        with mock.patch.object(self.popup, 'isActiveWindow', lambda: False):
+            self.popup.toggle()
+        self.pasted.clear()
+        self.correct(0, 'again')
+        self.assertEqual(self.pasted, [(C, 'again')])
+
+    def test_what_was_dictated_into_our_window_goes_back_there(self):
+        self.dictate(1, 'one', self.id)         # into a text box of ours
+        self.popup.open_popup()
+        self.correct(0, 'corrected')
+        self.assertEqual(self.pasted, [(self.id, 'corrected')])
+
+    def test_nothing_is_pasted_when_nobody_knows_where_it_was_dictated(self):
+        self.written(1, 'from before the restart')
+        self.rig.sim.entry_windows.note(wav(2), window=input_simulation.EntryWindow(None, None))
+        self.written(2, 'the desktop did not name it')
+        self.rig.active = self.id
+        self.popup.open_popup()
+        for row in (1, 0):
+            with self.subTest(row=row):
+                self.correct(row, 'corrected')
+                self.assertEqual((self.pasted, self.on_the_clipboard()), ([], 'corrected'))
+                self.assertEqual(self.reported, [('paste', 'window-unknown')])
+                self.reported.clear()
+
+    def test_a_hidden_window_of_ours_is_not_meant(self):
+        self.ours.hide()
+        self.dictate(1, 'one', A)
+        self.rig.active = self.id       # the system has given its number to another program
+        self.popup.open_popup()
+        self.correct(0, 'corrected')
+        self.assertEqual(self.pasted, [(self.id, 'corrected')])
 
 
 class NothingIsPasted(Case):
