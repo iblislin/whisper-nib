@@ -101,10 +101,12 @@ schtasks /delete /tn "WhisperNib at logon (%USERNAME%)"
 移除系統管理員的設定：
 
 1. 按 Win+R，輸入 `regedit`，按「確定」。
-2. 在上方的位址列貼上下面的路徑，按 Enter。
-3. 在右側找舊的 `WhisperNib.exe` 路徑。
-4. 資料是 `~ RUNASADMIN` 的話，按右鍵刪除它。
-5. 資料裡還有別的字的話，只刪掉 `RUNASADMIN`。
+2. Windows 詢問權限時，按「是」。
+3. 清空上方的位址列。裡面原本有「電腦」兩個字。
+4. 貼上下面的路徑，按 Enter。
+5. 在右側找舊的 `WhisperNib.exe` 路徑。看不到完整路徑時，把「名稱」欄拉寬。
+6. 資料是 `~ RUNASADMIN` 的話，按右鍵選「刪除」，再按「是」。
+7. 資料裡還有別的字的話，按右鍵選「修改」，只刪掉 `RUNASADMIN`。
 
 ```
 HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers

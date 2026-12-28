@@ -148,10 +148,12 @@ Then type your own Windows user name in place of `%USERNAME%`.
 Then remove the administrator setting:
 
 1. Press Win+R, type `regedit`, and press "OK".
-2. Paste the path below into the address bar and press Enter.
-3. On the right, find the old path of `WhisperNib.exe`.
-4. If its data is `~ RUNASADMIN`, right-click it and delete it.
-5. If the data has other words too, remove only `RUNASADMIN`.
+2. If Windows asks for permission, answer "Yes".
+3. Empty the address bar. It already holds the word "Computer".
+4. Paste the path below into it and press Enter.
+5. On the right, find the old path of `WhisperNib.exe`. If the path is cut off, make the "Name" column wider.
+6. If its data is `~ RUNASADMIN`, right-click it, choose "Delete", and answer "Yes".
+7. If the data has other words too, right-click it, choose "Modify", and remove only `RUNASADMIN`.
 
 ```
 HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers
