@@ -1087,6 +1087,66 @@ class TheRoomWithoutExcludedWords(Case):
         self.assertIn(f'提示模型：107 / {prompt_budget.PROMPT_CAP} 個 token', page.bar.line())
 
 
+class AnExcludedWordInTheStoredList(Case):
+    """#507: a word that the stored list names and the dictionary excludes is not sent, so the page does
+    not show it as told. Showing the page changes nothing in the list."""
+    HOTWORDS = ('Kafka', 'Redis')
+
+    def setUp(self):
+        super().setUp()
+        self.dictionary.add('Redis')
+        self.dictionary.block('Redis')
+
+    def redis(self, page):
+        """The switch of Redis, in the view of the excluded words."""
+        page.view.buttons[2].click()
+        return self.switch(page, 'Redis')
+
+    def states(self):
+        return [h.state for h in self.dictionary.hands.read() if h.text == 'Redis']
+
+    def test_it_is_not_shown_as_told(self):
+        page = self.page()
+        self.assertEqual(page.view.buttons[1].text(), dp.tr(dp.TOLD).format(count='1'))
+        page.view.buttons[1].click()
+        self.assertWords(page, 'Kafka')
+        self.assertFalse(self.redis(page).isChecked())
+        self.assertEqual(self.told(), ['Kafka', 'Redis'], 'the stored list stays')
+
+    def test_included_again_the_switch_says_what_the_list_says(self):
+        page = self.page()
+        self.redis(page)
+        self.choose(page, 'Redis')
+        self.click(page, page.include_button)
+        page.view.buttons[1].click()
+        self.assertSwitches(page, 'Kafka', 'Redis')
+        self.assertEqual(self.told(), ['Kafka', 'Redis'])
+
+    def test_switching_it_on_and_back_leaves_the_stored_list(self):
+        page = self.page()
+        self.click(page, self.redis(page))
+        assert_within(self, lambda: not page.undo_button.isHidden(), 'the way back')
+        self.assertEqual((self.states(), self.told()), ([pd.ADDED], ['Kafka', 'Redis']))
+        self.click(page, page.undo_button)
+        self.assertEqual((self.states(), self.told()), ([pd.BLOCKED], ['Kafka', 'Redis']))
+
+    def test_a_dictionary_that_does_not_take_it_leaves_the_stored_list(self):
+        page = self.page()
+        switch = self.redis(page)
+        with mock.patch.object(pd.PersonalDictionary, 'add', side_effect=pd.HandFileError('io')):
+            self.click(page, switch)
+        self.assertEqual(self.told(), ['Kafka', 'Redis'])
+
+    def test_the_other_pages_hear_that_another_list_is_sent(self):
+        page = self.page()
+        heard = []
+        page.listsChanged.connect(lambda: heard.append(1))
+        self.redis(page)
+        self.choose(page, 'Redis')
+        self.click(page, page.include_button)
+        self.assertTrue(heard)
+
+
 class ChangesOfTheDictionary(Case):
     def test_add_is_attached_to_the_field(self):
         """`ui action input` (#276): one bar, no gap, the same height; Tab goes text, then button."""

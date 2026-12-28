@@ -27,6 +27,7 @@ The desktop stores hotwords, opencc_keep and replacements as YAML lists (schema 
 rc.8); the iOS app still reads comma-separated strings, so the lists are joined with ", " here
 (a file still in the old string form is upgraded first). A replacements or opencc_keep item that
 contains a comma cannot be written that way (the phone would split it), so the export refuses.
+A hotword that the dictionary excludes is left out; the config keeps it.
 
 schema_version is computed from the features the settings actually use (2 when any
 replacements rule is a "~" loose rule, DSL v2; else 1) and min_app_build is looked up
@@ -157,8 +158,11 @@ def build_payload(config, commit, now=None):
             pp[key] = '' if value is None else str(value)
     for key in POST_PROCESSING_BOOL_KEYS:
         pp[key] = bool(pp_in.get(key))
-    hotwords = ', '.join(replacement_items(
-        ((config.get('model_options') or {}).get('common') or {}).get('hotwords')))
+    from whispernib import personal_dictionary      # load_config put src on the path
+    excluded = personal_dictionary.excluded_keys()      # the phone's model must not be told them (#507)
+    hotwords = ', '.join(
+        w for w in replacement_items(((config.get('model_options') or {}).get('common') or {}).get('hotwords'))
+        if personal_dictionary.key_of(w) not in excluded)
     schema = schema_version_for(pp)
     now = now or datetime.datetime.now().astimezone()
     return {
