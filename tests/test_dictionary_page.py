@@ -676,9 +676,8 @@ class TheSwitch(Case):
         self.assertEqual(len(self.told()), 2)
 
 
-class AClickBeforeTheAnswer(Case):
-    """#447: a visit shows the old rows until the worker has answered. Whatever is clicked meanwhile, no
-    word ends up told to the model and excluded. The worker is held by an event of the test."""
+class HeldWorker(Case):
+    """What the tests of #447 share: two added words, and a worker that an event of the test holds."""
     HOTWORDS = ('Kafka',)
 
     def setUp(self):
@@ -730,6 +729,10 @@ class AClickBeforeTheAnswer(Case):
         seen = []
         switch.toggled.connect(seen.append)
         return seen
+
+class AClickBeforeTheAnswer(HeldWorker):
+    """#447: a visit shows the old rows until the worker has answered. Whatever is clicked meanwhile, no
+    word ends up told to the model and excluded."""
 
     def test_switching_on_a_word_excluded_elsewhere_includes_it(self):
         page, release = self.stale()
@@ -881,6 +884,88 @@ class AClickBeforeTheAnswer(Case):
         self.assertIn('詞庫檔案，這次沒有儲存', self.said(page))
         self.assertTrue(page.undo_button.isHidden())
         self.assertFalse(page._including)
+
+
+class TheListOfOneModelAndAnExclusion(HeldWorker):
+    """#447: the switch 「only for this model」 and its undo bring in a list that was made earlier. An
+    exclusion is newer than that list: the word does not come in. A word that was told after it was
+    excluded is not excluded any more, and stays."""
+    HOTWORDS = ('Kafka', 'Redis')
+    BOTH = ['Kafka', 'Redis']
+
+    def own_page(self):
+        return self.page({'model_overrides': {R32: lists(self.BOTH)}})
+
+    def click_and_wait(self, page, button):
+        button.click()
+        self.done(page, threading.Event())
+
+    def in_use(self):
+        return ConfigManager.get_config_value(*HOTWORDS)
+
+    def own(self):
+        return at(self.saved().get('model_overrides', {}).get(R32, {}), HOTWORDS)
+
+    def everywhere(self):
+        return at(self.saved(), HOTWORDS)
+
+    def test_switching_it_on(self):
+        page = self.page()
+        self.dictionary.hands.change('Redis', pd.BLOCKED)     # both already, as an older version could
+        self.click_and_wait(page, page.scope)
+        self.assertEqual((self.own(), self.in_use()), (['Kafka'], ['Kafka']))
+        self.assertEqual(self.excluded(), ['Redis'])
+
+    def test_switching_it_off(self):
+        page = self.own_page()
+        self.dictionary.block('Redis')
+        self.click_and_wait(page, page.scope)
+        self.assertEqual((self.everywhere(), self.in_use()), (['Kafka'], ['Kafka']))
+        self.assertEqual(self.excluded(), ['Redis'])
+
+    def test_the_undo_of_switching_it_on(self):
+        page = self.page()
+        self.click_and_wait(page, page.scope)
+        self.dictionary.block('Redis')
+        self.click_and_wait(page, page.undo_button)
+        self.assertEqual((self.everywhere(), self.in_use()), (['Kafka'], ['Kafka']))
+        self.assertEqual(self.excluded(), ['Redis'])
+
+    def test_the_undo_of_switching_it_off(self):
+        page = self.own_page()
+        self.click_and_wait(page, page.scope)
+        self.dictionary.block('Redis')
+        self.click_and_wait(page, page.undo_button)
+        self.assertEqual((self.own(), self.in_use()), (['Kafka'], ['Kafka']))
+        self.assertEqual(self.excluded(), ['Redis'])
+
+    def test_a_word_told_after_it_was_excluded_comes_in(self):
+        page = self.own_page()
+        self.choose(page, 'Redis')
+        self.click_and_wait(page, page.exclude_button)
+        page.view.buttons[2].click()
+        self.click_and_wait(page, self.switch(page, 'Redis'))
+        self.click_and_wait(page, page.scope)
+        self.assertIn('Redis', self.in_use())
+        self.click_and_wait(page, page.undo_button)
+        self.assertIn('Redis', self.in_use())
+        self.assertEqual(self.excluded(), [])
+
+    def test_a_word_switched_on_before_the_dictionary_answered_stays(self):
+        page = self.own_page()
+        self.dictionary.block('Redis')
+        release = threading.Event()
+        self.addCleanup(release.set)
+        page._executor.submit(release.wait, 60)
+        page.scope.click()
+        page.hide()
+        page.show()
+        self.switch(page, 'Redis').click()      # twice: whatever it showed, the last click wins
+        self.switch(page, 'Redis').click()
+        on = self.switch(page, 'Redis').isChecked()
+        self.done(page, release)
+        self.assertEqual('Redis' in self.in_use(), on)
+        self.assertEqual(self.excluded(), [] if on else ['Redis'])
 
 
 class TheBar(Case):

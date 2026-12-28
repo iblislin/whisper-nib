@@ -376,6 +376,8 @@ class DictionaryPage(QWidget):
         self._relay.ready.connect(self._apply)
         self._include_relay = WorkerRelay()
         self._include_relay.ready.connect(self._included)
+        self._list_relay = WorkerRelay()
+        self._list_relay.ready.connect(self._leave_out_excluded)
         self._server_relay = WorkerRelay()
         self._server_relay.ready.connect(self._server_answered)
         server_details.tell(self._server_relay)
@@ -1480,6 +1482,7 @@ class DictionaryPage(QWidget):
             for word in before:
                 if not word_lists.told(word):
                     self._keep(word, scope=(on, model.family, before))
+            self._check_list_brought_in()
         self._show_words()
 
     @staticmethod
@@ -1494,7 +1497,49 @@ class DictionaryPage(QWidget):
                     ConfigManager.reset_to_global(word_lists.HOTWORDS)
                 else:
                     ConfigManager.set_model_override(model, word_lists.HOTWORDS, words)
-        return self._store(back)
+        if not self._store(back):
+            return False
+        self._check_list_brought_in()
+        return True
+
+    # The other list was made earlier, so an exclusion is newer than it (#447): what the user decided last
+    # wins. A word that was told after it was excluded is not excluded any more. When the order cannot be
+    # known (a list edited by hand), the exclusion wins.
+    def _check_list_brought_in(self):
+        """Ask the worker which words of the list in use now are excluded."""
+        if callable(self._dictionary):
+            self._dictionary = self._dictionary()
+        try:
+            self._executor.submit(self._excluded_job, self._dictionary, hotwords(), Counter(self._touched),
+                                  self._list_relay)
+        except RuntimeError:        # shut down with the page
+            pass
+
+    @staticmethod
+    def _excluded_job(dictionary, words, touched, relay):
+        """On the worker thread. `touched`: `_touched` when it was asked."""
+        try:
+            keys = {pd.key_of(h.text) for h in dictionary.hands.read() if h.state == pd.BLOCKED}
+        except pd.HandFileError:
+            return                  # a file that cannot be read excludes nothing
+        except Exception as error:
+            log.error('the dictionary could not be read: %s', type(error).__name__)
+            return
+        excluded = [w for w in words if pd.key_of(w) in keys]
+        if excluded:
+            relay.deliver((excluded, touched))
+
+    def _leave_out_excluded(self, result):
+        words, touched = result
+        gone = False
+        for word in words:
+            key = pd.key_of(word)
+            # one that the user has switched meanwhile is left alone: that is newer
+            if self._touched[key] == touched[key] and word_lists.told(word):
+                gone = self._take_out(word) is not None or gone
+        if gone:
+            self.refresh()
+            self._show_words()
 
     # -- changes of the dictionary --------------------------------------------------------------------
     def _exclude(self):
