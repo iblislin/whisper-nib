@@ -4,11 +4,10 @@
 How many processor threads whisper-server gets when the setting is left on automatic (#272).
 
     the fast physical cores, at most 8
-    on a processor with fast and slow cores: two fewer, for the desktop
     never less than 4, never more than the processors this process may use
 
-Slow cores do not count: ggml's threads wait for each other after each step, so a slow core holds
-the fast ones up. The rule (`count`) takes facts and returns a number; reading the system
+Slow cores do not count, although they can help: on an i7-12700 (8 fast, 4 slow) 12 threads were faster
+than 8 while the computer was idle, and about 1.5 times as slow while half of it was busy (#435). The rule (`count`) takes facts and returns a number; reading the system
 (`read_facts`) is apart from it, so that a test gives recorded facts. Every failure ends in
 FALLBACK and never in an error.
 
@@ -24,7 +23,6 @@ from typing import NamedTuple, Optional
 FALLBACK = 4            # what every computer had until the setting could be automatic
 MOST = 8
 MOST_STORED = 64        # the most that the setting itself takes (config_models `threads`)
-LEFT_FOR_DESKTOP = 2    # only where there are fast and slow cores
 
 
 class Facts(NamedTuple):
@@ -38,10 +36,7 @@ def count(facts):
     """The number of threads for `facts`."""
     if not facts.physical:
         return FALLBACK
-    threads = min(facts.fast or facts.physical, MOST)
-    if facts.fast:
-        threads -= LEFT_FOR_DESKTOP
-    threads = max(threads, FALLBACK)
+    threads = max(min(facts.fast or facts.physical, MOST), FALLBACK)
     if facts.usable:
         threads = min(threads, facts.usable)
     if facts.quota:

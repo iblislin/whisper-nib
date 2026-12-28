@@ -6351,8 +6351,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>這台電腦：{cores} 個核心。</translation>
     </message>
     <message>
-        <source>More threads than fast cores are usually not faster.</source>
-        <translation>超過高效能核心數，通常不會更快。</translation>
+        <source>More threads than fast cores can be much slower while other programs are busy.</source>
+        <translation>超過高效能核心數，其他程式忙碌時可能慢很多。</translation>
     </message>
     <message>
         <source>More threads than cores are usually not faster.</source>
@@ -6373,14 +6373,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Automatic uses at most {most}.</source>
         <translation>自動最多用 {most} 個。</translation>
-    </message>
-    <message>
-        <source>Automatic counts at most {most} and leaves {left} for other programs: it uses {n}.</source>
-        <translation>自動最多算 {most} 個，留 {left} 個給其他程式，用 {n} 個。</translation>
-    </message>
-    <message>
-        <source>Automatic uses {n} and leaves {left} for other programs.</source>
-        <translation>自動用 {n} 個，留 {left} 個給其他程式。</translation>
     </message>
     <message>
         <source>Automatic uses {n}.</source>

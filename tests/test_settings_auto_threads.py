@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The threads field of the settings window (#272): empty reads 「Automatic (6)」 and stores null,
+The threads field of the settings window (#272): empty reads 「Automatic (8)」 and stores null,
 a number is stored as typed, and the two can be changed into each other by keyboard and mouse.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_auto_threads
@@ -37,7 +37,7 @@ from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: 
 THREADS = 'model_options.whispercpp.threads'
 
 
-def computer(testcase, limit=20, facts=Facts(12, 8, 20), automatic=6):
+def computer(testcase, limit=20, facts=Facts(12, 8, 20), automatic=8):
     """The computer the settings page sees, whatever this one is."""
     for name, value in (('automatic', automatic), ('known_limit', limit),
                         ('system_facts', facts)):
@@ -69,7 +69,7 @@ class TheThreadsField(unittest.TestCase):
 
     def test_empty_reads_automatic_with_its_number_and_stores_null(self):
         w, setting, spin = self.shown()
-        self.assertEqual(spin.lineEdit().text(), 'Automatic (6)')
+        self.assertEqual(spin.lineEdit().text(), 'Automatic (8)')
         self.assertIsNone(setting.value())
         self.assertIsNone(self.stored(w))
         self.assertIsNone(setting.validate())
@@ -95,7 +95,7 @@ class TheThreadsField(unittest.TestCase):
         self.assertIsNone(setting.value())
         self.assertIsNone(setting.validate())
         QTest.keyClick(spin.field, Qt.Key.Key_Return)
-        self.assertEqual(spin.lineEdit().text(), 'Automatic (6)')
+        self.assertEqual(spin.lineEdit().text(), 'Automatic (8)')
         self.assertIsNone(self.stored(w))
 
     def test_leaving_an_emptied_field_does_not_bring_the_number_back(self):
@@ -106,14 +106,14 @@ class TheThreadsField(unittest.TestCase):
         QTest.keyClick(spin.field, Qt.Key.Key_Delete)
         spin.field.clearFocus()
         APP.processEvents()
-        self.assertEqual(spin.lineEdit().text(), 'Automatic (6)')
+        self.assertEqual(spin.lineEdit().text(), 'Automatic (8)')
         self.assertIsNone(self.stored(w))
 
     def test_a_click_on_the_text_selects_it_so_that_a_digit_replaces_it(self):
         w, setting, spin = self.shown()
         edit = spin.lineEdit()
         QTest.mouseClick(edit, Qt.MouseButton.LeftButton)
-        self.assertEqual(edit.selectedText(), 'Automatic (6)')
+        self.assertEqual(edit.selectedText(), 'Automatic (8)')
         QTest.keyClicks(spin.field, '8')
         self.assertEqual(self.stored(w), 8)
 

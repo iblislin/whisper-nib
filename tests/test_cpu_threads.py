@@ -24,7 +24,10 @@ from whispernib.ui import thread_help
 class TheRule(unittest.TestCase):
     def test_recorded_computers(self):
         for name, facts, threads in (
-                ('8 fast + 4 slow with hyper-threads (i7-12700)', Facts(12, 8, 20), 6),
+                ('8 fast + 4 slow with hyper-threads (i7-12700)', Facts(12, 8, 20), 8),
+                ('16 fast + 8 slow: no more than 8', Facts(24, 16, 32), 8),
+                ('6 fast + 8 slow', Facts(14, 6, 20), 6),
+                ('4 fast + 8 slow', Facts(12, 4, 16), 4),
                 ('8 equal (Xeon E5-2660)', Facts(8, None, 16), 8),
                 ('16 equal: no more than 8', Facts(16, None, 32), 8),
                 ('6 equal', Facts(6, None, 12), 6),
@@ -98,7 +101,7 @@ class TheMost(unittest.TestCase):
 class WhatTheTooltipSays(unittest.TestCase):
     """ui.thread_help, in the English of the sources."""
 
-    MORE_FAST = 'More threads than fast cores are usually not faster.'
+    MORE_FAST = 'More threads than fast cores can be much slower while other programs are busy.'
     MORE = 'More threads than cores are usually not faster.'
 
     def lines(self, facts, limit, stored=None):
@@ -109,7 +112,7 @@ class WhatTheTooltipSays(unittest.TestCase):
         for name, facts, expected in (
                 ('8 fast + 4 slow', Facts(12, 8, 20), [
                     'This computer: 8 fast cores, 4 power-saving cores.',
-                    'Automatic uses 6 and leaves 2 for other programs.',
+                    'Automatic uses 8.',
                     self.MORE_FAST, most.format(20)]),
                 ('16 alike', Facts(16, None, 16), [
                     'This computer: 16 cores.',
@@ -122,7 +125,7 @@ class WhatTheTooltipSays(unittest.TestCase):
                     self.MORE_FAST, most.format(16)]),
                 ('16 fast + 8 slow', Facts(24, 16, 32), [
                     'This computer: 16 fast cores, 8 power-saving cores.',
-                    'Automatic counts at most 8 and leaves 2 for other programs: it uses 6.',
+                    'Automatic uses at most 8.',
                     self.MORE_FAST, most.format(32)]),
                 ('a quota of 2', Facts(8, None, 16, 2.0), [
                     'This computer: 8 cores.',
@@ -132,7 +135,7 @@ class WhatTheTooltipSays(unittest.TestCase):
                 self.assertEqual(self.lines(facts, facts.usable), expected)
 
     def test_nothing_readable(self):
-        unread = ['The cores of this computer cannot be read. Automatic uses 4.', self.MORE_FAST]
+        unread = ['The cores of this computer cannot be read. Automatic uses 4.', self.MORE]
         self.assertEqual(self.lines(None, None), unread)
         self.assertEqual(self.lines(None, None, 32), unread)
         self.assertEqual(self.lines(Facts(None, None, 8), 8),

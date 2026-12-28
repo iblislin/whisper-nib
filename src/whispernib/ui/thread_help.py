@@ -29,9 +29,10 @@ def sentences(facts, limit, stored=None):
             lines.append(translate('settings_window', 'This computer: {cores} cores.').format(
                 cores=facts.physical))
         lines.append(_automatic(facts))
-    if hybrid or not read:
-        lines.append(translate('settings_window',
-                               'More threads than fast cores are usually not faster.'))
+    if hybrid:
+        lines.append(translate(
+            'settings_window',
+            'More threads than fast cores can be much slower while other programs are busy.'))
     else:
         lines.append(translate('settings_window',
                                'More threads than cores are usually not faster.'))
@@ -52,15 +53,8 @@ def _automatic(facts):
     if n < cpu_threads.count(facts._replace(usable=None, quota=None)):
         text = translate('settings_window',
                          'The system limits this program. Automatic uses {n}.')
-    elif (facts.fast or facts.physical) > cpu_threads.MOST and n == cpu_threads.MOST:
-        text = translate('settings_window', 'Automatic uses at most {most}.')
     elif (facts.fast or facts.physical) > cpu_threads.MOST:
-        text = translate('settings_window',
-                         'Automatic counts at most {most} and leaves {left} for other programs: '
-                         'it uses {n}.')
-    elif facts.fast and n == facts.fast - cpu_threads.LEFT_FOR_DESKTOP:
-        text = translate('settings_window',
-                         'Automatic uses {n} and leaves {left} for other programs.')
+        text = translate('settings_window', 'Automatic uses at most {most}.')
     else:
         text = translate('settings_window', 'Automatic uses {n}.')
-    return text.format(n=n, most=cpu_threads.MOST, left=cpu_threads.LEFT_FOR_DESKTOP)
+    return text.format(n=n, most=cpu_threads.MOST)
