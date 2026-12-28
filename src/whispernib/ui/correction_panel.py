@@ -1206,7 +1206,7 @@ class CorrectionSource(QObject):
     statusShown = Signal(object)        # `shown_status` of these keys may say something else (#373)
     labelsWritten = Signal()            # labels shown before are in the files now, or could not be (#373)
     labelGiven = Signal(str)            # the row of this key shows the label that a press has just given it (#482)
-    readingChanged = Signal()           #`is_first_reading`, `read_failed` or `is_unread` (#373)
+    readingChanged = Signal()           # `is_first_reading`, `read_failed` or `is_unread` (#373)
 
     # What the panel offers for this source.
     can_verify = True       # the 標註 button (label without pasting)
