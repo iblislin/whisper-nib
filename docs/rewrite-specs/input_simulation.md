@@ -513,7 +513,9 @@ held up for 1 s: `tools/clipboard-probe/chromium_x11.py`.) Now:
     one read alone it gets the whole time, and nothing is reported.
   - Another program after the key, or the target before it, is no proof: the old content goes back when
     the time is over, and nothing is reported. Who asked before the key too, and known clipboard managers
-    and remote desktop clients (`MANAGERS`), count as nobody.
+    and remote desktop clients (`MANAGERS`), count as nobody. So does a program that has taken our text over, once
+    the clipboard was emptied (#302). The age of a reader's process says nothing: Wine, a Vim in tmux and a program
+    behind an ssh master paste through a process that is older than the key and no child of the target.
   - Nobody read it: the text stays, and `_report_paste` gets a `PasteNotRead`. No second key is sent.
   - Somebody has copied something else: it stays. The X server itself refuses to give the selection back to
     us then. When nobody had read the text before that (#301), it is lost to the program in front, and

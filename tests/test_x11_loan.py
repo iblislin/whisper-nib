@@ -771,6 +771,20 @@ class SomebodyEmptiesTheClipboard(Case):
         self.join()
         self.assertEqual((program.pasted, self.reported), ([NEW], []))
 
+    def test_a_program_that_took_our_text_over_is_not_the_one_that_pasted(self):
+        # as before, but the program in front got nothing: it asked while nobody had the clipboard (#302)
+        clipboard = sim_mod._x11_clipboard
+        manager = Program(self, '--echo', '0.4', '30', 'asked')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5):
+            self.paste(Program(self, 'never'))
+            self.within(lambda: 'asked' in manager.pasted, 'the manager to be asked')
+            loan = clipboard.last()
+            self.assertIn(manager.process.pid, [process for process, _when in loan.readers], 'control: after the key')
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
     def test_what_was_deleted_before_a_key_that_failed_is_said(self):
         window = self.typist.target_window_id = Program(self, 'never').window
         keys = []

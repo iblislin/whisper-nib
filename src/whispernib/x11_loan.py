@@ -143,6 +143,7 @@ class Loan:
         self.left = False                       # the program ends, and the text stays there (Clipboard.leave())
         self._target = Target(self._api, None)
         self._early = set()                     # who has read the text before the key
+        self._took = set()                      # who has had the clipboard since (Clipboard.echo())
         self._names = {}                        # process -> its program (it may have ended since)
         self.readers = []                       # (process, when), after it
         self.asked_at = time.monotonic()        # the last request of any kind
@@ -206,6 +207,8 @@ class Loan:
         if by_target:
             return LOOKED if len(by_target) == 1 and self._names[by_target[0]] in BROWSERS else READ
         early = set(self._early)
+        if self.emptied:            # who took the text over read it for that, and it is gone from there (#302)
+            readers = [process for process in readers if process not in self._took]
         if any(self._target.has(process) for process in early) or any(
                 process not in early and not self._is_manager(process) for process in readers):
             return UNSURE
@@ -427,6 +430,7 @@ class Clipboard:
                 return None
             if owner in (None, os.getpid()) or loan._target.has(owner):
                 return None             # what is copied in the target or in our own window, the user copied
+            loan._took.add(owner)
             if found is None:
                 try:
                     found = x11_clipboard.read_text(end - time.monotonic(), self._selection, self.changes)
