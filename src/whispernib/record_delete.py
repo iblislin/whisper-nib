@@ -83,6 +83,10 @@ class FileChanged(OSError):
     """Another process kept changing a file while it was being rewritten."""
 
 
+class StillRead(OSError):
+    """Windows: the program itself is still reading the files (line_files.replacing). Nothing was deleted."""
+
+
 def _is_bare_wav(name):
     return isinstance(name, str) and bool(name) and os.path.basename(name) == name \
         and name not in ('.', '..') and audio_clip.is_clip_name(name)
@@ -104,6 +108,12 @@ def _replace(tmp, path, patient):
 
 
 def _rewrite(path, transform, patient=False):
+    """`_rewrite_now`, when no thread of ours reads one of these files any more."""
+    with line_files.replacing():
+        return _rewrite_now(path, transform, patient)
+
+
+def _rewrite_now(path, transform, patient):
     """Replace `path` with `transform(lines)` (lines as bytes without their b'\\n'), through a
     sibling temporary file with the same mode. Returns what `transform` returned second (its
     count of removed or changed lines); nothing is written when that is 0. A missing file is 0.
@@ -624,10 +634,18 @@ def delete_record(rec_dir, wav, noted=None):
     Returns {what: count} of what was removed (files, lines). Raises ValueError for a name that
     is not a bare wav name and OSError when a file cannot be removed or rewritten; what was
     removed before stays removed, and running it again finishes the job, as the next start of the
-    program does (finish_open_deletions)."""
+    program does (finish_open_deletions). StillRead before anything is removed: the sound would go and the
+    row stay."""
     if not _is_bare_wav(wav):
         raise ValueError(f'not a record name: {wav!r}')
     simulate.fire('record-delete')
+    with line_files.replacing() as free:        # for all of it
+        if not free:
+            raise StillRead('the files of the recordings are still being read')
+        return _delete_record(rec_dir, wav, noted)
+
+
+def _delete_record(rec_dir, wav, noted):
     done, errors, gone = {}, [], set()
 
     def step(name, work, *args):

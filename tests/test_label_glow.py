@@ -202,23 +202,64 @@ class ThePicture(Glow):
                                          abs(got.blue() - want.blue())), 1, (got.name(), ground))
                 self.assertEqual(self.ground(5), before[5])
 
-    def test_the_text_and_the_mark_look_the_same_in_the_light(self):
-        """Only the ground changes: the darkest pixels, which are the text's, are where they were."""
-        def dark():
-            rect = self.view.list.visualItemRect(self.view.list.item(self.row(4)))
-            picture = self.view.list.viewport().grab(rect).toImage()
-            return {(x, y) for x in range(picture.width()) for y in range(picture.height())
-                    if QColor(picture.pixel(x, y)).lightness() < 90}
+    def ink(self):
+        """How much of the ground each pixel of row 4 hides, 0 to 1. In red only: the light is yellow and leaves
+        that nearly as it was, so the soft edges of the letters, which mix with the ground, stay comparable
+        whatever the font is. (Until 2026-12-28 the pixels darker than a limit were counted: an edge that was
+        near the limit crossed it with the ground, 2 of 228 with one font and 21 with GitHub's.)"""
+        rect = self.view.list.visualItemRect(self.view.list.item(self.row(4)))
+        picture = self.view.list.viewport().grab(rect).toImage()
+        ground = QColor(picture.pixel(picture.width() - 5, picture.height() // 2)).red()
+        self.assertGreater(ground, 200, 'control')
+        return [1 - QColor(picture.pixel(x, y)).red() / ground
+                for y in range(picture.height()) for x in range(picture.width())]
+
+    def in_the_light(self):
+        """(the ink of row 4 before the light, the same at its peak)"""
         self.say(self.view, 4, '改了')
         workers_done()
         run = self.run_of(4)
         run.pause()
         run.setCurrentTime(0)
-        before = dark()
-        self.assertGreater(len(before), 20, 'the control: there is text')
+        before = self.ink()
+        self.assertGreater(sum(ink > 0.5 for ink in before), 20, 'the control: there is text')
         run.setCurrentTime(round(PEAK * run.duration()))
-        # (the soft edge of a letter is a little darker on another ground)
-        self.assertLess(len(dark() ^ before), len(before) / 20)
+        return before, self.ink()
+
+    SOFT = 0.1
+
+    def test_the_text_and_the_mark_look_the_same_in_the_light(self):
+        """Only the ground changes."""
+        before, lit = self.in_the_light()
+        self.assertLess(max(abs(a - b) for a, b in zip(before, lit)), self.SOFT)
+
+    def test_a_text_that_is_painted_wrongly_is_seen(self):
+        """The control: a pixel beside its place, paler, and not at all."""
+        real = cpn._RowDelegate._paint_lit
+        for name, wrong in (
+                ('moved', lambda painter: painter.translate(1, 0)),
+                ('paler', lambda painter: painter.setOpacity(0.7)),
+                ('gone', lambda painter: painter.setOpacity(0))):
+            def paint(delegate, painter, option, index, light, wrong=wrong):
+                if self.at_the_peak:
+                    painter.fillRect(option.rect, QColor('#fff6cd'))
+                    painter.save()
+                    wrong(painter)
+                    super(cpn._RowDelegate, delegate).paint(painter, option, index)
+                    painter.restore()
+                else:
+                    real(delegate, painter, option, index, light)
+            with self.subTest(name), mock.patch.object(cpn._RowDelegate, '_paint_lit', paint):
+                self.view.row_glow.clear()
+                self.at_the_peak = False
+                self.say(self.view, 4, f'改了 {name}')
+                workers_done()
+                run = self.run_of(4)
+                run.pause()
+                run.setCurrentTime(round(PEAK * run.duration()))
+                before = self.ink()
+                self.at_the_peak = True
+                self.assertGreater(max(abs(a - b) for a, b in zip(before, self.ink())), self.SOFT * 2)
 
     def test_a_frame_paints_its_row_only(self):
         painted = []

@@ -233,9 +233,9 @@ class NothingIsCutOff(unittest.TestCase):
                 self.assertTrue(panel.parentWidget().rect().contains(panel.geometry()))
                 # and no more room than it needs, above or below
                 self.assertLessEqual(panel.height(), panel.heightForWidth(panel.width()) + 1)
-                layout = panel.parentWidget().layout()
-                rest = layout.itemAt(layout.indexOf(panel) - 1).geometry()
-                self.assertLessEqual(panel.y() - rest.bottom(), layout.spacing() + 2)
+                above = w.win_hotkey_setting.field.geometry()
+                self.assertLess(above.bottom(), panel.y(), 'control')
+                self.assertLessEqual(panel.y() - above.bottom(), panel.parentWidget().layout().spacing() + 2)
             w.hide()
 
     def test_at_the_smallest_width(self):

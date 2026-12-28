@@ -19,7 +19,7 @@ No Qt: transcription.py, record_delete.py and the start use it.
 import json
 import os
 
-from whispernib import audio_clip
+from whispernib import audio_clip, line_files
 
 PREFIX, SUFFIX = '.transcribing-', '.open'
 FAILED_LINE = '\nfailed'
@@ -119,7 +119,7 @@ def look(folder):
     if not left:
         return {}
     try:
-        with open(os.path.join(folder, record_delete.INDEX_FILE), 'rb') as f:
+        with line_files.reading(), open(os.path.join(folder, record_delete.INDEX_FILE), 'rb') as f:
             listed = {line.split(b'\t', 1)[0] for line in f}
     except FileNotFoundError:
         listed = set()

@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ast
 import threading
 import unittest
 from types import SimpleNamespace
@@ -596,6 +597,39 @@ class WhenTheClipboardOfOurOwnIsGone(unittest.TestCase):
                 start.assert_called_once_with('copied', 'clipboard')
                 for clipboard in clipboards.values():
                     clipboard.leave.assert_called_once_with(read)
+
+
+def routes_without_all(source):
+    """The stand-ins of a route in `source` (a class with `paste_over` and `target`) that neither come from another class nor
+    answer every name: the next step that a route gets is missing in them, and the paste fails in a test
+    about something else (0.5.0-rc.4, `stop_when_over`)."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ClassDef) and not node.bases:
+            names = {part.name for part in node.body if isinstance(part, ast.FunctionDef)}
+            if {'paste_over', 'target'} <= names and '__getattr__' not in names:
+                found.append(node.name)
+    return found
+
+
+class TheStandIns(unittest.TestCase):
+    def test_each_comes_from_a_real_route_or_answers_every_name(self):
+        seen, found = 0, {}
+        for folder, _dirs, files in os.walk(os.path.join(REPO, 'tests')):
+            for name in files:
+                if name.endswith('.py'):
+                    with open(os.path.join(folder, name), encoding='utf-8') as f:
+                        source = f.read()
+                    seen += 'def paste_over' in source
+                    if wrong := routes_without_all(source):
+                        found[name] = wrong
+        self.assertGreater(seen, 1, 'control')
+        self.assertEqual(found, {}, 'derive it from input_simulation.X11Route')
+
+    def test_a_planted_one_is_seen(self):
+        body = '    def target(self):\n        pass\n\n    def paste_over(self):\n        pass\n'
+        self.assertEqual(routes_without_all(f'class Route:\n{body}'), ['Route'])
+        self.assertEqual(routes_without_all(f'class Route(X11Route):\n{body}'), [])
 
 
 if __name__ == '__main__':

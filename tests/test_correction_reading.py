@@ -256,6 +256,30 @@ class AReaderThatFails(Case):
         self.assertEqual(self.rows(), 20)
         self.assertTrue(self.panel.list.isVisible() and self.panel.edit.isEnabled())
 
+    def test_a_dictation_during_a_reading_that_fails_is_read_all_the_same(self):
+        """The wish to read again came later than the fault, and nobody else would ask."""
+        self.fault = OSError(5, 'no')
+        self.open()
+        self.assertTrue(self.state.is_first_reading(), 'control: the first reading is under way')
+        with mock.patch.object(self.state, '_not_read', wraps=self.state._not_read) as told:
+            self.state.refresh()
+            first = self.readers[0]
+            self.free.set()
+            first.join(20)
+            self.fault = None           # the drive is back, and the answer is still on its way
+            self.arrived()
+            told.assert_not_called()
+        self.assertFalse(self.note_shows())
+        self.assertEqual(len(self.readers), 2)
+
+    def test_and_one_that_fails_again_is_said(self):
+        self.fault = OSError(5, 'no')
+        self.open()
+        self.state.refresh()
+        self.free.set()
+        assert_within(self, self.note_shows, 'the message')
+        self.assertEqual(len(self.readers), 2, 'no reading after reading')
+
     def test_no_file_yet_is_no_fault(self):
         os.unlink(os.path.join(self.tmp, 'index.tsv'))
         self.free.set()

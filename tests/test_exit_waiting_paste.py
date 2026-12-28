@@ -13,6 +13,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import collections
 import threading
 import time
 import types
@@ -226,6 +227,60 @@ class TheEnd(bounded.Case):
         with mock.patch.object(self.windows, 'wait', wait):
             main._end_typing(self.host, 0.1)
         self.assertIn(threading.main_thread(), waits)
+
+
+class TheQueue(unittest.TestCase):
+    """keep_only() against the thread that is just taking a job: it has the job, or keep_only() looks at it."""
+
+    def test_nobody_looks_between_the_taking_and_the_look_at_the_rest(self):
+        taking, go_on, ran = threading.Event(), threading.Event(), []
+
+        class Jobs(collections.deque):
+            def popleft(self):
+                taking.set()
+                go_on.wait(RETURNS_WITHIN_S)
+                return super().popleft()
+        worker = OrderedWorker()
+        worker._jobs = Jobs()
+        self.addCleanup(worker.close)
+        self.addCleanup(go_on.set)
+        worker.submit(ran.append, 'taken')
+        self.assertTrue(taking.wait(RETURNS_WITHIN_S))
+        answers = []
+        end = threading.Thread(target=lambda: answers.append(worker.keep_only(lambda work, args: True, print)))
+        end.start()
+        end.join(0.2)
+        self.assertTrue(end.is_alive(), 'it waits until the job is taken')
+        go_on.set()
+        end.join(RETURNS_WITHIN_S)
+        self.assertTrue(worker.drain(RETURNS_WITHIN_S))
+        self.assertEqual((ran, answers), (['taken'], [0]))
+
+    def test_no_job_is_taken_while_it_looks(self):
+        running, go_on, ran = threading.Event(), threading.Event(), []
+        worker = OrderedWorker()
+        self.addCleanup(worker.close)
+
+        def first():
+            running.set()
+            go_on.wait(RETURNS_WITHIN_S)
+            ran.append('first')
+
+        def wanted(work, args):
+            go_on.set()                 # the thread is free now, and would take the next one
+            time.sleep(0.1)
+            seen.append(list(ran))
+            return args == ('dictation',)
+        seen = []
+        worker.submit(first)
+        self.assertTrue(running.wait(RETURNS_WITHIN_S))
+        for text in ('correction', 'dictation'):
+            worker.submit(ran.append, text)
+        kept = worker.keep_only(wanted, lambda work, text: work(f'{text}, with the limit'))
+        worker.submit(ran.append, 'too late')
+        self.assertTrue(worker.drain(RETURNS_WITHIN_S))
+        self.assertEqual((kept, ran), (1, ['first', 'dictation, with the limit']))
+        self.assertEqual(seen, [['first']] * 2)
 
 
 class OtherRoutes(unittest.TestCase):
