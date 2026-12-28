@@ -426,13 +426,12 @@ def application(**attrs):
 ELSEWHERE = '2000000111'
 
 
-class Route:
-    """The paste route: which window is in front, and the clipboard."""
+class Route(input_simulation.X11Route):
+    """The paste route, but for what touches the desktop: which window is in front, and the clipboard."""
 
     def __init__(self):
         self.front = ELSEWHERE
         self.clipboard = None
-        self.ending = None
         self.into = []              # the windows that something was typed into
 
     def target(self):
