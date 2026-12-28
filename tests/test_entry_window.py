@@ -256,14 +256,14 @@ class OpenedOverAWindowOfOurs(Case):
         self.ours = QWidget()
         self.addCleanup(close_and_delete, self.ours)
         self.ours.show()
-        self.id = str(int(self.ours.winId()))
-        self.windows[self.id] = (os.getpid(), 'ours')
+        self.our_window = str(int(self.ours.winId()))
+        self.windows[self.our_window] = (os.getpid(), 'ours')
 
     def test_the_newest_entry_goes_into_its_own_window(self):
         for verified in (False, True):
             with self.subTest(verified=verified):
                 self.dictate(1 + verified, 'one', A)
-                self.rig.active = self.id
+                self.rig.active = self.our_window
                 self.popup.open_popup()
                 self.correct(0, 'corrected', verified)
                 self.assertEqual(self.pasted, [(A, 'corrected')])
@@ -273,7 +273,7 @@ class OpenedOverAWindowOfOurs(Case):
         self.dictate(1, 'one', A)
         self.rig.active = C
         self.popup.open_popup()
-        self.rig.active = self.id
+        self.rig.active = self.our_window
         with mock.patch.object(self.popup, 'isActiveWindow', lambda: False):
             self.popup.toggle()
         self.correct(0, 'corrected')
@@ -289,23 +289,23 @@ class OpenedOverAWindowOfOurs(Case):
         """There is no hotkey of its own for that: it is Enter in this window, each time anew."""
         self.dictate(1, 'one', A)
         for text in ('one', 'one', 'corrected', 'corrected'):
-            self.rig.active = self.id       # the user is back in our window
+            self.rig.active = self.our_window       # the user is back in our window
             self.popup.open_popup()
             self.correct(0, text)
             self.popup.close()
         self.assertEqual(self.pasted, [(A, 'one'), (A, 'one'), (A, 'corrected'), (A, 'corrected')])
 
     def test_what_was_dictated_into_our_window_goes_back_there(self):
-        self.dictate(1, 'one', self.id)         # into a text box of ours
+        self.dictate(1, 'one', self.our_window)         # into a text box of ours
         self.popup.open_popup()
         self.correct(0, 'corrected')
-        self.assertEqual(self.pasted, [(self.id, 'corrected')])
+        self.assertEqual(self.pasted, [(self.our_window, 'corrected')])
 
     def test_nothing_is_pasted_when_nobody_knows_where_it_was_dictated(self):
         self.written(1, 'from before the restart')
         self.rig.sim.entry_windows.note(wav(2), window=input_simulation.EntryWindow(None, None))
         self.written(2, 'the desktop did not name it')
-        self.rig.active = self.id
+        self.rig.active = self.our_window
         self.popup.open_popup()
         for row in (1, 0):
             with self.subTest(row=row):
@@ -317,10 +317,10 @@ class OpenedOverAWindowOfOurs(Case):
     def test_a_hidden_window_of_ours_is_not_meant(self):
         self.ours.hide()
         self.dictate(1, 'one', A)
-        self.rig.active = self.id       # the system has given its number to another program
+        self.rig.active = self.our_window       # the system has given its number to another program
         self.popup.open_popup()
         self.correct(0, 'corrected')
-        self.assertEqual(self.pasted, [(self.id, 'corrected')])
+        self.assertEqual(self.pasted, [(self.our_window, 'corrected')])
 
 
 class NothingIsPasted(Case):
