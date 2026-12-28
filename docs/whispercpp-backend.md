@@ -422,6 +422,7 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 - `whisper_backend_init_gpu: using Vulkan0 backend` → 實際用的裝置；`whisper_backend_init_gpu: no GPU found` → CPU。`-ng` 時也一律算 CPU。
 - 另外讀 `flash attn = N`（server 實際的 flash attention 狀態）與 `whisper_model_load: ftype = N`（7 = q8_0、1 = f16）。
 - 結果放在 `backend.device_name`、`backend.vendor`（`intel`／`amd`／`nvidia`／`other`／`cpu`）；log 兩種行都沒有時是 `(None, 'other')`，在 crash fallback 裡當成 GPU 處理（保守的那一邊）。
+- `/health` 回答以後，程式先等這兩種行其中一行讀完，才判斷裝置（#428）。這一行在 `/health` 回答之前就在 pipe 裡。server 一直沒有印時，最多等 5 秒，然後照常使用。`whisper-server.log` 會記下 `named no device within 5 s`。
 
 ### flash attention：在模型載入前就重啟
 
