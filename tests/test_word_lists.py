@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 
 from test_model_overrides import HOTWORDS, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from whispernib import config_models, utils, word_lists as wl  # noqa: E402
+from whispernib import personal_dictionary as pd  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
 RULES = wl.REPLACEMENTS
@@ -63,6 +64,68 @@ class Case(ConfigCase):
     def bytes(self):
         with open(self.path(), 'rb') as f:
             return f.read()
+
+
+class NeverToldAndExcluded(Case):
+    """#447: the 「詞庫」 page changes the hotwords at the click and the dictionary on its worker, later,
+    in the order of the clicks. In every such order no word is left both told and excluded."""
+    WORD = 'Nginx'
+
+    def tell_it(self):
+        self.tell(self.WORD)
+        return lambda: self.dictionary.include_excluded(self.WORD)
+
+    def exclude_it(self):
+        wl.take_out(self.WORD)
+        return lambda: self.dictionary.block(self.WORD)
+
+    def delete_it(self):
+        wl.take_out(self.WORD)
+        return lambda: self.dictionary.restore(self.WORD)
+
+    def respell_it(self):
+        wl.respell(self.WORD.upper(), len, 1000)
+        return lambda: self.dictionary.add(self.WORD.upper())
+
+    def test_both_orders_of_two_changes(self):
+        for first, second in (('tell', 'exclude'), ('exclude', 'tell'), ('delete', 'tell'),
+                              ('tell', 'delete'), ('respell', 'exclude'), ('exclude', 'respell')):
+            for before in ('told', 'excluded', 'unknown'):
+                # the worker runs the first job before the second click, or after it
+                for at_once in (True, False):
+                    with self.subTest(first=first, second=second, before=before, at_once=at_once):
+                        self.one(first, second, before, at_once)
+
+    def one(self, first, second, before, at_once):
+        self.start()
+        path = self.path('words-447.json')
+        if os.path.exists(path):
+            os.remove(path)
+        self.dictionary = pd.PersonalDictionary(
+            path, lambda: self.tmp,
+            vocabulary=lambda: ConfigManager.get_config_value(*HOTWORDS))
+        if before == 'told':
+            self.tell(self.WORD)
+        elif before == 'excluded':
+            self.dictionary.block(self.WORD)
+        jobs = [getattr(self, f'{first}_it')()]
+        if at_once:
+            jobs.pop()()
+        jobs.append(getattr(self, f'{second}_it')())
+        for job in jobs:
+            job()
+        excluded = any(h.state == pd.BLOCKED for h in self.dictionary.hands.read())
+        self.assertFalse(wl.told(self.WORD) and excluded)
+        if second == 'tell':
+            self.assertEqual((wl.told(self.WORD), excluded), (True, False))
+        if second == 'exclude':
+            self.assertEqual((wl.told(self.WORD), excluded), (False, True))
+
+    def test_a_word_that_is_not_excluded_is_not_written(self):
+        self.start()
+        self.dictionary = pd.PersonalDictionary(self.path('words-447.json'), lambda: self.tmp)
+        self.assertIsNone(self.dictionary.include_excluded(self.WORD))
+        self.assertFalse(os.path.exists(self.path('words-447.json')))
 
 
 class OneWord(Case):

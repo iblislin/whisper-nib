@@ -484,6 +484,19 @@ class PersonalDictionary(TermSource):
         """Also the way to include an excluded word again, under this spelling."""
         return self.hands.change(text, ADDED, readings or self._readings(text))
 
+    def include_excluded(self, text):
+        """For a word that the model has just been told: include it again when the file NOW says that it
+        is excluded, so that no word is both (#447). Returns the earlier `Hand` for `undo`, None when
+        there was nothing to do. A file that cannot be read excludes nothing."""
+        key = key_of(text)
+        try:
+            hands = self.hands.read()
+        except HandFileError:
+            return None
+        if not any(key_of(h.text) == key and h.state in (BLOCKED, REMOVED) for h in hands):
+            return None
+        return self.add(text)
+
     def block(self, text):
         """Exclude the word: no reader gets it, and no source brings it back."""
         return self.hands.change(text, BLOCKED, self._readings(text))     # for the way back

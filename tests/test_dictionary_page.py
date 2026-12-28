@@ -39,7 +39,7 @@ from shiboken6 import isValid  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
-from wait_support import assert_within, picture_at_rest, wait_out_timers  # noqa: E402
+from wait_support import assert_within, picture_at_rest, wait_for, wait_out_timers  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
@@ -674,6 +674,213 @@ class TheSwitch(Case):
         self.assertNotIn('No Whisper', page.bar.line())
         next(s for s in page.switches if not s.isChecked()).click()
         self.assertEqual(len(self.told()), 2)
+
+
+class AClickBeforeTheAnswer(Case):
+    """#447: a visit shows the old rows until the worker has answered. Whatever is clicked meanwhile, no
+    word ends up told to the model and excluded. The worker is held by an event of the test."""
+    HOTWORDS = ('Kafka',)
+
+    def setUp(self):
+        super().setUp()
+        self.dictionary.add('Redis')
+        self.dictionary.add('Vim')
+
+    def held(self, page):
+        """The worker does nothing more until the event is set."""
+        release = threading.Event()
+        self.addCleanup(release.set)        # before `drop`, which joins the worker
+        page._executor.submit(release.wait, 60)
+        return release
+
+    def visit_held(self, page):
+        release = self.held(page)
+        page.hide()
+        page.show()
+        return release
+
+    def done(self, page, release):
+        """Let the worker go, and wait until nothing is on its way."""
+        release.set()
+
+        def idle():
+            job = page._executor.submit(lambda: None)
+            wait_for(job.done)
+            APP.processEvents()
+            return page.answer.number == page._asked and not page._including
+        assert_within(self, idle, 'the answers to all that was asked')
+
+    def excluded(self):
+        return sorted(h.text for h in self.dictionary.hands.read() if h.state == pd.BLOCKED)
+
+    def assertNotBoth(self, told, excluded):
+        self.assertEqual(sorted(self.told()), sorted(told))
+        self.assertEqual(self.excluded(), sorted(excluded))
+
+    def stale(self, word='Redis'):
+        """The page shows `word` switched off; it has been excluded elsewhere since."""
+        page = self.page()
+        self.dictionary.block(word)
+        release = self.visit_held(page)
+        self.assertFalse(self.switch(page, word).isChecked(), 'the control: the old row')
+        return page, release
+
+    def turns(self, switch):
+        """The states the switch goes through from now on."""
+        seen = []
+        switch.toggled.connect(seen.append)
+        return seen
+
+    def test_switching_on_a_word_excluded_elsewhere_includes_it(self):
+        page, release = self.stale()
+        switch = self.switch(page, 'Redis')
+        turns = self.turns(switch)
+        switch.click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+        self.assertEqual(turns, [True], 'one turn, and it stays')
+        self.assertIs(self.switch(page, 'Redis'), switch, 'the row did not go away and come back')
+        self.click(page, page.undo_button)
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], ['Redis'])
+
+    def test_the_row_stays_between_the_two_answers(self):
+        page, release = self.stale()
+        switch = self.switch(page, 'Redis')
+        second = threading.Event()
+        self.addCleanup(second.set)
+        real = self.dictionary.include_excluded
+
+        def later(word):
+            second.wait(60)
+            return real(word)
+        with mock.patch.object(self.dictionary, 'include_excluded', side_effect=later):
+            switch.click()
+            release.set()
+            assert_within(self, lambda: page.answer.number == page._asked, 'the answer to the visit')
+            self.assertIn('Redis', self.words(page))
+            self.assertIs(self.switch(page, 'Redis'), switch)
+            second.set()
+            self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+
+    def test_an_answer_that_comes_at_once_turns_a_switch_once(self):
+        page = self.page()
+        switch = self.switch(page, 'Redis')
+        turns = self.turns(switch)
+        asked = page._asked
+        switch.click()
+        self.done(page, threading.Event())
+        self.assertEqual(turns, [True])
+        self.assertEqual(page._asked, asked, 'nothing to include: the rows are not read again')
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+
+    def test_undo_before_the_answer(self):
+        page, release = self.stale()
+        self.switch(page, 'Redis').click()
+        page.undo_button.click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], ['Redis'])
+
+    def test_undo_takes_back_only_what_the_click_did(self):
+        page = self.page()
+        ConfigManager.change_list(HOTWORDS, lambda words: words + ['Redis'])    # told elsewhere
+        release = self.visit_held(page)
+        self.switch(page, 'Redis').click()
+        page.undo_button.click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+
+    def test_excluding_after_switching_on(self):
+        page, release = self.visit_both()
+        self.switch(page, 'Redis').click()
+        self.choose(page, 'Redis')
+        page.exclude_button.click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], ['Redis'])
+
+    def visit_both(self):
+        page = self.page()
+        return page, self.visit_held(page)
+
+    def test_switching_on_after_excluding(self):
+        page, release = self.visit_both()
+        self.choose(page, 'Redis')
+        page.exclude_button.click()
+        self.switch(page, 'Redis').click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+
+    def test_undo_of_a_switching_off_after_excluding(self):
+        page, release = self.visit_both()
+        self.switch(page, 'Kafka').click()
+        self.choose(page, 'Kafka')
+        page.exclude_button.click()
+        page.undo_button.click()            # still the switching off: the exclusion has no answer yet
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], [])
+
+    def test_switching_off_a_word_excluded_elsewhere_leaves_it_excluded(self):
+        page = self.page()
+        ConfigManager.change_list(HOTWORDS, lambda words: [])
+        self.dictionary.block('Kafka')
+        release = self.visit_held(page)
+        self.switch(page, 'Kafka').click()
+        self.done(page, release)
+        self.assertNotBoth([], ['Kafka'])
+
+    def test_switching_on_a_word_whose_line_was_taken_out_elsewhere(self):
+        page = self.page()
+        self.dictionary.restore('Redis')        # deleted elsewhere: no line, and no source names it
+        release = self.visit_held(page)
+        self.switch(page, 'Redis').click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+
+    def respell(self, page, word):
+        page.word_box.setText(word)
+        page.add()
+
+    def test_excluding_after_a_new_spelling(self):
+        page, release = self.visit_both()
+        self.respell(page, 'KAFKA')
+        self.choose(page, 'Kafka')
+        page.exclude_button.click()
+        self.done(page, release)
+        self.assertNotBoth([], ['Kafka'])
+
+    def test_a_new_spelling_after_excluding(self):
+        page, release = self.visit_both()
+        self.choose(page, 'Kafka')
+        page.exclude_button.click()
+        self.respell(page, 'KAFKA')
+        self.done(page, release)
+        # the old rows still have the word, so Enter adds nothing: it stays excluded and not told
+        self.assertNotBoth([], ['Kafka'])
+
+    def test_a_swap_for_a_word_excluded_elsewhere(self):
+        self.HOTWORDS = tuple(c * 53 for c in 'abcd')
+        page = self.page()
+        self.dictionary.block('Redis')
+        release = self.visit_held(page)
+        self.switch(page, 'Redis').click()
+        old = page.swap_buttons[0].text()
+        page.swap_buttons[0].click()
+        self.done(page, release)
+        self.assertNotBoth([w for w in self.HOTWORDS if w != old] + ['Redis'], [])
+        self.click(page, page.undo_button)
+        self.done(page, release)
+        self.assertNotBoth(list(self.HOTWORDS), ['Redis'])
+
+    def test_a_word_that_cannot_be_included_is_not_told(self):
+        page, release = self.stale()
+        with mock.patch.object(self.dictionary.hands, 'change', side_effect=pd.HandFileError('io')):
+            self.switch(page, 'Redis').click()
+            self.done(page, release)
+        self.assertNotBoth(['Kafka'], ['Redis'])
+        self.assertIn('詞庫檔案，這次沒有儲存', self.said(page))
+        self.assertTrue(page.undo_button.isHidden())
+        self.assertFalse(page._including)
 
 
 class TheBar(Case):
