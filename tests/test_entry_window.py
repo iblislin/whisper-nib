@@ -285,6 +285,16 @@ class OpenedOverAWindowOfOurs(Case):
         self.correct(0, 'again')
         self.assertEqual(self.pasted, [(C, 'again')])
 
+    def test_enter_that_pastes_an_unchanged_text_again_goes_there_too(self):
+        """There is no hotkey of its own for that: it is Enter in this window, each time anew."""
+        self.dictate(1, 'one', A)
+        for text in ('one', 'one', 'corrected', 'corrected'):
+            self.rig.active = self.id       # the user is back in our window
+            self.popup.open_popup()
+            self.correct(0, text)
+            self.popup.close()
+        self.assertEqual(self.pasted, [(A, 'one'), (A, 'one'), (A, 'corrected'), (A, 'corrected')])
+
     def test_what_was_dictated_into_our_window_goes_back_there(self):
         self.dictate(1, 'one', self.id)         # into a text box of ours
         self.popup.open_popup()
