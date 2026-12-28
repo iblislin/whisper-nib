@@ -45,6 +45,7 @@ def dispose(widget):
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 from app_timer_support import running_timers, stop_timers  # noqa: E402
+from theme_support import clean_up_of  # noqa: E402
 from whispernib import main  # noqa: E402
 from whispernib.ui.widgets.inputs import TextInput  # noqa: E402
 from whispernib.ui.widgets.modal import REJECT, Modal  # noqa: E402
@@ -69,7 +70,7 @@ def patched_config(testcase):
     for p in (mock.patch.object(ConfigManager, '_instance', cm),
               mock.patch.object(ConfigManager, 'reload_config', reload_defaults)):
         p.start()
-        testcase.addCleanup(p.stop)
+        clean_up_of(testcase)(p.stop)
     return cm
 
 

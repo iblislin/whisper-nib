@@ -68,6 +68,17 @@ def without_the_way_back(source):
             and len(node.args) + len(node.keywords) < 2]
 
 
+def replaced_clean_ups(source):
+    """The lines that put something else in the place of a test's `addCleanup`: an assignment, or a method."""
+    tree = ast.parse(source)
+    found = [target.lineno for node in ast.walk(tree) if isinstance(node, ast.Assign)
+             for target in node.targets if getattr(target, 'attr', getattr(target, 'id', '')) == 'addCleanup']
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any('TestCase' in ast.unparse(base) for base in node.bases):
+            found += [item.lineno for item in node.body if getattr(item, 'name', '') == 'addCleanup']
+    return sorted(set(found))
+
+
 def test_modules():
     """Relative path of every .py file under tests/, fixtures left out."""
     found = []
@@ -123,6 +134,19 @@ class TheScanFindsWhatItShould(unittest.TestCase):
         ])
         self.assertEqual(without_the_way_back(source), [1, 2])
 
+    def test_a_replaced_clean_up_is_found(self):
+        source = '\n'.join([
+            'cls.addCleanup = cls.addClassCleanup',                 # 1
+            'class A(unittest.TestCase):',
+            '    addCleanup = None',                                # 3
+            'class B(unittest.TestCase):',
+            '    def addCleanup(cls, function): pass',              # 5
+            'class StandIn:',
+            '    def addCleanup(self, function): pass',
+            'self.addCleanup(cls.addClassCleanup)',
+        ])
+        self.assertEqual(replaced_clean_ups(source), [1, 3, 5])
+
     def test_the_corpus_is_read_and_holds_a_known_call(self):
         modules = test_modules()
         self.assertGreater(len(modules), 100, 'control: the test modules were found')
@@ -149,6 +173,14 @@ class EveryTestAppliesTheThemeThroughTheHelper(unittest.TestCase):
         found = [f'tests/{relative}:{line}' for relative in test_modules()
                  for line in without_the_way_back(read(relative))]
         self.assertEqual(found, [], 'apply_theme_fresh(app, self.addCleanup): it undoes the theme by itself')
+
+    def test_no_class_puts_the_clean_ups_of_its_tests_off(self):
+        # `cls.addCleanup = cls.addClassCleanup`, meant for themed(cls), also caught every `self.addCleanup`:
+        # 674 clean-ups of 199 tests ran only when the class ended (2026-12-28)
+        found = [f'tests/{relative}:{line}' for relative in test_modules()
+                 for line in replaced_clean_ups(read(relative))]
+        self.assertEqual(found, [], 'themed(cls) and patched_config(cls) take the class as it is '
+                                    '(theme_support.clean_up_of)')
 
     def test_an_allowed_file_exists_and_still_needs_its_exemption(self):
         for relative in ALLOWED:

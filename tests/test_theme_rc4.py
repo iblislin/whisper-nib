@@ -40,10 +40,6 @@ class Helpers(unittest.TestCase):
         cls.base_px = themed(cls)
 
     @classmethod
-    def addCleanup(cls, function, *args, **kwargs):     # what themed() calls
-        cls.addClassCleanup(function, *args, **kwargs)
-
-    @classmethod
     def tearDownClass(cls):
         QToolTip.setFont(cls.tip_font)
 

@@ -133,7 +133,6 @@ class FakeQueue(QObject):
 class Case(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup        # themed() registers its undo on the class
         themed(cls)
 
     def setUp(self):

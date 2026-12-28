@@ -37,6 +37,12 @@ if TOOLS not in sys.path:
 from run_tests_parallel import flush_deferred_deletes, reset_fomantic_config  # noqa: E402
 
 
+def clean_up_of(testcase):
+    """Where a helper registers its way back: the class's own place when `setUpClass` hands over the class.
+    Never `cls.addCleanup = cls.addClassCleanup`: that puts off the clean-ups of every test as well."""
+    return testcase.addClassCleanup if isinstance(testcase, type) else testcase.addCleanup
+
+
 def reset_for_theme():
     """What has to be true before the theme is applied: no window waiting to be deleted, and
     fomantic-qt's configuration at its defaults and unfrozen."""

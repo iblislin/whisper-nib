@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from theme_support import apply_theme_fresh, library_state, put_library_back  # noqa: E402
+from theme_support import apply_theme_fresh, clean_up_of, library_state, put_library_back  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -39,11 +39,11 @@ from test_window_lifecycle import patched_config  # noqa: E402
 
 def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
-    test modules in the same run keep Qt's defaults."""
+    test modules in the same run keep Qt's defaults. `themed(cls)` in `setUpClass`: after the class."""
     # The settings window holds fomantic-qt widgets since #144 and #198, and the first one freezes
     # that library's configuration: apply_theme_fresh deletes what an earlier test left to
     # `deleteLater` and resets the configuration first (tests/theme_support.py).
-    return apply_theme_fresh(APP, testcase.addCleanup)
+    return apply_theme_fresh(APP, clean_up_of(testcase))
 
 
 def dispose(widget):

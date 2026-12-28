@@ -52,7 +52,6 @@ CUES = [subtitles.Cue(3725.0, 3727.5, '第一句'),
 class Case(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.addCleanup = cls.addClassCleanup
         themed(cls)
 
     def setUp(self):
