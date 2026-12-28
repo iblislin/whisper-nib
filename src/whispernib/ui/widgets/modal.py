@@ -70,6 +70,12 @@ PICTURE = QEvent.Type(QEvent.registerEventType())       # to itself: take the pi
 STANDALONE_WINDOW_WIDTH = 1000
 
 
+def _asked(anywhere):
+    """`anywhere` for the class that `confirm` and `message` make, only when it is asked for: a subclass or a
+    stand-in without it goes on working."""
+    return {'anywhere': True} if anywhere else {}
+
+
 class StandaloneHost(QWidget):
     """The window of a modal that has no window to be in: transparent, cut to the box, and cut to
     the box without its shadow where the desktop cannot blend (X11 without a compositor)."""
@@ -432,7 +438,7 @@ class Modal(fomantic_modal.Modal):
         that button, 'red' when it deletes (ui-design.md). `anywhere`: the text names a path (#510)."""
         yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
         no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
-        m = cls(title, text, parent, anywhere=anywhere)
+        m = cls(title, text, parent, **_asked(anywhere))
         m.add_action(no, REJECT)
         m.add_action(yes, ACCEPT, primary=True, variant=variant)
         try:
@@ -444,7 +450,7 @@ class Modal(fomantic_modal.Modal):
     def message(cls, parent, title, text, ok=None, *, anywhere=False):
         """Tell; one primary action (default OK) closes it. `anywhere`: the text names a path (#510)."""
         ok = ok if ok is not None else QCoreApplication.translate('widgets', 'OK')
-        m = cls(title, text, parent, anywhere=anywhere)
+        m = cls(title, text, parent, **_asked(anywhere))
         m.add_action(ok, ACCEPT, primary=True)
         try:
             m.exec()
