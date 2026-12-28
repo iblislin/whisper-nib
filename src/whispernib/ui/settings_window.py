@@ -1563,6 +1563,10 @@ class SettingsWindow(Window):
         self.option_ruled = [s for s in self.settings.values()
                              if s.option_controller is not None]
         controlling |= {s.option_controller for s in self.option_ruled}
+        # #383: settings that also apply when the server says that it uses them
+        if any(s.meta.get('request_field') for s in self.ruled):
+            controlling |= set(config_models.SERVER_SETTINGS)
+            self.token_budget.serverAnswered.connect(self.refresh_conditions)
         # a control beside a setting may follow what that one shows (`follow`, place_button.py)
         for setting in self.settings.values():
             if setting.anchor is not None and hasattr(setting.widget, 'follow'):

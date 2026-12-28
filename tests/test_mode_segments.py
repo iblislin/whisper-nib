@@ -27,6 +27,7 @@ import sandboxed  # noqa: E402,F401
 import os
 import sys
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -40,11 +41,12 @@ from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QVBoxLayout, QW
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whispernib import config_models  # noqa: E402
+from whispernib import config_models, model_details, server_details  # noqa: E402
 from whispernib.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 from whispernib.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whispernib.ui import tokens  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from whispernib.ui import settings_window as sw  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -59,6 +61,7 @@ SERVER = f'{MO}.whispercpp.server_path'
 CONDITION = f'{MO}.local.condition_on_previous_text'
 LOCAL = [f'{MO}.whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn', 'threads',
                                           'suppress_nst', 'extra_args')] + [CONDITION, VAD_FILTER]
+SERVER_URL = 'https://speech.example/v1'
 API = [f'{MO}.api.{k}' for k in ('model', 'base_url', 'api_key')]
 
 
@@ -240,6 +243,62 @@ class TheWindow(unittest.TestCase):
     def test_api_shows_only_the_api_settings(self):
         w = self.shown(**{USE_API: True})
         self.assertEqual(self.visible(w, LOCAL + API), API)
+
+    # -- what the server says it uses (#383) ----------------------------------------------------
+    def server(self, *fields, url=SERVER_URL, model='some-model'):
+        """The answer that is kept for one address and one model: `fields` are the ones that it uses."""
+        def details(base_url, name):
+            named = frozenset(fields) if (base_url, name) == (url, model) else None
+            return model_details.unknown(name)._replace(request_fields=named)
+        patch = mock.patch.object(server_details, 'details', details)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_server_that_names_a_setting_gets_it_shown(self):
+        ours = {USE_API: True, f'{MO}.api.base_url': SERVER_URL, f'{MO}.api.model': 'some-model'}
+        for named, shown in ((('vad_filter', 'condition_on_previous_text', 'temperature'), [CONDITION, VAD_FILTER]),
+                             (('vad_filter',), [VAD_FILTER]), (('temperature',), []), ((), [])):
+            with self.subTest(named=named):
+                self.server(*named)
+                w = self.shown(**ours)
+                self.assertEqual(self.visible(w, API + LOCAL), API + shown)
+                for path in shown:
+                    self.assertTrue(w.settings[path].control.isEnabled(), path)
+                    self.assertTrue(self.in_segment_of(w, USE_API, path), path)
+                headers = [h.text() for h, _ in w.sections if h.isVisibleTo(w.mode_segments[USE_API])
+                           and w.mode_segments[USE_API].isAncestorOf(h)]
+                self.assertEqual(headers, ['Decoding'] if shown else [])
+
+    def test_a_server_that_says_nothing_and_openai_leave_them_hidden(self):
+        for url in (SERVER_URL, None, 'https://api.openai.com/v1'):
+            with self.subTest(url):
+                w = self.shown(**{USE_API: True, f'{MO}.api.base_url': url})
+                self.assertEqual(self.visible(w, API + LOCAL), API)
+
+    def test_they_follow_the_address_the_model_and_an_answer_that_comes_later(self):
+        w = self.shown(**{USE_API: True, f'{MO}.api.base_url': SERVER_URL, f'{MO}.api.model': 'some-model'})
+        self.assertEqual(self.visible(w, LOCAL), [], 'the control: nothing is known yet')
+        self.server('vad_filter')
+        self.assertIn(w.token_budget._relay, set(server_details._told))
+        w.token_budget._relay.send('serverAnswered')
+        assert_within(self, lambda: self.visible(w, LOCAL) == [VAD_FILTER], 'the setting that the server names')
+        w.settings[f'{MO}.api.model'].set_value('another')
+        self.assertEqual(self.visible(w, LOCAL), [])
+        w.settings[f'{MO}.api.model'].set_value('some-model')
+        self.assertEqual(self.visible(w, LOCAL), [VAD_FILTER])
+        w.settings[f'{MO}.api.base_url'].set_value('https://other.example/v1')
+        self.assertEqual(self.visible(w, LOCAL), [])
+
+    def test_with_the_local_model_no_server_counts(self):
+        self.server()
+        w = self.shown(**{USE_API: False, f'{MO}.api.base_url': SERVER_URL, f'{MO}.api.model': 'some-model'})
+        self.assertEqual(self.visible(w, API + LOCAL), LOCAL)
+
+    def test_only_a_field_that_a_server_can_name_is_declared(self):
+        declared = {'.'.join(k): config_models.field_meta(k)['request_field'] for k in config_models.setting_paths()
+                    if config_models.field_meta(k).get('request_field')}
+        self.assertEqual(declared, {CONDITION: 'condition_on_previous_text', VAD_FILTER: 'vad_filter'})
+        self.assertLessEqual(set(declared.values()), set(model_details.REQUEST_FIELDS))
 
     def test_switching_updates_the_segment_live_and_keeps_the_switch_in_place(self):
         w = self.shown(**{USE_API: False})

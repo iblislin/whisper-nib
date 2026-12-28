@@ -477,8 +477,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `bottom attached segment` (`ui/widgets/attached_segment.py` `AttachedSegment`) right under it. Both options are
   always in view; the segment holds only the selected mode's settings. Which settings belong
   in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
-  (the inner switch when there are two); a setting
-  both modes use gives a condition listing both (VAD filter). Switching changes the segment
+  (the inner switch when there are two). A setting of the local model that an API server may use too
+  declares `ui(request_field=...)` and is shown in API mode as well while the server names it (#383: VAD
+  filter, previous text). Switching changes the segment
   only; the switch itself never moves. Where a switch sits is metadata too: `use_api` is
   declared first, so 「本機模型｜API」 opens the Model tab (user 2026-12-08). The 4-option
   button-group rule measures the width a control gets where it is: each enclosing segment

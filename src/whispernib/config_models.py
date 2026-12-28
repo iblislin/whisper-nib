@@ -170,6 +170,9 @@ def ui(**meta):
                      number of options ignores it
       applies_when   [when(...), ...]: the conditions under which the setting has an effect
                      (rc.3's enabled_when); see when() and applicability()
+      request_field  a name of model_details.REQUEST_FIELDS: the API gets this setting of the local model
+                     as that field. With an API server that names it (`request_fields` of GET
+                     /v1/capabilities), the setting applies in API mode as well (#383)
       portability    REQUIRED (tests/test_config_upgrade.py): what may travel with an exported
                      configuration (rc.7 item 1): `portable` (an ordinary preference), `machine`
                      (a folder, model path, device or input backend tied to this computer) or
@@ -924,6 +927,20 @@ def option_shown_as(keys, option, values):
     return other if condition_holds(condition, _getter(values)(condition['setting'])) else option
 
 
+# What decides which model of which server is asked about its fields (`request_field`).
+SERVER_SETTINGS = ('model_options.api.base_url', 'model_options.api.model')
+
+
+def _server_uses(field, get):
+    """Whether the API server of these settings names `field` among the request fields that change something
+    (#383). Read from the kept answer: nothing is asked and nothing waits. False when it says nothing."""
+    if field is None:
+        return False
+    from whispernib import server_details       # lazily: it brings the HTTP client
+    base_url, model = map(get, SERVER_SETTINGS)
+    return field in (server_details.details(base_url or '', model).request_fields or ())
+
+
 def applicability(keys, values, environment=None):
     """Whether the setting at `keys` has an effect, given the other settings' values and the
     environment (default: this process's).
@@ -936,8 +953,10 @@ def applicability(keys, values, environment=None):
                                    environment or current_environment())
     if verdict is not None:
         return verdict
-    get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
+    get = _getter(values)
     failing = [c for c in conditions_of(keys) if not condition_holds(c, get(c['setting']))]
+    if LOCAL_MODE in failing and _server_uses(meta.get('request_field'), get):
+        failing.remove(LOCAL_MODE)
     if not failing:
         return Applicability(True, False, '')
     hidden = any(c.get('hide') for c in failing)
@@ -1132,12 +1151,12 @@ class Local(Section):
         True, title='Use previous text as context (in a take)',
         # max_context 224 on, the hotwords' N + 1 off (whispercpp_backend.max_context_for)
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
-                             section=LOCAL_DECODING),
+                             section=LOCAL_DECODING, request_field='condition_on_previous_text'),
         description=(
             'Within one recording, give the text of each 30-second window to the next one as '
             'context. Helps long dictations stay consistent; off stops a mistake from '
             'repeating into the following windows.\n\n'
-            'The hotwords always come first and the previous text only fills '
+            'With the local model the hotwords always come first and the previous text only fills '
             'the room they leave, so it never pushes them out; a hotword list near the limit '
             'leaves little or no room.\n\n'
             'The same idea from one segment to the next in continuous mode is "Use previous '
@@ -1145,11 +1164,14 @@ class Local(Section):
             'independently of each other.'))
     vad_filter: bool = Field(
         False, title='VAD filter',
-        json_schema_extra=ui(apply='live', portability=PORTABLE, section=LOCAL_DECODING),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=LOCAL_DECODING,
+                             request_field='vad_filter'),
         description=(
             'Cut out the parts of a recording in which nobody speaks, with a voice activity '
             'detector, before transcribing. Long pauses then cannot make the model invent '
-            'text. It uses the VAD model listed on the Diagnostics page.'))
+            'text.\n\n'
+            'The local model uses the VAD model listed on the Diagnostics page. An API server '
+            'uses its own.'))
     # one engine since faster-whisper went (#272), so the window has nothing to choose; the key
     # stays for the next one (#383)
     backend: Literal['whispercpp'] = Field(

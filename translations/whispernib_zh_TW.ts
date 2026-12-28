@@ -1405,12 +1405,12 @@ There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW
     <message>
         <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.
 
-The hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
+With the local model the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
 
 The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
         <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。
 
-自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
+用本機模型時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
 
 連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
     </message>
@@ -1422,8 +1422,12 @@ The same idea from one segment to the next in continuous mode is &quot;Use previ
         <translation>VAD 過濾</translation>
     </message>
     <message>
-        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text. It uses the VAD model listed on the Diagnostics page.</source>
-        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。使用的 VAD 模型列在「診斷」頁。</translation>
+        <source>Cut out the parts of a recording in which nobody speaks, with a voice activity detector, before transcribing. Long pauses then cannot make the model invent text.
+
+The local model uses the VAD model listed on the Diagnostics page. An API server uses its own.</source>
+        <translation>轉寫前用語音活動偵測（VAD）剪掉錄音中沒人說話的部分，長時間的停頓就不會讓模型編出文字。
+
+本機模型使用的 VAD 模型列在「診斷」頁。API 伺服器用它自己的。</translation>
     </message>
 </context>
 <context>
