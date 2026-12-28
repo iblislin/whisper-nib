@@ -2426,6 +2426,18 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>這筆標註正在儲存。</translation>
     </message>
     <message>
+        <source>Loading</source>
+        <translation>載入中</translation>
+    </message>
+    <message>
+        <source>The list could not be read.</source>
+        <translation>讀不到清單。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重試</translation>
+    </message>
+    <message>
         <source>Label</source>
         <translation>標註</translation>
     </message>

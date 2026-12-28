@@ -391,6 +391,18 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             return message
         self.assertTrue(self.dropped_during_work(build))
 
+    def test_the_history_dropped_while_it_is_read_is_destroyed_at_once(self):     # #373
+        from whispernib.ui import correction_panel
+
+        def build(work):
+            patcher = mock.patch.multiple(correction_panel, _read_history=work, READ_WAIT_S=0)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            state = correction_panel.CorrectionState()
+            state.refresh()
+            return state
+        self.assertTrue(self.dropped_during_work(build))
+
     def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134
         self.assertTrue(self.dropped_during_work(
             lambda work: audio_export_job.AudioExportJob(work, low_priority=False).start()))

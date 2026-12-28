@@ -858,6 +858,23 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
 - **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
   switch: do it on a worker thread and show a placeholder until it returns.
+- **A list of the user's own data is loaded beside the page, and says so** (maintainer, 2026-12-25, #373). It
+  can be long, and its disk can be slow.
+  1. The page appears at once. The data is read on a worker, never on the thread that paints; a worker that
+     computes in Python rests (`pyside-pitfalls.md`, rule 12). The page may wait for the worker once, for at most
+     0.1 s (`correction_panel.READ_WAIT_S`): then the normal case has its rows with the first picture.
+  2. Not there after about 300 ms: a loader (`ui/widgets/loader.py`) in the place of the list, with one short
+     line, 「載入中」. Before that nothing: a loader that flashes is worse than none.
+  3. The rest of the page can be used meanwhile. What needs the list is greyed until it is there.
+  4. When the list is only refreshed, the old rows stay until the new ones are there, without a loader.
+  5. A long list comes in pieces, the first rows first. The loader does not hide a slow program: the time itself
+     is measured with much data, and lowered. (「修正」 still puts all its rows in at once: 0.3 s for 10,000.)
+  6. If the reading fails, the place says so (a `Message`, the reason only in the log) with 「重試」. Rows that
+     are known stay. "Nothing there yet" is no failure, and a failure is never shown as an empty list.
+
+  An answer that is older than what the user did meanwhile is not shown: it is read again. The list of 「修正」
+  is the first to follow this (`CorrectionState.refresh`, `CorrectionPanel._show_reading`), and
+  `tests/test_correction_reading.py` is the pattern of the test: a reader that is held by an event.
 - **A button whose state lives outside the form is a group read on a worker thread** (#128,
   maintainer 2026-12-16: Settings > API 「安裝到 Claude Code」). Its state (which version of the skill
   is installed, whether it was edited) is read from disk by a worker (`ui/skill_buttons.py`,

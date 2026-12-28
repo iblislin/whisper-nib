@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from whispernib.ui import correction_panel  # noqa: E402
 
 LIMIT_S = 20
+# A page that is opened waits this long for its list. A busy machine is no slow reader: the tests that are about
+# something else find the rows with the page. tests/test_correction_reading.py sets the program's own value.
+PROGRAMS_WAIT_S, correction_panel.READ_WAIT_S = correction_panel.READ_WAIT_S, LIMIT_S
 
 
 def workers_done():

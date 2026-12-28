@@ -500,15 +500,19 @@ class CorrectionPage(QWidget):
         layout.addLayout(row)
         layout.addWidget(self.panel, 1)
         self.panel.listed.connect(self._show_unlabelled_count)
+        state.readingChanged.connect(self._show_unlabelled_count)
         self._show_unlabelled_count()
 
     def _show_unlabelled_count(self):
+        state = self.panel.state
+        known = not state.is_first_reading() and not state.is_unread()      # else there is no list yet (#373)
+        self.unlabelled_toggle.setEnabled(known)
         self.unlabelled_count.setText(
-            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()))
+            tr(UNLABELLED_LEFT).format(count=self.panel.unlabelled_count()) if known else '')
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.panel.state.reload()       # whatever was dictated since the page was last shown
+        self.panel.state.refresh()      # whatever was dictated since the page was last shown
 
 
 # -- 「逐字稿」 ---------------------------------------------------------------------------------

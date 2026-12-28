@@ -44,6 +44,7 @@ import functools
 import json
 import logging
 import os
+import threading
 import time
 import weakref
 from collections import namedtuple
@@ -73,7 +74,7 @@ from whispernib import (
 from whispernib.audio_player import AudioPlayer
 from whispernib.continuous_session import stitch
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
-from whispernib.lock_rests import beside_a_window
+from whispernib.lock_rests import beside_a_window, with_rests
 from whispernib import text_diff
 from whispernib.ui.widgets.clipboard_calls import clipboard_key
 from whispernib.ui.widgets.detach import detach
@@ -81,6 +82,8 @@ from whispernib.ui.widgets.colour import qcolor
 from whispernib.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whispernib.ui.widgets.fonts import base_font
 from whispernib.ui.widgets.leaving_rows import LeavingRows
+from whispernib.ui.widgets.loader import Loader
+from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.waveform import AudioTimeline
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 from whispernib.ui import motion, theme, waiting_note
@@ -133,6 +136,10 @@ ANOTHER_RUNS = QT_TRANSLATE_NOOP('correction_popup', 'Another recording is being
 NOT_SAVED_TIP = QT_TRANSLATE_NOOP(
     'correction_popup', 'This label could not be saved. Your text is still here: label it again.')
 SAVING_TIP = QT_TRANSLATE_NOOP('correction_popup', 'This label is being saved.')
+# The list while it is read, and when it could not be (#373)
+READING = QT_TRANSLATE_NOOP('correction_popup', 'Loading')
+NOT_READ = QT_TRANSLATE_NOOP('correction_popup', 'The list could not be read.')
+READ_AGAIN = QT_TRANSLATE_NOOP('correction_popup', 'Try again')
 VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
 # The right-click menu of a record (#186)
 MENU_NO_SPEECH = QT_TRANSLATE_NOOP('correction_popup', 'No speech in this segment')
@@ -215,6 +222,10 @@ SUBMIT_DEBOUNCE_S = 0.4
 LABEL_WAIT_S = 5.0
 SLOW_SAVE_MS = 50
 SAVING_SHOWN_AFTER_MS = 200     # the grey icon of a label that is being written
+# #373: a page that is opened waits this long for its list, which is read on a worker. Nearly always it is there
+# by then, with the first picture of the page, and nothing flashes. A list that takes longer gets a loader.
+READ_WAIT_S = 0.1
+LOADER_AFTER_MS = 300
 # A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
 PCM_RATE = 16000
 # What the owner needs to know about a submission beyond the text: `verified` is
@@ -276,7 +287,7 @@ def _lines_backwards(path):
         yield pending
 
 
-def read_recent(limit=None, also=()):
+def read_recent(limit=None, also=(), strict=False):
     """
     Return up to `limit` (wav, text) pairs from index.tsv, newest first; `limit` defaults to
     the history_length setting.
@@ -287,6 +298,7 @@ def read_recent(limit=None, also=()):
     correction, and it does not count towards the limit.
 
     `also`: names of recordings that are returned as well when they are older than that (#296).
+    A file that cannot be read gives no entries; with `strict` it raises, unless there is none yet.
     """
     if limit is None:
         limit = history_length()
@@ -294,7 +306,7 @@ def read_recent(limit=None, also=()):
     entries = []
     also = set(also)
     try:
-        for raw in _lines_backwards(path):
+        for raw in with_rests(_lines_backwards(path)):
             # Rows written on Windows before the writer forced '\n' end in '\r\n'.
             parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 2)
             if len(parts) < 3 or not audio_clip.is_clip_name(parts[0]) or not parts[2].strip():
@@ -304,7 +316,11 @@ def read_recent(limit=None, also=()):
                 also.discard(parts[0])
             if len(entries) >= limit and not also:
                 break
+    except FileNotFoundError:
+        return []
     except OSError:
+        if strict:
+            raise
         return []
     return entries
 
@@ -335,7 +351,7 @@ def read_sessions(wavs):
     oldest = min(wanted)
     older = 0
     try:
-        for raw in _lines_backwards(os.path.join(recordings_dir(), SESSIONS_FILE)):
+        for raw in with_rests(_lines_backwards(os.path.join(recordings_dir(), SESSIONS_FILE))):
             parts = raw.decode('utf-8', errors='replace').rstrip('\r').split('\t', 3)
             if len(parts) < 3:
                 continue
@@ -549,8 +565,8 @@ def _last_row_by_wav(path, wavs):
     try:
         # #354: a line that was cut off, also inside a character, is skipped
         with open(path, encoding='utf-8', errors='replace') as f:
-            for line in f:
-                if one not in line:     # not even parsed: a worker asks for one record after a mark (#373)
+            for line in with_rests(f):
+                if one not in line:   # not even parsed: a worker asks for one record after a mark (#373)
                     continue
                 try:
                     row = json.loads(line)
@@ -1170,6 +1186,7 @@ class CorrectionSource(QObject):
     waitingChanged = Signal()           # `waiting_facts` of some row may say something else (#296)
     statusShown = Signal(object)        # `shown_status` of these keys may say something else (#373)
     labelsWritten = Signal()            # labels shown before are in the files now, or could not be (#373)
+    readingChanged = Signal()           # `is_first_reading`, `read_failed` or `is_unread` (#373)
 
     # What the panel offers for this source.
     can_verify = True       # the 標註 button (label without pasting)
@@ -1191,6 +1208,19 @@ class CorrectionSource(QObject):
         # of its submission. Kept with the drafts, so it does not matter which view submits.
         self.picks = {}
         self.views = weakref.WeakSet()      # the panels that show this source
+        self.read_failed = False            # the last reading of the rows failed
+
+    def is_first_reading(self):
+        """Whether the rows are being read and none are known yet: a view shows that it loads."""
+        return False
+
+    def is_unread(self):
+        """Whether the rows could not be read and none are known."""
+        return False
+
+    def refresh(self):
+        """Have the rows read again, beside the view where the source can."""
+        self.reload()
 
     def in_view(self):
         """Whether a panel that shows this source is open (a minimised window counts). Only panels are
@@ -1349,6 +1379,13 @@ class CorrectionState(CorrectionSource):
         # always queued: a write that is over before `_hand_over` asks to be told is told of at once, on this
         # thread, and the answer must not come before the view has shown the label
         self._save_relay.ready.connect(self._take_answers, Qt.QueuedConnection)
+        self._read = None               # the _Read under way, for `refresh`
+        self._read_again = False        # and something was added since it began
+        self._labels_written = 0        # how many saves have been answered
+        self._known = False             # whether the files have ever been read
+        self._reading_told = (False, False, False)
+        self._read_relay = WorkerRelay()
+        self._read_relay.ready.connect(self._read_done, Qt.QueuedConnection)
 
     def update_waiting(self, waiting):
         """{wav: its place (unfinished.read)}, or None for one that waits no more: from an earlier run
@@ -1358,7 +1395,8 @@ class CorrectionState(CorrectionSource):
                 self._waits_no_more(wav)
             else:
                 self.waiting[wav] = place
-        self.dictated()
+        if self.in_view():
+            self.reload()       # at once: a row that waits no more must not be there without its text
         self.waitingChanged.emit()
 
     def _waits_no_more(self, wav):
@@ -1422,24 +1460,86 @@ class CorrectionState(CorrectionSource):
                     self.sessions[wav] = SessionInfo(place['session'], place['number'], '')
 
     def reload(self):
-        """Re-read the recent dictations and their labels from the recordings folder."""
-        self.entries = read_recent(also=self.late)
-        wavs = [wav for wav, _ in self.entries]
-        rows = _last_rows(wavs)     # the label files read once for both (#320)
-        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
-        self.statuses = label_statuses(wavs, rows, self.excluded)
-        self.committed = committed_texts(wavs, rows)
-        self._lay_over(wavs)
-        self.sessions = read_sessions(wavs)
+        """Re-read the recent dictations and their labels from the recordings folder, here and now: for the
+        popup, which opens on the newest, and after a deletion."""
+        self._read, self._read_again = None, False      # an answer that is still to come is older
+        try:
+            history = _read_history(self.late)
+        except OSError as error:
+            self._not_read(error)
+        else:
+            self._take(history)
+
+    def refresh(self):
+        """`reload` on a worker (#373): the rows of now stay until the new ones are there. It waits
+        READ_WAIT_S for them, so that a page that has just been opened normally has them at once."""
+        if self._read is not None:
+            self._read_again = True
+            return
+        self._begin_read()
+        if self._read.done.wait(READ_WAIT_S):
+            self._read_done(self._read)
+        else:
+            self._read.window_goes_on = True
+            self._tell_reading()
+
+    def is_reading(self):
+        return self._read is not None
+
+    def is_first_reading(self):
+        return self._read is not None and not self._known
+
+    def is_unread(self):
+        return self.read_failed and not self._known
+
+    def _begin_read(self):
+        self._read = _Read(frozenset(self.late), self._labels_written)
+        threading.Thread(target=_read_beside, args=(self._read, self._read_relay), name='history', daemon=True).start()
+
+    def _read_done(self, read):
+        if read is not self._read:
+            return              # taken already, or something newer was read
+        self._read = None
+        if read.error is not None:
+            self._read_again = False
+            self._not_read(read.error)
+        elif read.labels_written != self._labels_written:       # it may hold the labels of before
+            self._read_again = False
+            self._begin_read()
+            self._read.window_goes_on = True
+        else:
+            again, self._read_again = self._read_again, False
+            self._take(read.history)
+            if again and self._read is None:
+                self._begin_read()
+                self._read.window_goes_on = True
+
+    def _not_read(self, error):
+        log.warning('the list of dictations could not be read (%s)', type(error).__name__)
+        self.read_failed = True
+        self._tell_reading()
+
+    def _tell_reading(self):
+        shown = self.is_first_reading(), self.read_failed, self.is_unread()
+        if shown != self._reading_told:
+            self._reading_told = shown
+            self.readingChanged.emit()
+
+    def _take(self, history):
+        self.entries, self.excluded = history.entries, history.excluded
+        self.statuses, self.committed, self.sessions = history.statuses, history.committed, history.sessions
+        self._lay_over([wav for wav, _ in self.entries])
         if self.waiting:
             self._add_waiting()
+        self._known, self.read_failed = True, False
+        self._tell_reading()
         self.historyChanged.emit()
 
     def dictated(self):
         """A dictation was added to the files. They are read now only for an open view: the others
         read them when they open (CorrectionPage.showEvent, CorrectionPopup.open_popup; #337)."""
         if self.in_view():
-            self.reload()
+            self.refresh()
 
     # -- #186 ----------------------------------------------------------------------------------
 
@@ -1649,6 +1749,7 @@ class CorrectionState(CorrectionSource):
 
     def _answered(self, save):
         written = save.future.result()
+        self._labels_written += 1
         for key in save.keys:
             if not any(key in later.keys for later in self._saves):
                 del self._saving[key]
@@ -1772,6 +1873,41 @@ class CorrectionState(CorrectionSource):
             self.unsaved[key] = self.statuses.get(key), self.committed.get(key)
             if self.statuses.get(key) != EXCLUDE_ACTION:
                 self.statuses[key] = UNSAVED_STATUS
+
+
+_History = namedtuple('_History', 'entries excluded statuses committed sessions')
+
+
+def _read_history(also):
+    """The recent dictations and their labels, from the recordings folder, as a _History. Raises OSError when
+    the dictations cannot be read; labels that cannot are none."""
+    entries = read_recent(also=also, strict=True)
+    wavs = [wav for wav, _ in entries]
+    rows = _last_rows(wavs)     # the label files read once for both (#320)
+    excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
+    return _History(entries, excluded, label_statuses(wavs, rows, excluded), committed_texts(wavs, rows),
+                    read_sessions(wavs))
+
+
+class _Read:
+    """One reading by a worker, and its answer. It holds no widget."""
+
+    def __init__(self, also, labels_written):
+        self.also, self.labels_written = also, labels_written
+        self.done = threading.Event()
+        self.window_goes_on = False     # the window does not wait for it (any more): the worker rests
+        self.history = self.error = None
+
+
+def _read_beside(read, relay):
+    """Worker thread. A daemon: a drive that hangs does not hold up the end of the program."""
+    try:
+        with beside_a_window(window_goes_on=lambda: read.window_goes_on):
+            read.history = _read_history(read.also)
+    except Exception as error:          # any: the page has to say that there is no list
+        read.error = error
+    read.done.set()
+    relay.deliver(read)
 
 
 # A save: its Future and the keys it is about. Of labels: {key: its row}, and the candidates picked for them
@@ -1951,6 +2087,13 @@ class CorrectionPanel(QWidget):
         self._deletes = False           # and it was asked for in this view
         self._not_chosen = False        # see _rebuild: Enter does nothing (#296)
         self._question = None           # the box that asked for it
+        # #373: the rows are being read for the first time, or could not be. Both widgets come with their first use
+        self._unready = False
+        self.loader = self.reading_note = self.read_again = None
+        self.reading_timer = QTimer(self)
+        self.reading_timer.setSingleShot(True)
+        self.reading_timer.setInterval(max(0, LOADER_AFTER_MS - round(READ_WAIT_S * 1000)))
+        self.reading_timer.timeout.connect(self._show_loader)
         # Color the content like the popup always did, and the same wherever it sits.
         self.setStyleSheet(
             f'QLabel, QListWidget, QPlainTextEdit {{ color: {theme.TEXT};'
@@ -2116,6 +2259,8 @@ class CorrectionPanel(QWidget):
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
         self.state.waitingChanged.connect(self._show_waiting)
+        self.state.readingChanged.connect(self._show_reading)
+        self._show_reading()
         self._setup_candidates(candidates)
 
     # -- the shared state, as the popup and its tests know it ----------------------------------
@@ -2176,6 +2321,47 @@ class CorrectionPanel(QWidget):
         self._set_play_when_read(False)     # nor starts to
         if not self._empty:
             self._keep_draft()  # Esc / Win+Q close, but the edit comes back on the next open
+
+    # -- while the rows are not there (#373) ---------------------------------------------------
+
+    def _show_reading(self):
+        """What needs the list is greyed until it is read the first time, and a loader stands in its place when
+        that takes long. A reading that failed says so; rows that are known stay."""
+        unready = self.state.is_first_reading()
+        if unready != self._unready:
+            self._unready = unready
+            for widget in (self.list, self.committed, self.edit, self.timeline):
+                widget.setEnabled(not unready)
+            self.verify_button.setEnabled(not unready and not self._waits)
+            if unready:
+                self.reading_timer.start()
+            else:
+                self.reading_timer.stop()
+                if self.loader is not None:
+                    self.loader.hide()
+        if self.state.read_failed and self.reading_note is None:
+            self._build_reading_note()
+        if self.reading_note is not None:
+            self.reading_note.setVisible(self.state.read_failed and not unready)
+        if unready or self.state.is_unread():
+            self.empty_label.hide()
+            for widget in self._content_widgets():
+                widget.setVisible(unready)
+
+    def _show_loader(self):
+        if self.loader is None:
+            self.loader = Loader(self.list, tr(READING))
+            self.loader.setAccessibleName(tr(READING))
+        self.loader.show()
+        self.loader.raise_()
+
+    def _build_reading_note(self):
+        self.reading_note = Message(text=tr(NOT_READ), variant='warning')
+        self.read_again = self.reading_note.add_action(Button(tr(READ_AGAIN), 'primary'))
+        self.read_again.setAutoDefault(False)
+        self.read_again.clicked.connect(self.state.refresh)
+        self.reading_note.hide()
+        self._layout.insertWidget(0, self.reading_note)
 
     # -- showing the history -------------------------------------------------------------------
 
@@ -2263,7 +2449,7 @@ class CorrectionPanel(QWidget):
             self.empty_label.setText(translate('correction_popup', 'no recent dictation')
                                      if not entries else
                                      translate('correction_popup', 'everything here has a label'))
-        self.empty_label.setVisible(self._empty)
+        self.empty_label.setVisible(self._empty and not self.state.is_unread())
         for widget in self._content_widgets():
             widget.setVisible(not self._empty)
         self.list.blockSignals(True)     # do not let a row change reset the text box

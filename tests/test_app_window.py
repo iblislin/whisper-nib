@@ -200,7 +200,7 @@ class CorrectionPage(unittest.TestCase):
         self.assertLess(icon.right(), text_x, 'the icon is before the text')
 
     def test_showing_the_page_reloads_the_history(self):
-        with mock.patch.object(self.w.correction_state, 'reload') as reload_:
+        with mock.patch.object(self.w.correction_state, 'refresh') as reload_:      # beside the page (#373)
             self.w.tabs.setCurrentIndex(1)
             self.w.show()
             APP.processEvents()

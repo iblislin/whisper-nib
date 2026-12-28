@@ -26,22 +26,23 @@ _here = threading.local()   # .rests: the _Rests of this thread, inside `beside_
 
 
 class _Rests:
-    def __init__(self, urgent):
-        self._urgent = urgent
+    def __init__(self, urgent, window_goes_on):
+        self._urgent, self._window_goes_on = urgent, window_goes_on
         self._since = time.perf_counter()
 
     def look(self):
         work, rest = URGENT if self._urgent() else CALM
-        if time.perf_counter() - self._since >= work:
+        if time.perf_counter() - self._since >= work and self._window_goes_on():
             time.sleep(rest)
             self._since = time.perf_counter()
 
 
 @contextlib.contextmanager
-def beside_a_window(urgent=lambda: True):
-    """Inside it, `with_rests` on this thread rests. `urgent()`: whether somebody waits for the result."""
+def beside_a_window(urgent=lambda: True, window_goes_on=lambda: True):
+    """Inside it, `with_rests` on this thread rests. `urgent()`: whether somebody waits for the result.
+    `window_goes_on()`: False while the window itself waits for it, when a rest would only make it wait longer."""
     before = getattr(_here, 'rests', None)
-    _here.rests = _Rests(urgent)
+    _here.rests = _Rests(urgent, window_goes_on)
     try:
         yield
     finally:
