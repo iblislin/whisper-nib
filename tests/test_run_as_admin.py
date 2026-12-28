@@ -300,14 +300,27 @@ class Relaunch(unittest.TestCase):
     def test_our_own_override_is_dropped_from_among_other_words(self):
         """Windows adds `RunAsAdmin` to it, for the layer in the registry (#486): the whole value was not ours
         any more, so every later restart inherited the override and started without asking."""
-        for there, left in (('RunAsInvoker RunAsAdmin', 'RunAsAdmin'),
-                            ('RunAsAdmin RunAsInvoker', 'RunAsAdmin'),
+        for there, left in (('RunAsInvoker RunAsAdmin', None),
+                            ('RunAsAdmin RunAsInvoker', None),
                             ('HighDpiAware RunAsInvoker Win7RTM', 'HighDpiAware Win7RTM'),
-                            ('HighDpiAware RUNASINVOKER RunAsAdmin runasinvoker', 'HighDpiAware RunAsAdmin'),
+                            ('HighDpiAware RUNASINVOKER runasadmin Win7RTM runasinvoker', 'HighDpiAware Win7RTM'),
                             (' runasinvoker ', None)):
             with self.subTest(there):
                 how, environ = self.relaunch(FakeSystem(), layer=True, environ=dict(ENV, **{ra.COMPAT_ENV: there}))
                 self.assertEqual((how, environ.get(ra.COMPAT_ENV)), ('shell', left))
+
+    def test_after_a_no_the_switch_alone_decides_whether_windows_asks_again(self):
+        """Windows asks when the layer is in the registry or in the variable that the new process inherits."""
+        for switch in (True, False):
+            with self.subTest(switch_on=switch):
+                environ = dict(ENV, **{ra.COMPAT_ENV: 'RunAsInvoker RunAsAdmin'})      # as seen after a No
+                system, inherited = FakeSystem(), []
+                start = system.shell_execute
+                system.shell_execute = lambda *args: (inherited.append(environ.get(ra.COMPAT_ENV) or ''), start(*args))
+                self.assertEqual(self.relaunch(system, layer=switch, environ=environ)[0], 'shell')
+                words = inherited[0].upper().split()
+                self.assertNotIn(ra.RUN_AS_INVOKER.upper(), words)
+                self.assertEqual(switch or ra.LAYER in words, switch)
 
     def test_a_compat_layer_set_by_someone_else_is_left_alone(self):
         for there in ('HighDpiAware', '~ Win7RTM  HighDpiAware', 'RunAsInvokerX', 'RunAsAdmin', ''):

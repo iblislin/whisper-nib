@@ -230,12 +230,15 @@ def _without(word, value):
 
 
 def _drop_override(environ):
-    """Take our own word out of the variable. Windows adds RunAsAdmin beside it for the layer in the
-    registry (#486), and the user may have words of their own there: those stay."""
+    """Take our own word out of the variable, and the RunAsAdmin that Windows put beside it for the layer in
+    the registry (#486): inherited, that one would ask again after the setting was switched off, and while it
+    is on Windows adds it at the next start by itself. Other words are the user's and stay; without our own
+    nothing is touched."""
     value = environ.get(COMPAT_ENV) or ''
     others = _without(RUN_AS_INVOKER, value)
     if len(others) == len(value.split()):
         return
+    others = _without(LAYER, ' '.join(others))
     if others:
         environ[COMPAT_ENV] = ' '.join(others)
     else:
