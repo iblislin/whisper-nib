@@ -100,6 +100,7 @@ class LongTable(QWidget):
         self._rows, self._active = [(key, tuple(cells)) for key, cells in rows], None
         self._measure_columns()
         wanted = math.ceil(len(self._rows) / PART_ROWS)
+        # (hiding a widget with the focus can run _make_part() from here on, with an old range: the loop refills it)
         for part in self._parts[wanted:]:
             if part.frame is not None:
                 detach(part.frame, delete=True)
@@ -114,6 +115,9 @@ class LongTable(QWidget):
         self._make_seen()
         if focus is not None:
             self._focus_again(*focus)
+        for part in self._parts:        # a row that moved into another part has a new widget, at the end of the order
+            if part.table is not None:
+                self._into_the_tab_order(part)
         self.updateGeometry()
 
     def row_count(self):
@@ -455,6 +459,8 @@ class LongTable(QWidget):
             return
         if before:
             QWidget.setTabOrder(before[-1], stops[0])
+        elif not number:
+            QWidget.setTabOrder(self, stops[0])
         elif after:
             QWidget.setTabOrder(after[0].previousInFocusChain(), stops[0])
         for one, other in zip(stops, stops[1:]):
