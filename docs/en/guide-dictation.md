@@ -103,15 +103,16 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 
 - The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
 - Drag the left or right side of the text box to change its width.
-- The "Size" slider in the toolbar changes the size of the label.
-- "Restore default" brings back the default place, width and size.
+- The small card has three sliders: "Size", "Opacity" and "Preview box width". You see the result while you drag.
+- The card moves away when the label comes near. On a very small screen it can cover a part.
+- "Restore default" brings back the default place and the default of all three sliders.
 
 | Key | What it does |
 |---|---|
 | Arrow keys | Move by 1 px |
 | Shift and arrow keys | Move by 10 px |
 | Ctrl and Left or Right | Make the text box narrower or wider by 1% |
-| Tab | Go to the "Size" slider, then use the arrow keys |
+| Tab | Go through the three sliders and the buttons. On a slider, use the arrow keys |
 | Enter | Done |
 | Esc | Cancel |
 
@@ -185,9 +186,9 @@ Do you use the input method Chewing? The words that you taught it can be in the
 [candidate list](guide-correction.md#pick-a-chinese-word-from-a-list) too.
 
 1. Open the page "Dictionary", then "My words".
-2. Turn on "Also offer the words I taught Chewing".
+2. Turn on "Read Chewing's words".
 
-The line under the switch says how many words can be offered.
+The right end of the row says how many words can be offered. If they cannot be read, it says why. Point at it with the mouse for the details.
 
 - They are only for the candidate list. The model is not told these words.
 - A word must have two to four Chinese characters.
@@ -202,92 +203,34 @@ The line under the switch says how many words can be offered.
 Do you use Microsoft Bopomofo (微軟注音)? The words that you taught it can be in the
 [candidate list](guide-correction.md) too.
 
-This is for Windows only. There are two ways, and one of them is enough.
-
-Do you use ASUS Smart Input (華碩智慧輸入法)? See [how to export from it](#export-from-asus-smart-input).
-
-#### Read them directly
+This is for Windows only.
 
 1. Open the page "Dictionary", then "My words".
-2. Turn on "Read the words from Microsoft Bopomofo directly".
+2. Turn on "Read Microsoft Bopomofo's words".
 
-The line under the switch says how many words can be offered.
+The right end of the row says how many words can be offered. If they cannot be read, it says why. Point at it with the mouse for the details.
 
 - WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change it.
 - The words are sent nowhere. They are not in the log or in an exported settings file.
 - While the switch is off, that file is not opened. It is off at first.
 - A word that you teach now can be offered after about 10 seconds.
-- The new Microsoft Bopomofo takes longer to save a word that you taught by typing. Open its tool for user phrases once ([the export](#export-them-to-a-file), steps 1 to 5) and close it. Then the word is found here.
+- The new Microsoft Bopomofo takes longer to save a word that you taught by typing. [Open its tool for user phrases](#open-the-tool-for-user-phrases) once and close it. Then the word is found here.
 - Nothing is read during a recording or a recognition, or while that tool is open. The words that were read before can still be offered.
 - Nothing is read while WhisperNib runs under another Windows account than the one that is signed in.
 - A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
 - They are only for the candidate list. The model is not told these words.
 
-**Microsoft does not provide or endorse this.** The format of the file is not public, so a Windows update can make it unreadable. Then use the export.
+**Microsoft does not provide or endorse this.** The format of the file is not public, so a Windows update can make it unreadable.
 
 It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
 
-#### Export them to a file
-
-Export them from Microsoft Bopomofo:
+#### Open the tool for user phrases
 
 1. Press `Win`+`R`.
 2. Type `ms-settings:regionlanguage-bpmfime` and press Enter.
 3. Make sure that the title is Microsoft Bopomofo (微軟注音).
 4. Open the page for learning (學習).
 5. Open the tool for user phrases (開啟使用者造詞工具).
-6. In the menu of the new window, click File (檔案), then Export (匯出).
-7. Choose the folder Documents, type a name, and save the file.
-
-Then choose the file in WhisperNib:
-
-1. Open the page "Dictionary", then "My words".
-2. Turn on "Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input".
-3. Choose the file that you exported.
-
-The line under the switch says how many words can be offered.
-
-- After you teach new words, export again. Use the same file name, and WhisperNib updates the words by itself.
-- To use another file, click "Browse" at the right.
-- While the switch is off, the file is not opened. WhisperNib remembers which one you chose.
-- When the file is not found, the line gives its name in red. Click "Browse" and choose it again.
-- They are only for the candidate list. The model is not told these words.
-- A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
-- The sound of a word is the one in the file.
-- WhisperNib only reads the file that you choose. It does not change it.
-- The words are sent nowhere. They are not in the log or in an exported settings file.
-
-The export was tried on Windows Server 2022 and Windows 11 (26H2), in Chinese. **We have not tried Windows 10.**
-
-- The tool for user phrases can be missing there.
-- The form of the file can be different. The page then says that it does not know the file, or some lines.
-- Words that were learned only by typing are possibly not exported.
-
-If you see this, [tell us](https://github.com/iblislin/whisper-nib/issues) what is on the screen.
-Do not attach the exported file. It has your words in it.
-
-#### Export from ASUS Smart Input
-
-Export the words from ASUS Smart Input (華碩智慧輸入法):
-
-1. Open the settings of ASUS Smart Input.
-2. Open the page of your own words (個人詞庫).
-3. Click Export (匯出).
-4. Save the file.
-
-Then choose the file in WhisperNib:
-
-1. Open the page "Dictionary", then "My words".
-2. Turn on "Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input".
-3. Choose the file that you saved.
-
-- The export holds only the words that you added by hand.
-- Words that it learned from your typing are not in it.
-- WhisperNib takes only the Chinese words. It does not take text shortcuts or English words.
-- A word must have two to four Chinese characters.
-- After you add new words, export again with the same file name.
-- You can choose one file only: from Microsoft Bopomofo or from ASUS.
-- It was tried with version 1.1.13.0 on Windows 11 only.
 
 ## Post processing
 

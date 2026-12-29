@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest import mock
 
-from i18n_support import zh_tw_module
+from i18n_support import use_language, zh_tw_module
 zh_tw_module(globals())
 
 import shiboken6  # noqa: E402
@@ -27,11 +27,15 @@ from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
-from work_counter import FrameClock  # noqa: E402
+from button_form import is_labeled, wrong_forms  # noqa: E402
+from frame_time import on_screen  # noqa: E402
+from wait_support import picture_at_rest  # noqa: E402
+from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whispernib import app_paths  # noqa: E402
 from whispernib.transcripts import live_session as ls  # noqa: E402
 from whispernib.transcripts.program_recording import Room  # noqa: E402
-from whispernib.ui import block_glide, capture_block, motion, transcripts_view  # noqa: E402
+from whispernib.ui import block_glide, capture_block, motion, rec_indicator, transcripts_view  # noqa: E402
+from whispernib.ui.label_style import STYLES  # noqa: E402
 from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
 
 E = ls.CaptureEvents
@@ -231,17 +235,21 @@ class WhileItRecords(BlockCase):
         block.set_live(source)
         return block
 
+    @staticmethod
+    def levels(block):
+        return [level for _moment, level in block.level_bars.glide.points]
+
     def test_what_it_says(self):
         block = self.live()
         self.assertTrue(block.recorder.isVisible())
         self.assertFalse(block.chooser.isVisible())
         self.assertEqual(block.name_label.text(), '正在錄製「Islet Meeting」')
         block.show_state(self.state(0.2, phase=ls.STARTING))
-        self.assertEqual((block.state_note.text(), block.level_bars.levels), ('正在開始…', []))
+        self.assertEqual((block.state_note.text(), self.levels(block)), ('正在開始…', []))
         block.show_state(self.state(751.9))
         self.assertEqual(block.time_label.text(), '0:12:31')
         self.assertIn('收得到聲音', block.state_note.text())
-        self.assertEqual(len(block.level_bars.levels), 1)
+        self.assertGreater(self.levels(block)[-1], 0.5)
         block.set_live(None)
         self.assertTrue(block.chooser.isVisible())
         self.assertFalse(block.recorder.isVisible())
@@ -261,19 +269,219 @@ class WhileItRecords(BlockCase):
         block = self.live()
         for level in (-120.0, -55.0, -30.0, -6.0, 0.0):
             block.show_state(self.state(1.0, level=level))
-        low, floor, middle, high, over = block.level_bars.levels
+        low, floor, middle, high, over = self.levels(block)[-5:]
         self.assertEqual((low, floor, high, over), (0.0, 0.0, 1.0, 1.0))
         self.assertTrue(0.4 < middle < 0.6)
         for _ in range(capture_block.LEVELS + 50):
             block.level_bars.push(-20.0)
-        self.assertEqual(len(block.level_bars.levels), capture_block.LEVELS)
+        self.assertEqual(len(self.levels(block)), capture_block.LEVELS)
         block.set_live(PLAYER)
-        self.assertEqual(block.level_bars.levels, [], 'the next recording starts from nothing')
+        self.assertEqual(self.levels(block), [], 'the next recording starts from nothing')
+        self.assertEqual(max(block.level_bars.heights()), 0.0)
 
     def test_the_name_of_a_program_is_only_text(self):
         block = self.live(ls.AudioSource('x', '<b>bold</b>', True))
         self.assertEqual(block.name_label.textFormat(), Qt.TextFormat.PlainText)
         self.assertIn('<b>bold</b>', block.name_label.text())
+
+
+class ItsButtons(BlockCase):
+    """#544: `ui labeled icon button` both (#450), and the one that stops says it in one word."""
+
+    def test_their_form_and_what_they_say(self):
+        for language, start, stop, whole in (('en', 'Start recording', 'Stop', 'Stop recording'),
+                                             ('zh_TW', '開始錄製', '停止', '停止錄製')):
+            with self.subTest(language=language):
+                self.addCleanup(use_language, 'zh_TW')
+                use_language(language)
+                block = self.block()
+                for button, text, icon in ((block.start_button, start, 'record'), (block.stop_button, stop, 'stop')):
+                    self.assertEqual((button.text(), button.icon_name(), button.kind), (text, icon, 'primary'))
+                    self.assertTrue(is_labeled(button), 'the darker square is painted')
+                self.assertEqual((block.stop_button.toolTip(), block.stop_button.accessibleName()), (whole, whole))
+                self.assertEqual(wrong_forms(block), [])
+
+    def test_the_wave_takes_the_room_that_the_button_leaves_and_keeps_its_speed(self):
+        block = self.block()
+        block.set_live(MEETING)
+        QApplication.processEvents()
+        width, speed = block.level_bars.width(), block.level_bars.speed()
+        block.stop_button.setText('停止錄製')       # a wider one
+        QApplication.sendPostedEvents()
+        self.assertGreater(width, block.level_bars.width())
+        self.assertEqual(speed, block.level_bars.speed())
+
+
+class BeatTime:
+    """A time that only the test moves, with the beats of `beat` in it for as long as it is active."""
+    GAP = round(1000 / rec_indicator.WAVE_FPS) / 1000
+
+    def __init__(self, beat):
+        self.now, self._beat = 100.0, beat
+
+    def run(self, seconds):
+        end = self.now + seconds
+        while self.now + self.GAP <= end + 1e-9:
+            self.now += self.GAP
+            if self._beat.isActive():
+                self._beat.timeout.emit()
+        self.now = end
+
+
+class TheWave(BlockCase):
+    """#544: the wave runs like the one of the status label, with reports that come 4 times a second."""
+    EVERY = ls.TICK_MS / 1000
+
+    def setUp(self):
+        super().setUp()
+        self.shown_block = block = self.block()
+        self.wave = block.level_bars
+        self.time = BeatTime(self.wave.beat)
+        self.wave._clock = lambda: self.time.now
+        on_screen(self.wave, 60).geometry = QApplication.primaryScreen().geometry
+        block.set_live(MEETING)
+        QApplication.processEvents()        # the size of its place
+
+    def hear(self, *dbfs):
+        for level in dbfs:
+            self.time.run(self.EVERY)
+            self.wave.push(level)
+
+    def frames(self, seconds):
+        """When the wave asked for a repaint in the next `seconds`."""
+        at = []
+        with mock.patch.object(self.wave, 'update', lambda *_: at.append(self.time.now)):
+            self.time.run(seconds)
+        return at
+
+    def top(self):
+        """Where the highest bars are painted, in px from the right edge."""
+        image = self.wave.grab().toImage()
+        ground = image.pixelColor(0, 0)
+        ink = [sum(image.pixelColor(x, y) != ground for y in range(image.height())) for x in range(image.width())]
+        highest = [x for x, count in enumerate(ink) if count == max(ink)]
+        return (image.width() - 1 - sum(highest) / len(highest)) / image.devicePixelRatio()
+
+    def label_speed(self, percent):
+        """px a second of the bars of a status label that records on the same screen."""
+        label = rec_indicator.RecIndicator(
+            platform_name='xcb', compositor_probe=lambda: True, position_source=lambda: 'top',
+            playful_source=lambda: False, opacity_source=lambda: 80, size_source=lambda: percent,
+            cursor_source=lambda: QPoint(-5000, -5000), style_source=lambda: STYLES['bar'])
+        self.addCleanup(label.deleteLater)
+        label.updateStatus('recording')
+        bar, gap, _width = label._wave_metrics()
+        label.push_level(1.0)
+        before = label.shown_levels().index(1.0)
+        for _ in range(50):
+            label.push_level(0.0)
+        moved = (before - label.shown_levels().index(1.0)) * (bar + gap)
+        label.hide()
+        return moved / (50 * rec_indicator.WAVE_PEAK_MS / 1000)
+
+    def test_it_is_as_fast_as_the_label_at_each_size(self):
+        speeds = []
+        for percent in (70, 100, 200):
+            with self.subTest(percent=percent), mock.patch.object(
+                    rec_indicator.RecIndicator, '_configured_size', return_value=percent):
+                self.wave.clear()
+                self.hear(-120.0, 0.0, -120.0, -120.0)
+                before = self.top()
+                self.hear(*[-120.0] * 6)
+                speeds.append(self.label_speed(percent))
+                self.assertAlmostEqual((self.top() - before) / 1.5, speeds[-1], delta=0.05 * speeds[-1])
+                self.assertAlmostEqual(self.wave.speed(), speeds[-1])
+        self.assertGreater(speeds[-1], speeds[0], 'control: a larger label is faster')
+
+    def test_each_report_is_shown_one_report_later_and_nothing_is_higher(self):
+        self.assertEqual((capture_block.QUIET_DBFS, capture_block.LOUD_DBFS), (-55.0, -6.0), 'control')
+        levels = [-50.0, -20.0, -35.0, -6.0, -40.0]
+        heights = [(dbfs + 55) / 49 for dbfs in levels]
+        self.hear(levels[0])
+        for before, now, dbfs in zip(heights, heights[1:], levels[1:]):
+            self.hear(dbfs)
+            self.assertAlmostEqual(self.wave.heights()[-1], before, places=6)
+            for share in (0.25, 0.5, 0.75):     # a straight way to the next
+                self.time.run(self.EVERY / 4)
+                self.assertAlmostEqual(self.wave.heights()[-1], before + share * (now - before), places=6)
+                self.assertLessEqual(max(self.wave.heights()), 1.0)
+            self.time.now -= 0.75 * self.EVERY
+
+    def test_a_late_report_makes_no_jump_and_changes_nothing_that_was_shown(self):
+        for late in (0.26, 0.6, 1.5):
+            with self.subTest(late=late):
+                self.wave.clear()
+                self.hear(-20.0, -10.0)
+                self.time.run(late)
+                before = self.wave.heights()
+                self.assertGreater(max(before), 0.5, 'control')
+                self.wave.push(-6.0)
+                for a, b in zip(before, self.wave.heights()):
+                    self.assertAlmostEqual(a, b, places=2)
+
+    def test_without_reports_it_goes_down_and_stops(self):
+        self.hear(-10.0, -10.0, -10.0)
+        self.assertTrue(self.wave.beat.isActive())
+        newest = []
+        for _ in range(30):
+            self.time.run(self.time.GAP)
+            newest.append(self.wave.heights()[-1])
+        self.assertEqual(newest, sorted(newest, reverse=True), 'only down')
+        self.assertLess(max(a - b for a, b in zip(newest, newest[1:])), 0.25, 'no jump')
+        self.assertEqual(newest[-1], 0.0)
+        self.assertGreater(max(self.wave.heights()), 0.5, 'the hill is on its way to the left')
+        self.time.run(self.wave.width() / self.wave.speed() + 0.1)
+        self.assertEqual(max(self.wave.heights()), 0.0)
+        self.assertFalse(self.wave.beat.isActive())
+        self.hear(*[-120.0] * 4)
+        self.assertEqual(self.frames(2.0), [], 'silence does not move')
+        self.hear(-10.0)
+        self.assertEqual(len(self.frames(1.0)), 30, 'control')
+
+    def test_nothing_runs_while_nobody_sees_it(self):
+        self.hear(-10.0, -10.0)
+        self.assertEqual(len(self.frames(0.2)), 6, 'control')
+        block = self.shown_block
+        for away, back in ((block.hide, block.show), (block.showMinimized, block.showNormal),
+                           (lambda: block.set_live(None), lambda: block.set_live(MEETING))):
+            away()
+            self.assertEqual(self.frames(0.5), [])
+            self.assertFalse(self.wave.beat.isActive())
+            self.hear(-10.0, -10.0)
+            self.assertFalse(self.wave.beat.isActive(), 'a report does not start it')
+            back()
+            self.hear(-10.0, -10.0)
+            self.assertEqual(len(self.frames(0.2)), 6, 'it goes on')
+
+    def test_a_frame_paints_the_wave_and_nothing_else(self):
+        self.hear(-10.0, -10.0)
+        # The button that stops took the focus with the recording, and its colour changes once, for 0.1 s
+        picture_at_rest(self, self.shown_block.stop_button)
+        ticks = []
+        self.wave.beat.timeout.connect(lambda: ticks.append(1))
+        with WorkCounter(QApplication.instance()) as work:
+            for _ in range(5):
+                self.time.run(self.time.GAP)
+                QApplication.processEvents()
+        painted = {widget: count for (kind, widget), count in work.counts.items() if kind == 'paints'}
+        self.assertEqual([widget for widget in painted if 'LevelBars' not in widget], [])
+        self.assertGreaterEqual(sum(painted.values()), 2, 'control')
+        self.assertLessEqual(sum(painted.values()), len(ticks))     # (Qt joins two that nothing came between)
+
+    def test_it_stands_on_the_colour_of_its_segment(self):
+        """It paints its ground itself, so that a frame paints nothing behind it."""
+        picture = self.shown_block.grab().toImage()
+        corner = self.wave.mapTo(self.shown_block, QPoint(0, 0))
+        ratio = picture.devicePixelRatio()
+        inside, outside = (picture.pixelColor(round((corner.x() + x) * ratio), round((corner.y() + 2) * ratio))
+                           for x in (2, -2))
+        self.assertEqual(inside, outside)
+
+    def test_with_less_motion_it_does_what_the_label_does(self):
+        """The wave of the bar label follows the voice all the same."""
+        with mock.patch.object(motion, 'motion_reduced', return_value=True):
+            self.hear(-10.0, -10.0)
+            self.assertEqual(len(self.frames(0.2)), 6)
 
 
 class RoomOnTheDisk(BlockCase):
@@ -436,7 +644,7 @@ class OnThePage(PageCase):
         self.begin_recording()
         self.play_value(8000)
         self.until(lambda: view.capture_block.time_label.text() == '0:00:01', 'the time')
-        self.assertGreater(max(view.capture_block.level_bars.levels), 0.5)
+        self.assertGreater(max(level for _moment, level in view.capture_block.level_bars.glide.points), 0.5)
 
     def test_a_folder_that_cannot_be_made_is_told(self):
         view = self.page()
@@ -629,7 +837,7 @@ class TheSecondClick(PageCase):
         self.out_of_the_guard()
         with mock.patch.object(self.queue, '_pump'):
             self.press(view.capture_block.stop_button)
-            # how much of it lies under 「停止錄製」 depends on the font and the language: press it itself
+            # how much of it lies under 「停止」 depends on the font and the language: press it itself
             self.press(view.add_button)
 
     def test_stop_does_not_open_the_file_dialog(self):

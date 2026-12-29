@@ -2521,17 +2521,15 @@ class SettingsWindow(Window):
     def set_recording_provider(self, provider):
         self.recording_provider = provider
 
-    def _place_kept(self, place, percent, size):
+    def _place_kept(self, place, percent, size, opacity):
         """What the user kept goes into the form: unapplied, 「套用」 saves it."""
         setting = self._place_edit[0]
         if place._asdict() != setting.widget.value():
             setting.widget.set_value(place._asdict())
-        width = self.settings[setting_actions.BOX_WIDTH_PATH]
-        if percent != width.value():
-            width.set_value(percent)
-        sized = self.settings[setting_actions.SIZE_PATH]
-        if size != sized.value():
-            sized.set_value(size)
+        for path, value in ((setting_actions.BOX_WIDTH_PATH, percent), (setting_actions.SIZE_PATH, size),
+                            (setting_actions.OPACITY_PATH, opacity)):
+            if value != self.settings[path].value():
+                self.settings[path].set_value(value)
 
     def _place_edit_ended(self):
         """The view is gone: come back as `_place_return` says."""

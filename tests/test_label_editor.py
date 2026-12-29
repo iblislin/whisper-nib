@@ -7,7 +7,7 @@ events on fake screens.
 - dragging the label: the corners, the middle, past an edge, snapping, another screen, the hole
   between two scaled screens; the box changes sides at the middle and touches the label;
 - the keys, from each of the three windows;
-- the toolbar never covers the samples and does not swing;
+- the card never covers the samples and does not swing (its sliders: test_label_card.py);
 - every end leaves no window and no timer; a drag builds nothing.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_label_editor
@@ -28,7 +28,7 @@ zh_tw_module(globals())
 
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QFontMetrics, QKeyEvent, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
@@ -38,7 +38,7 @@ from test_label_scale import SCREENS, TASKBAR  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whispernib import icons  # noqa: E402
 from whispernib.ui import label_editor, label_place, transcript_box  # noqa: E402
-from whispernib.ui.label_editor import LabelEditor, Start, Toolbar  # noqa: E402
+from whispernib.ui.label_editor import Card, LabelEditor, Start  # noqa: E402
 from whispernib.ui.label_place import DEFAULT_PLACE, Place  # noqa: E402
 from whispernib.ui.label_sample import SampleBox, SampleLabel  # noqa: E402
 from whispernib.ui.label_style import STYLES  # noqa: E402
@@ -95,7 +95,7 @@ def flush():
 
 
 def ours():
-    return [w for w in top_level_widgets(APP) if isinstance(w, (SampleLabel, SampleBox, Toolbar))]
+    return [w for w in top_level_widgets(APP) if isinstance(w, (SampleLabel, SampleBox, Card))]
 
 
 class Case(unittest.TestCase):
@@ -331,7 +331,9 @@ class Keys(Case):
             at = self.label.geometry().topLeft()
             self.key(Qt.Key_Right, widget=window)
             self.key(Qt.Key_Down, Qt.ShiftModifier, widget=window)
-            self.assertEqual(self.label.geometry().topLeft() - at, QPoint(1, 10))
+            # the label moves only while a sample has the keyboard, not the card (#506)
+            self.assertEqual(self.label.geometry().topLeft() - at, QPoint(0, 0) if window is self.bar
+                             else QPoint(1, 10))
             self.key(Qt.Key_Left, Qt.ControlModifier, widget=window)
             self.key(Qt.Key_Left, Qt.ControlModifier, widget=window)
             self.key(Qt.Key_Right, Qt.ControlModifier, widget=window)
@@ -359,14 +361,16 @@ class Keys(Case):
         self.key(Qt.Key_Return, repeated=True)
         self.assertTrue(self.editor.is_open())
 
-    def test_enter_on_a_button_presses_it_and_an_arrow_moves_the_label(self):
+    def test_enter_on_a_button_presses_it_and_an_arrow_does_nothing(self):
         self.open()
         self.key(Qt.Key_Return, widget=self.bar.cancel)
         self.assertEqual(self.heard, ['ended'])
         self.open()
         at = self.label.geometry().topLeft()
-        self.key(Qt.Key_Right, widget=self.bar.cancel)
-        self.assertEqual(self.label.geometry().topLeft() - at, QPoint(1, 0))
+        self.bar.take_keyboard(True)
+        self.key(Qt.Key_Left, widget=self.bar.done)
+        self.assertEqual(self.label.geometry().topLeft(), at)
+        self.assertIs(self.bar.focusWidget(), self.bar.done)        # nor does it go to the next button
         self.heard.clear()
         self.key(Qt.Key_Escape, widget=self.bar.done)
         self.assertEqual(self.heard, ['ended'])
@@ -427,9 +431,9 @@ class TheToolbar(Case):
                         self.assert_clear((language, size, style, percent, 'opened'))
                         self.editor.end(False)
 
-    def test_it_is_as_wide_as_its_sentence_and_where_it_was_asked_to_be(self):
+    def test_its_sentence_is_whole_and_it_is_where_it_was_asked_to_be(self):
         # GNOME, 2026-12-24: the style sheet gives the sentence its font when it is first shown. It was
-        # measured before that, and the window could not get narrower when it was measured again
+        # measured before that, and the window could not get smaller when it was measured again
         themed(self)
         for points in (7, 13, 22):
             with self.subTest(points=points):
@@ -442,8 +446,9 @@ class TheToolbar(Case):
                     sentence = self.bar.sentence
                     self.assertEqual(self.bar.geometry(), self.bar.asked())
                     self.assertLessEqual(abs(self.bar.geometry().center().x() - 959), 1)
-                    self.assertEqual(sentence.width(), QFontMetrics(sentence.font()).horizontalAdvance(
-                        sentence.text()) + 2)
+                    self.assertFalse(self.bar.brief)
+                    self.assertEqual(sentence.height(), sentence.heightForWidth(sentence.width()))
+                    self.assertTrue(self.bar.rect().contains(sentence.geometry()))
                 self.editor.end(False)
                 flush()
                 set_style_sheet(APP, sheet)

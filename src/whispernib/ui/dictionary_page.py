@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
 )
 
 from whispernib import app_paths
-from whispernib import bopomofo_export
 from whispernib import bopomofo_taught
 from whispernib import config_models
 from whispernib import icons
@@ -48,7 +47,7 @@ from whispernib import word_lists
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.lock_rests import beside_a_window
 from whispernib.ui import motion, theme
-from whispernib.ui.bopomofo_block import BopomofoBlock, BopomofoDirectBlock
+from whispernib.ui import bopomofo_block
 from whispernib.ui.settings_widgets import make_list_editor, validate_comma_item
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, app_icon
@@ -57,7 +56,7 @@ from whispernib.ui.widgets.flow_layout import FlowLayout
 from whispernib.ui.widgets.inputs import TextInput
 from whispernib.ui.widgets.left_click_menu import left_click_only
 from whispernib.ui.widgets.message import Message
-from whispernib.ui.widgets.switch_with_line import SwitchWithLine
+from whispernib.ui.widgets.switch_row import SwitchRow
 from whispernib.ui.widgets.tab_menu import TabMenu
 from whispernib.ui.widgets.table import Table
 from whispernib.ui.widgets.toggle import Toggle, toggle_ink_margins
@@ -124,10 +123,9 @@ NO_MODEL = QT_TRANSLATE_NOOP(
 SCOPE_ON = QT_TRANSLATE_NOOP('dictionary_page', 'This model has its own list now.')
 SCOPE_OFF = QT_TRANSLATE_NOOP('dictionary_page', 'This model uses the list of all models again.')
 
-# The words of the input method (#439): what is on this computer and how many, never which.
-INPUT_METHOD = {
-    'found': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary is on this computer. It is not read now."),
-    'read': QT_TRANSLATE_NOOP('dictionary_page', "Read from Chewing's dictionary: {count} words that can be offered."),
+# The words of Chewing (#439): why there are none. The words at the end of the row are bopomofo_block's.
+CHEWING = {
+    'read': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary has no words that can be offered yet."),
     'none': QT_TRANSLATE_NOOP('dictionary_page', 'There is no dictionary of Chewing on this computer.'),
     'unknown': QT_TRANSLATE_NOOP(
         'dictionary_page', 'This version of Chewing keeps its words in a form that WhisperNib does not know.'),
@@ -296,6 +294,19 @@ def replacements():
     return config_models.list_items(ConfigManager.get_config_value(*word_lists.REPLACEMENTS))
 
 
+def chewing_says(state, on):
+    """What the row for Chewing says of an input_method_words.State (`SwitchRow.say`); `on`: the switch."""
+    if not on:
+        return bopomofo_block.NOTHING
+    if state.kind == 'found':           # that was before the switch: the worker reads it now
+        return bopomofo_block.fault_says('reading')
+    if state.count:
+        return bopomofo_block.words_say(state.count, translate('bopomofo_block', bopomofo_block.OFFERED))
+    if state.kind in bopomofo_block.SHORT:
+        return bopomofo_block.fault_says(state.kind, tr(CHEWING[state.kind]))
+    return bopomofo_block.words_say(0, tr(CHEWING[state.kind]))
+
+
 def _text(text=''):
     label = QLabel(text)
     label.setTextFormat(Qt.PlainText)
@@ -360,20 +371,15 @@ class DictionaryPage(QWidget):
     """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
     the first show). `context()`: prompt_budget.context() of the settings as they are saved. `taught`: the
     input_method_words.ChewingWords, or None: then there is no switch for them (no candidate list).
-    `exported`: the bopomofo_export.BopomofoWords, or None: then there is no block for their file. `direct`: the
-    bopomofo_taught.TaughtDirectly, or None."""
+    `direct`: the bopomofo_taught.TaughtDirectly, or None: then there is no switch for Microsoft Bopomofo."""
     listsChanged = Signal()         # the hotwords or the replacements are different now
 
-    def __init__(self, dictionary, context, parent=None, taught=None, exported=None, direct=None):
+    def __init__(self, dictionary, context, parent=None, taught=None, direct=None):
         super().__init__(parent)
         self._dictionary, self._context, self._taught = dictionary, context, taught
-        self.bopomofo_direct = None if direct is None else BopomofoDirectBlock(direct)
+        self.bopomofo_direct = None if direct is None else bopomofo_block.BopomofoDirectBlock(direct)
         if self.bopomofo_direct is not None:
             self.bopomofo_direct.switched.connect(self._bopomofo_direct_switched)
-        self.bopomofo = None if exported is None else BopomofoBlock(exported)
-        if self.bopomofo is not None:
-            self.bopomofo.chosen.connect(self._bopomofo_chosen)
-            self.bopomofo.switched.connect(self._bopomofo_switched)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
@@ -456,8 +462,8 @@ class DictionaryPage(QWidget):
         self.scope.toggled.connect(self._scope_toggled)
         layout.addWidget(self.scope, 0, Qt.AlignLeft)
         self._build_taught(layout)
-        for block in self._bopomofo_blocks():
-            layout.addWidget(block)
+        if self.bopomofo_direct is not None:
+            layout.addWidget(self.bopomofo_direct)
         self._build_suggestions(layout)
 
         # One box searches and adds (#481): `ui action input`, one bar (#276)
@@ -505,16 +511,16 @@ class DictionaryPage(QWidget):
         return pane
 
     def _build_taught(self, layout):
-        """The switch for the words of the input method, with a line that says what is there (#439). Both
-        stay away where there is nothing of Chewing and the switch is off."""
+        """The row for the words of Chewing (#439). It stays away where there is nothing of Chewing and the switch
+        is off."""
         field = config_models.Misc.model_fields[input_method_words.SETTING[1]]
         context = 'config:' + '.'.join(input_method_words.SETTING)
-        self.taught_block = SwitchWithLine(translate(context, field.title), translate(context, field.description))
+        self.taught_block = SwitchRow(translate(context, field.title), translate(context, field.description))
         self.taught_block.setObjectName('dictionary_taught')
-        self.taught, self.taught_line = self.taught_block.switch, self.taught_block.line
+        self.taught = self.taught_block.switch
         self.taught.setObjectName('dictionary_taught_switch')
         self.taught.toggled.connect(self._taught_toggled)
-        self.taught_line.setObjectName('dictionary_taught_line')
+        self.taught_block.state.setObjectName('dictionary_taught_state')
         self.taught_block.hide()
         layout.addWidget(self.taught_block)
 
@@ -650,8 +656,8 @@ class DictionaryPage(QWidget):
                 self.listsChanged.emit()
         self._drop_stale_undo()
         self._show_rules()
-        for block in self._bopomofo_blocks():
-            block.look()
+        if self.bopomofo_direct is not None:
+            self.bopomofo_direct.look()
         self.refresh()
 
     # Before the first visit, in quiet moments (#409): the page then shows these words until the worker has
@@ -935,7 +941,7 @@ class DictionaryPage(QWidget):
         state = self.answer.taught if self.answer is not None else None
         if state is None:
             return
-        self.taught_block.say(tr(INPUT_METHOD[state.kind]).format(count=state.count))
+        self.taught_block.say(*chewing_says(state, on))
         self.taught_block.setVisible(on or state.kind != 'none')
 
     def _taught_toggled(self, on):
@@ -944,41 +950,22 @@ class DictionaryPage(QWidget):
         profile = ConfigManager.profile_setting(input_method_words.SETTING)
         if profile:
             self._say(tr(PROFILE_SWITCH).format(profile=profile))
-        elif self._store(functools.partial(self._set_taught, on), lists=False):
-            self.refresh()          # the line says what is there now
+        elif self._store(functools.partial(self._set_switch_of, input_method_words.SETTING, on), lists=False):
+            self.refresh()          # the row says what is there now
         self._show_taught()
 
     @staticmethod
-    def _set_taught(on):
+    def _set_switch_of(setting, on):
         with ConfigManager.saved_change():
-            ConfigManager.set_config_value(on, *input_method_words.SETTING)
-
-    def _bopomofo_blocks(self):
-        return [block for block in (self.bopomofo_direct, self.bopomofo) if block is not None]
-
-    def _bopomofo_chosen(self, path):
-        """A file was chosen in the block (#439): it is used from now on."""
-        self._store_bopomofo(self.bopomofo, {bopomofo_export.SETTING: path, bopomofo_export.SWITCH: True})
-
-    def _bopomofo_switched(self, on):
-        self._store_bopomofo(self.bopomofo, {bopomofo_export.SWITCH: on})
+            ConfigManager.set_config_value(on, *setting)
 
     def _bopomofo_direct_switched(self, on):
-        self._store_bopomofo(self.bopomofo_direct, {bopomofo_taught.SETTING: on})
-
-    def _store_bopomofo(self, block, values):
-        profile = next(filter(None, map(ConfigManager.profile_setting, values)), None)
+        profile = ConfigManager.profile_setting(bopomofo_taught.SETTING)
         if profile:
             self._say(tr(PROFILE_SWITCH).format(profile=profile))
         else:
-            self._store(functools.partial(self._set_values, values), lists=False)
-        block.look()                # what is stored now, also when it could not be
-
-    @staticmethod
-    def _set_values(values):
-        with ConfigManager.saved_change():
-            for setting, value in values.items():
-                ConfigManager.set_config_value(value, *setting)
+            self._store(functools.partial(self._set_switch_of, bopomofo_taught.SETTING, on), lists=False)
+        self.bopomofo_direct.look()     # what is stored now, also when it could not be
 
     def _filter_changed(self, *_):
         self._limit = ROWS

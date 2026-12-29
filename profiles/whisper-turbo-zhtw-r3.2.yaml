@@ -12,7 +12,7 @@
 # folder and give the real path. The model list of the settings window downloads the file.
 #
 # About the model: docs/models/whisper-turbo-zhtw-r3.2.md
-schema_version: 9
+schema_version: 10
 model_options:
   whispercpp:
     model_path: models/ggml-whisper-turbo-zhtw-r3.2-q8_0.bin

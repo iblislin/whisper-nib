@@ -202,7 +202,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -1956,36 +1956,20 @@ class Misc(Section):
     # #439. Shown on the page 「詞庫」 and not in the form (`hidden`). MACHINE: an imported configuration must
     # not switch the reading on here. A file without it gets the default (no schema step).
     input_method_words: bool = Field(
-        False, title='Also offer the words I taught Chewing',
+        False, title="Read Chewing's words",
         json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught the input '
             'method Chewing, with the key 0.\n\n'
             "While this is on, WhisperNib reads Chewing's dictionary on this computer. It changes nothing "
             'there, and the words are sent nowhere. While it is off, that file is not opened.'))
-    # #439. On the same page, and as the one above. The default is on, but without a file there is nothing to
-    # use: the page shows the switch off, and a file that somebody chooses is on (bopomofo_export.file_in_use).
-    bopomofo_words: bool = Field(
-        True, title='Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input',
+    # #439. On the same page, and as the one above. Off by itself: it reads a file that nobody chose.
+    bopomofo_direct: bool = Field(
+        False, title="Read Microsoft Bopomofo's words",
         json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught Microsoft '
-            'Bopomofo or ASUS Smart Input, with the key 0.\n\n'
-            'WhisperNib only reads the file that you choose. It does not change it, and the words are sent '
-            'nowhere. While this is off, the file is not opened.\n\n'
-            'Export to the same file again later, and the words are updated by themselves.'))
-    bopomofo_export: str | None = Field(
-        None, title='File exported from Microsoft Bopomofo or ASUS Smart Input',
-        json_schema_extra=ui(apply='live', portability=MACHINE, path='file', hidden=True, platforms=['win32']),
-        description=(
-            'The file with the words that you taught Microsoft Bopomofo or ASUS Smart Input. It is chosen on the '
-            'page Dictionary.'))
-    # #439. On the same page, and as the ones above. Off by itself: it reads a file that nobody chose.
-    bopomofo_direct: bool = Field(
-        False, title='Read the words from Microsoft Bopomofo directly',
-        json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
-        description=(
-            'The candidate list can offer a word that you taught Microsoft Bopomofo, without an export.\n\n'
+            'Bopomofo, with the key 0.\n\n'
             'WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change '
             'it, and the words stay on this computer. While this is off, the file is not opened.\n\n'
             'With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool '

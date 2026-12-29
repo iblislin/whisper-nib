@@ -54,11 +54,12 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_eight_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_nine_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
                          ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
-                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8', 'upgrade_8_to_9'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 9)
+                          'upgrade_5_to_6', 'upgrade_6_to_7', 'upgrade_7_to_8', 'upgrade_8_to_9',
+                          'upgrade_9_to_10'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 10)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -155,7 +156,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 9))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 10))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -461,6 +462,27 @@ class OneEngine(unittest.TestCase):
                      {'model_overrides': None}, {'model_overrides': {'x': None}},
                      {'model_options': {'local': {'backend': None}, 'whispercpp': None}}):
             config = dict(copy.deepcopy(rest), schema_version=8)
+            config_upgrade.upgrade(config)
+            self.assertEqual(config, rest)
+
+
+class NoExportedWords(unittest.TestCase):
+    """9 -> 10 (#439, #521): the two settings for a file that an input method exported are gone."""
+
+    def test_the_two_go_and_all_else_stays(self):
+        for direct in (True, False):
+            for old in ({'bopomofo_words': True, 'bopomofo_export': 'C:\\words.txt'}, {'bopomofo_words': False},
+                        {'bopomofo_export': None}, {}):
+                rest = {'misc': {'bopomofo_direct': direct, 'input_method_words': True}, 'updates': {'channel': 'beta'}}
+                config = copy.deepcopy(rest)
+                config['misc'].update(old)
+                config['schema_version'] = 9
+                config_upgrade.upgrade(config)
+                self.assertEqual(config, rest)
+
+    def test_a_missing_or_broken_section_is_left_alone(self):
+        for rest in ({}, {'misc': None}, {'misc': 'broken'}):
+            config = dict(copy.deepcopy(rest), schema_version=9)
             config_upgrade.upgrade(config)
             self.assertEqual(config, rest)
 
