@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.11
+
+### 改變
+
+- **選取的字不是一個詞時，候選清單會多列最多三個「近音」的詞**（#543）。例如選「初音」，清單裡通常有「注音」。它們取代最後面的「合音」字。
+
 ## 0.5.0-rc.10
 
 ### 改變
