@@ -293,7 +293,13 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ### job 的分工（#240、#539）
 
-`milestone-gate` → `version`、`engine`、`ffmpeg` → `app-audio` → `freeze` → `trials`、`msi`、`update-msi`（同時進行）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `milestone-close`。
+`milestone-gate` → `reuse` → `version`、`engine`、`ffmpeg` → `app-audio` → `freeze` → `trials`、`msi`、`update-msi`（同時進行）→ `install-tests`（平行）→ `install-gate`。
+
+- 手動觸發的 run 接著跑 `manifest`。
+- tag 的 run 接著跑 `publish-gate` → `release` → `milestone-close`。
+- tag 可以沿用手動 run 的檔案，見下方「tag 沿用手動 run 的檔案」。
+
+各個 job：
 
 - **`engine`**：建置 whisper.cpp，或從快取取出。
 - **`freeze`**：安裝相依套件，凍結程式，組裝各個 stage。後面三個 job 都用這一份。
@@ -312,21 +318,55 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | `windows-full-msi-<run>` | 附模型的 MSI |
 | `windows-portable-zips-<run>` | 兩個免安裝版 zip |
 | `windows-staged-app-<run>`、`windows-staged-q8_0-<run>` | job 之間交接用的 stage |
+| `windows-manifest-<run>` | `manifest.json`，只有手動觸發的 run 有。內容是版本、commit、run、attempt 和每個檔案的 SHA-256 |
 
 `<run>` 是 run 的編號。
 
 - **`install-tests`**：一個 matrix，每組在一台全新的 runner 上跑，下載後先用 `ci.py handoff-check` 核對 SHA-256，不重新建置任何東西。四組：`chain`（有順序：q8_0 安裝與轉寫 → 用錄音小工具錄 1 秒 → 純程式版裝在上面 → 完整版裝回去 → f16 → 解除安裝 → 程式內更新）、`desktop-shortcut`、`first-install`、`previous-upgrade`。每組最後一步要求該組的每個測試步驟都有執行且成功，才回報。
-- **`install-gate`**：手動觸發和 tag 的 run 一定執行。
+- **`install-gate`**：手動觸發和 tag 的 run 一定執行。沿用手動 run 的 tag 除外。
   - `freeze` 到 `install-tests` 有任何一個失敗、被取消或被略過，就是紅燈。
   - 少了 `trials` 或任何一組的回報，也是紅燈。
-- **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
+- **`publish-gate`**：決定 tag 能不能發佈。只有兩種情況是綠燈：
+  - 建置和測試的 job 全部成功。
+  - `reuse` 找到可以沿用的 run，而且這些 job 全部被略過。
+- **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。上傳後，再拿 GitHub 算的 SHA-256 核對一次。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
 - **權限**：整個 workflow 預設 `contents: read`，只有 `release` 的 `contents` 是 `write`。
 - **快取**：tag 的 run 只讀得到自己和 `main` 的快取。
   - whisper.cpp 的快取由 `main` 自動填（#539）。push 改到它的 patch、建置腳本、manifest 或 `windows-msi.yml` 時會填。每週一、四也會填。
-  - 這種 run 只跑 `milestone-gate` 和 `engine`。
+  - 這種 run 只建置 whisper.cpp，其他建置和測試的 job 都略過。
   - tag 的 run 不存 whisper.cpp 的快取。
   - bootloader 和 WiX 的快取要在 `main` 手動跑一次才有。
   - GitHub 會丟掉 7 天沒被讀過的快取。
+
+#### tag 沿用手動 run 的檔案（#539）
+
+想讓 tag 很快發佈，照這個順序做：
+
+1. 在 `main` 手動觸發 `windows-msi`。`version` 填要發佈的版本。
+2. 等它變成綠燈。
+3. 三天內，在同一個 commit 推 tag。
+
+job `reuse` 會找到這個 run。tag 就不再建置，直接發佈它的檔案。run 的摘要用一行寫出結果，發佈頁也會寫出沿用的 run。
+
+**可以沿用的 run**，每一項都要符合：
+
+- 在 `main` 上手動觸發，用的是 `windows-msi.yml`。
+- commit 和版本與 tag 相同。
+- 最後一次 attempt 是綠燈。
+- 比最新的正式版晚開始。
+
+| 情況 | 結果 |
+|---|---|
+| 沒有這樣的 run，artifact 不見或過期，或 GitHub 的 API 出錯 | tag 照常建置和測試全部。摘要會寫出原因 |
+| 檔案在，但 SHA-256 不對，或 `manifest.json` 和 run 對不上 | 紅燈。不建置，也不發佈 |
+
+**要 tag 一律重新建置**：在 repository 的 Settings → Secrets and variables → Actions → Variables 新增 `WINDOWS_BUILD_EVERYTHING`，值填 `true`。刪掉它，或填 `false`，就恢復沿用。
+
+- 遇到紅燈時，也可以設定這個變數，再重跑整個 run。
+- tag 仍然自己做這些事：檢查 milestone 和 Python 版本，做原始碼 zip、發佈頁的文字和 `SHA256SUMS.txt`。
+- 規則寫在 `packaging/windows/reuse_run.py`，由 `tests/test_reuse_run.py` 釘住。
+
+#### 各步驟在哪個 job
 
 下表各步驟所在的 job：
 
@@ -538,7 +578,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 
 1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p 'test_*.py'`。靜態檢查有 `GONE` 時，更新 baseline 並 commit：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`（[`dev-setup.md`](dev-setup.md)）。
 2. 有改 Python 依賴時：改 `pyproject.toml`，`poetry lock`，再 `poetry export --only main,windows,build -o packaging/windows/requirements.txt`（需要 poetry-plugin-export；雜湊預設就會寫入）。忘了匯出的話 `tests/test_poetry_lock.py` 會失敗。細節見 [`dev-setup.md`](dev-setup.md)。
-3. 想先試建：Actions → windows-msi → Run workflow。
+3. 想先試建：Actions → windows-msi → Run workflow。在 `main` 上用要發佈的版本試建，tag 就能沿用它的檔案（見上方「tag 沿用手動 run 的檔案」）。
 4. 不需要任何 secret：更新程式不帶 token（0.2.2 起）。
 5. 發佈：`git tag -a v0.3.0 -m 'WhisperNib 0.3.0' && git push github v0.3.0`（0.3.0 起推 `vX.Y.Z[-rc.N]`，**不要再推 `win-v…`**，見「Release tag」）。版本號取自 tag 去掉 `v`（或手動推的 `win-v`），必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。**推 tag 前先建一個標題等於版本號的 GitHub milestone（例如 `0.3.6`），把這個 release 要有的 issue 都放進去**：workflow 的第一個 job `milestone-gate` 會找這個 milestone，裡面還有未關閉的 issue 就在建置之前失敗並列出它們；找不到 milestone 只警告，rc 版不檢查；整個 workflow 成功後最後一個 job `milestone-close` 會把它關掉。細節見 `docs/server-release.md` 的「The milestone gate」。
 6. 檢查 release 的資產與 notes。文字來自 `packaging/windows/release-notes.md`，檔案最上面的註解寫著測試版和正式版各要改什麼。

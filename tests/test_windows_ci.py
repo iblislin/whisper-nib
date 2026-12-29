@@ -942,10 +942,10 @@ class F16Transition(unittest.TestCase):
 
     def test_the_publish_step_covers_all_three_msis_and_sums_covers_every_asset(self):
         publish = self.step('Publish')
-        self.assertEqual(self.doc['jobs']['release']['if'], "needs.msi.outputs.release == 'true'")
+        self.assertIn("needs.version.outputs.release == 'true'", self.doc['jobs']['release']['if'])
         run = publish['run']
         self.assertIn('$f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"', run)
-        self.assertEqual(publish['env']['F16'], '${{ needs.msi.outputs.f16 }}')
+        self.assertEqual(publish['env']['F16'], "${{ needs.msi.outputs.f16 || 'false' }}")   # skipped: a reused run
         # the list handed to sums and to the first upload is built once by ci.py, f16 only when
         # built (#44: ci.release_assets, RenameRelease below)
         self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', run)

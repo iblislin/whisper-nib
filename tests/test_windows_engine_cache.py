@@ -21,6 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOWS = os.path.join(REPO, '.github', 'workflows')
 SCRIPT = 'packaging/windows/build-whispercpp.ps1'
 ONLY_THE_CACHE = "github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'"
+NOT_REUSED = "needs.reuse.outputs.reuse != 'true'"       # the job `reuse`, tests/test_reuse_run.py
 
 
 def read(*parts):
@@ -150,15 +151,22 @@ class EngineCache(unittest.TestCase):
         self.assertEqual(set(self.on['push']['paths']), set(self.files) | {'.github/workflows/windows-msi.yml'})
         self.assertEqual(len(self.on['schedule']), 1)
         self.assertRegex(self.on['schedule'][0]['cron'], r'^\d+ \d+ \* \* 1,4$')
-        self.assertNotIn('if', self.jobs['engine'])
+        self.assertEqual(self.jobs['engine']['if'], NOT_REUSED)     # true on main: only a tag can answer 'true'
+        (find,) = [s for s in self.jobs['reuse']['steps'] if s.get('id') == 'find']
+        self.assertEqual(find['if'], "github.ref_type == 'tag'")
+        self.assertNotIn('if', self.jobs['reuse'])
 
     def test_such_a_run_does_nothing_else(self):
         """Every other job needs one of the two that do not run then, or says so itself."""
-        for name in ('ffmpeg', 'version'):
-            self.assertEqual(self.jobs[name]['if'], ONLY_THE_CACHE)
-        self.assertEqual(self.jobs['install-gate']['if'], '${{ always() && (%s) }}' % ONLY_THE_CACHE)
+        self.assertEqual(self.jobs['version']['if'], ONLY_THE_CACHE)
+        self.assertEqual(self.jobs['ffmpeg']['if'], f'({ONLY_THE_CACHE}) && {NOT_REUSED}')
+        self.assertEqual(self.jobs['install-gate']['if'], '${{ always() && (%s) && %s }}' % (ONLY_THE_CACHE, NOT_REUSED))
+        for name in ('publish-gate', 'milestone-close'):
+            self.assertIn("github.ref_type == 'tag'", self.jobs[name]['if'])
+        self.assertIn("needs.publish-gate.result == 'success'", self.jobs['release']['if'])
         for name, job in self.jobs.items():
-            if name in ('milestone-gate', 'engine', 'ffmpeg', 'version', 'install-gate', 'milestone-close'):
+            if name in ('milestone-gate', 'reuse', 'engine', 'ffmpeg', 'version', 'install-gate', 'publish-gate',
+                        'release', 'milestone-close'):
                 continue
             self.assertNotRegex(str(job.get('if', '')), r'always\(\)|cancelled\(\)|failure\(\)', name)
             todo, seen = [name], set()

@@ -113,7 +113,7 @@ starts (`windows-msi.yml`, `linux-appimage.yml`, `server.yml`) has the same two 
 To fix a failed gate, close each open issue or move it to another milestone. Then re-run the
 failed workflows on GitHub (Actions, *Re-run all jobs*). A re-run uses the same tag.
 
-`milestone-close` runs on a tag push only, when the main job of its workflow succeeded (`msi`,
+`milestone-close` runs on a tag push only, when the publishing job of its workflow succeeded (`release`,
 `release`, `release-assets`) and no job failed or was cancelled. It does nothing for a pre-release,
 and nothing if the milestone is closed already or does not exist. The three workflows run
 independently, so the first one that finishes closes the milestone. The others find it closed. This

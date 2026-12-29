@@ -755,10 +755,11 @@ class Workflow(unittest.TestCase):
         # (tests/test_app_audio_package.py), with the version that a job of its own decides. #539: engine
         # builds whisper.cpp or takes it from the cache (tests/test_windows_engine_cache.py); the program
         # is frozen once, and its trials, the MSIs and the update test's MSI run beside each other
-        # (tests/test_windows_ci_jobs.py)
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'engine', 'ffmpeg', 'version', 'app-audio',
-                                                  'freeze', 'trials', 'msi', 'update-msi',
-                                                  'install-tests', 'install-gate', 'release', 'milestone-close'])
+        # (tests/test_windows_ci_jobs.py). reuse, manifest and publish-gate: a tag publishes the files of a
+        # green run by hand (tests/test_reuse_run.py)
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'reuse', 'engine', 'ffmpeg', 'version', 'app-audio',
+                                                  'freeze', 'trials', 'msi', 'update-msi', 'install-tests', 'install-gate',
+                                                  'manifest', 'publish-gate', 'release', 'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
                          ['engine', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True
@@ -931,7 +932,7 @@ class Workflow(unittest.TestCase):
         for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
             self.assertIn(var, uploaded)
         self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
-        self.assertEqual(self.doc['jobs']['release']['if'], "needs.msi.outputs.release == 'true'")
+        self.assertIn("needs.version.outputs.release == 'true'", self.doc['jobs']['release']['if'])
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 
     def test_no_step_maps_the_update_token(self):

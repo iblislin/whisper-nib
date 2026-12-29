@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 
 import ci  # noqa: E402
+import reuse_run  # noqa: E402
 
 SUITES = ['chain', 'desktop-shortcut', 'first-install', 'previous-upgrade']
 # what the gate's script calls the results of the jobs it needs
@@ -129,11 +130,11 @@ class Gate(unittest.TestCase):
         self.step = step(self.gate, 'Every install test ran and passed')
 
     def test_it_always_runs_and_reads_every_suite(self):
-        self.assertEqual(self.gate['needs'], ['freeze', 'trials', 'msi', 'update-msi', 'install-tests'])
-        # always, but for a run that only fills the engine's cache (#539): what started the run says
-        # so, never the result of a job (tests/test_windows_engine_cache.py)
+        self.assertEqual(self.gate['needs'], ['reuse', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests'])
+        # always, but for a run that only fills the engine's cache (what started the run says so), and
+        # for a tag that reuses a run (#539): there publish-gate judges (class Runs below)
         self.assertEqual(self.gate['if'], "${{ always() && (github.event_name == 'workflow_dispatch' "
-                                          "|| github.ref_type == 'tag') }}")
+                                          "|| github.ref_type == 'tag') && needs.reuse.outputs.reuse != 'true' }}")
         env = self.step['env']
         self.assertEqual({var: env[var] for var in RESULTS}, {
             'FREEZE': '${{ needs.freeze.result }}', 'TRIALS': '${{ needs.trials.result }}',
@@ -204,11 +205,22 @@ class Publishing(unittest.TestCase):
 
     def test_the_release_waits_for_the_gate_and_publishes_the_checked_files(self):
         release = self.jobs['release']
-        self.assertEqual(release['if'], "needs.msi.outputs.release == 'true'")   # success() is implied
+        self.assertEqual(release['if'], "${{ !cancelled() && needs.publish-gate.result == 'success' "
+                                        "&& needs.version.outputs.release == 'true' }}")
         check = step(release, 'Check the files are the ones that were tested')
         self.assertIn('ci.py handoff-check', check['run'])
-        self.assertEqual(check['env']['HANDOFF'].split(),
-                         '${{ needs.msi.outputs.installers }} ${{ needs.msi.outputs.zips }}'.split())
+        wanted = ['${{ needs.msi.outputs.installers }}', '${{ needs.msi.outputs.zips }}', '${{ needs.reuse.outputs.files }}']
+        self.assertEqual(check['env']['HANDOFF'].splitlines(), wanted)
+        self.assertNotIn('if', check)
+        # what is uploaded are these files on this job's disk, and the page is compared with the same list
+        publish = release['steps'][-1]
+        self.assertEqual(publish['env']['HANDOFF'].splitlines(), wanted)
+        order = [publish['run'].index(part) for part in (
+            '--clobber @msis @zips', 'reuse_run.py check-release', '--clobber $src out/SHA256SUMS.txt')]
+        self.assertEqual(order, sorted(order))
+        downloads = [(s['name'], s.get('if')) for s in release['steps'] if 'ownload' in s['name']]
+        self.assertEqual([c for _, c in downloads], ["needs.publish-gate.outputs.mode == 'reuse'"]
+                         + ["needs.publish-gate.outputs.mode == 'build'"] * 3, downloads)
         names = [s.get('name') for s in release['steps']]
         self.assertEqual(names[-1], 'Publish the MSIs, source zip, checksums and notes')
         self.assertEqual(names[-2], check['name'])
@@ -216,27 +228,6 @@ class Publishing(unittest.TestCase):
                              for s in release['steps']), 3)
         # made on Ubuntu now, the source zip keeps the CRLF text of the Windows-made ones
         self.assertIn('git -c core.autocrlf=true archive --format=zip', release['steps'][-1]['run'])
-
-    def starts(self, job, results):
-        """Does GitHub start `job`, when the jobs that it needs ended so? Its rule: a condition without
-        a status function has success() before it, which is true only when every job of `needs`
-        succeeded. A condition with one is not of this kind: it fails here."""
-        condition = str(self.jobs[job].get('if', ''))
-        self.assertNotRegex(condition, r'\b(always|failure|cancelled|success)\s*\(', job)
-        return all(results[name] == 'success' for name in self.jobs[job]['needs'])
-
-    def test_the_release_cannot_start_unless_every_job_that_builds_or_tests_succeeded(self):
-        # #539: a new job is found here by itself; only what comes after the release, and the milestone
-        # gate, which every one of them needs, are not among them
-        others = [name for name in self.jobs if name not in ('milestone-gate', 'release', 'milestone-close')]
-        self.assertLessEqual({'engine', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests', 'install-gate'},
-                             set(others), 'control: the jobs were read')
-        green = dict.fromkeys(others, 'success')
-        self.assertTrue(self.starts('release', green), 'control')
-        for name in others:
-            for result in NOT_A_PASS:
-                self.assertFalse(self.starts('release', {**green, name: result}), f'{name}: {result}')
-            self.assertNotIn('continue-on-error', self.jobs[name], name)
 
     def test_every_file_the_others_get_has_its_digest_taken_after_the_last_build_step(self):
         for job, digests, parts in (
@@ -259,6 +250,141 @@ class Publishing(unittest.TestCase):
                     self.assertIn(part, digests['run'])
         for job in ('msi', 'update-msi'):
             self.assertEqual(self.jobs[job]['outputs']['handoff_id'], '${{ steps.handoff.outputs.id }}')
+
+
+TAG = {'event_name': 'push', 'ref_type': 'tag'}
+BY_HAND = {'event_name': 'workflow_dispatch', 'ref_type': 'branch'}
+ON_MAIN = {'event_name': 'push', 'ref_type': 'branch'}
+# what decides, publishes or tidies up; every other job builds or tests
+NOT_WORK = {'milestone-gate', 'reuse', 'version', 'manifest', 'publish-gate', 'release', 'milestone-close'}
+
+
+class Runs(unittest.TestCase):
+    """#539: which jobs of the workflow run, for each kind of run and each job that ends badly. The conditions
+    are the workflow's own; GitHub's rules are: a condition without a status function has success() before
+    it, and success() is false when any job before it, also an indirect one, failed or was skipped."""
+
+    def setUp(self):
+        self.jobs = load()['jobs']
+        self.work = [name for name in self.jobs if name not in NOT_WORK]
+
+    def before(self, name):
+        found = needs = self.jobs[name].get('needs', [])
+        found = set([needs] if isinstance(needs, str) else needs)
+        for n in list(found):
+            found |= self.before(n)
+        return found
+
+    def true(self, name, github, results, outputs, cancelled):
+        condition = str(self.jobs[name].get('if', '')).strip().removeprefix('${{').removesuffix('}}')
+        success = all(results[n] == 'success' for n in self.before(name))
+        if not re.search(r'\b(always|cancelled|failure|success)\(\)', condition):
+            condition = f'success() && ({condition or "true"})'
+        needs = self.jobs[name].get('needs', [])
+        needs = [needs] if isinstance(needs, str) else needs
+
+        def need(match):
+            job, _, output = match.group(1).partition('.outputs.')
+            self.assertIn(job.removesuffix('.result'), needs, f'{name} does not need it: GitHub gives an empty value')
+            return repr(outputs.get((job, output), '') if output else results[job.removesuffix('.result')])
+        text = re.sub(r"contains\(needs\.\*\.result, '(\w+)'\)",
+                      lambda m: str(m.group(1) in [results[n] for n in needs]), condition)
+        text = re.sub(r'needs\.([\w-]+\.(?:result|outputs\.\w+))', need, text)
+        text = re.sub(r'github\.(\w+)', lambda m: repr(github[m.group(1)]), text)
+        for old, new in (('always()', 'True'), ('cancelled()', str(cancelled)), ('success()', str(success)),
+                         ('true)', 'True)'), ('&&', ' and '), ('||', ' or ')):
+            text = text.replace(old, new)
+        text = re.sub(r'!(?!=)', ' not ', text)
+        # only brackets, comparisons, plain words in quotes and these five names are left: nothing that eval
+        # could run. A condition with anything else fails here
+        self.assertRegex(text, r"^(?:[()\s]|==|!=|'[\w-]*'|True|False|and|or|not)+$", name)
+        return eval(' '.join(text.split()))
+
+    def run_it(self, github, reuse='', ends=None, cancelled=False):
+        """{job: result}. `reuse` is that job's answer; `ends` says which jobs do not succeed when they run."""
+        results, outputs = {}, {('reuse', 'reuse'): reuse,
+                                ('version', 'release'): 'true' if github['ref_type'] == 'tag' else 'false'}
+        ends = ends or {}
+        todo = list(self.jobs)
+        while todo:
+            name = next(n for n in todo if self.before(n) <= set(results))
+            todo.remove(name)
+            if not self.true(name, github, results, outputs, cancelled):
+                results[name] = 'skipped'
+            elif name in ends:
+                results[name] = ends[name]
+            elif name == 'install-gate':
+                results[name] = 'success' if all(results[n] == 'success' for n in self.jobs[name]['needs']) else 'failure'
+            elif name == 'publish-gate':
+                needs = {n: {'result': results[n], 'outputs': {'reuse': reuse} if n == 'reuse' else {}}
+                         for n in self.jobs[name]['needs']}
+                mode, bad = reuse_run.decide(needs)
+                results[name], outputs[name, 'mode'] = 'failure' if bad else 'success', mode or ''
+            else:
+                results[name] = 'success'
+        self.mode = outputs.get(('publish-gate', 'mode'), '')
+        return results
+
+    def test_a_tag_that_builds_everything(self):
+        results = self.run_it(TAG, 'false')
+        self.assertEqual({n for n, r in results.items() if r != 'success'}, {'manifest'})
+        self.assertEqual(self.mode, 'build')
+
+    def test_a_tag_that_reuses_a_run_builds_nothing_and_publishes(self):
+        results = self.run_it(TAG, 'true')
+        self.assertEqual({n for n, r in results.items() if r == 'skipped'}, {*self.work, 'manifest'})
+        self.assertEqual({n for n, r in results.items() if r == 'success'}, NOT_WORK - {'manifest'})
+        self.assertEqual(self.mode, 'reuse')
+
+    def test_one_job_that_does_not_succeed_and_nothing_is_published(self):
+        # a new job is found here by itself
+        self.assertLessEqual({'engine', 'ffmpeg', 'app-audio', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests',
+                              'install-gate'}, set(self.work), 'control: the jobs were read')
+        for name in [*self.work, 'milestone-gate', 'reuse', 'version', 'publish-gate']:
+            for end in NOT_A_PASS:
+                results = self.run_it(TAG, 'false', {name: end})
+                self.assertEqual((results['release'], results['milestone-close']), ('skipped', 'skipped'), (name, end))
+            self.assertNotIn('continue-on-error', self.jobs[name], name)
+
+    def test_a_red_reuse_builds_nothing_and_publishes_nothing(self):
+        for answer in ('', 'true', 'false'):             # red after its answer: the currency check
+            for end in ('failure', 'cancelled'):
+                results = self.run_it(TAG, answer, {'reuse': end})
+                for name in (*self.work, 'release', 'milestone-close'):
+                    if name != 'install-gate':
+                        self.assertEqual(results[name], 'skipped', (name, answer, end))
+                self.assertNotEqual(results['install-gate'], 'success')
+                self.assertEqual(results['publish-gate'], 'failure')
+
+    def test_a_cancelled_run_publishes_nothing(self):
+        for answer in ('true', 'false'):
+            self.assertEqual(self.run_it(TAG, answer, cancelled=True)['release'], 'skipped')
+
+    def test_a_release_that_failed_leaves_the_milestone_open(self):
+        for answer in ('true', 'false'):
+            for end in ('failure', 'cancelled'):
+                self.assertEqual(self.run_it(TAG, answer, {'release': end})['milestone-close'], 'skipped')
+
+    def test_a_run_by_hand_writes_the_manifest_last_and_only_when_all_is_green(self):
+        results = self.run_it(BY_HAND)
+        self.assertEqual({n for n, r in results.items() if r == 'skipped'}, {'publish-gate', 'release', 'milestone-close'})
+        self.assertEqual(self.before('manifest'), {*self.work, 'version', 'reuse', 'milestone-gate'})
+        for name in self.work:
+            for end in NOT_A_PASS:
+                self.assertEqual(self.run_it(BY_HAND, ends={name: end})['manifest'], 'skipped', (name, end))
+
+    def test_a_push_to_main_and_the_schedule_run_the_engine_only(self):
+        for event in ('push', 'schedule'):
+            results = self.run_it({**ON_MAIN, 'event_name': event})
+            self.assertEqual({n for n, r in results.items() if r != 'skipped'}, {'milestone-gate', 'reuse', 'engine'})
+
+    def test_the_gate_names_every_job_that_builds_or_tests(self):
+        gate = self.jobs['publish-gate']
+        self.assertEqual(set(gate['needs']), {*self.work, *reuse_run.ALWAYS})
+        self.assertEqual(gate['if'], "${{ always() && github.ref_type == 'tag' }}")
+        self.assertEqual(gate['steps'][-1]['env'], {'NEEDS': '${{ toJSON(needs) }}'})
+        self.assertEqual(gate['steps'][-1]['run'], 'python3 packaging/windows/reuse_run.py decide')
+        self.assertEqual(gate['outputs'], {'mode': '${{ steps.decide.outputs.mode }}'})
 
 
 class Staged(unittest.TestCase):

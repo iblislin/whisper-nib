@@ -48,10 +48,13 @@
 # start-up probe). Every other smoke step passes --load-only / --health-only: the engine must
 # start and report its model, but no request is made (tests/test_ci_app_only.py pins this).
 #
-# Jobs (#240, #539): milestone-gate, version, engine, ffmpeg, app-audio, freeze (the frozen program, staged);
+# A tag whose commit had a green run by hand on main, with the same version, publishes the files of that run
+# and builds nothing (#539, the job `reuse`).
+#
+# Jobs (#240, #539): milestone-gate, reuse, version, engine, ffmpeg, app-audio, freeze (the frozen program, staged);
 # beside each other trials (of the staged program), msi (build: every MSI and zip, and their tests
 # that need no installation) and update-msi (the update test's newer program); install-tests (a matrix, one
-# fresh runner per suite, in parallel), install-gate, release (tags only), milestone-close. Files travel
+# fresh runner per suite, in parallel), install-gate, manifest (by hand only), publish-gate and release (tags only), milestone-close. Files travel
 # as artifacts (about 3 GB, kept three days); the job that makes them writes their SHA-256 into its outputs, and every job that uses
 # them checks them (ci.py handoff-check), so what is published is what was tested. Only `release`
 # may write to the repository.
@@ -162,11 +165,55 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: python3 tools/release_milestone.py check "$TAG"
 
+  # A tag whose commit had a green run by hand on main publishes the files of that run (#539,
+  # packaging/windows/reuse_run.py): then every job that builds or tests is skipped. No such run: all of
+  # them run, as for a run by hand. Something there that does not fit: this job is red, and nothing is
+  # built or published. The summary of the run says in one line which it was, and why. The variable
+  # WINDOWS_BUILD_EVERYTHING of the repository makes a tag build everything (a tag has no input).
+  # No `if` on the job: a skipped job would skip those that need it.
+  reuse:
+    needs: milestone-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.find.outputs.reuse }}
+      run: ${{ steps.find.outputs.run }}
+      files: ${{ steps.find.outputs.files }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is there a green run by hand of this commit?
+        id: find
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          BUILD_EVERYTHING: ${{ vars.WINDOWS_BUILD_EVERYTHING }}
+        run: |
+          set -euo pipefail
+          COMMIT="$(git rev-parse HEAD)" python3 packaging/windows/reuse_run.py find
+
+      # A run by hand only warned (the step of the same name in `freeze`); for a tag it is an error.
+      - name: Check the bundled Python is the newest with a Windows installer (for the reused run)
+        if: steps.find.outputs.reuse == 'true'
+        run: python3 tools/python_currency.py windows --pinned "$PYTHON_VERSION" --mode release
+
   # whisper.cpp, built or from the cache (#539). A push to main and the schedule run only this job, to
   # fill the cache; `ffmpeg` and `version` say so, and every other job needs one of the two. A tag's
   # run saves nothing: only main's caches are read by later tags.
   engine:
-    needs: milestone-gate
+    needs: [milestone-gate, reuse]
+    if: needs.reuse.outputs.reuse != 'true'
     runs-on: windows-2022
     timeout-minutes: 60
     outputs:
@@ -244,8 +291,9 @@ jobs:
   # MSYS2 on the Windows runner, and the msi job stays as it was). GitHub-hosted runner: the
   # Ubuntu archive it is configured with, no other package source.
   ffmpeg:
-    needs: milestone-gate
-    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'      # else only the engine's cache
+    needs: [milestone-gate, reuse]
+    # the first part: else only the engine's cache
+    if: (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && needs.reuse.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -341,7 +389,8 @@ jobs:
   # The helper that records the sound of one program (#376), from the source of this commit and with the
   # version of this run. That two builds give the same bytes is shown by app-audio.yml, not here.
   app-audio:
-    needs: [milestone-gate, version]
+    needs: [milestone-gate, reuse, version]
+    if: needs.reuse.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -1468,11 +1517,12 @@ jobs:
           if-no-files-found: ignore
 
   # Green only when every job that builds or tests passed (none failed, was cancelled or skipped), the
-  # trials reported for THESE staged files and each of the four suites for THESE packages. always(): a skipped gate would read as a pass. Only a run
-  # that fills the engine's cache has no gate: it is told by what started it, not by a job.
+  # trials reported for THESE staged files and each of the four suites for THESE packages. always(): a skipped gate would read as a pass. Two
+  # kinds of run have no gate: one that fills the engine's cache (told by what started it), and a tag
+  # that reuses a run (`publish-gate` then wants every job skipped). A red `reuse` has a red gate.
   install-gate:
-    needs: [freeze, trials, msi, update-msi, install-tests]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') }}
+    needs: [reuse, freeze, trials, msi, update-msi, install-tests]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1512,46 +1562,121 @@ jobs:
           done
           exit "$bad"
 
-  # One publishing job, after every test (install-gate): it downloads the files the tests ran on,
-  # checks them against the build job's digests, and publishes them. The only job here that may
-  # write to the repository. It names every job that builds or tests: its `if` has no status function,
-  # so GitHub starts it only when all of them succeeded (tests/test_windows_ci_jobs.py).
-  release:
+  # The last job of a run by hand (#539): what a tag of the same commit needs to publish its files. It has no
+  # status function, so it runs only when every job before it succeeded.
+  manifest:
     needs: [version, engine, ffmpeg, app-audio, freeze, trials, msi, update-msi, install-tests, install-gate]
-    if: needs.msi.outputs.release == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.ref_type != 'tag'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Write the manifest of the tested files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+          HANDOFF: |
+            ${{ needs.msi.outputs.installers }}
+            ${{ needs.msi.outputs.zips }}
+        run: |
+          python3 packaging/windows/reuse_run.py manifest manifest.json
+          cat manifest.json
+
+      - name: Upload the manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-manifest-${{ github.run_number }}
+          path: manifest.json
+          overwrite: true
+          retention-days: 3
+          if-no-files-found: error
+
+  # May this tag publish, and which files? (#539) Either every job that builds or tests succeeded, or
+  # `reuse` found a run and every one of them was skipped; anything else is red. One script decides it
+  # (reuse_run.py decide). It names every job of the kind (tests/test_windows_ci_jobs.py), and
+  # always(): a job that failed must not skip the answer.
+  publish-gate:
+    needs: [milestone-gate, reuse, version, engine, ffmpeg, app-audio, freeze, trials, msi, update-msi, install-tests, install-gate]
+    if: ${{ always() && github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.decide.outputs.mode }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Everything was built and tested here, or in the run that is reused
+        id: decide
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 packaging/windows/reuse_run.py decide
+
+  # One publishing job, after `publish-gate`: it downloads the files the tests ran on, of this run or of
+  # the reused one, checks them against the digests that were written before the tests, and publishes
+  # these same files from its disk. The only job here that may write to the repository. `!cancelled()`
+  # and not success(): with a reused run the jobs before it are skipped, and success() would be false.
+  release:
+    needs: [version, reuse, msi, publish-gate]
+    if: ${{ !cancelled() && needs.publish-gate.result == 'success' && needs.version.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read           # the artifacts of the reused run
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the files of the reused run
+        if: needs.publish-gate.outputs.mode == 'reuse'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ needs.reuse.outputs.run }}
+        run: python packaging/windows/reuse_run.py fetch
+
       - name: Download the app-only MSI
+        if: needs.publish-gate.outputs.mode == 'build'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-app-msi-${{ github.run_number }}
           path: out
 
       - name: Download the full MSIs
+        if: needs.publish-gate.outputs.mode == 'build'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-full-msi-${{ github.run_number }}
           path: .
 
       - name: Download the portable zips
+        if: needs.publish-gate.outputs.mode == 'build'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-portable-zips-${{ github.run_number }}
           path: out
 
+      # one of the two is empty: this run's own digests, or those of the reused run's manifest
       - name: Check the files are the ones that were tested
         env:
           HANDOFF: |
             ${{ needs.msi.outputs.installers }}
             ${{ needs.msi.outputs.zips }}
+            ${{ needs.reuse.outputs.files }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python packaging/windows/ci.py handoff-check
@@ -1564,10 +1689,16 @@ jobs:
       - name: Publish the MSIs, source zip, checksums and notes
         env:
           GH_TOKEN: ${{ github.token }}
-          F16: ${{ needs.msi.outputs.f16 }}
-          VERSION: ${{ needs.msi.outputs.version }}
+          F16: ${{ needs.msi.outputs.f16 || 'false' }}
+          VERSION: ${{ needs.version.outputs.version }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ needs.msi.outputs.commit }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+          MODE: ${{ needs.publish-gate.outputs.mode }}
+          REUSE: ${{ needs.reuse.outputs.run }}
+          HANDOFF: |
+            ${{ needs.msi.outputs.installers }}
+            ${{ needs.msi.outputs.zips }}
+            ${{ needs.reuse.outputs.files }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $q8 = "out/WhisperNib-$env:VERSION-q8_0.msi"
@@ -1584,12 +1715,16 @@ jobs:
           $zip = $zips | Where-Object { $_ -notlike '*-q8_0-portable.zip' }
           $zipQ8 = $zips | Where-Object { $_ -like '*-q8_0-portable.zip' }
           python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --size portable=$zip --size portable_q8_0=$zipQ8 --out build/notes.md
+          if ($env:MODE -eq 'reuse') { python packaging/windows/reuse_run.py add-note build/notes.md }
           # A re-run finds the release already there; only then is a failing `view` expected.
           $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
           if ($existing -notcontains $env:TAG) {
             gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION" --notes-file build/notes.md
           }
           gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis @zips
+          # #539: GitHub's digests of what is on the page now; before the sums, so that an updater is
+          # never offered a release with another file
+          python packaging/windows/reuse_run.py check-release
           # CRLF text as the releases made on a Windows runner had (.gitattributes eol=lf files stay LF)
           git -c core.autocrlf=true archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
           python packaging/windows/ci.py sums out/SHA256SUMS.txt @assets
@@ -1599,10 +1734,11 @@ jobs:
 
   # The last job: close the milestone of the version once everything this workflow does for the
   # tag succeeded. The condition names no `success()` (it is false when a needed job is skipped)
-  # but refuses a failed or cancelled job. Closing is a no-op for a closed or missing milestone,
-  # so the other release workflows may do it too.
+  # but refuses a failed or cancelled job. A skipped one is judged by `publish-gate`: `release`
+  # succeeds only after it, and it accepts skipped jobs only with a reused run (#539). Closing is a
+  # no-op for a closed or missing milestone, so the other release workflows may do it too.
   milestone-close:
-    needs: [milestone-gate, version, engine, ffmpeg, app-audio, freeze, trials, msi, update-msi, install-tests, install-gate, release]
+    needs: [milestone-gate, reuse, version, engine, ffmpeg, app-audio, freeze, trials, msi, update-msi, install-tests, install-gate, manifest, publish-gate, release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
       && needs.release.result == 'success'
