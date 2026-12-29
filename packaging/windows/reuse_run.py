@@ -294,7 +294,7 @@ def write_manifest(out, version, commit, run_id, attempt, listing):
 def add_note(path, reuse):
     with open(path, 'a', encoding='utf-8', newline='\n') as f:
         f.write(f'\nWindows 的檔案取自[第 {reuse["number"]} 次建置（第 {reuse["attempt"]} 次嘗試）]({reuse["url"]})。'
-                '那次建置用同一個 commit，通過了所有測試。\n')
+                '那次建置用的是同一份原始碼，也通過了所有測試。\n')
 
 
 def tell(text, env):
