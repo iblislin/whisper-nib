@@ -88,7 +88,7 @@ def timestamp(value):
     """Seconds since the epoch of a row's `ts` (ISO 8601); 0.0 (long ago) when it has none."""
     try:
         return datetime.fromisoformat(value).timestamp()
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, OSError):      # OSError: Windows, for a time before 1970
         return 0.0
 
 
@@ -147,7 +147,7 @@ class Learned:
 
 def read_rows(recordings):
     """The last strong row of each recording in corrections.jsonl, oldest first, without the
-    excluded records."""
+    excluded records. A line that is broken, or has something else than a text where a text belongs, is left out."""
     last = {}
     try:
         with line_files.reading(), open(os.path.join(recordings, 'corrections.jsonl'), encoding='utf-8',
@@ -155,9 +155,10 @@ def read_rows(recordings):
             for line in with_rests(f):
                 try:
                     row = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
-                if isinstance(row, dict) and row.get('wav') and row.get('action'):
+                if isinstance(row, dict) and row.get('wav') and row.get('action') and all(
+                        isinstance(row.get(key, ''), (str, type(None))) for key in ('wav', 'action', 'draft', 'corrected')):
                     last[row['wav']] = row
     except OSError:
         return []
