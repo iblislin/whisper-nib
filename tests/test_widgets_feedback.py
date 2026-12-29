@@ -340,6 +340,7 @@ class MessageWidget(Base):
         button = QPushButton('Retry')
         m.add_action(button)
         APP.processEvents()
+        APP.processEvents()     # fomantic-qt 0.27.0 (#108) no longer lays out at each show: one pass more
         self.assertTrue(button.isVisible())
         self.assertGreater(m.height(), without)
         self.assertIs(m.content(), m.actions_widget)
