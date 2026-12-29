@@ -67,6 +67,7 @@ NO_LIMIT_NEEDED = {
             'personal_dictionary.py:_DEFAULT': 'one object',
             'postprocess.py:_OPENCC_CONVERTERS': 'the OpenCC configurations',
             'record_delete.py:_deleted_segments': 'numbers: one for each recording that the user deletes in a run',
+            'ui/candidate_files_message.py:_DOWNLOAD': 'one object',
             'ui/dialog_folder.py:_used': 'one for each kind of file dialog, about ten',
             'server_details.py:_asking': 'the addresses being asked now',
             'server_details.py:_kept': 'one for each server address that is configured, at most 1 MB each',

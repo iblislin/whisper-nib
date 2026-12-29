@@ -350,8 +350,8 @@ def add_packed_model(report):
 def add_dictionary(report):
     """#373, #275: the SHA-256 of the pronunciation dictionary and of the language model of the list of
     candidates that this build carries, None without one; CI compares them with the repository's file and
-    with the pin. A build without the first would download CC-CEDICT on the user's computer, one without the
-    second would order the list worse, and nobody would see why."""
+    with the pin. A build without the first would have no list, one without the second would order it worse, and
+    each user would have to download the file (#534)."""
     import hashlib
     from whispernib import homophone_candidates as hc
     for key, path in (('dictionary', hc.shipped_lexicon_path()), ('candidate_model', hc.model_path())):

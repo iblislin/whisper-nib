@@ -46,6 +46,7 @@ WHISPERNIB_CANDIDATE_LM (`default_ranker`). Without a model the list is ordered 
 words are (word_frequency.py), or, when the dictionary file does not say that, by the prior, the user's
 corrections and the number of dictionary entries (`PriorRanker`).
 """
+import contextlib
 import gzip
 import itertools
 import math
@@ -56,7 +57,8 @@ import time
 import zlib
 from collections import namedtuple
 
-from whispernib import close_sounds
+from whispernib import candidate_files, close_sounds
+from whispernib.candidate_files import DICTIONARY, MODEL, NoGoodFile
 from whispernib.lexicon import (  # noqa: F401  (some only for the tools and the tests)
     CEDICT_LINE, CompactLexicon, Lexicon, LexiconError, Reading, accent_key, build, fusable, fuse,
     load_cedict, parse_cedict, split_syllable, split_tone, word_key, write_lexicon)
@@ -397,18 +399,20 @@ class CandidateEngine:
     `narrow`: the exchanges of sounds that may give the row of a close word when the text to replace is no word
     (`_no_word`); `close`: the ones that may do so always. None of those in the program: they did not pass
     (close_sounds.PRICES); a measurement gives them.
-    `missing()` names the files of the installation that are not there, for a `warm` that may not load. None: this
-    is no installed program, and `faults` stays empty (#534).
+    `files`: {DICTIONARY, MODEL: the candidate_files.ListFile that the two loaders open} (#534), None: no such
+    files. `installed`: they come with the program, so one that is missing or damaged is a fault (`faults`).
     `can_warm()` says whether `warm` may load the dictionary: opening a window must not start a
     download. For a worker thread; one lock keeps two first calls from loading twice."""
 
-    RETRY_S = 60.0      # a dictionary that could not be had is asked for again after this
-    faults = frozenset()    # DICTIONARY, MODEL: the files of the installation that are missing or damaged (`fault`)
+    RETRY_S = 60.0      # a dictionary or a model that could not be had is asked for again after this
 
     def __init__(self, lexicon_loader, ranker_loader=PriorRanker, learned=None,
                  can_warm=lambda: True, own=None, close=None, narrow=close_sounds.NARROW,
-                 taught=None, missing=None):
-        self._missing = missing
+                 taught=None, files=None, installed=False):
+        self._files, self.installed = files or {}, installed
+        self._model_failed = None   # when the last load of the model failed; None: it did not
+        self._model_said = None     # what the log says of it already
+        self._checked = None        # the model whose every byte was looked at (`check`)
         self.close, self.narrow = close or {}, narrow
         self._lexicon_loader = lexicon_loader
         self._ranker_loader = ranker_loader
@@ -424,30 +428,87 @@ class CandidateEngine:
         self.lexicon = None
         self.ranker = None
 
-    def fault(self, name):
-        """A file of the installation is missing or damaged; called by who met it, on the worker. It stays until the
-        program ends: only another installation repairs it."""
-        if self._missing is not None:
-            self.faults = self.faults | {name}
+    @property
+    def faults(self):
+        """DICTIONARY, MODEL: the files of the installation that are missing or damaged, with no good one in the
+        person's data folder, as far as the worker has met it. No file is looked at; for any thread."""
+        return frozenset(name for name, file in self._files.items() if self.installed and file.fault)
 
     def ready(self):
         with self._lock:
-            if self.lexicon is None:
-                if self._failed and time.monotonic() - self._failed[0] < self.RETRY_S:
-                    raise self._failed[1](self._failed[2])
-                try:
-                    self.lexicon = self._lexicon_loader()
-                except (OSError, EOFError) as error:
-                    kind = DownloadFailed if isinstance(error, DownloadFailed) else OSError
-                    self._failed = (time.monotonic(), kind, str(error))
-                    raise
-            if self.ranker is None:
-                try:
-                    self.ranker = self._ranker_loader()
-                except Exception as error:     # no kenlm, an unreadable model: fall back
-                    self.ranker = without_model(self.lexicon)
-                    print(f'candidates: no language model ({error}); order: {self.ranker.name}')
+            try:
+                self._load_lexicon()
+            finally:                    # both files are looked at, also when the first one fails
+                if self.lexicon is not None or self._files:
+                    self._load_ranker()
         return self.lexicon, self.ranker
+
+    def _load_lexicon(self):
+        if self.lexicon is not None:
+            return
+        if self._failed and time.monotonic() - self._failed[0] < self.RETRY_S:
+            raise self._failed[1](self._failed[2])
+        try:
+            self.lexicon = self._lexicon_loader()
+        except (OSError, EOFError) as error:
+            kind = next((k for k in (DownloadFailed, NoGoodFile) if isinstance(error, k)), OSError)
+            self._failed = (time.monotonic(), kind, str(error))
+            raise
+
+    def _load_ranker(self):
+        """The model, asked for again RETRY_S after it could not be had; meanwhile the order without one."""
+        why = None
+        if (self.ranker is None if self._model_failed is None
+                else time.monotonic() - self._model_failed >= self.RETRY_S):
+            try:
+                self.ranker, self._model_failed = self._ranker_loader(), None
+            except Exception as error:     # no kenlm, a missing or unreadable model: fall back
+                self._model_failed, why = time.monotonic(), str(error) or type(error).__name__
+        if self.ranker is None and self.lexicon is not None:
+            self.ranker = without_model(self.lexicon)
+        if why is not None and why != self._model_said:
+            self._model_said = why
+            print(f'candidates: no language model ({why}); order: {getattr(self.ranker, "name", "none")}')
+
+    def _leave_model(self, error):
+        """The model in use turned out to be damaged. The good one of the person's data folder takes its place, else
+        the order without a model. One that is no ListFile is left for the rest of the run."""
+        with self._lock:
+            left, self.ranker = self.ranker, None
+            ours = MODEL in self._files and self._files[MODEL].refuse()
+            if ours:
+                with contextlib.suppress(BufferError):  # let go of it: Windows replaces no file that is mapped
+                    left.model.close()
+                self._model_failed = None
+                self._load_ranker()
+            else:
+                self.ranker = without_model(self.lexicon)
+        print(f'candidates: {error}; order from now on: {getattr(self.ranker, "name", "none")}')
+
+    def check(self):
+        """Look at every byte of the model, once: a damaged place in the middle gives a wrong order and no error.
+        It reads the whole file, so it comes after `warm`."""
+        from whispernib.char_ngram import ModelError
+        while MODEL in self._files and self._files[MODEL].in_use:
+            model = getattr(self.ranker, 'model', None)
+            if model is None or model is self._checked:
+                return
+            self._checked = model
+            try:
+                model.verify()
+            except ModelError as error:
+                self._leave_model(error)        # and the one that takes its place is looked at too
+
+    def reload(self):
+        """A file has come: ask for what is not there now, not after RETRY_S."""
+        with self._lock:
+            self._failed = None
+            if self._model_failed is not None:
+                self._model_failed = -math.inf
+        try:
+            self.ready()
+        finally:
+            self.check()
 
     @property
     def download_failed(self):
@@ -459,9 +520,6 @@ class CandidateEngine:
         if self._can_warm():
             self.ready()
             self._corrections()
-        elif self._missing is not None:
-            for name in self._missing():
-                self.fault(name)
 
     def _corrections(self):
         """What the user did before, as it is now: the Learned (or None), and the own terms."""
@@ -659,15 +717,12 @@ class CandidateEngine:
         character never costs the user that character. [] when there is nothing to offer. `now`
         (seconds since the epoch) is for replays. `earlier`: the text of the segments before this one,
         one on a line; only the ranker sees it (`Ranker`). A model that turns out to be damaged is left
-        for the rest of the run, and the list is made without it."""
-        try:
-            return self._suggest(text, start, end, limit, now, earlier)
-        except DamagedModel as error:
-            with self._lock:
-                self.ranker = without_model(self.lexicon)
-            self.fault(MODEL)
-            print(f'candidates: {error}; order from now on: {self.ranker.name}')
-            return self._suggest(text, start, end, limit, now, earlier)
+        (`_leave_model`), and the list is made without it."""
+        while True:
+            try:
+                return self._suggest(text, start, end, limit, now, earlier)
+            except DamagedModel as error:
+                self._leave_model(error)
 
     def _suggest(self, text, start, end, limit, now, earlier):
         found = self._suggested(text, start, end, limit, now, earlier)
@@ -783,6 +838,12 @@ def lexicon_path():
     return shipped if os.path.exists(shipped) else os.path.join(dictionary_dir(), LEXICON_FILE)
 
 
+def lexicon_places():
+    """Where a good one may lie, the best first: the program's own; the one in the person's data folder, which was
+    downloaded (candidate_files.py) or made there."""
+    return shipped_lexicon_path(), os.path.join(dictionary_dir(), LEXICON_FILE)
+
+
 def open_lexicon(source):
     """The CompactLexicon of a file, or of its bytes, with every byte checked (1.2 ms): a damaged one would give
     wrong words, or an error in the middle of a list. For a worker thread. Raises LexiconError."""
@@ -795,17 +856,17 @@ def open_lexicon(source):
     return lexicon
 
 
-def load_lexicon(path=None, cedict=ensure_cedict, fault=lambda name: None):
-    """The CompactLexicon at `path`; None: the one that comes with the program, and the user's own folder
+def load_lexicon(path=None, cedict=ensure_cedict):
+    """For a run from source; an installed program downloads nothing by itself (`default_engine`).
+    The CompactLexicon at `path`; None: the one that comes with the program, and the user's own folder
     when that is missing or damaged. A file there that is missing or cannot be read is made first, from the
     one that `cedict()` names, which may be downloaded. When the made file cannot be written, this run uses
-    it from memory. `fault(DICTIONARY)` is told when the program's own cannot be read."""
+    it from memory."""
     if path is None:
         try:
             return open_lexicon(shipped_lexicon_path())
         except OSError as error:
             print(f'candidates: the dictionary of the program cannot be read ({error})')
-            fault(DICTIONARY)
         path = os.path.join(dictionary_dir(), LEXICON_FILE)
     try:
         return open_lexicon(path)
@@ -825,23 +886,21 @@ def load_lexicon(path=None, cedict=ensure_cedict, fault=lambda name: None):
 
 class InstalledLexicon:
     """The compact dictionary when it is on this computer, for a reader that can do without: it is never
-    made or downloaded here. `get()` gives the same object until the file changed, or None."""
+    made or downloaded here. `get()` gives the same object until a file changed, or None. `path()`: the only
+    place to look at; None: `lexicon_places`."""
 
-    def __init__(self, path=lexicon_path):
-        self._path = path
-        self._stamp = self._lexicon = None
+    def __init__(self, path=None):
+        self._places = lexicon_places if path is None else lambda: (path(),)
+        self._stamps, self._lexicon = [], None
 
     def get(self):
-        try:
-            info = os.stat(self._path())
-            stamp = info.st_mtime_ns, info.st_size, info.st_ino
-        except OSError:
-            stamp = None
-        if stamp != self._stamp:
-            self._stamp, self._lexicon = stamp, None
-            if stamp is not None:
+        stamps = [(path, seen) for path in self._places() if (seen := candidate_files.stamp(path)) is not None]
+        if stamps != self._stamps:
+            self._stamps, self._lexicon = stamps, None
+            for path, _ in stamps:
                 try:
-                    self._lexicon = open_lexicon(self._path())
+                    self._lexicon = open_lexicon(path)
+                    break
                 except OSError as error:
                     print(f'the pronunciation dictionary is not used ({type(error).__name__})')
         return self._lexicon
@@ -863,8 +922,6 @@ def load_ranker(path):
     return NgramRanker(path) if char_ngram.is_char_ngram(path) else KenLMRanker(path)
 
 
-# The files of the list that come with the program, as `CandidateEngine.faults` names them
-DICTIONARY, MODEL = 'dictionary', 'model'
 MODEL_FILE = 'zhwiki-20261201-s2tw-3gram.ngram'
 
 
@@ -875,42 +932,40 @@ def model_path():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), MODEL_FILE)
 
 
-def default_ranker(lexicon, fault=lambda name: None):
-    """The model that LM_ENV names, else the one of the program, else none. A file that cannot be read raises;
-    the engine then goes on without one (`CandidateEngine.ready`). `fault(MODEL)` is told when the program's own is
-    missing or cannot be read."""
+def model_places():
+    """Where a good one may lie: the program's own, then the one that the person downloaded (candidate_files.py)."""
+    return model_path(), os.path.join(dictionary_dir(), MODEL_FILE)
+
+
+def list_files():
+    """{DICTIONARY, MODEL: its candidate_files.ListFile}: which file is used, and whether there is a good one."""
+    from whispernib.char_ngram import ModelError
+    return {DICTIONARY: candidate_files.ListFile('dictionary', lexicon_places, open_lexicon, LexiconError),
+            MODEL: candidate_files.ListFile('language model', model_places, NgramRanker, ModelError)}
+
+
+def default_ranker(model=None):
+    """The model that LM_ENV names, else that of `model`, its ListFile. Raises when there is none that can be used;
+    the engine then goes on without one (`CandidateEngine.ready`)."""
     named = os.environ.get(LM_ENV)
     if named and os.path.exists(named):
         return load_ranker(named)
-    if os.path.exists(model_path()):
-        try:
-            return load_ranker(model_path())
-        except Exception:
-            fault(MODEL)
-            raise
-    fault(MODEL)
-    return without_model(lexicon)
-
-
-def missing_files():
-    """Which files of the list the installation should have and has not; nothing is read."""
-    return [name for name, path in ((DICTIONARY, shipped_lexicon_path()), (MODEL, model_path()))
-            if not os.path.exists(path)]
+    return (model or list_files()[MODEL]).open()
 
 
 def default_engine():
     """The app's engine: the compact dictionary and the trigram of the program, the
     corrections in the recordings folder, the personal dictionary, and the words taught to an input
-    method while the settings for them say so."""
+    method while the settings for them say so. An installed program asks the network for nothing here (#534)."""
     from whispernib import (
         app_paths, bopomofo_export, bopomofo_taught, input_method_words, learned_corrections, personal_dictionary)
-    engine = CandidateEngine(
-        lambda: load_lexicon(fault=engine.fault), lambda: default_ranker(engine.lexicon, fault=engine.fault),
+    files, installed = list_files(), app_paths.is_frozen()
+    return CandidateEngine(
+        files[DICTIONARY].open if installed else lambda: load_lexicon(), lambda: default_ranker(files[MODEL]),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
-        can_warm=lambda: os.path.exists(lexicon_path())
+        can_warm=lambda: installed or os.path.exists(lexicon_path())
         or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)),
         own=personal_dictionary.default_dictionary(),
         taught=input_method_words.TaughtWords(
             input_method_words.default_words(), bopomofo_taught.default_words(), bopomofo_export.default_words()),
-        missing=missing_files if app_paths.is_frozen() else None)
-    return engine
+        files=files, installed=installed)

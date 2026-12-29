@@ -356,18 +356,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
     </message>
     <message>
-        <source>The suggested words are in a less accurate order. A file is missing or damaged. Install the same version of WhisperNib again.</source>
-        <translation>候選字的排序會比較不準。有一個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
-    </message>
-    <message>
-        <source>The list of suggested words opens more slowly the first time and may need the network. A file is missing or damaged. Install the same version of WhisperNib again.</source>
-        <translation>候選清單第一次打開會比較慢，也可能需要網路。有一個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
-    </message>
-    <message>
-        <source>The list of suggested words is slower and its order less accurate. Two files are missing or damaged. Install the same version of WhisperNib again.</source>
-        <translation>候選清單會比較慢，排序也比較不準。有兩個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
-    </message>
-    <message>
         <source>Only entries without a label</source>
         <translation>只看還沒標註的</translation>
     </message>
@@ -754,6 +742,65 @@ Download it here and put it in the place of {path}. Your settings and recordings
     <message>
         <source>en/guide-dictation.md#words-from-microsoft-bopomofo</source>
         <translation>guide-dictionary.md#用你教過微軟注音的詞</translation>
+    </message>
+</context>
+<context>
+    <name>candidate_files</name>
+    <message>
+        <source>The suggested words are in a less accurate order. A file is missing or damaged.</source>
+        <translation>候選字的排序會比較不準。有一個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words cannot open. A file is missing or damaged.</source>
+        <translation>候選清單打不開。有一個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words cannot open. Two files are missing or damaged.</source>
+        <translation>候選清單打不開。有兩個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>Download the missing file ({size})</source>
+        <translation>下載缺少的檔案（{size}）</translation>
+    </message>
+    <message>
+        <source>Download the missing files ({size})</source>
+        <translation>下載缺少的檔案（{size}）</translation>
+    </message>
+    <message>
+        <source>Download failed: cannot connect to GitHub.</source>
+        <translation>下載失敗：無法連線到 GitHub。</translation>
+    </message>
+    <message>
+        <source>Download failed: GitHub did not give the file.</source>
+        <translation>下載失敗：GitHub 沒有提供這個檔案。</translation>
+    </message>
+    <message>
+        <source>Download failed: it was not the right file.</source>
+        <translation>下載失敗：收到的檔案不對。</translation>
+    </message>
+    <message>
+        <source>Download failed: not enough disk space.</source>
+        <translation>下載失敗：磁碟空間不足。</translation>
+    </message>
+    <message>
+        <source>Download failed: cannot write the file.</source>
+        <translation>下載失敗：無法寫入檔案。</translation>
+    </message>
+    <message>
+        <source>The folder for the file: {folder}</source>
+        <translation>檔案的資料夾：{folder}</translation>
+    </message>
+    <message>
+        <source>Download failed.</source>
+        <translation>下載失敗。</translation>
+    </message>
+    <message>
+        <source>You can also install the same version of WhisperNib again.</source>
+        <translation>重新安裝同一版 WhisperNib 也可以。</translation>
+    </message>
+    <message>
+        <source>You can also download the same version of WhisperNib again.</source>
+        <translation>重新下載同一版 WhisperNib 也可以。</translation>
     </message>
 </context>
 <context>
@@ -2591,6 +2638,14 @@ This cannot be undone.</source>
     <message>
         <source>Loading the pronunciation dictionary</source>
         <translation>正在載入讀音字典</translation>
+    </message>
+    <message>
+        <source>The list cannot open. See the Correction page.</source>
+        <translation>清單打不開。請看「修正」頁。</translation>
+    </message>
+    <message>
+        <source>The list cannot open. Try again in one minute.</source>
+        <translation>清單打不開。請過一分鐘再試。</translation>
     </message>
     <message>
         <source>No suggestions; just type</source>

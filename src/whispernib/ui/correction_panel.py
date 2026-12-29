@@ -75,6 +75,7 @@ from whispernib import (
     error_log, late_transcription, line_files, pace_watch, record_delete, simulate, training_exclusion, unfinished,
 )
 from whispernib.audio_player import AudioPlayer
+from whispernib.candidate_files import DICTIONARY
 from whispernib.continuous_session import stitch
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.lock_rests import beside_a_window, with_rests
@@ -179,8 +180,13 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
 CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
-# The dictionary comes with the program. When it is missing or damaged it is downloaded, and asked for again
-# after a minute (CandidateEngine.RETRY_S).
+# The dictionary comes with the program. It is asked for again after a minute (CandidateEngine.RETRY_S). In an
+# installed program a missing or damaged one is downloaded on the 修正 page, after a click (#534); from source it is
+# downloaded by itself.
+CANDIDATES_NO_FILE = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The list cannot open. See the Correction page.')
+CANDIDATES_LATER = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The list cannot open. Try again in one minute.')
 CANDIDATES_NO_DOWNLOAD = QT_TRANSLATE_NOOP(
     'correction_popup', 'The dictionary cannot be downloaded. Check the network. Try again in one minute.')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
@@ -3504,6 +3510,7 @@ class CorrectionPanel(QWidget):
         self._clicked_word = None       # the text position of a double click that was let go
         self._clicked_twice = None      # (when, where) of a double click: a third press is near it
         self._warmed = False
+        self._faults_said = frozenset()
         if self.candidates is None:
             return
         self._candidate_relay = WorkerRelay()
@@ -3531,20 +3538,34 @@ class CorrectionPanel(QWidget):
         return getattr(self.candidates, 'faults', frozenset())
 
     def _say_faults(self, _answer=None):
-        if self.candidate_faults():
+        faults = self.candidate_faults()
+        if faults != self._faults_said:
+            self._faults_said = faults
             self.faultsFound.emit()
 
     @staticmethod
     def _warm_work(engine, relay=None):
         """Worker thread. A failure is met again, and said, when a list is asked for. It rests much, or the
-        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it."""
-        try:
-            with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
-                engine.warm()
-        except Exception as error:
-            print(f'correction popup: the candidates are not ready: {error}')
-        if relay is not None:
-            relay.deliver(None)
+        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it.
+        The page hears of a missing file before all of the model is read (`CandidateEngine.check`)."""
+        for part in (engine.warm, getattr(engine, 'check', None)):
+            if part is None:
+                continue
+            try:
+                with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
+                    part()
+            except Exception as error:
+                print(f'correction popup: the candidates are not ready: {error}')
+            if relay is not None:
+                relay.deliver(None)
+
+    def _why_no_list(self):
+        """The one line in the place of a list that has no dictionary."""
+        if self.candidates.download_failed:
+            return CANDIDATES_NO_DOWNLOAD
+        if DICTIONARY in self.candidate_faults():
+            return CANDIDATES_NO_FILE
+        return CANDIDATES_LATER if getattr(self.candidates, 'installed', False) else CANDIDATES_FAILED
 
     def ask_candidates(self, position=None):
         """Ask the worker for the candidates of the word at `position`; None: of the selection, or
@@ -3596,8 +3617,7 @@ class CorrectionPanel(QWidget):
                 self.edit.toPlainText(), cursor.selectionStart(), cursor.selectionEnd()):
             return
         if error and self.candidates.lexicon is None:
-            self._open_candidates([], tr(
-                CANDIDATES_NO_DOWNLOAD if self.candidates.download_failed else CANDIDATES_FAILED))
+            self._open_candidates([], tr(self._why_no_list()))
             return
         if self._asked_at is not None:      # the dictionary may have come after the click
             self._select_span(*self._piece_at('word', self._asked_at))

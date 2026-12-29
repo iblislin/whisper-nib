@@ -119,7 +119,7 @@ from whispernib.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTING
 from whispernib.typing_worker import OrderedWorker  # noqa: E402
 from whispernib.ui import theme  # noqa: E402
 from whispernib.ui.app_window import AppWindow  # noqa: E402
-from whispernib.ui import correction_panel  # noqa: E402
+from whispernib.ui import candidate_files_message, correction_panel  # noqa: E402
 from whispernib.ui.correction_panel import CorrectionState  # noqa: E402
 from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whispernib.ui.error_toast import ErrorToaster  # noqa: E402
@@ -3354,6 +3354,7 @@ class WhisperWriterApp(QObject):
         queue = getattr(self, 'download_queue', None)
         if queue is not None:
             queue.close()
+        _run_logged('the download of a missing file', candidate_files_message.end_download)     # #534
         engine = getattr(self, 'local_model', None)
 
         def finish():

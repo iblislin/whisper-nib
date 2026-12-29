@@ -56,6 +56,7 @@ from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.toggle import Toggle
 from whispernib.ui import theme
+from whispernib.ui.candidate_files_message import FilesMessage
 from whispernib.ui.settings_window import SettingsWindow, tab_icon
 from whispernib.ui.correction_panel import VISIBLE_ROWS, CorrectionPanel, CorrectionState
 from whispernib.ui.cursor_trace_block import CursorTraceBlock
@@ -90,18 +91,6 @@ LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
     'app_window', 'A correction saved here does not change the current model right away: it is '
                   'kept as a label. Once you have enough of them, the training skill (the buttons '
                   'above) can train a personal model from them.')
-# #534: a file of the list of candidates is missing from the installation or damaged (CandidateEngine.faults)
-FILE_FAULTS = {
-    frozenset({'model'}): QT_TRANSLATE_NOOP(
-        'app_window', 'The suggested words are in a less accurate order. A file is missing or damaged. Install the '
-                      'same version of WhisperNib again.'),
-    frozenset({'dictionary'}): QT_TRANSLATE_NOOP(
-        'app_window', 'The list of suggested words opens more slowly the first time and may need the network. A file '
-                      'is missing or damaged. Install the same version of WhisperNib again.'),
-    frozenset({'dictionary', 'model'}): QT_TRANSLATE_NOOP(
-        'app_window', 'The list of suggested words is slower and its order less accurate. Two files are missing or '
-                      'damaged. Install the same version of WhisperNib again.'),
-}
 # #322: the switch over the list of the 修正 page, and the count at the right end of its line
 ONLY_UNLABELLED = QT_TRANSLATE_NOOP('app_window', 'Only entries without a label')
 UNLABELLED_LEFT = QT_TRANSLATE_NOOP('app_window', '{count} left')   # shown with the switch off too
@@ -483,9 +472,7 @@ class CorrectionPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         # #534: hidden, and without height, while the files of the list of candidates are in order
-        self.files_message = Message(variant='warning')
-        self.files_message.setObjectName('correction_files_message')
-        self.files_message.hide()
+        self.files_message = FilesMessage(self._candidate_engine)
         layout.addWidget(self.files_message)
         # Row 1 (#105, #68): the floating-window button, then the training skill's buttons
         # (download, install to Claude Code, remove), left-aligned at their natural sizes and
@@ -520,16 +507,13 @@ class CorrectionPage(QWidget):
         layout.addLayout(row)
         layout.addWidget(self.panel, 1)
         self.panel.listed.connect(self._show_unlabelled_count)
-        self.panel.faultsFound.connect(self._show_file_faults)
+        self.panel.faultsFound.connect(self.files_message.refresh)
         state.readingChanged.connect(self._show_unlabelled_count)
         self._show_unlabelled_count()
 
-    def _show_file_faults(self):
-        """What the worker has met so far; no file is looked at here."""
-        text = FILE_FAULTS.get(self.panel.candidate_faults())
-        if text is not None:
-            self.files_message.setText(tr(text))
-        self.files_message.setVisible(text is not None)
+    def _candidate_engine(self):
+        panel = getattr(self, 'panel', None)
+        return panel.candidates if panel is not None else None
 
     def _show_unlabelled_count(self):
         state = self.panel.state
@@ -603,7 +587,7 @@ class CorrectionPage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.panel.state.refresh()      # whatever was dictated since the page was last shown
-        self._show_file_faults()        # the Win+Q window may have met one since
+        self.files_message.refresh()    # the Win+Q window may have met one since
 
 
 # -- 「逐字稿」 ---------------------------------------------------------------------------------

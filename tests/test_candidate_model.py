@@ -70,7 +70,7 @@ class TheProgramTakesIt(Case):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        engine = hc.CandidateEngine(hc.load_lexicon, lambda: hc.default_ranker(engine.lexicon))
+        engine = hc.CandidateEngine(hc.load_lexicon, hc.default_ranker)
         with redirect_stdout(io.StringIO()) as said:
             engine.ready()
         self.said = said.getvalue()

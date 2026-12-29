@@ -486,12 +486,12 @@ class Rank(Models):
     def test_the_variable_takes_a_file_of_our_format_by_its_first_bytes(self):
         path = self.build()
         with mock.patch.dict(os.environ, {hc.LM_ENV: path}):
-            ranker = hc.default_ranker(hc.Lexicon())
+            ranker = hc.default_ranker()
         self.addCleanup(ranker.model.close)
         self.assertIsInstance(ranker, hc.NgramRanker)
         with mock.patch.dict(os.environ, {hc.LM_ENV: self.arpa()}), \
                 mock.patch.object(hc, 'KenLMRanker') as kenlm:
-            self.assertIs(hc.default_ranker(hc.Lexicon()), kenlm.return_value)
+            self.assertIs(hc.default_ranker(), kenlm.return_value)
 
 
 if __name__ == '__main__':

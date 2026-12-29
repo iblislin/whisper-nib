@@ -203,7 +203,19 @@ class RestartBreaks(UpdateError):
 
 
 class ConnectionFailed(UpdateError):
-    """GitHub could not be reached at all (no answer, not a status)."""
+    """GitHub could not be reached at all (no answer, not a status), or the connection broke for good."""
+
+
+class DiskError(UpdateError):
+    """The disk does not take the file. `full`: there is no room; else the folder or the file cannot be written."""
+
+    def __init__(self, message, full=False):
+        super().__init__(message)
+        self.full = full
+
+
+class WrongBytes(UpdateError):
+    """What was downloaded is not the file: its SHA-256 or its length is another one."""
 
 
 class HttpStatusError(UpdateError):
@@ -857,14 +869,14 @@ class Updater:
 
 
 def check_disk_space(folder, need, disk_usage=shutil.disk_usage):
-    """Raise UpdateError (with the sizes, in the interface language) unless the disk of `folder`
+    """Raise DiskError (with the sizes, in the interface language) unless the disk of `folder`
     has `need` bytes free."""
     free = disk_usage(folder).free
     if free < need:
-        raise UpdateError(translate(
+        raise DiskError(translate(
             'updater', 'Not enough disk space: about {need} GB is needed, the disk of '
                        '{folder} has only {free} GB left').format(
-                need=f'{need / 1e9:.1f}', folder=folder, free=f'{free / 1e9:.1f}'))
+                need=f'{need / 1e9:.1f}', folder=folder, free=f'{free / 1e9:.1f}'), full=True)
 
 
 def _remove(path):
