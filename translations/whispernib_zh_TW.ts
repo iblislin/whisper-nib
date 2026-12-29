@@ -769,8 +769,8 @@ Unlimited (0 in the configuration file): it runs until you stop it or the disk i
 <context>
     <name>config:misc.input_method_words</name>
     <message>
-        <source>Also offer the words I taught Chewing</source>
-        <translation>候選字也用我教過新酷音的詞</translation>
+        <source>Read Chewing&apos;s words</source>
+        <translation>直接讀取新酷音的詞</translation>
     </message>
     <message>
         <source>When a name is written wrong, the candidate list can offer a word that you taught the input method Chewing, with the key 0.

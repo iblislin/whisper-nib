@@ -1956,7 +1956,7 @@ class Misc(Section):
     # #439. Shown on the page 「詞庫」 and not in the form (`hidden`). MACHINE: an imported configuration must
     # not switch the reading on here. A file without it gets the default (no schema step).
     input_method_words: bool = Field(
-        False, title='Also offer the words I taught Chewing',
+        False, title="Read Chewing's words",
         json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught the input '
