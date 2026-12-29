@@ -121,6 +121,8 @@ class Case(paste_target.Case):
         self.popup.submit()
         self.assertEqual(self.popup.pastes_pending, 1)
         assert_within(self, lambda: APP.processEvents() or not self.popup.pastes_pending, 'the paste')
+        self.assertTrue(self.app.typist.drain(WITHIN_S))      # the typing worker pastes it (#528)
+        APP.processEvents()
         return self.pasted[count:]
 
     def from_the_tray(self):

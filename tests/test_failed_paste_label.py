@@ -21,6 +21,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import i18n_support  # noqa: E402
 import test_safe_paste as safe  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 from test_transcript_box import FakeScreen  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whispernib import correction_paste, error_log, main, update_blockers  # noqa: E402
@@ -218,7 +219,14 @@ class ACorrection(Case):
         self.sim.typewrite('舊的字')
         self.locked = [False, False, True]      # locked after the BackSpaces
         self.app.correction_popup.submission = cp.Submission(True, 0, '舊的字')
-        self.app.paste_correction('新的字', '111')
+        self.paste_correction()
+
+    def paste_correction(self):
+        """Until the typing worker is done with it (#528) and the window has heard of it."""
+        with mock.patch('whispernib.typing_worker.traceback.print_exc'):
+            self.app.paste_correction('新的字', '111')
+            self.assertTrue(self.app.typist.drain(20))
+        QApplication.processEvents()
 
     def test_one_message_with_both(self):
         for style, take in itertools.product(('bar', 'ring'), (False, True)):
@@ -239,7 +247,7 @@ class ACorrection(Case):
         self.sim.typewrite('舊的字')
         self.locked = [True]
         self.app.correction_popup.submission = cp.Submission(True, 0, '舊的字')
-        self.app.paste_correction('新的字', '111')
+        self.paste_correction()
         self.assertEqual(self.shown, [(CTRL_V[self.language], 'warning-circle', tokens.RED)])
         self.assertEqual(self.told(), 'screen-locked')
 
@@ -249,7 +257,7 @@ class ACorrection(Case):
         self.sim.typewrite('舊的字')
         self.app.correction_popup.submission = cp.Submission(True, 0, '舊的字')
         with mock.patch.object(self.sim, 'typewrite', return_value=sim_mod.PasteResult(True, 3, None, ending=ending)):
-            self.app.paste_correction('新的字', '111')
+            self.paste_correction()
         self.assertEqual(self.shown, [])
         ending.settle(error)
         if reported:
