@@ -8,7 +8,7 @@
   program chosen the line says that others may have to be told; before the very first recording that
   is a message to be confirmed, once (`capture_notice_seen` in ui-state.json). A second line when the disk
   has room for less than the longest time. After a recording that nobody stopped, why it ended;
-- while it records: the sign, the program, the time, the level of the last half minute, 「停止錄製」,
+- while it records: the sign, the program, the time, the level of the last seconds, 「停止錄製」,
   and one line that says whether sound arrives.
 
 The title says 視窗 (the maintainer's word), the list has programs, because that is what is captured: all
@@ -18,31 +18,36 @@ The block only shows and asks (`startRequested`, `stopRequested`). The page reco
 block stands.
 """
 import re
+import time
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QEvent, QSize, Qt, Signal, Slot
+from PySide6.QtGui import QFontInfo, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from fomantic_qt.contrib.download import format_size
 from fomantic_qt.segment import Segment
 
-from whispernib import icons, ui_state
+from whispernib import icons, pace_watch, ui_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.transcripts import live_session
 from whispernib.ui import tokens
 from whispernib.ui.failure_words import failure_text
+from whispernib.ui.label_scale import label_scale, size_percent
+from whispernib.ui.rec_indicator import WAVE_PEAK_MS, RecIndicator, plain_label_font, wave_bar
 from whispernib.ui.stylesheet import ROLE
+from whispernib.ui.widgets.bar_picture import BarPicture
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.colour import qcolor, set_note
 from whispernib.ui.widgets.inputs import Dropdown
 from whispernib.ui.widgets.message import Message
-from whispernib.ui.widgets.waveform import paint_peak_bars
+from whispernib.ui.widgets.screen_beat import ScreenBeat
+from whispernib.ui.widgets.waveform import LevelGlide
 
 CONTEXT = 'transcripts'
 STATE_KEY = 'capture_notice_seen'
 
 SILENT_AFTER_S = 30.0           # this long without sound is worth a word
 LEAST_S = 600.0                 # with room for less than this a recording does not begin
-LEVELS = 400                    # bars kept: more than a wide page has room for
+LEVELS = 400                    # levels kept, 4 a second: more than a wide page has room for
 QUIET_DBFS, LOUD_DBFS = live_session.QUIET_DBFS, -6.0       # the lowest bar, and the highest
 
 TITLE = QT_TRANSLATE_NOOP('transcripts', "Record a window's sound")
@@ -118,31 +123,101 @@ def silent_for(state):
 
 
 class LevelBars(QWidget):
-    """How loud it was, one bar for each `push`, the newest at the right. Silence is a dotted line."""
+    """How loud it was, the newest at the right. Silence is a dotted line.
 
-    def __init__(self, parent=None):
+    The wave runs like the one of the status label on this screen (#544): the same bars, and a level
+    needs WAVE_PEAK_MS from one bar to the next. The bars themselves stand still, as there. A `push` comes only
+    each live_session.TICK_MS, so the levels between two are a glide (LevelGlide), and the wave is that
+    much behind the sound. The clock is the screen's pace (ScreenBeat). It runs only while a bar moves and
+    somebody can see it: not in silence, not on a hidden page or in a minimised window."""
+
+    def __init__(self, parent=None, clock=time.monotonic, ground=None):
+        """`ground`: the colour of what it stands on. With it nothing behind the wave is painted in a frame."""
         super().__init__(parent)
-        self.levels = []
+        self._clock = clock
+        self._ground = ground
+        if ground is not None:
+            self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.glide = LevelGlide(live_session.TICK_MS / 1000, LEVELS)
+        self._bar = self._gap = 1.0
+        self._picture = None
+        self.beat = ScreenBeat(self)
+        self.beat.timeout.connect(self._frame)
+        pace_watch.follow('recording wave', self, self.beat.animation)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def sizeHint(self):  # noqa: N802
         return QSize(_px(tokens.DROPDOWN_MIN_WIDTH_EM, self), _px(tokens.STYLE_CARD_PADDING_EM, self))
 
     def clear(self):
-        self.levels = []
+        self.glide.clear()
+        self._look()
         self.update()
 
     def push(self, dbfs):
         height = (dbfs - QUIET_DBFS) / (LOUD_DBFS - QUIET_DBFS)
-        self.levels = [*self.levels[1 - LEVELS:], min(1.0, max(0.0, height))]
+        self.glide.report(self._clock(), min(1.0, max(0.0, height)))
+        self._look()
+
+    def speed(self):
+        """Logical px a second."""
+        return (self._bar + self._gap) / (WAVE_PEAK_MS / 1000)
+
+    def heights(self):
+        """The bars as they stand now (0..1), oldest first, as many as fit."""
+        newest = self.glide.shown_until(self._clock())
+        return self.glide.at([newest - i * WAVE_PEAK_MS / 1000 for i in range(self._bars().count)])[::-1]
+
+    def _bars(self):
+        """The BarPicture for this size; made again only when that changes."""
+        dpr = self.devicePixelRatioF()
+        shape = (round(self.width() * dpr), round(self.height() * dpr), self._bar * dpr, self._gap * dpr)
+        if self._picture is None or self._picture.shape[:4] != shape:
+            self._picture = BarPicture(*shape, qcolor(tokens.PRIMARY))
+        return self._picture
+
+    def _look(self):
+        """The bars of the label on this screen, and whether there is something to move. Some times a second:
+        the screen and the label's size can change meanwhile."""
+        scale = label_scale(self.screen().geometry(), size_percent(RecIndicator._configured_size()))
+        self._bar, self._gap = wave_bar(QFontInfo(plain_label_font(scale)).pixelSize(), self.devicePixelRatioF())
+        if self._seen() and self._moves():
+            self.beat.start()
+        else:
+            self.beat.stop()
+
+    def _seen(self):
+        return self.isVisible() and not self.window().isMinimized()
+
+    def _moves(self):
+        """Whether a bar that is not 0 is in sight, or on its way."""
+        oldest = self.glide.shown_until(self._clock()) - self.width() / self.speed()
+        return self.glide.flat_from() > oldest
+
+    def _frame(self):
+        if not self._seen():
+            self.beat.stop()
+            return
         self.update()
+        if not self._moves():       # (this frame paints the last of it)
+            self.beat.stop()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        self._look()
+
+    def hideEvent(self, event):  # noqa: N802
+        super().hideEvent(event)
+        self.beat.stop()
 
     def paintEvent(self, _event):  # noqa: N802
+        picture = self._bars()
+        image = picture.image(self.heights())
+        image.setDevicePixelRatio(self.devicePixelRatioF())
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        ratio = max(1, self.fontInfo().pixelSize()) / tokens.SEMANTIC_REM_PX
-        bar, gap = tokens.WAVE_BAR_PX * ratio, tokens.WAVE_GAP_PX * ratio
-        paint_peak_bars(painter, QRectF(self.rect()), self.levels, bar, gap, qcolor(tokens.PRIMARY))
+        if self._ground is not None:
+            painter.fillRect(self.rect(), self._ground)
+        painter.drawImage(0, 0, image)
         painter.end()
 
 
@@ -233,7 +308,7 @@ class CaptureBlock(QWidget):
         head.addWidget(self.time_label)
         column.addLayout(head)
         row = self._row(tokens.ACTION_GAP_EM)
-        self.level_bars = LevelBars()
+        self.level_bars = LevelBars(ground=self.segment.style_now().box.background)
         self.stop_button = Button(translate(CONTEXT, STOP), 'primary')
         self.stop_button.setObjectName('transcripts_capture_stop')
         self.stop_button.clicked.connect(lambda: self.stopRequested.emit())

@@ -36,7 +36,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from frame_time import FrameTime, on_screen  # noqa: E402
 from test_theme import themed  # noqa: E402
-from whispernib.ui import motion, rec_indicator, tokens, update_steps  # noqa: E402
+from whispernib.ui import capture_block, motion, rec_indicator, tokens, update_steps  # noqa: E402
 from whispernib.ui.label_style import STYLES  # noqa: E402
 from whispernib.ui.ratio_bar import RatioBar  # noqa: E402
 from whispernib.ui.widgets.screen_beat import ScreenBeat  # noqa: E402
@@ -226,6 +226,18 @@ class ThePace(unittest.TestCase):
             label.updateStatus('transcribing')
             self.assert_even(self.asked(label, 1.0), refresh, rate, 1.0)
             label.hide()
+
+    def test_the_wave_of_a_recording(self):
+        """#544: it moved 4 times a second, with each report."""
+        for refresh, rate in self.each_screen():
+            wave = self.shown(capture_block.LevelBars(), (600, 40))
+            wave._clock = lambda: self.time.now
+            on_screen(wave, refresh).geometry = APP.primaryScreen().geometry
+            at = []
+            for _ in range(8):
+                wave.push(-10.0)
+                at += self.asked(wave, 0.25)
+            self.assert_even(at, refresh, rate, 2.0, least=0.95)
 
     def test_what_a_widget_draws_from_its_own_clock(self):
         for refresh, rate in self.each_screen():
