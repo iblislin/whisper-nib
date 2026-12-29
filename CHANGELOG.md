@@ -168,7 +168,8 @@ API 和伺服器：
   | Linux 的 AppImage | 112 MB | 約 145 MB |
 
 - **程式套件改名為 `whispernib`**（#377）。只和從原始碼安裝的人有關。
-  - 服務檔裡的 `python -m whisperwriter` 仍然能用。
+  - 服務檔裡的 `python -m whisperwriter` 還能用。0.6.0 會移除它，請改成 `python -m whispernib`。
+  - 舊指令 `bin/whisperwriter` 也一樣，請改用 `bin/whispernib`。
   - 自己的腳本若用 `import whisperwriter`，請改成 `import whispernib`。
 - **自己建 CUDA 版 whisper-server 的人，要讓它自己找得到 CUDA 函式庫**（#272）。啟動器不再設定 `LD_LIBRARY_PATH`。
 - **Windows 版的第三方授權聲明，補上 MinGW-w64 和 GCC 的執行階段**（#471）。
