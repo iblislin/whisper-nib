@@ -215,9 +215,11 @@ The line under the switch says how many words can be offered.
 - The words are sent nowhere. They are not in the log or in an exported settings file.
 - While the switch is off, that file is not opened. It is off at first.
 - A word that you teach now can be offered after about 10 seconds.
-- The new Microsoft Bopomofo saves a word that you taught by typing late. Open its tool for user phrases once and close it. Then the word is found here.
-- Nothing is read during a recording or a recognition, or while that tool is open.
+- The new Microsoft Bopomofo takes longer to save a word that you taught by typing. Open its tool for user phrases once ([the export](#export-them-to-a-file), steps 1 to 5) and close it. Then the word is found here.
+- Nothing is read during a recording or a recognition, or while that tool is open. The words that were read before can still be offered.
 - Nothing is read while WhisperNib runs under another Windows account than the one that is signed in.
+- A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
+- They are only for the candidate list. The model is not told these words.
 
 It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
 
