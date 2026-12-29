@@ -865,7 +865,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   of a list with pages; no other row gives way. This is done before own words come in. **Row 0 stands apart, next to the
   word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29). The highlight begins on row 1 all the
   same; only when exactly this text was corrected to the word on row 0 before, it begins there, so that Enter repeats that
-  correction (maintainer, 2026-12-29); of two corrected words on rows 0 and 1 it begins on the better one. From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
+  correction (maintainer, 2026-12-29); when that text was corrected more often to the word on row 1, it begins on row 1. From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
   most 27 beside row 0): PageDown and PageUp, Right and Left (never with Shift, and only with two pages or more; after Esc
   they move the caret), the wheel over the list and the arrows of 「‹ 1/3 ›」, which stands on a line of its own farthest from
   the word (`ui/widgets/page_control.py`; its look is provisional). "Next" is always the less likely words, and at the ends

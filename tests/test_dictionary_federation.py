@@ -164,11 +164,25 @@ class ThePlaces(unittest.TestCase):
         zero, others = asked(engine(rows=corrected('木嵐'), ranker=Likes('木嵐')))
         self.assertIsNone(zero)
         self.assertEqual((others[0].text, others[0].learned), ('木嵐', True), 'Enter repeats the correction')
-        # corrected to two words: the better one of them, wherever it stands
-        for one, two, first in ((5, 1, False), (1, 5, True)):
-            zero, others = asked(engine(rows=corrected('木嵐', one) + corrected('木攔', two), ranker=Likes('木嵐')))
-            self.assertEqual((zero.text, zero.learned, others[0].text, others[0].learned), ('木攔', True, '木嵐', True))
-            self.assertEqual(zero.first, first)
+        # corrected to two words: to which one more often, however long ago; equally often: row 0
+        for one, two, first in ((5, 1, False), (1, 5, True), (2, 2, True), (3, 2, False), (2, 3, True)):
+            for old, new in ((1, 1), (1, 19), (19, 1)):
+                rows = corrected('木嵐', one, day=old) + corrected('木攔', two, day=new)
+                rows = [dict(row, ts=row['ts'].replace('2026-12-01', '2024-12-01')) for row in rows]
+                zero, others = asked(engine(rows=rows, ranker=Likes('木嵐')))
+                self.assertEqual((zero.text, zero.learned, others[0].text, others[0].learned),
+                                 ('木攔', True, '木嵐', True))
+                self.assertEqual(zero.first, first, (one, two, old, new))
+
+    def test_the_highlight_when_another_text_was_corrected_to_the_word_on_row_1(self):
+        """After a click row 0 can replace more than row 1 does: then it was not the same text."""
+        rows = corrected('木嵐', 5, draft='給木藍看') + [{
+            'action': 'edit', 'draft': '找木藍房', 'corrected': '找沐嵐坊', 'ts': '2026-12-01T00:00:00+00:00'}]
+        ranker = Likes('木嵐')
+        ranker.widens = False       # everybody's words replace the word that was clicked
+        zero, others = asked(engine(rows=rows, ranker=ranker), text='在木藍房見面', at=(1, 1))
+        self.assertEqual((others[0].text, others[0].start, others[0].end, others[0].learned), ('木嵐', 1, 3, True))
+        self.assertEqual((zero.text, zero.learned, zero.first), ('沐嵐坊', True, True))
 
     def test_a_part_made_by_the_person_is_not_everybodys_best(self):
         made = engine(own=['在沐攔', '沐嵐'], ranker=Likes('在沐嵐'))

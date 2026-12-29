@@ -362,6 +362,17 @@ class AmongTheRows(unittest.TestCase):
         rows = self.rows(learned=Before)
         self.assertEqual([(s.text, s.learned) for s in rows if s.sound == 'fused'], [('苦', True)])
 
+    def test_the_highlight_when_a_fused_word_was_the_correction_more_often(self):
+        """#537: a fused word on row 1 is no own word by its sound, and what it was corrected to counts all the same."""
+        def rows(word, times):
+            return [{'action': 'edit', 'draft': self.TEXT, 'corrected': self.TEXT.replace('卡出', word),
+                     'ts': '2026-12-01T00:00:00+00:00'}] * times
+        for one, zero, first in ((2, 1, False), (1, 1, True), (1, 2, True)):
+            made = lc.Learned(rows('哭', one) + rows('咖楚', zero))
+            found = self.ask(learned=lambda made=made: made, likes={'哭': 30.0})
+            self.assertEqual([(s.text, s.learned) for s in (found[0], found[-1])], [('哭', True), ('咖楚', True)])
+            self.assertEqual(found[-1].first, first, (one, zero))
+
     def test_nor_a_row_of_the_same_sound_however_weak(self):
         same = [s for s in self.rows({}, limit=1000) if s.sound == 'homophone']
         likes = {s.text: -99.0 for s in same}

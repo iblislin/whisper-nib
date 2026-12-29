@@ -86,7 +86,7 @@ class Replaced(unittest.TestCase):
     """What stood in the place of exactly this text after a correction (#537)."""
 
     def of(self, span, *rows):
-        return {new: last for new, (_, last) in lc.Learned(rows).replaced(span, NOW).items()}
+        return {new: found.last for new, found in lc.Learned(rows).replaced(span, NOW).items()}
 
     def test_the_whole_text_and_every_part_that_holds_the_change(self):
         row = edit('我問提好', '我問題好')
@@ -110,9 +110,10 @@ class Replaced(unittest.TestCase):
         old = edit('我問提', '我問題', ts='2026-01-01T00:00:00+00:00')
         new = edit('我問提', '我文體')
         found = lc.Learned([old, new]).replaced('問提', NOW)
-        self.assertGreater(found['文體'][0], found['問題'][0])
+        self.assertGreater(found['文體'].weight, found['問題'].weight)
         found = lc.Learned([old, old, old, old, new]).replaced('問提', NOW)
-        self.assertGreater(found['問題'][0], found['文體'][0])
+        self.assertGreater(found['問題'].weight, found['文體'].weight)
+        self.assertEqual((found['問題'].times, found['文體'].times), (4, 1), 'the number itself, whatever the age')
 
 
 class InTheList(unittest.TestCase):

@@ -106,7 +106,7 @@ class Corrections(Source):
 
     def words(self, lexicon, span, now=None, chosen=True):
         known = self.learned
-        for new, (weight, last) in (known.replaced(span, now) if known is not None else {}).items():
+        for new, (weight, last, _) in (known.replaced(span, now) if known is not None else {}).items():
             # a word and its neighbour are no word, unless the person has selected just that or a dictionary has it
             sure = chosen or new in lexicon or not known.only_widened(span, new)
             yield Word(new, fit_of(lexicon, span, new) if sure and all(map(is_han, new)) else None, weight, last)

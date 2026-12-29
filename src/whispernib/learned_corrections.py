@@ -48,6 +48,7 @@ DAY_S = 86400.0
 UNIT = re.compile(r"[A-Za-z0-9]+(?:[.+#_'-]+[A-Za-z0-9]+)*|.", re.S)
 
 Pair = namedtuple('Pair', 'old new widened')
+Replaced = namedtuple('Replaced', 'weight last times')      # weight: `times`, older ones counting less. last: a time
 
 
 def _replaced(a, b):
@@ -150,9 +151,8 @@ class Learned:
         return {new: math.log1p(w * (w / total) / LEARNED_SCALE) for new, w in weights.items()}
 
     def replaced(self, span, now=None):
-        """{new: (weight, the last time)} for what stood in the place of exactly `span` after a correction, of a part of
-        it too: 林 -> 玲 in 雨林 makes 雨林 -> 雨玲 (#537). The weight is the number of times, older ones counting
-        less."""
+        """{new: Replaced} for what stood in the place of exactly `span` after a correction, of a part of it too:
+        林 -> 玲 in 雨林 makes 雨林 -> 雨玲 (#537)."""
         now = time.time() if now is None else now
         edits = {edit for a in range(len(span)) for b in range(a + 1, len(span) + 1)
                  for edit in self._edits.get(span[a:b], ()) if span in edit[2]}
@@ -163,8 +163,9 @@ class Learned:
             opcodes = self._opcodes[draft, corrected]
             for new in {_counterpart(opcodes, corrected, m.start(), m.start() + len(span))
                         for m in re.finditer(f'(?={re.escape(span)})', draft)} - {None, '', span}:
-                weight, last = out.get(new, (0.0, when))
-                out[new] = weight + 0.5 ** (max(0.0, now - when) / DAY_S / HALF_LIFE_DAYS), max(last, when)
+                weight, last, times = out.get(new, (0.0, when, 0))
+                out[new] = Replaced(weight + 0.5 ** (max(0.0, now - when) / DAY_S / HALF_LIFE_DAYS), max(last, when),
+                                    times + 1)
         return out
 
 

@@ -797,8 +797,12 @@ class CandidateEngine:
         if twin is not None:
             best = best[0], best[1]._replace(learned=best[1].learned or twin.learned), best[2]
         if own and own[0].learned:
-            # Enter repeats the correction: the better one, if both were corrected to
-            own[0] = own[0]._replace(first=not (at == 0 and best[1].learned))
+            # Enter repeats the correction. Was the same text corrected to both words: the one it was corrected to more
+            # often, and row 0 when that is equal
+            times = learned.replaced(text[start:end], now) if (own[0].start, own[0].end) == (start, end) else {}
+            zero, one = (times[word].times if word in times else 0
+                         for word in (own[0].text, best[1].text if best is not None else None))
+            own[0] = own[0]._replace(first=zero >= one)
         zero, rows = dictionary_federation.arrange(best, twin is not None, own, others, OWN_ON_FIRST_PAGE)
         return zero if zero is not None else close, rows
 
