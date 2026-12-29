@@ -28,6 +28,10 @@
 #   no longer says Windows), with a source zip of the tagged commit and SHA256SUMS.txt over every asset
 #   (uploaded last, so the updater never sees a half-published release). Only the beta update
 #   channel sees an -rc release. A hand-pushed win-vX.Y.Z tag still does exactly the same.
+# - push to main that changes an input of whisper.cpp's build, and twice a week: only fills the cache
+#   of that build (#539; the job `engine`, nothing after it runs). A tag's run can read the caches of
+#   its own tag and of main, nothing else, so a tag's run saves none of it and main has to have it.
+#   GitHub drops a cache that nothing read for 7 days.
 # - The builds older than 0.3.0 only look at win-v tags. Every 0.3.x release had a win-v mirror for
 #   them; from 0.4.0 there is none (#32), and the last one they are offered is 0.3.6.
 #
@@ -44,16 +48,17 @@
 # start-up probe). Every other smoke step passes --load-only / --health-only: the engine must
 # start and report its model, but no request is made (tests/test_ci_app_only.py pins this).
 #
-# Jobs (#240): milestone-gate, version, ffmpeg, app-audio, msi (build: every MSI and zip, and the tests
+# Jobs (#240): milestone-gate, version, engine, ffmpeg, app-audio, msi (build: every MSI and zip, and the tests
 # that need no installation), install-tests (a matrix, one fresh runner per suite, in parallel), install-gate,
 # release (tags only), milestone-close. The build job's files travel as artifacts
 # (about 2 GB, kept three days); it writes their SHA-256 into its outputs, and every job that uses
 # them checks them (ci.py handoff-check), so what is published is what was tested. Only `release`
 # may write to the repository.
 #
-# Caches: whisper.cpp by tag, Vulkan SDK version, build script and patches; PyInstaller's
-# bootloader by version and patch; WiX by version. A tag run can only restore caches saved on the
-# default branch: a manual run on main fills them.
+# Caches: whisper.cpp by its pins, its patches, its build script and the versions of the runner's
+# compiler, SDKs and cmake (made on main, see above); PyInstaller's bootloader by version and patch;
+# WiX by version. A tag run can only restore caches saved on the default branch: a manual run on
+# main fills the last two.
 #
 # FFmpeg (#14, the 「逐字稿」 window): a decode-only, LGPL build is cross-compiled with mingw-w64 in
 # the `ffmpeg` job on Ubuntu (packaging/windows/build-ffmpeg.sh; the release tarball is pinned by
@@ -82,9 +87,22 @@ on:
     tags:
       - 'v*'
       - 'win-v*'      # the old name; hand-pushed ones keep working
+    # only the engine's cache is filled for these (the `paths` filter does not apply to tags). The
+    # list is what the cache's key hashes, and this file, which holds the pins
+    branches: [main]
+    paths:
+      - packaging/windows/build-whispercpp.ps1
+      - packaging/windows/whisper-server.manifest
+      - packaging/whisper.cpp/patches/*.patch
+      - .github/workflows/windows-msi.yml
+  schedule:
+    - cron: '41 4 * * 1,4'     # Mondays and Thursdays: no gap reaches the 7 days, and a new compiler
+                               # on GitHub's runners is met here before a tag meets it
 
 concurrency:
-  group: windows-msi-${{ github.ref }}
+  # a manual run of main and a push to main are different runs: one must not cancel the other. Two
+  # runs of one tag, however they were started, both publish: there the later one replaces the first
+  group: windows-msi-${{ github.ref_type == 'tag' && 'tag' || github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -143,11 +161,90 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: python3 tools/release_milestone.py check "$TAG"
 
+  # whisper.cpp, built or from the cache (#539). A push to main and the schedule run only this job, to
+  # fill the cache; `ffmpeg` and `version` say so, and every other job needs one of the two. A tag's
+  # run saves nothing: only main's caches are read by later tags.
+  engine:
+    needs: milestone-gate
+    runs-on: windows-2022
+    timeout-minutes: 60
+    outputs:
+      files: ${{ steps.handoff.outputs.files }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The compiler, the runtime DLLs and the SDKs come with GitHub's runner and change without a
+      # change here. A key without them would keep an old compiler's build.
+      - name: Name the runner's tools that decide the build
+        id: tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = ./packaging/windows/build-whispercpp.ps1 -NameTools
+          if (-not $tools) { throw 'build-whispercpp.ps1 -NameTools printed nothing' }
+          Write-Host $tools
+          $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($tools))).ToLowerInvariant()
+          "digest=$digest" >> $env:GITHUB_OUTPUT
+
+      # every pin that the build script reads, the runner's tools, and the files (tests/test_windows_engine_cache.py)
+      - name: Restore whisper.cpp build
+        id: wcpp
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wcpp-out
+          key: wcpp-${{ env.WHISPER_CPP_TAG }}-${{ env.WHISPER_CPP_SHA }}-${{ env.WHISPER_CPP_PATCHED_TREE }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ env.SPIRV_HEADERS_TAG }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1', 'packaging/windows/whisper-server.manifest', 'packaging/whisper.cpp/patches/*.patch') }}
+
+      - name: Install Vulkan SDK
+        if: steps.wcpp.outputs.cache-hit != 'true'
+        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+        with:
+          vulkan_version: ${{ env.VULKAN_SDK_VERSION }}
+          install_runtime: false
+          cache: true
+          stripdown: false
+          github_token: ${{ github.token }}
+
+      - name: Build whisper.cpp (Vulkan, all CPU variants)
+        if: steps.wcpp.outputs.cache-hit != 'true'
+        run: ./packaging/windows/build-whispercpp.ps1 -Out wcpp-out
+
+      - name: Save whisper.cpp build
+        if: steps.wcpp.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wcpp-out
+          key: ${{ steps.wcpp.outputs.cache-primary-key }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Digests of whisper.cpp's files
+        id: handoff
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = @(Get-ChildItem wcpp-out -Recurse -File | Resolve-Path -Relative | ForEach-Object { $_ -replace '^\.[\\/]', '' })
+          $list = @(python packaging/windows/ci.py handoff-list @files)
+          @('files<<END') + $list + 'END' >> $env:GITHUB_OUTPUT
+          Write-Host ($list -join "`n")
+
+      - name: Upload the whisper.cpp build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whispercpp-win64
+          path: wcpp-out
+          retention-days: 1
+          if-no-files-found: error
+
   # The decode-only LGPL FFmpeg of the 「逐字稿」 window (#14), cross-built on Linux (faster than
   # MSYS2 on the Windows runner, and the msi job stays as it was). GitHub-hosted runner: the
   # Ubuntu archive it is configured with, no other package source.
   ffmpeg:
     needs: milestone-gate
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'      # else only the engine's cache
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -197,6 +294,7 @@ jobs:
   # publishes, and the commit.
   version:
     needs: milestone-gate
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'      # else only the engine's cache
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -302,7 +400,7 @@ jobs:
   # installation. It uploads the packages; the install tests run elsewhere (`install-tests`).
   msi:
     name: build
-    needs: [milestone-gate, version, ffmpeg, app-audio]
+    needs: [milestone-gate, version, engine, ffmpeg, app-audio]
     runs-on: windows-2022
     timeout-minutes: 120
     outputs:
@@ -331,37 +429,14 @@ jobs:
           name: app-audio-win64
           path: app-audio-out
 
+      - name: Download the whisper.cpp build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whispercpp-win64
+          path: wcpp-out
+
       - name: Folders of the build
         run: New-Item -ItemType Directory -Force logs, build, out | Out-Null
-
-      # ---- whisper.cpp (cached) -------------------------------------------------------------
-      - name: Restore whisper.cpp build
-        id: wcpp
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: wcpp-out
-          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1', 'packaging/windows/whisper-server.manifest', 'packaging/whisper.cpp/patches/*.patch') }}
-
-      - name: Install Vulkan SDK
-        if: steps.wcpp.outputs.cache-hit != 'true'
-        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
-        with:
-          vulkan_version: ${{ env.VULKAN_SDK_VERSION }}
-          install_runtime: false
-          cache: true
-          stripdown: false
-          github_token: ${{ github.token }}
-
-      - name: Build whisper.cpp (Vulkan, all CPU variants)
-        if: steps.wcpp.outputs.cache-hit != 'true'
-        run: ./packaging/windows/build-whispercpp.ps1 -Out wcpp-out
-
-      - name: Save whisper.cpp build
-        if: steps.wcpp.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: wcpp-out
-          key: ${{ steps.wcpp.outputs.cache-primary-key }}
 
       # ---- Python app ------------------------------------------------------------------------
       - name: Set up Python
@@ -445,6 +520,11 @@ jobs:
       - name: Check the app-audio helper is the one its job made
         env:
           HANDOFF: ${{ needs.app-audio.outputs.files }}
+        run: python packaging/windows/ci.py handoff-check
+
+      - name: Check whisper.cpp is the one its job made
+        env:
+          HANDOFF: ${{ needs.engine.outputs.files }}
         run: python packaging/windows/ci.py handoff-check
 
       # The f16 transition (rc.5 item 22): the version decides, not a switch. Every version below
@@ -1124,10 +1204,11 @@ jobs:
           if-no-files-found: ignore
 
   # Green only when the build passed, no suite failed or was cancelled or skipped, and each of the
-  # four suites reported for THESE files. always(): a skipped gate would read as a pass.
+  # four suites reported for THESE files. always(): a skipped gate would read as a pass. Only a run
+  # that fills the engine's cache has no gate: it is told by what started it, not by a job.
   install-gate:
     needs: [msi, install-tests]
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -1246,7 +1327,7 @@ jobs:
   # but refuses a failed or cancelled job. Closing is a no-op for a closed or missing milestone,
   # so the other release workflows may do it too.
   milestone-close:
-    needs: [milestone-gate, version, ffmpeg, app-audio, msi, install-tests, install-gate, release]
+    needs: [milestone-gate, version, engine, ffmpeg, app-audio, msi, install-tests, install-gate, release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
       && needs.release.result == 'success'

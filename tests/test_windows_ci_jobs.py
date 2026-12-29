@@ -122,7 +122,10 @@ class Gate(unittest.TestCase):
 
     def test_it_always_runs_and_reads_every_suite(self):
         self.assertEqual(self.gate['needs'], ['msi', 'install-tests'])
-        self.assertEqual(self.gate['if'], '${{ always() }}')
+        # always, but for a run that only fills the engine's cache (#539): what started the run says
+        # so, never the result of a job (tests/test_windows_engine_cache.py)
+        self.assertEqual(self.gate['if'], "${{ always() && (github.event_name == 'workflow_dispatch' "
+                                          "|| github.ref_type == 'tag') }}")
         env = self.step['env']
         self.assertEqual(env['BUILD'], '${{ needs.msi.result }}')
         self.assertEqual(env['TESTS'], '${{ needs.install-tests.result }}')

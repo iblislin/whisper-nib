@@ -85,8 +85,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.job['outputs'], {'files': '${{ steps.handoff.outputs.files }}'})
         self.assertEqual(self.job['steps'][self.index(job, 'ci.py handoff-list')]['id'], 'handoff')
         self.assertIn('app-audio', build['needs'])
-        check = self.index('msi', 'ci.py handoff-check')
-        self.assertEqual(build['steps'][check]['env'], {'HANDOFF': '${{ needs.app-audio.outputs.files }}'})
+        (check,) = [i for i, s in enumerate(build['steps'])
+                    if s.get('env') == {'HANDOFF': '${{ needs.app-audio.outputs.files }}'}]
+        self.assertEqual(build['steps'][check]['run'], 'python packaging/windows/ci.py handoff-check')
         get = next(i for i, s in enumerate(build['steps']) if (s.get('with') or {}).get('name') == 'app-audio-win64')
         self.assertEqual(build['steps'][get]['with']['path'], 'app-audio-out')
         self.assertLess(get, check)

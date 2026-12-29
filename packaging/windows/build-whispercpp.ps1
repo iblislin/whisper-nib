@@ -30,9 +30,16 @@
 # for the smoke test, and whisper.cpp-fork.txt (the tag, the tree and the patch names, which
 # `ci.py stage` checks so that a cached build of the stock server can never be staged).
 #
-# Any change to this file changes the cache key of the build in windows-msi.yml.
+#   pwsh packaging/windows/build-whispercpp.ps1 -NameTools
+#
+# builds nothing: it prints the versions of the runner's own tools that go into the result (the
+# compiler, the runtime DLLs, the Windows SDKs, cmake), for the cache key of windows-msi.yml (#539).
+#
+# Any change to this file changes that key too, and so does each parameter that comes from the
+# environment (tests/test_windows_engine_cache.py).
 param(
-    [Parameter(Mandatory = $true)] [string] $Out,
+    [string] $Out,
+    [switch] $NameTools,
     [string] $Tag = $env:WHISPER_CPP_TAG,
     [string] $Sha = $env:WHISPER_CPP_SHA,
     [string] $SpirvTag = $env:SPIRV_HEADERS_TAG,
@@ -44,7 +51,30 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 function Step($msg) { Write-Host "==> $msg" }
 
-$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+# The runner's tools, found in one place: -NameTools has to name what the build then uses.
+$kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
+$redist = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory |
+    Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+if (-not $redist) { throw "no VC redist folder under $vs" }
+$mt = Get-ChildItem (Join-Path $kits 'bin\*\x64\mt.exe') -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $mt) { throw 'mt.exe (Windows SDK) not found' }
+
+if ($NameTools) {
+    # the toolset that cmake's Visual Studio generator takes, and every SDK that it can choose from
+    $msvc = (Get-Content -Raw (Join-Path $vs 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt')).Trim()
+    $sdks = @(Get-ChildItem (Join-Path $kits 'Include') -Directory | ForEach-Object { $_.Name } | Sort-Object)
+    $cmake = "$(@(cmake --version)[0])".Trim()
+    if (-not $msvc -or $sdks.Count -eq 0 -or -not $cmake) { throw 'the compiler, the SDK or cmake has no version' }
+    "msvc $msvc; redist $($redist.Name); sdk $($sdks -join ' '); mt $($mt.FullName); $cmake"
+    return
+}
+if (-not $Out) { throw '-Out is missing: the folder for the build' }
+
+$Out =$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 
 $work = Join-Path $env:RUNNER_TEMP 'wcpp'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
@@ -106,9 +136,6 @@ $bin = Join-Path $build 'bin\Release'
 Step 'embed the UTF-8 code page manifest in whisper-server.exe'
 $manifest = Join-Path $PSScriptRoot 'whisper-server.manifest'
 $server = Join-Path $bin 'whisper-server.exe'
-$mt = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\*\x64\mt.exe') -ErrorAction SilentlyContinue |
-    Sort-Object FullName -Descending | Select-Object -First 1
-if (-not $mt) { throw 'mt.exe (Windows SDK) not found' }
 try {
     & $mt.FullName -nologo -manifest $manifest "-inputresource:$server;#1" "-outputresource:$server;#1"
 } catch {
@@ -154,12 +181,6 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Out 'samples') | Out-Null
 Copy-Item (Join-Path $src 'samples\jfk.wav') (Join-Path $Out 'samples\jfk.wav')
 
 # App-local MSVC runtime (permitted by the VC++ redistributable terms).
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
-$redist = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory |
-    Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-    Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-if (-not $redist) { throw "no VC redist folder under $vs" }
 foreach ($pattern in 'Microsoft.VC*.CRT', 'Microsoft.VC*.OpenMP') {
     $dir = Get-ChildItem (Join-Path $redist.FullName 'x64') -Directory -Filter $pattern | Select-Object -First 1
     if (-not $dir) { throw "no $pattern under $($redist.FullName)\x64" }
