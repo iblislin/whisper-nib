@@ -488,7 +488,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Hidden** stays for two cases only: a setting of another platform (`platforms`, unchanged),
   and a setting the user should not have to see at all (`ui(hidden=True)`:
   `whispercpp.server_path` and `whispercpp.vad_model_path`, the bundled files, user
-  2026-12-08; `misc.input_method_words`, `misc.bopomofo_words`, `misc.bopomofo_export` and `misc.bopomofo_direct`,
+  2026-12-08; `misc.input_method_words` and `misc.bopomofo_direct`,
   which stand on 「詞庫」, #439), which is still
   loaded, saved, exported and imported by its portability; the
   Diagnostics page lists such files (path, exists, source) and the Status page shows one hint

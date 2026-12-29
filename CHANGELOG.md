@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.11
+
+### 改變
+
+- **不再讀取輸入法匯出的檔案**（#439、#521）。用過微軟注音匯出檔的人，請打開「直接讀取微軟注音的詞」；新酷音不變。華碩智慧輸入法的詞，請自己加進「我的詞」。
+
 ## 0.5.0-rc.10
 
 ### 改變

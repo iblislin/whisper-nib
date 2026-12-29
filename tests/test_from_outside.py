@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import test_config_transfer  # noqa: E402
 import test_plain_server_key  # noqa: E402
-from whispernib import bopomofo_export, bopomofo_taught, config_models, config_transfer, connection_file  # noqa: E402
+from whispernib import bopomofo_taught, config_models, config_transfer, connection_file  # noqa: E402
 from whispernib import input_simulation, learned_corrections, own_server, personal_dictionary, training_exclusion  # noqa: E402
 from whispernib import transcription as tr  # noqa: E402
 from whispernib.ui import correction_panel, settings_widgets  # noqa: E402
@@ -173,14 +173,6 @@ class WhoseEndOfTheConnection(unittest.TestCase):
 
 
 class AWordWithVeryManySounds(unittest.TestCase):
-    def test_an_export(self):
-        words = {}
-        for n in range(bopomofo_export.MAX_SOUNDS):
-            bopomofo_export._offer(words, '測試', f'a{n} b1')
-        bopomofo_export._offer(words, '測試', 'a0 b1')      # one that is known is no new one
-        with self.assertRaises(bopomofo_export.UnknownForm):
-            bopomofo_export._offer(words, '測試', 'one more')
-
     def test_the_file_of_the_input_method(self):
         entry = (struct.pack('<H', 12) + bytes(10))
         many = [('測試', (f'a{n}', 'b1'), '') for n in range(bopomofo_taught.MAX_SOUNDS + 1)]

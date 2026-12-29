@@ -636,64 +636,8 @@ Download it here and put it in the place of {path}. Your settings and recordings
 <context>
     <name>bopomofo_block</name>
     <message>
-        <source>No file chosen</source>
-        <translation>還沒有選檔案</translation>
-    </message>
-    <message>
-        <source>{title}: {state}</source>
-        <translation>{title}：{state}</translation>
-    </message>
-    <message>
-        <source>Text files (*.txt);;All files (*)</source>
-        <translation>文字檔 (*.txt);;所有檔案 (*)</translation>
-    </message>
-    <message>
-        <source>The file {file} is chosen. It is not read now.</source>
-        <translation>已選擇檔案 {file}。目前沒有讀取。</translation>
-    </message>
-    <message>
-        <source>How to export</source>
-        <translation>怎麼匯出</translation>
-    </message>
-    <message>
-        <source>Read from {file}: {count} words that can be offered.</source>
-        <translation>已讀取 {file}，有 {count} 個詞可以提供。</translation>
-    </message>
-    <message>
-        <source>There are no words in {file} that can be offered.</source>
-        <translation>{file} 裡沒有可以提供的詞。</translation>
-    </message>
-    <message>
-        <source>{lines} lines were not understood and are not used.</source>
-        <translation>有 {lines} 行看不懂，沒有使用。</translation>
-    </message>
-    <message>
         <source>The {count} words read last are still offered.</source>
         <translation>先用上次讀到的 {count} 個詞。</translation>
-    </message>
-    <message>
-        <source>Reading this file…</source>
-        <translation>正在讀這個檔案…</translation>
-    </message>
-    <message>
-        <source>This file is not complete yet. It is read again shortly.</source>
-        <translation>這個檔案還沒有寫完，等一下會再讀。</translation>
-    </message>
-    <message>
-        <source>The file {file} was not found.</source>
-        <translation>找不到檔案 {file}。</translation>
-    </message>
-    <message>
-        <source>The file {file} could not be read just now.</source>
-        <translation>剛才讀不到檔案 {file}。</translation>
-    </message>
-    <message>
-        <source>Export your words once from Microsoft Bopomofo or ASUS Smart Input, then choose that file.</source>
-        <translation>在微軟注音或華碩智慧輸入法匯出一次，再選那個檔案。</translation>
-    </message>
-    <message>
-        <source>The file {file} does not look like an export of Microsoft Bopomofo or ASUS Smart Input. It is not used.</source>
-        <translation>檔案 {file} 不像微軟注音或華碩智慧輸入法匯出的檔案，沒有使用。</translation>
     </message>
     <message>
         <source>WhisperNib reads the file with these words and never changes it. They stay on this computer.</source>
@@ -731,18 +675,6 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <source>This version of Microsoft Bopomofo keeps its words in a form that WhisperNib does not know.</source>
         <translation>WhisperNib 不認得這一版微軟注音存放詞的格式。</translation>
     </message>
-    <message>
-        <source>You can export them and choose the file below.</source>
-        <translation>你可以改用匯出的方式，在下面選檔案。</translation>
-    </message>
-    <message>
-        <source>Press &quot;Browse&quot; and choose the file again.</source>
-        <translation>請按「瀏覽」重新選擇檔案。</translation>
-    </message>
-    <message>
-        <source>en/guide-dictation.md#words-from-microsoft-bopomofo</source>
-        <translation>guide-dictionary.md#用你教過微軟注音的詞</translation>
-    </message>
 </context>
 <context>
     <name>config:correction_popup.history_length</name>
@@ -778,49 +710,19 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
     <name>config:misc.bopomofo_direct</name>
     <message>
         <source>Read the words from Microsoft Bopomofo directly</source>
-        <translation>直接讀取我教過微軟注音的詞，不用匯出</translation>
+        <translation>直接讀取微軟注音的詞</translation>
     </message>
     <message>
-        <source>The candidate list can offer a word that you taught Microsoft Bopomofo, without an export.
+        <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo, with the key 0.
 
 WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change it, and the words stay on this computer. While this is off, the file is not opened.
 
 With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool for user phrases was opened and closed again.</source>
-        <translation>候選清單可以提供你教過微軟注音的詞，不用先匯出。
+        <translation>名字寫錯時，候選清單可以提供你教過微軟注音的詞，按 0 就能選。
 
 WhisperNib 只讀取微軟注音存放這些詞的檔案，不會改動它，詞也留在這台電腦。關閉時不會打開那個檔案。
 
 新版微軟注音會晚一點才存下打字時教的詞。請打開一次「使用者造詞工具」，再關掉它，這裡才看得到。</translation>
-    </message>
-</context>
-<context>
-    <name>config:misc.bopomofo_export</name>
-    <message>
-        <source>File exported from Microsoft Bopomofo or ASUS Smart Input</source>
-        <translation>微軟注音或華碩智慧輸入法匯出的檔案</translation>
-    </message>
-    <message>
-        <source>The file with the words that you taught Microsoft Bopomofo or ASUS Smart Input. It is chosen on the page Dictionary.</source>
-        <translation>這個檔案裡有你教過微軟注音或華碩智慧輸入法的詞。在「詞庫」頁選擇它。</translation>
-    </message>
-</context>
-<context>
-    <name>config:misc.bopomofo_words</name>
-    <message>
-        <source>Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input</source>
-        <translation>候選字也用我教過微軟注音或華碩智慧輸入法的詞</translation>
-    </message>
-    <message>
-        <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo or ASUS Smart Input, with the key 0.
-
-WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere. While this is off, the file is not opened.
-
-Export to the same file again later, and the words are updated by themselves.</source>
-        <translation>名字寫錯時，候選清單可以提供你教過微軟注音或華碩智慧輸入法的詞，按 0 就能選。
-
-WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。關閉時，不會打開那個檔案。
-
-以後匯出到同一個檔案，就會自動更新。</translation>
     </message>
 </context>
 <context>

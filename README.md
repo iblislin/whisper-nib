@@ -30,8 +30,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 - 聽錯的字可以[修正](docs/guide-correction.md)。改好的文字會貼回原本的視窗。
 - 修正時按兩下錯字，就能從清單[挑同音的字](docs/guide-correction.md#從清單挑字)。
 - 你教過[微軟注音](docs/guide-dictionary.md#用你教過微軟注音的詞)或[新酷音](docs/guide-dictionary.md#用你教過新酷音的詞)的詞，也能放進這個清單。先在「詞庫」頁打開開關。這些詞不會送出去。
-  - 微軟注音只在 Windows 版。可以直接讀取，或用匯出的檔案。
-  - 華碩智慧輸入法也只在 Windows 版，要先匯出一次檔案。
+  - 微軟注音只在 Windows 版。
 - 辨識在你的電腦上執行。有了模型，就不需要網路。錄音不會離開這台電腦。
 - 也可以改用網路上的[轉寫 API](docs/guide-api.md)。這時錄音會送到那台伺服器。
 

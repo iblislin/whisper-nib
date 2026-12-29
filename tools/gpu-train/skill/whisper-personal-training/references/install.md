@@ -39,7 +39,7 @@ write `${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles/<run>.yaml`
 
 ```yaml
 # <run>: personal LoRA model trained with the whisper-personal-training skill
-schema_version: 9
+schema_version: 10
 model_options:
   whispercpp:
     model_path: /absolute/path/to/ggml-<run>-q8_0.bin
