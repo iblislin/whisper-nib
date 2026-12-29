@@ -85,7 +85,7 @@ class Suites(unittest.TestCase):
     def test_the_chain_keeps_its_order(self):
         names = [s.get('id') for s in self.tests['steps'] if "== 'chain'" in str(s.get('if'))]
         self.assertEqual(names, ['deps', 'models','install_q8', 'app_audio', 'app_over_full', 'no_model', 'models_dir',
-                                 'full_over_app', 'install_f16', 'uninstall', 'update'])
+                                 'full_over_app', 'install_f16', 'uninstall', 'update', 'unclosed'])
 
     def test_the_suites_without_the_dependencies_need_the_standard_library_only(self):
         # only `chain` installs the requirements; what the other three run must import without

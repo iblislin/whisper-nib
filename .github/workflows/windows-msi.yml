@@ -1098,7 +1098,7 @@ jobs:
           F16: ${{ needs.msi.outputs.f16 }}
         run: |
           $want = @{
-            'chain' = 'deps', 'models','install_q8', 'app_audio', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
+            'chain' = 'deps', 'models','install_q8', 'app_audio', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update', 'unclosed'
             'desktop-shortcut' = @('desktop')
             'first-install' = @('pages')
             'previous-upgrade' = @('upgrade')

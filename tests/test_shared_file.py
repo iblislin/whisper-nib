@@ -1,9 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """No file of the program's own folder stays open so that Windows Installer cannot move it (#533)."""
-import ast
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import ast
 import tempfile
 import unittest
 from unittest import mock
