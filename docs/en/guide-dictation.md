@@ -185,7 +185,7 @@ Do you use the input method Chewing? The words that you taught it can be in the
 [candidate list](guide-correction.md#pick-a-chinese-word-from-a-list) too.
 
 1. Open the page "Dictionary", then "My words".
-2. Turn on "Also offer the words I taught Chewing".
+2. Turn on "Read Chewing's words".
 
 The right end of the row says how many words can be offered. If they cannot be read, it says why. Point at it with the mouse for the details.
 
