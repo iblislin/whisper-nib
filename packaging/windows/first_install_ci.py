@@ -580,8 +580,14 @@ def start_program():
     takes longer). The model is the one the earlier full install left."""
     files = install_files.files_in(ci.install_dir())
     program = subprocess.Popen([ci.installed_exe()])
-    ci.wait_for('the program to start its engine',
-                lambda: program.poll() is not None or engine_running(install_files.programs_using(files)), 120)
+    try:
+        ci.wait_for('the program to start its engine',
+                    lambda: program.poll() is not None or engine_running(install_files.programs_using(files)), 120)
+    except SystemExit:      # run 52501020061 failed here and nothing said where the program stood
+        print_holders('no engine', program)
+        subprocess.run(['tasklist', '/V', '/FI', 'IMAGENAME eq whisper*'])
+        ci.app_log_tail()
+        raise
     if program.poll() is not None:
         fail(f'the installed program ended by itself with {program.returncode}: nothing is in use')
     return program
