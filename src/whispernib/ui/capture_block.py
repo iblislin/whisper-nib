@@ -26,13 +26,13 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from fomantic_qt.contrib.download import format_size
 from fomantic_qt.segment import Segment
 
-from whispernib import icons, pace_watch, ui_state
+from whispernib import icons, ui_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.transcripts import live_session
 from whispernib.ui import tokens
 from whispernib.ui.failure_words import failure_text
 from whispernib.ui.label_scale import label_scale, size_percent
-from whispernib.ui.rec_indicator import WAVE_PEAK_MS, RecIndicator, plain_label_font, wave_bar
+from whispernib.ui.rec_indicator import WAVE_FPS, WAVE_PEAK_MS, RecIndicator, plain_label_font, wave_bar
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.bar_picture import BarPicture
 from whispernib.ui.widgets.buttons import Button
@@ -129,8 +129,10 @@ class LevelBars(QWidget):
     The wave runs like the one of the status label on this screen (#544): the same bars, and a level
     needs WAVE_PEAK_MS from one bar to the next. The bars themselves stand still, as there. A `push` comes only
     each live_session.TICK_MS, so the levels between two are a glide (LevelGlide), and the wave is that
-    much behind the sound. The clock is the screen's pace (ScreenBeat). It runs only while a bar moves and
-    somebody can see it: not in silence, not on a hidden page or in a minimised window."""
+    much behind the sound. It repaints WAVE_FPS times a second, as the label does for the voice: more would
+    make it smoother than the label, and the pace of the screen costs twice as much for a recording of hours.
+    The clock runs only while a bar moves and somebody can see it: not in silence, not on a hidden page or in
+    a minimised window."""
 
     def __init__(self, parent=None, clock=time.monotonic, ground=None):
         """`ground`: the colour of what it stands on. With it nothing behind the wave is painted in a frame."""
@@ -142,9 +144,8 @@ class LevelBars(QWidget):
         self.glide = LevelGlide(live_session.TICK_MS / 1000, LEVELS)
         self._bar = self._gap = 1.0
         self._picture = None
-        self.beat = ScreenBeat(self)
+        self.beat = ScreenBeat(self, round(1000 / WAVE_FPS))
         self.beat.timeout.connect(self._frame)
-        pace_watch.follow('recording wave', self, self.beat.animation)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def sizeHint(self):  # noqa: N802
