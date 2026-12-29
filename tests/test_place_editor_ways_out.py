@@ -166,6 +166,21 @@ class DoneAndCancel(Case):
                 self.assert_back()
                 self.assert_unchanged()
 
+    def test_each_slider_goes_into_the_form_with_done_and_not_with_cancel(self):
+        # #506: the card sets the size, the opacity and the width of the preview
+        paths = ('misc.status_size', 'misc.status_opacity', WIDTH)
+        settings = [self.window.settings[path] for path in paths]
+        before = [setting.value() for setting in settings]
+        for keep in (False, True):
+            self.open()
+            self.assertEqual([slider.value() for slider in self.toolbar.sliders()], before)
+            for slider, value in zip(self.toolbar.sliders(), (130, 35, 44)):
+                slider.setValue(value)
+            (self.toolbar.done if keep else self.toolbar.cancel).click()
+            self.assert_back()
+            self.assertEqual([setting.value() for setting in settings], [130, 35, 44] if keep else before)
+            self.assertEqual([setting.field.bar_colour() is not None for setting in settings], [keep] * 3)
+
     def test_done_without_a_change_marks_nothing(self):
         self.open()
         self.toolbar.done.click()

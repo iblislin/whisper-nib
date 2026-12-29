@@ -200,6 +200,12 @@ class SampleLabel(Sample, RecIndicator):
             self.sample_percent = percent
             self._sync_box()
 
+    def set_opacity(self, opacity):
+        """Make the ground of the label and of the box `opacity` percent opaque (#506). Nothing moves:
+        both are only painted again."""
+        self.sample_opacity = opacity
+        self._tick_opacity()
+
     def put_away(self):
         self.hide()
         self._box.hide()

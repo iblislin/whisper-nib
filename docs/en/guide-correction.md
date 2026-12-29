@@ -71,10 +71,11 @@ The places are fixed:
   - A word that you excluded is never there.
   - The words that you taught the input method Chewing can be used too. Turn on the
     [switch](guide-dictation.md#words-from-chewing) on the page "Dictionary".
-  - The words that you taught Microsoft Bopomofo or ASUS Smart Input can be used on Windows. Their
+  - The words that you taught Microsoft Bopomofo can be used on Windows. Their
     [switch](guide-dictation.md#words-from-microsoft-bopomofo) is on the same page.
 - **If none of your own words has the sound**, there is usually no 0. Sometimes 0 is a word with a close sound, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
   - It is there only when the selected text is no word and this word fits the sentence clearly better.
+  - When the selected text is no word, up to three more of these words can stand last on the first page.
 
 If there are many words, the list has pages, with at most 27 words. "1/3" in the corner means page 1 of 3. To turn a page:
 

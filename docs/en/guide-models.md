@@ -58,6 +58,17 @@ The program never deletes a model by itself.
 
 To use a ggml model of your own, choose the file in "Model path".
 
+### Stock models of OpenAI
+
+The list does not have them. Our models are trained for Taiwanese Mandarin.
+
+1. Download a ggml file from the [model collection](https://huggingface.co/ggerganov/whisper.cpp) of whisper.cpp.
+2. In Settings › Model options, press "Browse" at "Model path" and choose the file.
+3. Press "Apply".
+
+- A stock model has no live preview.
+- It may write Simplified characters. Set "OpenCC config" on the "Post processing" page to `s2tw` to get Traditional ones. Installed versions have this set.
+
 ## Settings of the local model
 
 - **Language**: choose 「中文（zh）」 for Chinese. Whisper has no separate choice for Traditional Chinese.

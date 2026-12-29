@@ -16,6 +16,9 @@ positions and peak levels in, and listens to `playPauseRequested` / `seekRequest
 
 The play / pause button is fomantic-qt's circular button (`ui/widgets/buttons.py`).
 """
+from collections import deque
+from itertools import chain
+
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -102,6 +105,83 @@ class LevelEnvelope:
             self._anchor, self._age_ms = level, 0
             return level
         return fallen
+
+
+class LevelGlide:
+    """The level at any moment, from reports that come `every_s` seconds: a wave can move in every
+    frame although it hears of the sound only now and then (#544). Times are seconds of the caller's clock.
+
+    - At the moment of a report the level is the reported one; between two it goes straight from one to
+      the other, so nothing is higher than what was reported.
+    - What comes after a moment is known one report later. So who draws it shows the level of `every_s`
+      ago (`shown_until`): the wave is that much behind the sound.
+    - No report in time: the last level holds for `every_s` more, because one can be late, and then
+      falls to 0 over `fall_ms` by an ease-out curve, as in LevelEnvelope.
+    - What was shown never changes: a report that comes too late goes on from what is shown then.
+    """
+
+    def __init__(self, every_s, most, fall_ms=tokens.DURATION_FAST_MS, easing=tokens.EASE_OUT):
+        """`most`: how many points are kept, a report each."""
+        self._every_s = every_s
+        curve = motion.cubic_bezier_curve(*easing)
+        steps = max(1, round(fall_ms / 30))
+        self._fall = [(every_s + fall_ms / 1000 * i / steps, 1 - curve.valueForProgress(i / steps))
+                      for i in range(steps + 1)]        # (seconds after the last report, share left)
+        self.points = deque(maxlen=most)                # (moment, level), oldest first
+        self.clear()
+
+    def clear(self):
+        self.points.clear()
+        self._flat_from = float('-inf')     # 0 from here on; None: the last report was not 0
+
+    def shown_until(self, now):
+        return now - self._every_s
+
+    def report(self, now, level):
+        """The level reported at the moment `now`."""
+        shown = self.shown_until(now)
+        if not self.points:
+            self._add(shown, 0.0)
+        elif shown > self.points[-1][0]:
+            at = self.at([shown])[0]
+            for point in [point for point in self._after_the_last() if point[0] < shown]:
+                self._add(*point)
+            self._add(shown, at)
+        self._add(now, level)
+
+    def _add(self, moment, level):
+        if level > 0:
+            self._flat_from = None
+        elif self._flat_from is None:
+            self._flat_from = moment
+        self.points.append((moment, level))
+
+    def _after_the_last(self):
+        moment, level = self.points[-1]
+        return [(moment + after, level * left) for after, left in self._fall] if level else []
+
+    def flat_from(self):
+        """The moment from which on the level is 0 if no other report comes."""
+        return self.points[-1][0] + self._fall[-1][0] if self._flat_from is None else self._flat_from
+
+    def at(self, moments):
+        """The level at each of `moments`, which go from the newest to the oldest."""
+        if not self.points:
+            return [0.0] * len(moments)
+        points = chain(reversed(self._after_the_last()), reversed(self.points))
+        out = []
+        later = earlier = next(points)
+        for moment in moments:
+            while earlier is not None and earlier[0] > moment:
+                later, earlier = earlier, next(points, None)
+            if earlier is None:                 # before the first report
+                out.append(0.0)
+            elif later[0] <= moment:            # after everything that is known
+                out.append(later[1])
+            else:
+                share = (moment - earlier[0]) / (later[0] - earlier[0])
+                out.append(earlier[1] + (later[1] - earlier[1]) * share)
+        return out
 
 
 class Waveform(QWidget):

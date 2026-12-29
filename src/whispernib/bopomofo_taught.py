@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The words a person has taught Microsoft Bopomofo (微軟注音), out of the file in which it keeps them itself, for the
-list of candidates (#439). A `terms.TermSource` beside bopomofo_export.BopomofoWords, which reads an export.
+list of candidates (#439). A `terms.TermSource` beside input_method_words.ChewingWords. The input method itself is
+never asked: that disturbed the person's own typing.
 
 **Only while the switch is on** (`misc.bopomofo_direct`, off by default), on Windows, and under the account that is
 signed in at the desktop, elevated or not: another account has another person's words. Nothing is written, and no word, sound or path goes into a log or an error text.
@@ -33,6 +34,9 @@ text, that there are as many sounds as characters, and the number of words; a fi
 at all. A change that keeps to all this, another character in a word for example, is not noticed. A word with a
 sound that is not in our table is left out and counted; with more than MOST_ODD of them the file is one that is not
 known.
+
+**The disk is touched by a thread of its own.** Who asks waits WAIT_S at most and gets the words that are held. The
+thread is a daemon, so it does not hold up the end of the program either.
 """
 import functools
 import math
@@ -41,12 +45,11 @@ import stat
 import struct
 import threading
 import time
+from collections import namedtuple
 
-from whispernib import bopomofo_export
-from whispernib.bopomofo_export import EMPTY, MOST_ODD, BopomofoWords, State, _File, _stamp, pinyin_of
 from whispernib.input_method_words import LENGTHS, MAX_SOUNDS, MAX_WORDS, UnknownForm
-from whispernib.lock_rests import with_rests
-from whispernib.terms import Term
+from whispernib.lock_rests import beside_a_window, with_rests
+from whispernib.terms import Term, TermSource
 from whispernib.word_cutting import is_han
 
 PLACE = 'Microsoft', 'IME', '15.0', 'IMETC', 'TCEUDP.UPT'      # under %APPDATA%
@@ -60,10 +63,61 @@ AGAIN_S = 0.05          # how often an opening that is late is ended, until it h
 ALARM = 'bopomofo-alarm'
 FAULTS = 3              # after so many in a row the pauses begin
 PAUSE_S, LONGEST_S = 60.0, 3600.0       # the first one; each further fault doubles it up to the longest
+WAIT_S = 0.1            # how long one who asks waits for a look at the file
+MOST_ODD = 3            # words with a sound that is not known, in a form that has nothing odd otherwise
+
+State = namedtuple('State', 'kind count odd', defaults=(0, 0))
+# kind: 'none' (switched off, or nothing was ever taught), 'reading' (the first look has not ended), 'read', 'waiting'
+# (not possible now, tried again later), 'other account', 'unreadable' or 'unknown' (another form). count: the words
+# that can be offered now. odd: those that were left out for a sound that is not known
 
 
 class NotNow(Exception):
     """The file is not to be had now: somebody uses it, or it took too long. No fault."""
+
+
+# -- the sound ----------------------------------------------------------------------------------
+
+INITIAL_OF = dict(zip('ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ',
+                      'b p m f d t n l g k h j q x zh ch sh r z c s'.split()))
+FINAL_OF = dict(zip('ㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ', 'a o e eh ai ei ao ou an en ang eng er'.split()))
+TONE_OF = {'ˉ': '1', 'ˊ': '2', 'ˇ': '3', 'ˋ': '4', '˙': '5'}
+EMPTY = '\u3000'
+# medial -> final -> the pinyin final written in full, as lexicon.split_syllable has it
+WITH_MEDIAL = {
+    'ㄧ': dict(zip((EMPTY, *'ㄚㄛㄝㄞㄠㄡㄢㄣㄤㄥ'), 'i ia io ie iai iao iou ian in iang ing'.split())),
+    'ㄨ': dict(zip((EMPTY, *'ㄚㄛㄞㄟㄢㄣㄤㄥ'), 'u ua uo uai uei uan uen uang ong'.split())),
+    'ㄩ': dict(zip((EMPTY, *'ㄝㄢㄣㄥ'), 'v ve van vn iong'.split())),
+}
+ALONE = 'ㄓㄔㄕㄖㄗㄘㄙ'         # an initial that is a syllable without a final
+PALATAL = 'ㄐㄑㄒ'              # one that needs ㄧ or ㄩ
+
+
+def pinyin_of(syllable):
+    """The numbered pinyin (as own_terms.typed_reading takes it) of three slots and a tone; None when that is no
+    syllable."""
+    initial, medial, final, tone = syllable
+    if tone not in TONE_OF or (initial != EMPTY and initial not in INITIAL_OF):
+        return None
+    if initial in PALATAL and medial not in 'ㄧㄩ':
+        return None
+    if medial != EMPTY:
+        full = WITH_MEDIAL.get(medial, {}).get(final)
+    elif final != EMPTY:
+        full = FINAL_OF.get(final)
+    else:
+        full = 'i' if initial in ALONE else None
+    if full is None:
+        return None
+    if initial != EMPTY:
+        spelt = INITIAL_OF[initial] + full
+    elif medial == 'ㄨ':
+        spelt = 'weng' if full == 'ong' else 'w' + (full[1:] or 'u')
+    elif full.startswith('v'):
+        spelt = 'yu' + full[1:]
+    else:
+        spelt = full if medial == EMPTY else 'y' + full
+    return spelt + TONE_OF[tone]
 
 
 # -- the form -----------------------------------------------------------------------------------
@@ -446,12 +500,79 @@ def work_runs():
     return bool(now['holder'] or now['waiting_dictation'] or now['paused_reasons'])
 
 
-# -- the source -----------------------------------------------------------------------------------
+# -- one file -------------------------------------------------------------------------------------
 
-class _OwnFile(_File):
-    """The file of Microsoft Bopomofo. A look is one of `_File`: on its thread, one at a time."""
+def _stamp(info):
+    return info.st_mtime_ns, info.st_size, info.st_ino
+
+
+class _File:
+    """The file at one path, and what was read of it. A look (`_look`, of the class below) runs on a thread of its
+    own, one at a time; `held` is replaced as a whole, so it is read without a lock."""
     SAID = 'the words in the file of Microsoft Bopomofo were not read'
     THREAD = 'bopomofo-taught'
+
+    def __init__(self, path, clock):
+        self.path, self._clock = path, clock
+        self.held = (), State('reading')    # (the terms, the State)
+        self._good = None           # the State of the reading that the terms are from
+        self._read = None           # the stamp of the file that was read last
+        self._said = None           # the fault that is in the log already
+        self._lock = threading.Lock()
+        self._ended = None          # the Event of the look that runs, or None
+        self._late = False          # somebody has waited for it in vain
+
+    def busy(self):
+        return self._ended is not None
+
+    def look(self, wait):
+        with self._lock:
+            ended = self._ended
+            if ended is None:
+                ended = self._ended = threading.Event()
+                self._late = False
+                try:
+                    threading.Thread(target=self._work, args=(ended,), name=self.THREAD, daemon=True).start()
+                except RuntimeError as error:       # no more threads, or the program ends
+                    self._ended = None
+                    self._fault(error)
+                    return
+            if self._late or not wait:
+                return
+        if not ended.wait(wait):
+            self._late = True
+
+    def _work(self, ended):
+        try:
+            with beside_a_window():
+                self._look()
+        except Exception as error:      # any: no fault of a file may get out (#439)
+            self._fault(error)
+        else:
+            self._said = None
+        finally:
+            self._ended = None
+            ended.set()
+
+    def _fault(self, error):
+        fault = type(error).__name__        # never its text, which can hold a word or the path
+        if fault != self._said:
+            print(f'{self.SAID} ({fault})')
+        self._said = fault
+        self._keep('unreadable')
+
+    def _keep(self, kind):
+        """The words stay; `kind` says why no others came."""
+        terms = self.held[0]
+        self.held = terms, State(kind, len(terms))
+
+    def _take(self, stamp, terms, state):
+        self._read, self._good = stamp, state
+        self.held = terms, state
+
+
+class _OwnFile(_File):
+    """When the file is read, and how."""
 
     def __init__(self, path, clock):
         super().__init__(path, clock)
@@ -531,13 +652,63 @@ class _OwnFile(_File):
         self._take(stamp, (), State('unknown'))
 
 
-class TaughtDirectly(BopomofoWords):
-    """`chosen()` gives the place of the file while the switch is on, else None. The rest is that of the export."""
-    FILE = _OwnFile
+# -- the source -----------------------------------------------------------------------------------
+
+class TaughtDirectly(TermSource):
+    """`chosen()`: the place of the file while the switch is on, else None, asked each time. `terms()` and `state()`
+    cause a look at the file, wait for it WAIT_S at most, and never raise. While the file is the same, a look reads its
+    time and size only. Another path is another `_OwnFile`: what a look at the old one still finds goes nowhere."""
+
+    def __init__(self, chosen, clock=time.monotonic):
+        self._chosen, self._clock = chosen, clock
+        self._lock = threading.Lock()
+        self._file = None
+
+    def _current(self):
+        try:
+            path = self._chosen()
+        except Exception:           # a configuration that cannot be asked: as if it was off
+            path = None
+        with self._lock:
+            if not path:
+                self._file = None
+            elif self._file is None or self._file.path != path:
+                self._file = _OwnFile(path, self._clock)
+            return self._file
+
+    def _held(self, wait):
+        file = self._current()
+        if file is None:
+            return (), State('none')
+        if wait is not None:
+            file.look(wait)
+        return file.held
+
+    def terms(self):
+        return self._held(WAIT_S)[0]
+
+    def state(self, wait=WAIT_S):
+        """The `State` after a look; `wait` 0 is for the GUI thread."""
+        return self._held(wait)[1]
+
+    def held(self):
+        """The `State` as it is known, without a look: no file is touched."""
+        return self._held(None)[1]
+
+    def busy(self):
+        """Whether a look at the file still runs."""
+        file = self._file
+        return file is not None and file.busy()
 
 
 SETTING = ('misc', 'bopomofo_direct')
 _DEFAULT = []
+
+
+def offered_here():
+    """Whether this system has the setting (Windows)."""
+    from whispernib import config_models
+    return config_models.applicability(SETTING, {}).applies
 
 
 def place(environ=None):
@@ -548,7 +719,7 @@ def place(environ=None):
 
 def switched_on():
     from whispernib.utils import ConfigManager
-    return bopomofo_export.offered_here() and ConfigManager.get_config_value(*SETTING) is True
+    return offered_here() and ConfigManager.get_config_value(*SETTING) is True
 
 
 def file_in_use():

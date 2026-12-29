@@ -14,7 +14,7 @@ size or another tab, and is not there at all with less motion asked for.
 
 `ClickGuard`: something else lies under the pointer now (tools/appaudio_sketches.py prints what). Where
 「開始錄製」 was there is the list, and a double click would open a transcript; what comes near
-「停止錄製」 can be 「加入檔案」, which would open the file dialog. For the time of a double click, and at
+「停止」 can be 「加入檔案」, which would open the file dialog. For the time of a double click, and at
 least that of the glide, the page takes no press and no Enter or Space.
 """
 import shiboken6

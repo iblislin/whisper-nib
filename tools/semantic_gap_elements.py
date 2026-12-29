@@ -194,7 +194,7 @@ ELEMENTS = [
             S(NA, NA, NA, NA, NA), 'the widget\'s rich text',
             notes='「另一種選擇」 in the model list: fomantic-qt paints a summary only for a row that folds, '
                   'and cuts it; this one wraps'),
-    element('Field note line', ['QLabel[field-note]'],
+    element('Field note line', ['QLabel[field-note]', 'widgets.StateLabel[field-note]'],
             'elements/header: ui orange / ui red header text colours', STYLED, None,
             S(NA, NA, NA, Y, NA), 'qss',
             notes='a live line under a control (the token counters): hint grey, bold orange from '
@@ -409,7 +409,7 @@ ELEMENTS = [
              'WinHotkeyPanel',
              'WaitingNote',     # #296: the Message and the button in it are elements of their own
              'widgets.AudioTimeline', 'widgets.ChipEditor',
-             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.SwitchWithLine', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
+             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.SwitchRow', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
              'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

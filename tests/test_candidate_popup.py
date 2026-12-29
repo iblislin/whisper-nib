@@ -555,6 +555,34 @@ class CloseSound(Case):
         self.assertFalse(self.is_open())
 
 
+class CloseSoundAmongTheRows(CloseSound):
+    """#543: a word of a close sound can also be an ordinary row, beside the row apart or without it."""
+
+    def make_engine(self):
+        made = super().make_engine()
+        suggest = made.suggest
+
+        def last_row_is_close(*args, **more):
+            found = suggest(*args, **more)
+            return [s._replace(sound='close') if s.rank == len(found) - 1 else s for s in found]
+        made.suggest = last_row_is_close
+        return made
+
+    def test_it_has_its_own_digit_and_its_note_and_the_record_says_so(self):
+        last = self.popup.count() - 1
+        self.assertGreater(last, 1)
+        word, note = self.popup.rows()[last - 1]
+        self.assertEqual(note, cpn.tr('near sound'))
+        self.assertEqual(self.popup.rows()[-1][0], '問低', 'and the row apart is the one with the rank 0')
+        shown = self.popup.count()
+        self.key(Qt.Key_0 + last)
+        self.assertEqual(self.edit.toPlainText(), DRAFT.replace('問提', word))
+        self.key(Qt.Key_Return)
+        (choice,) = self.rows()[-1]['choices']
+        self.assertEqual({k: choice[k] for k in ('new', 'rank', 'shown', 'sound')},
+                         {'new': word, 'rank': last, 'shown': shown, 'sound': 'close'})
+
+
 class WordOfTheUser(Case):
     """The row apart with a word of the user (#440), which may replace more than the other rows."""
 

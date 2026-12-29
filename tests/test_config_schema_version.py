@@ -13,6 +13,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -28,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import app_paths  # noqa: E402
 from whispernib import config_models  # noqa: E402
+from whispernib import config_transfer  # noqa: E402
 from whispernib import config_upgrade  # noqa: E402
 from whispernib import utils  # noqa: E402
 from whispernib.config_upgrade import Option, Question  # noqa: E402
@@ -71,8 +74,6 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.recording_quality': 'original',   # #247, 2026-12-23
                                'misc.capture_max_hours': 4,             # #376, 2026-12-25
                                'misc.input_method_words': False,        # #439, 2026-12-26
-                               'misc.bopomofo_words': True,             # #439, 2026-12-27
-                               'misc.bopomofo_export': None,            # #439, 2026-12-27
                                'misc.bopomofo_direct': False,           # #439, 2026-12-29
                                'misc.transcripts_low_priority': True}   # #79
 
@@ -518,7 +519,7 @@ class FasterWhisperGoes(Case):
         self.assertEqual(self.read(self.path('config.yaml.v8.bak')), before)
         with open(path, encoding='utf-8') as f:
             saved = yaml.safe_load(f)
-        self.assertEqual(saved['schema_version'], 9)
+        self.assertEqual(saved['schema_version'], config_models.SCHEMA_VERSION)
         self.assertEqual(set(saved['model_options']['local']),
                          {'backend', 'condition_on_previous_text', 'vad_filter'})
         self.assertEqual(saved['model_options']['local']['backend'], 'whispercpp')
@@ -603,6 +604,58 @@ class FasterWhisperGoes(Case):
             ConfigManager.save_config()
         self.assertEqual(self.read(), before)
         self.assertEqual(os.listdir(self.tmp), ['config.yaml'])
+
+
+class ExportedWordsAreGone(Case):
+    """0.5.0-rc.11 (#439, #521): a file as rc.10 writes it, with the two settings that went away."""
+
+    def saved_by_rc10(self, **misc):
+        data = config_models.Config().model_dump()
+        data['schema_version'] = 9
+        data['misc'].update({'bopomofo_words': True, 'bopomofo_export': None, 'save_recordings': 7}, **misc)
+        data['model_options']['common']['hotwords'] = ['Kafka']
+        data['updates']['channel'] = 'beta'
+        return data
+
+    def test_it_starts_without_a_word_and_loses_nothing_else(self):
+        words = self.path('words.txt')
+        with open(words, 'wb') as f:
+            f.write(b'\xff\xfewords')
+        for misc in ({'bopomofo_export': words}, {'bopomofo_export': words, 'bopomofo_words': False},
+                     {'bopomofo_export': words, 'bopomofo_direct': True}, {}):
+            with self.subTest(misc=misc):
+                old = self.saved_by_rc10(**misc)
+                path = self.write(old)
+                before = self.read()
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                    cm = self.load(path)
+                self.assertEqual((said.getvalue(), ConfigManager.get_notices(), cm.problems, cm.read_only),
+                                 ('', [], [], False))
+                self.assertEqual(self.read(), before, 'a start writes nothing')
+                cm.save_config()
+                kept = self.path('config.yaml.v9.bak')
+                self.assertEqual(self.read(kept), before)
+                os.remove(kept)
+                expected = dict(old, schema_version=config_models.SCHEMA_VERSION, misc=dict(old['misc']))
+                del expected['misc']['bopomofo_words'], expected['misc']['bopomofo_export']
+                self.assertEqual(yaml.safe_load(self.read()), expected)
+                self.assertIs(expected['misc']['bopomofo_direct'], misc.get('bopomofo_direct', False), 'control')
+                self.assertEqual(self.read(words), b'\xff\xfewords')
+
+    def test_a_profile_and_an_import(self):
+        profiles = self.path('profiles')
+        os.makedirs(profiles)
+        old = {'schema_version': 9, 'misc': {'bopomofo_export': 'C:\\words.txt', 'bopomofo_words': False,
+                                             'save_recordings': 3}}
+        profile = self.write(old, os.path.join('profiles', 'old.yaml'))
+        with mock.patch.object(utils, 'PROFILES_DIR', profiles), \
+                mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': 'old'}):
+            cm = self.load(self.write({'schema_version': config_models.SCHEMA_VERSION}))
+        self.assertEqual((cm.problems, cm.get_config_value('misc', 'save_recordings')), ([], 3))
+        self.assertFalse({'bopomofo_export', 'bopomofo_words'} & set(cm.config['misc']))
+        prepared = config_transfer.read_import(profile)
+        self.assertEqual(prepared.values, {'misc': {'save_recordings': 3}})
 
 
 class ANewerFileIsReadOnly(Case):

@@ -164,7 +164,28 @@ second half was seen, so only the reserved clips can judge it.
 
 **Changed by the maintainer on 2026-12-29:** the tenth row stands next to the word, before the nine and not behind them.
 
-**Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** The nine rows are exactly those of the list without close sounds. At most ONE close word stands
+**Changed by the maintainer on 2026-12-29 (#543): up to three close words among the nine rows,** only in the narrow case below (the text is no word, only
+aspiration differs). Each takes the place of a fused row, the weakest first. They stand last, best first, without the limit of 2 nats. No other row gives way, nor a fused
+word that the person wrote, taught or chose. Row 0 keeps its rule, and its word is not there twice.
+
+- **The guard: no right word may leave the list.** Old list against new, trigram, nine rows as shown:
+
+  | | lists | changed | right in the nine, before / after | lost | won | lost from the first five |
+  |---|---|---|---|---|---|---|
+  | the maintainer's corrections, same sound, selected | 103 | 1 | 94 / 94 | 0 | 0 | 0 |
+  | the same, any sound, selected | 171 | 4 | 94 / 94 | 0 | 0 | 0 |
+  | public `dev`, selected | 13,325 | 691 | 5,601 / 5,604 | 0 | 3 | 0 |
+  | public `dev`, a click | 19,307 | 646 | 6,010 / 6,011 | 0 | 1 | 0 |
+  | public `test`, selected | 1,634 | 110 | 692 / 693 | 0 | 1 | 0 |
+  | public `test`, a click | 2,346 | 66 | 738 / 738 | 0 | 0 | 0 |
+
+- **The gain on real errors is small:** 5 right words in 36,612 public lists. The reason for the rows is the report from daily use. Of its 13 invented sentences with 初音, 注音 is in the
+  list in 12, before in 5.
+- **No price for a tone that differs too.** On 43 invented errors in 86 sentences, prices of 0.75, 1.5 and 3 nats put no right word into the first three and none out of them (77 of 86
+  with each), so by the rule written before there is none.
+- **Time:** the same (mean 19.0 ms for each list, old and new by turns).
+
+**Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** (The nine rows: changed by the paragraph above.) The nine rows are exactly those of the list without close sounds. At most ONE close word stands
 behind them, a little apart, and only when it is clearly better than the selected text. The first form put close words among the nine rows. It broke the fifth condition
 of #229 (below), and that was found only after `test` had been opened.
 

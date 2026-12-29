@@ -141,8 +141,6 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.recording_quality': 'original',              # #247, 2026-12-23
                    'misc.capture_max_hours': 4,                       # #376, 2026-12-25
                    'misc.input_method_words': False,                  # #439, 2026-12-26
-                   'misc.bopomofo_words': True,                       # #439, 2026-12-27
-                   'misc.bopomofo_export': None,                      # #439, 2026-12-27
                    'misc.bopomofo_direct': False,                     # #439, 2026-12-29
                    'misc.transcripts_low_priority': True}             # #79
 
@@ -608,7 +606,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 81)  # control: 1 (#487) + 4 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 79)  # control: 1 (#487) + 2 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -853,9 +851,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.transcripts_low_priority': set(),        # #79: always applies
         'misc.capture_max_hours': set(),               # #376: always applies
         'misc.input_method_words': set(),              # #439: always applies
-        'misc.bopomofo_words': set(),                  # #439: needs no other setting, only Windows
-        'misc.bopomofo_export': set(),                 # #439: the same
-        'misc.bopomofo_direct': set(),                 # #439: the same
+        'misc.bopomofo_direct': set(),                 # #439: needs no other setting, only Windows
         'recording_options.max_duration': set(),      # 0.2.1 #60: always applies
         'recording_options.silence_duration': {'recording_options.recording_mode'},
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
@@ -903,7 +899,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whispernib.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 79)   # control: the review covers all 79 (#487: +1, #439: +4, #254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
+        self.assertEqual(len(self.REVIEWED), 77)   # control: the review covers all 77 (#487: +1, #439: +2, #254: +2,#376: +1, #272: -5,#85: +1, #5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1022,7 +1018,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 81)  # control: 1 (#487) + 4 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 79)  # control: 1 (#487) + 2 (#439) + 2 (the place, x and y) + 1 (#254) +1 (#376) + 1 (#85) + 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
