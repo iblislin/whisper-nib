@@ -13,7 +13,7 @@ own key events and calls `step` / `active` / `close_list`; the list itself answe
 - a click on a row emits `chosen(row)`.
 
 **Where it is** (maintainer, 2026-12-23, who tried it): row 1, the likeliest, is always the row next
-to the word.
+to the word, or next to the row apart when that is there.
 - It is a small window of its own (`Qt.ToolTip`, which no platform activates or lists in a task
   bar), so it goes past the edge of the owner's window: the text box is near that window's lower
   edge, and inside it there was room only above, which put row 1 farthest away. Its parent is the
@@ -27,8 +27,9 @@ to the word.
   and nine of them would be as wide as the window.
 
 **The row apart** (#406, maintainer 2026-12-26): a tenth row with the number 0, for one word that may be meant
-although it sounds different. It stands behind the others, farthest from the word, with a thin line between, so
-that the nine rows look and stand as they do without it. With too little room it is the first to go.
+although it sounds different, or for a word of the user (#440). It stands next to the word on both sides, then a thin
+line, then rows 1 to 9 (maintainer, 2026-12-29; until then it was the farthest one, and its 0 far from the 1). The nine
+keep their digits and the highlight still begins on row 1. With too little room the row apart is the first to go.
 """
 from fomantic_qt import popup as fomantic_popup
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
@@ -84,14 +85,14 @@ class CandidateList(QWidget):
         self.update()
 
     def set_shape(self, count, upwards, apart=True):
-        """Show the first `count` rows, the first one on top or (`upwards`) at the bottom, and the row
-        apart, if there is one, when `apart`."""
+        """Show the first `count` rows, the first one nearest to the word: on top, or (`upwards`) at the bottom.
+        The row apart, if there is one, when `apart`: between them and the word."""
         self._shown, self._upwards = min(count, len(self._rows)), upwards
         self._apart_shown = apart and self._apart is not None
         self.update()
 
     def rows(self):
-        """[(text, note)] of the rows on show, the row apart last."""
+        """[(text, note)] of the rows on show. The row apart has the last index, wherever it stands."""
         return self._rows[:self._shown] + ([self._apart[:2]] if self._apart_shown else [])
 
     def number(self, row):
@@ -136,8 +137,13 @@ class CandidateList(QWidget):
         """The height of the longest list there can be."""
         return (MAX_ROWS + 1) * self.row_px + self._gap_px
 
+    def from_the_word(self):
+        """The rows in the order in which they stand, the one next to the word first."""
+        rows = [*range(self._shown)]
+        return [self._shown, *rows] if self._apart_shown else rows
+
     def row_rect(self, row):
-        away = self.rows_px() - self.row_px if self.is_apart(row) else row * self.row_px    # from the word's end
+        away = 0 if self.is_apart(row) else self.apart_px() + row * self.row_px     # from the word's end
         top = self.hint_px() + self.rows_px() - self.row_px - away if self._upwards else away
         return QRect(0, top, self.width(), self.row_px)
 
@@ -225,7 +231,7 @@ class CandidateList(QWidget):
             painter.drawText(inner, Qt.AlignRight | Qt.AlignVCenter, note)
         if self._apart_shown and self._shown:
             rect = self.row_rect(self._shown)
-            middle = rect.bottom() + 1 + self._gap_px / 2 if self._upwards else rect.top() - self._gap_px / 2
+            middle = rect.top() - self._gap_px / 2 if self._upwards else rect.bottom() + 1 + self._gap_px / 2
             ratio = self.devicePixelRatioF()
             line = max(1, round(ratio)) / ratio         # whole device pixels, on their grid
             painter.fillRect(QRectF(padding, round((middle - line / 2) * ratio) / ratio,
@@ -305,8 +311,9 @@ class CandidatePopup(AnchoredPopup):
         """Move the highlight by rows as the eye sees them, down for a positive number, round the
         ends."""
         if self.count():
-            by = -by if self.upwards() else by
-            self._list.set_active((self._list.active() + by) % self.count())
+            order = self._list.from_the_word()
+            at = order.index(self._list.active()) + (-by if self.upwards() else by)
+            self._list.set_active(order[at % len(order)])
 
     # -- the place -----------------------------------------------------------------------
     def find_place(self):
@@ -373,8 +380,9 @@ class CandidatePopup(AnchoredPopup):
         if not self._arrange():
             self.close_list()
             return False
+        shown = self._list.rows()
         self.setAccessibleDescription(message or ', '.join(
-            f'{self._list.number(row)} {text}' for row, (text, _) in enumerate(self._list.rows())))
+            f'{self._list.number(row)} {shown[row][0]}' for row in self._list.from_the_word()))
         if self.is_open():
             self.relayout_popup()
             self._list.update()

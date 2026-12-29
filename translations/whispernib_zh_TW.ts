@@ -785,12 +785,12 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
 
 WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change it, and the words stay on this computer. While this is off, the file is not opened.
 
-With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool for user phrases was opened.</source>
+With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool for user phrases was opened and closed again.</source>
         <translation>候選清單可以提供你教過微軟注音的詞，不用先匯出。
 
 WhisperNib 只讀取微軟注音存放這些詞的檔案，不會改動它，詞也留在這台電腦。關閉時不會打開那個檔案。
 
-新版微軟注音會晚一點才存下打字時教的詞。要先打開一次「使用者造詞工具」，這裡才看得到。</translation>
+新版微軟注音會晚一點才存下打字時教的詞。請打開一次「使用者造詞工具」，再關掉它，這裡才看得到。</translation>
     </message>
 </context>
 <context>

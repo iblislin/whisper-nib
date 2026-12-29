@@ -9,10 +9,11 @@ input_method_words.ChewingWords. The input method itself is never asked: that di
 `misc.bopomofo_words` is on, on Windows. Nothing is written, and no word, sound, line or path goes into a log or an error text.
 
 **Microsoft's form** is not documented by Microsoft. It was read from exports of invented words, made with the tool of
-Windows Server 2022 (10.0.20348): UTF-16 LE with its mark, CRLF, and in a line the word, two spaces, the sound, two
-or three spaces, and a shortcut key in brackets, for which the sound is empty. A syllable is three slots (initial,
-medial, final; an empty one is U+3000) and the tone, the first one too. Windows 10 and 11 were not tried, so a line
-that does not fit is counted and never guessed at. UTF-8 is taken when every line fits.
+Windows Server 2022 (10.0.20348); one of Windows 11 26H2 (313 words) fits it too, Windows 10 was not tried. UTF-16 LE
+with its mark, CRLF, and in a line the word, two spaces, the sound, two or three spaces, and a shortcut key in brackets, for which the
+sound is empty. A syllable is three slots (initial, medial, final; an empty one is U+3000) and the tone, the first one
+too. A line that does not fit is counted and never guessed at. UTF-8 is taken when every line fits. (Without an export
+the same words are read from the file of Bopomofo itself: bopomofo_taught.py.)
 
 **ASUS's form** (#521) was read from exports of invented words, made with version 1.1.13.0 on Windows 11: JSON in
 UTF-8 without a mark and without a line end, `{"schemaVersion": 1, "personal-ch": [{"t": word, "b": sounds}],

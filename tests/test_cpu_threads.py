@@ -118,6 +118,18 @@ class WhatTheTooltipSays(unittest.TestCase):
                     'This computer: 16 cores.',
                     'Automatic uses at most 8.',
                     self.MORE, most.format(16)]),
+                ('2 cores, 2 processors: nobody limits it', Facts(2, None, 2), [
+                    'This computer: 2 cores.', 'Automatic uses 2.', self.MORE, most.format(2)]),
+                ('1 core', Facts(1, None, 1), [
+                    'This computer: 1 cores.', 'Automatic uses 1.', self.MORE, most.format(1)]),
+                ('a quota on 2 cores', Facts(2, None, 2, 1.0), [
+                    'This computer: 2 cores.', 'The system limits this program. Automatic uses 1.',
+                    self.MORE, most.format(2)]),
+                ('a mask of 5 on 8 cores', Facts(8, None, 5), [
+                    'This computer: 8 cores.', 'The system limits this program. Automatic uses 5.',
+                    self.MORE, most.format(5)]),
+                ('a mask that takes nothing away', Facts(8, None, 10), [
+                    'This computer: 8 cores.', 'Automatic uses 8.', self.MORE, most.format(10)]),
                 ('2 cores', Facts(2, None, 4), [
                     'This computer: 2 cores.', 'Automatic uses 4.', self.MORE, most.format(4)]),
                 ('4 fast + 8 slow: the least decides', Facts(12, 4, 16), [

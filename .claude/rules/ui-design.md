@@ -846,13 +846,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `tests/test_correction_panel.py::TextAreasShareTheHeight`.
 - **The list of candidates in the correction box never takes the keyboard** (#242; for
   everybody since 0.5.0, #275). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
-  no platform activates. **Row 1 is always next to the word** (maintainer, 2026-12-23): the list is below
+  no platform activates. **Row 1 is always next to the word**, or next to the row apart (maintainer, 2026-12-23): the list is below
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. **At most nine rows of
-  words that sound the same, and one row apart** (#406, maintainer 2026-12-26): the key 0, behind a thin line and
-  farthest from the word, for one word of a close sound when the selected text is no word (卡住 for 卡出), or, before that, for a word of the user that has the sound of
-  the text (#440; its note is 「我的詞」, and it may replace more than the nine do). The nine are
-  exactly those of a list without it, and with too little room it is the first to go. A digit without a
+  words that sound the same, and one row apart** (#406, maintainer 2026-12-26): the key 0, for one word of a close sound when the selected text is no word (卡住 for 卡出), or, before that, for a word of the user that has the sound of
+  the text (#440; its note is 「我的詞」, and it may replace more than the nine do). **The row apart stands next to the
+  word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29; this replaces their rule of
+  2026-12-26, "farthest from the word", with which 0 stood at the other end from 1). The highlight begins on row 1 all the
+  same, and one step of the arrow keys towards the word is 0. The nine are
+  exactly those of a list without it, with the same digits, and with too little room it is the first to go. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the

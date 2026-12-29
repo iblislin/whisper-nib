@@ -162,6 +162,8 @@ second half was seen, so only the reserved clips can judge it.
 **Built, a small form of it** (2026-12-26, #406): 卡住 for 卡出. One syllable of the selected text may differ in aspiration, and only when that text is no word
 (`close_sounds.NARROW`). No numpy, no file.
 
+**Changed by the maintainer on 2026-12-29:** the tenth row stands next to the word, before the nine and not behind them.
+
 **Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** The nine rows are exactly those of the list without close sounds. At most ONE close word stands
 behind them, a little apart, and only when it is clearly better than the selected text. The first form put close words among the nine rows. It broke the fifth condition
 of #229 (below), and that was found only after `test` had been opened.

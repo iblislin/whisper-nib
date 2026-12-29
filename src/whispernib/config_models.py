@@ -1989,7 +1989,7 @@ class Misc(Section):
             'WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change '
             'it, and the words stay on this computer. While this is off, the file is not opened.\n\n'
             'With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool '
-            'for user phrases was opened.'))
+            'for user phrases was opened and closed again.'))
 
 
 class CorrectionPopup(Section):

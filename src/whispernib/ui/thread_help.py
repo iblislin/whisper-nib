@@ -50,7 +50,10 @@ def sentences(facts, limit, stored=None):
 def _automatic(facts):
     """The sentence about automatic, naming the rule that decided (cpu_threads.count)."""
     n = cpu_threads.count(facts)
-    if n < cpu_threads.count(facts._replace(usable=None, quota=None)):
+    by_quota = n < cpu_threads.count(facts._replace(quota=None))
+    # (a computer with fewer than FALLBACK processors has a small number without any limit)
+    by_mask = (facts.usable or n) < facts.physical and n < cpu_threads.count(facts._replace(usable=None))
+    if by_quota or by_mask:
         text = translate('settings_window',
                          'The system limits this program. Automatic uses {n}.')
     elif (facts.fast or facts.physical) > cpu_threads.MOST:

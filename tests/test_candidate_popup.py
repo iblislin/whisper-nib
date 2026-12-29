@@ -1185,7 +1185,7 @@ class InTheCorrectionWindow(Case):
 
 
 class Room(unittest.TestCase):
-    """Where the list goes: number 1 next to the word, wholly on the word's screen."""
+    """Where the list goes: number 1 next to the word, or right after the row apart; wholly on the word's screen."""
     ROWS = [(f'字{n}', 'same sound') for n in range(9)]
 
     def window(self, width=500, height=700, at=QPoint(0, 0)):
@@ -1215,8 +1215,8 @@ class Room(unittest.TestCase):
                                    **more)
 
     def assert_next_to(self, popup, word, screen, below):
-        """The whole list is on `screen`, on the right side of the word, row 1 nearest to it and
-        the others in order away from it."""
+        """The whole list is on `screen`, on the right side of the word; from the word on: the row apart if there
+        is one, row 1, and the others in order."""
         box = popup.screen_box()
         self.assertTrue(screen.contains(box), (screen, box))
         self.assertEqual(popup.upwards(), not below)
@@ -1224,11 +1224,13 @@ class Room(unittest.TestCase):
             self.assertGreater(box.top(), word.bottom())
         else:
             self.assertLess(box.bottom(), word.top())
-        rows = [popup.mapToGlobal(popup.row_rect(row).center()).y()
-                for row in range(popup.count())]
+        order = [*range(popup.count())]
+        if popup.has_apart():
+            order.insert(0, order.pop())
+        rows = [popup.mapToGlobal(popup.row_rect(row).center()).y() for row in order]
         self.assertEqual(rows, sorted(rows, reverse=not below))
         self.assertTrue(all(box.top() < y < box.bottom() for y in rows))
-        self.assertLess(abs(rows[0] - word.center().y()), 70, 'row 1 is the nearest')
+        self.assertLess(abs(rows[0] - word.center().y()), 70, 'the first of them is at the word')
 
     SCREEN = QRect(0, 0, 1920, 1032)       # 1080p without its task bar
 
@@ -1316,6 +1318,39 @@ class Room(unittest.TestCase):
         self.assert_next_to(popup, word, self.SCREEN, below=False)
         self.assertEqual(popup.count(), 9)
 
+    def test_the_arrows_with_the_row_apart(self):
+        """The highlight begins on row 1, so Enter picks what it picks without that row. One step towards the word is
+        the key 0, and the ends meet."""
+        _window, popup = self.window()
+        for y, to_the_word in ((100, -1), (900, 1)):
+            with self.subTest(y=y):
+                self.open(popup, QRect(440, y, 34, 24), self.SCREEN, apart=self.APART)
+                rows = popup.widget()
+                self.assertEqual(rows.number(popup.active()), 1)
+                seen = []
+                for _ in range(11):
+                    popup.step(to_the_word)
+                    seen.append(rows.number(popup.active()))
+                self.assertEqual(seen, [0, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+                popup.step(-to_the_word)
+                popup.step(-to_the_word)
+                self.assertEqual(rows.number(popup.active()), 2)
+                popup.close_list()
+
+    def test_every_step_goes_to_the_row_beside_it(self):
+        """As drawn, on both sides, with the row apart and without it, and only at the ends over the whole list."""
+        _window, popup = self.window()
+        for y in (100, 900):
+            for apart in (None, self.APART):
+                self.open(popup, QRect(440, y, 34, 24), self.SCREEN, apart=apart)
+                drawn = sorted(range(popup.count()), key=lambda row: popup.row_rect(row).top())
+                for by in (1, -1):
+                    for _ in range(popup.count()):
+                        at = drawn.index(popup.active())
+                        popup.step(by)
+                        self.assertEqual(popup.active(), drawn[(at + by) % len(drawn)], (y, apart, by))
+                popup.close_list()
+
     def test_the_hint_is_at_the_end_away_from_the_word(self):
         _window, popup = self.window()
         for y in (100, 900):
@@ -1329,7 +1364,8 @@ class Room(unittest.TestCase):
 
     APART = ('住', 'near sound', 'all keys')
 
-    def test_the_row_apart_is_the_farthest_and_moves_none_of_the_others(self):
+    def test_the_row_apart_is_next_to_the_word_and_row_1_right_after_it(self):
+        """The maintainer, 2026-12-29: it was the farthest one before, with its digit 0 far from the 1."""
         _window, popup = self.window()
         for y in (100, 900):
             word = QRect(440, y, 34, 24)
@@ -1339,19 +1375,31 @@ class Room(unittest.TestCase):
                 self.assert_next_to(popup, word, self.SCREEN, below=y == 100)
                 self.assertEqual((popup.count(), popup.has_apart()), (10, True) if apart else (9, False))
                 self.assertEqual(popup.hint(), 'all keys' if apart else 'keys')
-                places.append([popup.mapToGlobal(popup.row_rect(row).topLeft()).y() for row in range(9)])
+                nearest = popup.row_rect(9 if apart else 0)
+                places.append(popup.mapToGlobal(nearest.topLeft()).y())
                 rows = popup.widget()
                 rects = [rows.row_rect(row) for row in range(popup.count())] + [rows.hint_rect()]
                 self.assertFalse(any(a.intersects(b) for i, a in enumerate(rects) for b in rects[:i]))
                 self.assertTrue(all(rows.rect().contains(rect) for rect in rects))
                 if apart:
-                    ninth, tenth = rects[8], rects[9]
-                    gap = max(tenth.top() - ninth.bottom(), ninth.top() - tenth.bottom()) - 1
+                    first, zero = rects[0], rects[9]
+                    self.assertEqual(zero.top() < first.top(), y == 100, 'between the word and row 1')
+                    gap = max(zero.top() - first.bottom(), first.top() - zero.bottom()) - 1
                     self.assertGreater(gap, rows.row_px / 8, 'it stands a little apart')
+                    self.assertLess(gap, rows.row_px)
+                    self.assertTrue(self.line_between(rows, zero, first), 'the thin line is in that gap')
                     self.assertEqual([rows.number(r) for r in range(10)], [1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
-                    self.assertIn('9 字8, 0 住', popup.accessibleDescription())
+                    self.assertTrue(popup.accessibleDescription().startswith('0 住, 1 字0, 2 字1'))
                 popup.close_list()
-            self.assertEqual(places[0], places[1])
+            self.assertEqual(places[0], places[1], 'it takes the place that row 1 has without it')
+
+    def line_between(self, rows, one, other):
+        """Whether the pixels between the two rows hold a line that the gap beside another pair has not."""
+        picture = rows.grab().toImage()
+        ratio, x = picture.devicePixelRatio(), rows.width() // 2
+        top, bottom = min(one.bottom(), other.bottom()) + 1, max(one.top(), other.top())
+        found = {picture.pixelColor(round(x * ratio), y).name() for y in range(round(top * ratio), round(bottom * ratio))}
+        return len(found) > 1
 
     def test_with_too_little_room_the_row_apart_goes_first(self):
         _window, popup = self.window()
