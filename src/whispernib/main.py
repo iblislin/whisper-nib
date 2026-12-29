@@ -1213,12 +1213,18 @@ def _end_typing(host, seconds, correction_s=None):
     pasted there gets `correction_s` more (CORRECTION_EXIT_WAIT_S), because the end would stop the deletion of its
     old text half way (#528). Elsewhere a correction is dropped, as the end of a take and the like are everywhere.
     After the time no key goes out and no clipboard is taken
-    (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s."""
+    (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s.
+
+    A correction that has not begun when `seconds` are over does not begin at all: its old text is whole then, and
+    one that begins later could not be waited for to its end. At SIGTERM this comes twice; the second time no
+    correction is waited for again."""
     typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
     if typist is None:
         return
     if correction_s is None:
         correction_s = CORRECTION_EXIT_WAIT_S
+    again = getattr(host, '_typing_ends', False) is True
+    host._typing_ends = True
 
     def is_a_dictation(work, args):
         work = getattr(work, '__wrapped__', work)       # (debug_trace)
@@ -1227,7 +1233,7 @@ def _end_typing(host, seconds, correction_s=None):
         return bool(text and text.strip())
 
     def deletes_key_by_key(work, _args):
-        return (getattr(work, '__name__', None) == WhisperWriterApp._paste_correction.__name__
+        return (not again and getattr(work, '__name__', None) == WhisperWriterApp._paste_correction.__name__
                 and simulator.route.WAITS_WHILE_DELETING)
 
     def paste_them():
@@ -1239,12 +1245,16 @@ def _end_typing(host, seconds, correction_s=None):
             return is_a_dictation(*job) or deletes_key_by_key(*job)
         running, begun = typist.running(), time.monotonic()     # (before: what waits behind it gets its time too)
         deadline = begun + seconds + (correction_s if running and deletes_key_by_key(*running) else 0)
-        waits = typist.keep_only(wanted, functools.partial(simulator.until, deadline)) > 0
+
+        def in_time(work, *args, **kwargs):
+            simulator.until(begun + seconds if deletes_key_by_key(work, args) else deadline, work, *args, **kwargs)
+        waits = typist.keep_only(wanted, in_time) > 0
         running = typist.running()          # (after keep_only: none is missed between the two)
         if running is not None and is_a_dictation(*running):
             waits = simulator.limit_what_has_not_begun(deadline) or waits
         elif running is not None and deletes_key_by_key(*running):
             corrections.append(running)
+            simulator.limit_what_has_not_begun(begun + seconds)     # (it may wait for the paste before it, for 4 s)
         # (the deadline is for the beginning: a deletion that begins right before it gets its time as well)
         limit = deadline - begun if not corrections else seconds + correction_s
         if waits or corrections:
@@ -2840,7 +2850,11 @@ class WhisperWriterApp(QObject):
             # Windows: other programs may take seconds to give the clipboard, to read it, or to tell their
             # text (#85), and this waits behind a dictation that is still being pasted. X11: the old text is
             # deleted key by key, seconds for a long one (#528). Our windows would stand still. The typing
-            # worker has the time, and the order stays.
+            # worker has the time, and the order stays. Which window is meant is a matter of now: a newer text may
+            # be pasted before the turn of this one comes.
+            if getattr(submission, 'wav', None) is not None:
+                submission = submission._replace(
+                    on_top=self.input_simulator.entry_windows.is_on_top(submission.wav))
             self.typist.submit(
                 self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
@@ -2856,7 +2870,7 @@ class WhisperWriterApp(QObject):
             paste_correction(self.input_simulator, text, target, submission, trailing_space,
                              announce, lambda error: error_log.report(error, stage='replace'))
         except TimeIsOver:          # the program ended before its turn came: no failure to tell (_report_paste)
-            pass
+            ConfigManager.console_print('Exit: a correction that waited was not pasted in time.')
         # #141, #142: told like a dictation that was not pasted
         except (PasteNotSent, TargetWindowGone) as error:
             error_log.report(error, stage='paste')

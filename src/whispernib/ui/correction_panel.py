@@ -240,9 +240,11 @@ PCM_RATE = 16000
 # segment, `original` the text as it was pasted, spaces included, `segments` how many there are and
 # `missing` whether a part of it is known not to be among them. `wav`: the file name of the entry in
 # `row`, by which its window is known (#289, entry_windows.py); `unrelated`: the window that the popup was
-# opened for was not chosen for this entry (only the popup says so).
-Submission = namedtuple('Submission', 'verified row original session_id segments missing wav unrelated',
-                        defaults=(None, 1, False, None, False))
+# opened for was not chosen for this entry (only the popup says so). `on_top`: whether no newer text had been
+# pasted when the user pressed the key, for a correction that waits for its turn (main.paste_correction; None: not
+# noted, so it is asked when it is pasted).
+Submission = namedtuple('Submission', 'verified row original session_id segments missing wav unrelated on_top',
+                        defaults=(None, 1, False, None, False, None))
 
 
 def panel_font():
