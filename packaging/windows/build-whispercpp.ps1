@@ -74,7 +74,7 @@ if ($NameTools) {
 }
 if (-not $Out) { throw '-Out is missing: the folder for the build' }
 
-$Out =$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 
 $work = Join-Path $env:RUNNER_TEMP 'wcpp'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
