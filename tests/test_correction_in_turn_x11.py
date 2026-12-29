@@ -97,7 +97,9 @@ class Case(unittest.TestCase):
         return [event[1] for event in self.rig.events if event[0] == 'run']
 
     def end(self, seconds=0.0, **more):
-        main._end_typing(types.SimpleNamespace(typist=self.typist, input_simulator=self.sim), seconds, **more)
+        if not hasattr(self, 'host'):
+            self.host = types.SimpleNamespace(typist=self.typist, input_simulator=self.sim)
+        main._end_typing(self.host, seconds, **more)
 
 
 class TheWindowGoesOn(Case):
@@ -186,6 +188,68 @@ class TheProgramEnds(Case):
         self.assertEqual(self.keys(), [BACKSPACES, PASTE])
         self.assertEqual(self.reported, [])
 
+    def waits_for_the_paste_before(self):
+        """The worker has taken the correction, and a program has not read the last text yet: nothing is deleted."""
+        waiting, read = threading.Event(), threading.Event()
+        self.addCleanup(read.set)
+        patch = mock.patch.object(self.sim.route, 'prepare', lambda: (waiting.set(), read.wait(WITHIN_S)) and None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.go_on.set()
+        self.correct()
+        self.assertTrue(waiting.wait(WITHIN_S))
+        return read
+
+    def test_one_that_is_taken_and_begins_too_late_deletes_nothing(self):
+        """The end goes on after its limit, and the program is gone in the middle of a deletion that begins then."""
+        read = self.waits_for_the_paste_before()
+        with mock.patch.object(input_simulation.ConfigManager, 'console_print') as said:
+            self.end(0.1, correction_s=0.2)
+            read.set()
+            self.assertTrue(self.typist.drain(WITHIN_S))
+        self.assertEqual(self.keys(), [])
+        self.assertEqual(self.reported, [])
+        self.assertIn('not pasted in time', str(said.call_args_list), 'the log has a line, as for a dictation')
+
+    def test_one_that_is_taken_and_begins_in_time_is_pasted(self):
+        read = self.waits_for_the_paste_before()
+        timer = threading.Timer(0.2, read.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.end(LONG)
+        self.assertEqual(self.keys(), [BACKSPACES, PASTE])
+
+    def test_one_that_waits_in_the_queue_has_its_own_time_left_when_it_begins(self):
+        """Its turn comes when the time for the beginning is over, although the whole limit is not."""
+        free = threading.Event()
+        self.addCleanup(free.set)
+        self.typist.submit(lambda: free.wait(WITHIN_S))
+        self.go_on.set()
+        self.correct()
+        ending = threading.Thread(target=self.end, args=(0.1,), kwargs=dict(correction_s=1.0))
+        ending.start()
+        threading.Event().wait(0.5)         # (the Rig's time.sleep() does not wait)
+        free.set()
+        ending.join(WITHIN_S)
+        self.assertTrue(self.typist.drain(WITHIN_S))
+        self.assertEqual(self.keys(), [])
+
+    def test_at_a_sigterm_the_end_comes_twice_and_waits_once(self):
+        self.half_way()
+        self.end(correction_s=0.2)
+        began = time.monotonic()
+        self.end()                  # (begin_cleanup() gives no limit of its own)
+        self.assertLess(time.monotonic() - began, WITHIN_S / 4)
+
+    def test_what_the_worker_still_wants_on_the_clipboard_after_the_end_goes_to_a_tool(self):
+        """The program would take the text with it."""
+        self.sim.route.leave()
+        self.rig.events.clear()
+        with mock.patch.object(input_simulation, '_start_a_tool') as tool:
+            self.sim.route.set_selections('fixed text')
+        tool.assert_called_once_with('fixed text')
+        self.assertEqual([event for event in self.rig.events if event[0] == 'copy'], [])
+
     def test_its_limit(self):
         self.half_way()
         with mock.patch.object(main, 'CORRECTION_EXIT_WAIT_S', 0.3):
@@ -207,6 +271,24 @@ class TheProgramEnds(Case):
         began = time.monotonic()
         self.end()
         self.assertLess(time.monotonic() - began, WITHIN_S / 4)
+
+
+class TheWindowThatTheUserMeant(Case):
+    def test_a_newer_text_that_comes_while_it_waits_changes_nothing(self):
+        """The entry was on top at Shift+Enter, so it goes into the window in front then, not into its old one."""
+        from whispernib.entry_windows import EntryWindow
+        windows = self.sim.entry_windows
+        windows.note('20261229-100000-000.wav', window=EntryWindow('55', 'old window'))
+        free, seen = threading.Event(), []
+        self.typist.submit(lambda: free.wait(WITHIN_S))
+        with mock.patch.object(self.sim, 'typewrite', lambda text, **how: seen.append(how['target'])
+                               or input_simulation.PasteResult(True, 0, None)):
+            self.app.correction_popup.submission = Submission(True, 0, 'x', wav='20261229-100000-000.wav')
+            self.app.paste_correction('fixed text', '111')
+            windows.note('20261229-100100-000.wav', window=EntryWindow('55', 'old window'))
+            free.set()
+            self.assertTrue(self.typist.drain(WITHIN_S))
+        self.assertEqual(seen, ['111'])
 
 
 class WhoPastesWhere(unittest.TestCase):

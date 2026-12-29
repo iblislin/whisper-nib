@@ -214,7 +214,8 @@ def _window_for(simulator, text, submission, target):
     if own is None:                     # from before the start of the program
         return NO_WINDOW, None
     named = own.identity is not None
-    if windows.is_on_top(submission.wav) and not submission.unrelated and (not named or own.window != target):
+    on_top = submission.on_top if submission.on_top is not None else windows.is_on_top(submission.wav)
+    if on_top and not submission.unrelated and (not named or own.window != target):
         return target, None
     if named:
         return own.window, own

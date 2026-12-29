@@ -844,7 +844,9 @@ class X11Route:
     def leave(self):
         """The program ends, and with it what it holds on the clipboard: a tool that stays gets it. No key of a
         deletion stays down either (#405). An xdotool that is still at a paste key goes on without us, and the
-        tool that stays has its text."""
+        tool that stays has its text. The typing worker may still be at a correction whose deletion ends here: what
+        it puts on the clipboard from now on goes to a tool as well (#528)."""
+        self._program_ends = True
         x11_keys.leave(X11_LOOK_S)
         text = _x11_clipboard.leave()       # (after the keys: the text may be read while we wait for them)
         if text is not None and _start_a_tool(text) is None:
@@ -885,9 +887,16 @@ class X11Route:
             self._saved, self._why = LOST, _not_read_because
         return self._saved
 
+    _program_ends = False
+
     def set_selections(self, text):
+        if self._program_ends:
+            self._loan, self._lending = None, False
+            if _start_a_tool(text) is None:
+                pyperclip.copy(text)
+            return
         self._loan, lending = None, self._lending
-        if not lending:                 # no paste: the text is there for the user, and is still ours
+        if not lending:                # no paste: the text is there for the user, and is still ours
             self.read_selections()
         try:
             for _ in range(COPIES_IN_A_ROW):

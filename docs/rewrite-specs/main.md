@@ -828,8 +828,8 @@ offered to the status page as the fact `last_api_timing`.
   of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142), and so does a
   `TargetWindowGone`.
   Where `input_simulator.corrects_on_the_worker()` (Windows and, since #528, X11, with `input_method: clipboard`)
-  it is not called here but submitted to the typing worker: text, target, submission and the trailing
-  space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
+  it is not called here but submitted to the typing worker: text, target, submission, the trailing space and
+  whether the entry is on top (`Submission.on_top`, by which its window is chosen) are read before; whether the last paste can be replaced is judged when its turn comes, behind the
   dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
   worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner, nor on
   X11 for the deletion of the old text (8.6 ms for each character). A `TimeIsOver` is not reported.
@@ -899,7 +899,10 @@ offered to the status page as the fact `last_api_timing`.
   (`WAITS_WHILE_DELETING`: X11) a correction counts as a dictation does, and with one in the queue or under way the
   end waits for up to `correction_s` more: `CORRECTION_EXIT_WAIT_S` (10), from outside
   `CORRECTION_EXIT_WAIT_OUTSIDE_S` (2.5). Otherwise the end would stop the BackSpaces with half of the old text gone.
-  A deletion that has begun is followed by its paste also when `until`'s time is over.
+  A deletion that has begun is followed by its paste also when `until`'s time is over. One that has not begun when
+  `seconds` are over does not begin at all, whether it waits in the queue or for the paste before it. At SIGTERM the
+  function runs twice (`_typing_ends`); the second time no correction is waited for. What the worker puts on the
+  clipboard after `X11Route.leave()` goes to a tool that stays.
 - After the first engine, the worker that sweeps temporary files also finishes the deletions that an earlier
   run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
   only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.
