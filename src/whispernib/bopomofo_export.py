@@ -17,7 +17,8 @@ that does not fit is counted and never guessed at. UTF-8 is taken when every lin
 **ASUS's form** (#521) was read from exports of invented words, made with version 1.1.13.0 on Windows 11: JSON in
 UTF-8 without a mark and without a line end, `{"schemaVersion": 1, "personal-ch": [{"t": word, "b": sounds}],
 "personal-en": [...], "shortcut": [...]}`. In `b` the syllables are written together, and each one ends with its
-tone, the first one too. A file is taken as a whole or not at all.
+tone, the first one too. One entry of another form refuses the whole file. A word with a syllable that is not in our
+table is left out and counted; more than MOST_ODD of them refuse the file too.
 **Only `personal-ch` is used.** `shortcut` holds texts such as a telephone number or an address: it is not looked
 at, and nothing of it is kept, counted or said.
 
@@ -44,6 +45,7 @@ from whispernib.word_cutting import is_han
 SETTLED_S = 10.0        # a file that looks cut is taken as it is after this long without a change
 WAIT_S = 0.1            # how long one who asks waits for a look at the file
 THREAD = 'bopomofo-export'
+MOST_ODD = 3            # words with a sound that is not known, in a form that has nothing odd otherwise
 MAX_LINE = 500          # characters; a longer line is none of an export
 
 State = namedtuple('State', 'kind count lines', defaults=(0, 0))
@@ -159,18 +161,18 @@ def _members(value):
 
 
 def _sounds_of(written, count):
-    """The numbered pinyin of `count` syllables that are written together; None when `written` is not that."""
-    if len(written) > 4 * count:        # a syllable is four signs at most
-        return None
+    """The numbered pinyin of `count` syllables that are written together; None when one of them is not in our table.
+    UnknownForm when `written` is not so many syllables."""
     sounds, at = [], 0
-    while at < len(written):
+    while at < len(written) and len(sounds) <= count:
         m = _SPOKEN.match(written, at)
-        sound = pinyin_of(''.join(sign or EMPTY for sign in m.groups())) if m else None
-        if sound is None:
-            return None
-        sounds.append(sound)
+        if m is None or m.end() == at + 1:      # a tone alone
+            raise UnknownForm('no syllable')
+        sounds.append(pinyin_of(''.join(sign or EMPTY for sign in m.groups())))
         at = m.end()
-    return ' '.join(sounds) if len(sounds) == count else None
+    if len(sounds) != count:
+        raise UnknownForm('another number of sounds')
+    return None if None in sounds else ' '.join(sounds)
 
 
 def _offer(words, word, sound):
@@ -182,7 +184,7 @@ def _offer(words, word, sound):
 
 
 def _read_asus(data):
-    """What `read_lines` gives, for ASUS's form; no line is odd, for one wrong entry refuses the file."""
+    """What `read_lines` gives, for ASUS's form; odd are the words with a sound that is not known."""
     parsed, value = _document(data)
     if not parsed:
         raise UnknownForm('no JSON in UTF-8')
@@ -190,7 +192,7 @@ def _read_asus(data):
     version, entries = document.get('schemaVersion'), document.get('personal-ch')
     if type(version) is not int or version != 1 or type(entries) is not list:
         raise UnknownForm('another version or other parts')
-    words = {}
+    words, odd = {}, 0
     for entry in with_rests(entries):
         entry = _members(entry)
         word, written = entry.get('t'), entry.get('b')
@@ -199,9 +201,12 @@ def _read_asus(data):
         if len(word) in LENGTHS and all(map(is_han, word)):
             sound = _sounds_of(written, len(word))
             if sound is None:
-                raise UnknownForm('a sound that does not fit its word')
-            _offer(words, word, sound)
-    return words, len(entries), 0
+                odd += 1
+                if odd > MOST_ODD:
+                    raise UnknownForm('the sounds')
+            else:
+                _offer(words, word, sound)
+    return words, len(entries) - odd, odd
 
 
 def _is_json(data):

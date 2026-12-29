@@ -41,6 +41,7 @@ WRITTEN_BY_WINDOWS = bytes.fromhex(
     '18002c300000645800000000000054589d5500000000000018000462000048810000000000008c80b08f000000000000') + bytes(REST)
 
 ZHAN, YU, HE = 'ㄓ　ㄢˋ', '　ㄩ　ˇ', 'ㄏ　ㄜˊ'
+NO_SYLLABLE = 'ㄅ　　ˋ'          # as the form has it, and no sound of the language
 MU, LAN, FANG = 'ㄇㄨ　ˋ', 'ㄌ　ㄢˊ', 'ㄈ　ㄤˉ'
 NAME, PLACE = ('湛予禾', (ZHAN, YU, HE)), ('沐嵐坊', (MU, LAN, FANG))
 SOUND = 'zhan4 yu3 he2'
@@ -72,32 +73,40 @@ def taught(*entries, count=None, rest=REST):
     return head.ljust(bt.FIRST, b'\0') + body + bytes(rest)
 
 
+def words_in(data):
+    """{word: its sounds}, of a file with no sound that is not known."""
+    words, odd = bt.read_words(data)
+    if odd:
+        raise AssertionError(f'{odd} words were left out')
+    return words
+
+
 class Form(unittest.TestCase):
     def test_what_windows_wrote(self):
-        words = bt.read_words(WRITTEN_BY_WINDOWS)
+        words = words_in(WRITTEN_BY_WINDOWS)
         self.assertEqual([len(word) for word in words], [2, 2])
         self.assertEqual(list(words.values()), [('ta3 he1',), ('ji1 chen2',)])
 
     def test_the_writer_of_these_tests_writes_the_same(self):
         words = [(word, [struct.unpack('<H', WRITTEN_BY_WINDOWS[at:at + 2])[0] for at in places])
-                 for word, places in zip(bt.read_words(WRITTEN_BY_WINDOWS), ((130, 134), (154, 158)))]
+                 for word, places in zip(words_in(WRITTEN_BY_WINDOWS), ((130, 134), (154, 158)))]
         mine = taught(*words)
         self.assertEqual(mine[:40], WRITTEN_BY_WINDOWS[:40])
         self.assertEqual(mine[128:], WRITTEN_BY_WINDOWS[128:])
 
     def test_words_and_what_the_row_can_not_offer(self):
         longer = '湛湛湛湛湛', (ZHAN,) * 5
-        self.assertEqual(bt.read_words(taught(NAME, ('湛', (ZHAN,)), longer, ('沐嵐坊', (), 'mlf'), PLACE)),
+        self.assertEqual(words_in(taught(NAME, ('湛', (ZHAN,)), longer, ('沐嵐坊', (), 'mlf'), PLACE)),
                          {'湛予禾': (SOUND,), '沐嵐坊': ('mu4 lan2 fang1',)})
 
     def test_a_word_with_two_sounds_and_none_at_all(self):
-        two = bt.read_words(taught(NAME, NAME, ('湛予禾', (ZHAN, YU, 'ㄏ　ㄜˋ'))))
+        two = words_in(taught(NAME, NAME, ('湛予禾', (ZHAN, YU, 'ㄏ　ㄜˋ'))))
         self.assertEqual(two, {'湛予禾': (SOUND, 'zhan4 yu3 he4')})
-        self.assertEqual(bt.read_words(taught()), {})
+        self.assertEqual(words_in(taught()), {})
 
     def test_a_character_of_two_units_is_one(self):
         """The row does not offer it, and the file is still one that is known."""
-        self.assertEqual(bt.read_words(taught(('𠀀予', (ZHAN, YU)), NAME)), {'湛予禾': (SOUND,)})
+        self.assertEqual(words_in(taught(('𠀀予', (ZHAN, YU)), NAME)), {'湛予禾': (SOUND,)})
 
     def test_every_sound_is_the_one_of_the_export(self):
         taken = 0
@@ -105,6 +114,8 @@ class Form(unittest.TestCase):
             try:
                 pinyin = bt.sound_of(n)
             except imw.UnknownForm:
+                continue
+            if pinyin is None:
                 continue
             taken += 1
             slots = bt.INITIALS[n >> 11] + bt.MEDIALS[n >> 9 & 3] + bt.FINALS[n >> 5 & 15] + bt.TONES[(n >> 2 & 7) - 1]
@@ -121,7 +132,7 @@ class Form(unittest.TestCase):
 
     def test_another_form_gives_no_word_at_all(self):
         good = taught(NAME, PLACE)
-        self.assertEqual(len(bt.read_words(good)), 2, 'control')
+        self.assertEqual(len(words_in(good)), 2, 'control')
 
         def with_number(at, value):
             return good[:at] + struct.pack('<I', value) + good[at + 4:]
@@ -139,6 +150,15 @@ class Form(unittest.TestCase):
                 'another program': b'SQLite format 3\0' + good[16:], 'text': '湛予禾'.encode() * 100}.items():
             with self.subTest(what):
                 self.refused(data)
+
+    def test_a_few_words_with_a_sound_that_is_not_known_are_left_out_and_counted(self):
+        """The rest of the file is as known: one new syllable may not take all words away."""
+        odd = '沐嵐', (MU, NO_SYLLABLE)
+        for n in range(1, bt.MOST_ODD + 1):
+            self.assertEqual(bt.read_words(taught(NAME, *(odd,) * n, PLACE)),
+                             ({'湛予禾': (SOUND,), '沐嵐坊': ('mu4 lan2 fang1',)}, n))
+        self.refused(taught(NAME, *(odd,) * (bt.MOST_ODD + 1), PLACE))
+        self.assertLessEqual(bt.MOST_ODD, 5, 'a few')
 
     def test_half_a_file_at_every_length(self):
         good = taught(NAME, PLACE, rest=40)
@@ -335,12 +355,93 @@ class TheWayIn(Files):
             self.assertEqual(calls.open, [])
         self.assertLessEqual(bt.LIMIT_S, 1.0)
 
+    def test_the_alarm_goes_on_until_the_opening_comes_back(self):
+        """The first ring falls between two calls and ends nothing. Then the opening waits for somebody who waits
+        for us: Bopomofo would stand still until we end."""
+        self.write(b'12345')
+        calls = Calls()
+
+        def second_ring_only(_path):
+            calls.log.append('to read')
+            for ring in (1, 2):
+                if not calls.woken.wait(10):
+                    raise AssertionError(f'no ring {ring}')
+                calls.woken.clear()
+            raise bt.NotNow
+        calls.open_to_read = second_ring_only
+        with self.assertRaises(bt.NotNow):
+            bt.read_guarded(self.path, 5, calls, seconds=0.2)
+        self.assertEqual(calls.open, [])
+        rings = calls.log.count('wake thread')
+        self.assertGreaterEqual(rings, 2)
+        assert_within(self, lambda: not any(t.name == bt.ALARM for t in threading.enumerate()),
+                      'the end of the alarm', pump=sleep_pump)
+        self.assertEqual(calls.log.count('wake thread'), rings, 'and never into a later call')
+
+    def test_when_the_time_is_over_the_file_is_not_opened_to_read(self):
+        self.write(b'12345')
+        calls = Calls()
+        real = calls.open_attributes
+
+        def slow(path):
+            if not calls.woken.wait(10):
+                raise AssertionError('no ring')
+            return real(path)
+        calls.open_attributes = slow
+        with self.assertRaises(bt.NotNow):
+            bt.read_guarded(self.path, 5, calls, seconds=0.02)
+        self.assertNotIn('to read', calls.log)
+        self.assertEqual(calls.open, [])
+
+    def test_nothing_is_opened_when_nobody_could_end_it(self):
+        self.write(b'12345')
+        calls = Calls()
+        calls.this_thread = lambda: None
+        with self.assertRaises(bt.NotNow):
+            bt.read_guarded(self.path, 5, calls)
+        self.assertEqual(calls.log, ['prepare', 'drop False'])
+        calls = Calls()
+        with mock.patch.object(threading.Thread, 'start', side_effect=RuntimeError("can't start new thread")), \
+                self.assertRaises(bt.NotNow):
+            bt.read_guarded(self.path, 5, calls)
+        self.assertEqual(calls.log, ['prepare', 'close thread', 'drop False'])
+
     def test_the_alarm_never_rings_after_the_reading(self):
         calls = Calls()
         alarm = bt._Alarm(calls, 60)
         alarm.off()
         alarm._ring()               # as if the timer had just gone off
         self.assertEqual(calls.log, ['close thread'])
+
+
+class TheCalls(unittest.TestCase):
+    """What `Windows` does with the answers of Windows; the calls themselves are no real ones."""
+
+    def windows(self, last_error=0, **kernel):
+        windows = object.__new__(bt.Windows)
+        windows._k = mock.Mock(**kernel)
+        windows._c = mock.Mock(get_last_error=lambda: last_error, WinError=lambda error: OSError(error, 'refused'),
+                               byref=lambda what: what, create_string_buffer=bytearray)
+        windows._overlapped = mock.Mock
+        return windows
+
+    def test_an_event_that_can_not_be_made_leaves_no_other_one(self):
+        windows = self.windows(8, **{'CreateEventW.side_effect': [71, None]})
+        with self.assertRaises(OSError):
+            windows.prepare(6)
+        self.assertEqual(windows._k.CloseHandle.call_args_list, [mock.call(71)])
+
+    def test_who_has_no_locks_is_an_error_and_who_is_in_use_is_not(self):
+        kit = None, mock.Mock(), mock.Mock()
+        self.windows(997, **{'DeviceIoControl.return_value': 0}).lock(1, kit)       # it is there
+        for error in (300, 32, 995):
+            with self.subTest(error), self.assertRaises(bt.NotNow):
+                self.windows(error, **{'DeviceIoControl.return_value': 0}).lock(1, kit)
+        with self.subTest('it is broken already'), self.assertRaises(bt.NotNow):
+            self.windows(0, **{'DeviceIoControl.return_value': 1}).lock(1, kit)
+        for error in (1, 50, 87):       # a folder on another computer, for example
+            with self.subTest(error), self.assertRaises(OSError):
+                self.windows(error, **{'DeviceIoControl.return_value': 0}).lock(1, kit)
 
 
 class WhenItIsRead(Files):
@@ -478,6 +579,18 @@ class WhenItIsRead(Files):
         os.remove(self.path)
         self.assertEqual(self.words(), (be.State('none'), []))
 
+    def test_a_word_with_a_sound_that_is_not_known(self):
+        self.write(taught(NAME, ('沐嵐', (MU, NO_SYLLABLE))))
+        self.assertEqual(self.words(), (be.State('read', 1, 1), ['湛予禾']))
+
+    def test_an_empty_file_is_a_form_that_is_not_known_and_no_fault(self):
+        self.write(b'')
+        for _ in range(bt.FAULTS + 1):
+            self.assertEqual(self.state(), be.State('unknown'))
+        self.assertEqual(self.calls.log, [], 'there is nothing to read')
+        self.write(taught(NAME))
+        self.assertEqual(self.state(), be.State('read', 1))
+
     def test_too_large_or_no_file(self):
         self.write(b'')
         os.truncate(self.path, bt.MAX_BYTES + 1)
@@ -515,15 +628,34 @@ class NothingGetsOut(Files):
             self.assertEqual(self.state(), be.State('read', 1), 'tried again')
         self.check_said()
 
-    def test_after_repeated_faults_it_is_left_alone(self):
+    def test_after_repeated_faults_the_pauses_get_longer(self):
         self.write(taught(NAME))
-        with mock.patch.object(bt, 'read_guarded', side_effect=OSError('湛予禾')) as asked:
-            for _ in range(bt.FAULTS + 3):
+
+        def looks(times=3):
+            before = asked.call_count
+            for _ in range(times):
                 self.assertEqual(self.state(), be.State('unreadable'))
-        self.assertEqual(asked.call_count, bt.FAULTS)
-        self.assertEqual(self.state(), be.State('unreadable'), 'until the next start')
-        self.assertEqual(self.said.getvalue().count('\n'), 2)
+            return asked.call_count - before
+        with mock.patch.object(bt, 'read_guarded', side_effect=OSError('湛予禾')) as asked:
+            self.assertEqual(looks(bt.FAULTS + 3), bt.FAULTS)
+            pause, pauses = bt.PAUSE_S, []
+            for _ in range(12):
+                self.now += pause - 1
+                self.assertEqual(looks(), 0, pause)
+                self.now += 1
+                self.assertEqual(looks(), 1, pause)
+                pauses.append(pause)
+                pause = min(2 * pause, bt.LONGEST_S)
+        self.assertEqual((pauses[1], pauses[-1]), (2 * bt.PAUSE_S, bt.LONGEST_S), 'control: they grew to the longest')
+        self.assertEqual(self.said.getvalue().count('\n'), 2, 'and nothing more is said')
         self.check_said()
+        self.now += bt.LONGEST_S
+        self.assertEqual(self.state(), be.State('read', 1), 'never for good')
+        self.write(taught(NAME, PLACE), age=50)
+        with mock.patch.object(bt, 'read_guarded', side_effect=OSError()) as asked:
+            self.state()
+            self.state()
+            self.assertEqual(asked.call_count, 2, 'one good reading, and it counts from the beginning')
 
     def test_a_list_of_processes_that_can_not_be_had_reads_nothing(self):
         self.write(taught(NAME))

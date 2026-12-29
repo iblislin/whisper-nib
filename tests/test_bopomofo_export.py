@@ -448,7 +448,6 @@ class TheAsusForm(unittest.TestCase):
                 ('no sound', {'t': '湛予', 'b': ''}),
                 ('no tone at the end', {'t': '湛予', 'b': 'ㄓㄢˋㄩ'}),
                 ('a tone alone', {'t': '湛予', 'b': 'ˋㄩˇ'}),
-                ('no syllable', {'t': '湛予', 'b': 'ㄅˋㄩˇ'}),
                 ('signs in another order', {'t': '湛予', 'b': 'ㄢㄓˋㄩˇ'}),
                 ('a sign twice', {'t': '湛予', 'b': 'ㄓㄓㄢˋㄩˇ'}),
                 ('a blank between', {'t': '湛予', 'b': 'ㄓㄢˋ ㄩˇ'}),
@@ -465,6 +464,12 @@ class TheAsusForm(unittest.TestCase):
                 ('a text', '湛予')):
             with self.subTest(what):
                 self.refused(asus(ASUS_HE, entry))
+
+    def test_a_few_words_with_a_sound_that_is_not_known_are_left_out_and_counted(self):
+        odd = {'t': '湛予', 'b': 'ㄅˋㄩˇ'}
+        for n in range(1, be.MOST_ODD + 1):
+            self.assertEqual(be.read_bytes(asus(ASUS_HE, *[odd] * n)), ({'湛予禾': ('zhan4 yu3 he2',)}, 1, n))
+        self.refused(asus(ASUS_HE, *[odd] * (be.MOST_ODD + 1)))
 
     def test_what_is_no_export_is_refused(self):
         self.assertEqual(be.read_bytes(asus())[1], 1, 'control')

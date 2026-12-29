@@ -56,6 +56,7 @@ DIRECT_OFF = QT_TRANSLATE_NOOP(
     'bopomofo_block', 'WhisperNib reads the file with these words and never changes it. They stay on this computer.')
 DIRECT_READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from Microsoft Bopomofo: {count} words that can be offered.')
 DIRECT_NONE = QT_TRANSLATE_NOOP('bopomofo_block', 'Microsoft Bopomofo has no taught words that can be offered yet.')
+DIRECT_ODD = QT_TRANSLATE_NOOP('bopomofo_block', 'Words with an unknown sound, not used: {count}.')
 DIRECT_STATES = {
     'none': DIRECT_NONE,
     'reading': QT_TRANSLATE_NOOP('bopomofo_block', 'Reading the words…'),
@@ -175,7 +176,10 @@ def direct_line_of(state, on):
     if not on:
         return translate(C, DIRECT_OFF), 'normal'
     if state.kind == 'read':
-        return translate(C, DIRECT_READ if state.count else DIRECT_NONE).format(count=state.count), 'normal'
+        said = [translate(C, DIRECT_READ if state.count else DIRECT_NONE).format(count=state.count)]
+        if state.lines:
+            said.append(translate(C, DIRECT_ODD).format(count=state.lines))
+        return join_sentences(said), 'normal'
     said = [translate(C, DIRECT_STATES[state.kind])]
     if state.count:
         said.append(translate(C, HELD).format(count=state.count))
