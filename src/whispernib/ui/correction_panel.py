@@ -2118,6 +2118,7 @@ class CorrectionPanel(QWidget):
     closeRequested = Signal()
     # the list was filled again or a label changed (the 「修正」 page shows unlabelled_count, #322)
     listed = Signal()
+    faultsFound = Signal()      # noqa: N815  see candidate_faults(); after the reading and after each list
 
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
                  parent=None, stretch_list=False, candidates=None):
@@ -3505,6 +3506,8 @@ class CorrectionPanel(QWidget):
             return
         self._candidate_relay = WorkerRelay()
         self._candidate_relay.ready.connect(self._candidates_ready)
+        self._warm_relay = WorkerRelay()
+        self._warm_relay.ready.connect(self._say_faults)
         self._mouse_timer = QTimer(self)
         self._mouse_timer.setSingleShot(True)
         self._mouse_timer.setInterval(0)
@@ -3518,10 +3521,19 @@ class CorrectionPanel(QWidget):
         not wait for them."""
         if self.candidates is not None and not self._warmed:
             self._warmed = True
-            _candidate_pool().submit(CorrectionPanel._warm_work, self.candidates)
+            _candidate_pool().submit(CorrectionPanel._warm_work, self.candidates, self._warm_relay)
+
+    def candidate_faults(self):
+        """The files of the list that are missing or damaged, as far as the worker has met them (#534). Nothing is
+        looked up here."""
+        return getattr(self.candidates, 'faults', frozenset())
+
+    def _say_faults(self, _answer=None):
+        if self.candidate_faults():
+            self.faultsFound.emit()
 
     @staticmethod
-    def _warm_work(engine):
+    def _warm_work(engine, relay=None):
         """Worker thread. A failure is met again, and said, when a list is asked for. It rests much, or the
         page that is just opening waits for the interpreter lock (#373), and less once a list waits for it."""
         try:
@@ -3529,6 +3541,8 @@ class CorrectionPanel(QWidget):
                 engine.warm()
         except Exception as error:
             print(f'correction popup: the candidates are not ready: {error}')
+        if relay is not None:
+            relay.deliver(None)
 
     def ask_candidates(self, position=None):
         """Ask the worker for the candidates of the word at `position`; None: of the selection, or
@@ -3572,6 +3586,7 @@ class CorrectionPanel(QWidget):
 
     def _candidates_ready(self, answer):
         token, found, error, source = answer
+        self._say_faults()      # a damaged place of the model is met only by a list
         if error:
             print(f'correction popup: no candidates: {error}')
         cursor = self.edit.textCursor()

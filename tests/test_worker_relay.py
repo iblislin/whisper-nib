@@ -483,7 +483,9 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             panel._warm_candidates()
         (function, *args), _kwargs = pool.submit.call_args
         self.assertIsInstance(function, type(lambda: None), 'a plain function, not a bound method')
-        self.assertFalse([a for a in args if isinstance(a, QObject)])
+        qobjects = [a for a in args if isinstance(a, QObject)]
+        self.assertEqual([type(a) for a in qobjects], [WorkerRelay])
+        self.assertIsNone(qobjects[0].parent())
 
 
 class TheRecorderOutlivesItsCount(unittest.TestCase):

@@ -90,7 +90,7 @@ class WhoOrdersTheList(unittest.TestCase):
     """The app's engine without a language model."""
 
     def ranker(self, words, environ):
-        with mock.patch.object(hc, 'load_lexicon', lambda: words), \
+        with mock.patch.object(hc, 'load_lexicon', lambda **_: words), \
                 mock.patch.dict(os.environ, environ), redirect_stdout(io.StringIO()):
             return hc.default_engine().ready()[1].name
 

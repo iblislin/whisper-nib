@@ -356,6 +356,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
     </message>
     <message>
+        <source>The suggested words are in a less accurate order. A file is missing or damaged. Install the same version of WhisperNib again.</source>
+        <translation>候選字的排序會比較不準。有一個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words opens more slowly the first time and may need the network. A file is missing or damaged. Install the same version of WhisperNib again.</source>
+        <translation>候選清單第一次打開會比較慢，也可能需要網路。有一個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words is slower and its order less accurate. Two files are missing or damaged. Install the same version of WhisperNib again.</source>
+        <translation>候選清單會比較慢，排序也比較不準。有兩個檔案不見了或已損壞，請重新安裝同一版 WhisperNib。</translation>
+    </message>
+    <message>
         <source>Only entries without a label</source>
         <translation>只看還沒標註的</translation>
     </message>
