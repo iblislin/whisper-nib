@@ -16,8 +16,8 @@ used. It takes fomantic-qt's public API only (0.9.0): no private name of the lib
     m.clicked_role()             # 'apply'; None after Esc
 
 A modal with widgets, links or a text that changes is the same class: `content=` takes a widget,
-`rich=True` allows links and bold (a text that looks like HTML is rich anyway, as a QLabel's
-auto text was), `set_text` / `set_title` change what it says, and
+`rich=True` allows links and bold; without it every text is shown as it is, also one that looks like
+HTML, because an error text can quote a file of somebody else. `set_text` / `set_title` change what it says, and
 `blocking=False` makes one that does not stop the program (`show_modal()` instead of `exec()`).
 
 Where it is shown
@@ -51,7 +51,6 @@ import math
 from fomantic_qt import modal as fomantic_modal
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QPainter, QRegion, QTransform
-from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in this one
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
@@ -100,7 +99,7 @@ class Modal(fomantic_modal.Modal):
             self._standalone.resize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
         super().__init__(
             self._standalone or window, title, text, (), 'tiny', content=content,
-            text_format='rich' if rich or QtGuiNamespace.mightBeRichText(text) else 'plain', selectable=True, open_links=True,
+            text_format='rich' if rich else 'plain', selectable=True, open_links=True,
             closable=False, duration=0 if motion.motion_reduced() else tokens.DURATION_FAST_MS,
             dimmer=self._standalone is None, blocking=blocking,
             scrolling=self._standalone is None, width_follows_em=True)
@@ -405,12 +404,12 @@ class Modal(fomantic_modal.Modal):
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
-    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None):
+    def confirm(cls, parent, title, text, yes=None, no=None, *, variant=None, rich=False):
         """Ask; True when the primary action (`yes`, default OK) was chosen. `variant`: the look of
-        that button, 'red' when it deletes (ui-design.md)."""
+        that button, 'red' when it deletes (ui-design.md). `rich`: see the module docstring."""
         yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
         no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
-        m = cls(title, text, parent)
+        m = cls(title, text, parent, rich=rich)
         m.add_action(no, REJECT)
         m.add_action(yes, ACCEPT, primary=True, variant=variant)
         try:

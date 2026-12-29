@@ -146,6 +146,7 @@ class Field(QWidget):
         layout.addWidget(self.form)
         # A line under the control that says what the current choice means (set_hint).
         self.hint_label = QLabel()
+        self.hint_label.setTextFormat(Qt.PlainText)     # (it can hold the name of a file, or an address out of one)
         self.hint_label.setProperty(ROLE, 'field-hint')
         self.hint_label.setWordWrap(True)
         self.hint_label.hide()

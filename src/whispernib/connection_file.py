@@ -27,6 +27,7 @@ import datetime
 import ipaddress
 import json
 import re
+import unicodedata
 from typing import NamedTuple, Tuple
 from urllib.parse import urlsplit
 
@@ -92,9 +93,10 @@ def find_secret_name(value):
 def is_local_host(host):
     """Whether `host` is this machine or a host of the local network: `localhost`, a loopback,
     private or link-local address, a name that is one label (no dot) or ends in .local / .lan /
-    .internal / .home.arpa."""
-    host = (host or '').lower().strip('[]').rstrip('.')
-    if not host:
+    .internal / .home.arpa. A number alone is no name: the system takes it for an address, which can be any."""
+    # (whoever connects takes the full-width dots for dots, and other wide signs for plain ones)
+    host = re.sub('[\u3002\uff0e\uff61]', '.', host or '').lower().strip('[]').rstrip('.')
+    if not host or re.fullmatch('[0-9]+|0x[0-9a-f]*', host) or ('.' not in host and not host.isascii()):
         return False
     try:
         address = ipaddress.ip_address(host)
@@ -109,7 +111,8 @@ def check_url(url):
     if not isinstance(url, str) or not url.strip():
         raise ConnectionFileError(BAD_FIELD, 'server_url')
     url = url.strip()
-    if re.search(r'\s', url):
+    # with a backslash or an invisible sign (a direction, a control character) the address would look like another one
+    if re.search(r'[\s\\]', url) or any(unicodedata.category(c) in ('Cc', 'Cf') for c in url):
         raise ConnectionFileError(BAD_URL, url)
     try:
         parts = urlsplit(url)
@@ -140,7 +143,7 @@ def parse(text):
             raise ConnectionFileError(UNREADABLE, 'not UTF-8') from None
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise ConnectionFileError(UNREADABLE, 'not JSON') from None
     if not isinstance(data, dict):
         raise ConnectionFileError(UNREADABLE, 'not an object')

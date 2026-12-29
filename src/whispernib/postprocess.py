@@ -415,6 +415,27 @@ _LATIN_EDGE_BEFORE = '(?<![A-Za-z0-9_])'
 _LATIN_EDGE_AFTER = '(?![A-Za-z0-9_])'
 
 
+_CONTROLS = '\x00-\x1f\x7f-\x9f\u2028\u2029'         # with both of Unicode's own line ends
+_LINE_END = re.compile('[ \t\u3000]*[\n\r\x0b\x0c\x85\u2028\u2029]\\s*')
+_CONTROL = re.compile(f'[{_CONTROLS}]')
+
+
+def one_line(text):
+    """`text` of a server without line ends and control characters. A line end between two segments is no line end
+    that somebody dictated: pasted, it sends half a message, or runs a line in a terminal. It becomes a space, or
+    nothing between two Chinese characters and at an end of the text."""
+    def between(match):
+        before, after = text[:match.start()][-1:], text[match.end():][:1]
+        chinese = before and after and _CJK_CONTEXT.match(before) and _CJK_CONTEXT.match(after)
+        return '' if chinese or not before or not after else ' '
+    return _CONTROL.sub('', _LINE_END.sub(between, text).replace('\t', ' '))
+
+
+def has_control(text):
+    """Whether a line end, a tab or another control character is in `text`: none of them belongs into a rule."""
+    return _CONTROL.search(text) is not None
+
+
 def replacement_items(spec):
     """The items of a replacements spec, one DSL rule each.
 

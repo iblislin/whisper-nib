@@ -37,6 +37,7 @@ from whispernib.word_cutting import is_han
 LENGTHS = 2, 3, 4               # Han characters: what the row can offer (homophone_candidates.TAUGHT_LENGTHS)
 MAX_BYTES = 20_000_000          # 5,000 words are 0.2 MB
 MAX_WORDS = 100_000             # a file with more is no dictionary that somebody taught
+MAX_SOUNDS = 16                 # of one word; nobody teaches so many, and each new one is compared with all others
 BANNED = -100
 
 CSV, DAT = os.path.join('v4', 'user_dict.csv'), 'chewing.dat'

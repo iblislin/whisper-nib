@@ -328,10 +328,22 @@ class Text(Base):
         m = self.modal('匯入失敗', '無法讀取這個檔案。', self.window())
         self.assertTrue(label_of(m).textInteractionFlags() & Qt.TextSelectableByMouse)
 
-    def test_a_text_that_looks_like_html_is_rich_as_a_label_made_it(self):
-        m = self.modal('t', 'a<br><br>b <a href="https://example.org">link</a>', self.window())
+    def test_a_text_that_looks_like_html_is_html_only_for_who_says_so(self):
+        """An error text can quote a file of somebody else, a picture or a link in it included."""
+        text = 'a<br><br>b <a href="https://example.org">link</a> <img src="file:///x.png">'
+        m = self.modal('t', text, self.window())
+        self.assertIn('&lt;a href=', label_of(m).text())
+        self.assertIn('&lt;img', label_of(m).text())
+        m = self.modal('t', text, self.window(), rich=True)
         self.assertEqual(label_of(m).textFormat(), Qt.RichText)
         self.assertTrue(label_of(m).openExternalLinks())
+        self.assertIn('<a href=', label_of(m).text())
+
+    def test_a_question_can_be_rich_too(self):
+        seen = []
+        when_shown(lambda modal: (seen.append(label_of(modal).text()), modal.reject()))
+        Modal.confirm(self.window(), 't', 'a<br>b', rich=True)
+        self.assertIn('a<br>b', seen[0])
 
     def test_a_plain_text_with_a_newline_keeps_it_and_shows_markup_as_it_is(self):
         m = self.modal('t', 'line one\nline two with a & b', self.window())

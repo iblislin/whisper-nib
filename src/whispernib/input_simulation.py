@@ -33,7 +33,7 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whispernib import session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
+from whispernib import postprocess, session_lock, simulate, win_clipboard, x11_clipboard, x11_keys, x11_loan
 from whispernib.click_place import X11Desktop
 from whispernib.clipboard_types import LOST, TEXT
 from whispernib.entry_windows import EntryWindow, EntryWindows
@@ -2277,8 +2277,8 @@ class InputSimulator:
             time.sleep(delay)
 
     def _type_with_dotool(self, text, delay):
-        # The text is passed through unescaped: an embedded newline starts a new dotool
-        # command (spec quirk, kept).
+        # A line is a command: what stands behind a line end in the text would be the next one.
+        text = postprocess.one_line(text)
         pipe = self.dotool_process.stdin
         pipe.write(f'typedelay {delay * 1000}\n')
         pipe.write(f'type {text}\n')

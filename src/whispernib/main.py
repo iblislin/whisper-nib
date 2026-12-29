@@ -2602,7 +2602,7 @@ class WhisperWriterApp(QObject):
         if not exe:
             return False
         if not ask(None, tr(RUN_AS_ADMIN_TITLE), tr(RUN_AS_ADMIN_TEXT),
-                   yes=tr(RUN_AS_ADMIN_YES), no=tr(RUN_AS_ADMIN_NO)):
+                   yes=tr(RUN_AS_ADMIN_YES), no=tr(RUN_AS_ADMIN_NO), rich=True):
             return False
         try:
             run_as_admin.set_layer(exe, True, winreg)

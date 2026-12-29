@@ -222,6 +222,14 @@ class Takes(FakeServerCase):
         backend.transcribe(SECOND)
         self.assertEqual(len(backend.takes), 1)
 
+    def test_a_computer_that_has_a_card_too_gets_no_advice(self):
+        """A laptop with both can compute on the integrated GPU: the card would be right there, not the processor."""
+        both = {**INTEGRATED, 'device_lines': [*INTEGRATED['device_lines'],
+                                               'ggml_vulkan: 1 = Some Card (driver) | uma: 0 | fp16: 1']}
+        backend = self.backend(**both)
+        self.assertTrue(backend.server.device_log.integrated(), 'control: that one computes')
+        self.assertFalse(backend.integrated)
+
     def test_a_card_and_the_processor_are_not_integrated(self):
         self.assertFalse(self.backend(**CARD).integrated)
         self.assertFalse(self.backend(whispercpp={'device': 'cpu'}, **INTEGRATED).integrated)
