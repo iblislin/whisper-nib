@@ -8,7 +8,7 @@
   program chosen the line says that others may have to be told; before the very first recording that
   is a message to be confirmed, once (`capture_notice_seen` in ui-state.json). A second line when the disk
   has room for less than the longest time. After a recording that nobody stopped, why it ended;
-- while it records: the sign, the program, the time, the level of the last seconds, 「停止錄製」,
+- while it records: the sign, the program, the time, the level of the last seconds, 「停止」,
   and one line that says whether sound arrives.
 
 The title says 視窗 (the maintainer's word), the list has programs, because that is what is captured: all
@@ -53,7 +53,8 @@ QUIET_DBFS, LOUD_DBFS = live_session.QUIET_DBFS, -6.0       # the lowest bar, an
 TITLE = QT_TRANSLATE_NOOP('transcripts', "Record a window's sound")
 CHOOSE = QT_TRANSLATE_NOOP('transcripts', 'Choose a program')
 START = QT_TRANSLATE_NOOP('transcripts', 'Start recording')
-STOP = QT_TRANSLATE_NOOP('transcripts', 'Stop recording')
+STOP = QT_TRANSLATE_NOOP('transcripts', 'Stop')
+STOP_WHOLE = QT_TRANSLATE_NOOP('transcripts', 'Stop recording')     # its tooltip and accessible name
 PLAYS = QT_TRANSLATE_NOOP('transcripts', '{name}: playing')
 IS_SILENT = QT_TRANSLATE_NOOP('transcripts', '{name}: silent now')
 CONSENT = QT_TRANSLATE_NOOP(
@@ -270,7 +271,7 @@ class CaptureBlock(QWidget):
         self.dropdown.setObjectName('transcripts_capture_programs')
         self.dropdown.setAccessibleName(translate(CONTEXT, TITLE))
         self.dropdown.valueChanged.connect(lambda _key: self._show_choice())
-        self.start_button = Button(translate(CONTEXT, START), 'primary')
+        self.start_button = Button(translate(CONTEXT, START), 'primary', icon='record', labeled=True)
         self.start_button.setObjectName('transcripts_capture_start')
         self.start_button.setFixedHeight(self.dropdown.sizeHint().height())     # one height in the row
         self.start_button.clicked.connect(self._start)
@@ -309,7 +310,9 @@ class CaptureBlock(QWidget):
         column.addLayout(head)
         row = self._row(tokens.ACTION_GAP_EM)
         self.level_bars = LevelBars(ground=self.segment.style_now().box.background)
-        self.stop_button = Button(translate(CONTEXT, STOP), 'primary')
+        self.stop_button = Button(translate(CONTEXT, STOP), 'primary', icon='stop', labeled=True)
+        self.stop_button.setToolTip(translate(CONTEXT, STOP_WHOLE))
+        self.stop_button.setAccessibleName(translate(CONTEXT, STOP_WHOLE))
         self.stop_button.setObjectName('transcripts_capture_stop')
         self.stop_button.clicked.connect(lambda: self.stopRequested.emit())
         row.addWidget(self.level_bars, 1)

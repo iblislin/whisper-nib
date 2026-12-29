@@ -37,7 +37,7 @@ first.
 1. Play sound in that program.
 2. Open the page "Transcripts". Choose the program under "Record a window's sound".
 3. Press "Start recording". The first time, the page asks you to confirm one thing.
-4. Press "Stop recording" at the end. The program then makes the transcript.
+4. Press "Stop" at the end. The program then makes the transcript.
 
 During the recording, a small label shows the name of the program and the time. Click it to open the page
 "Transcripts".
