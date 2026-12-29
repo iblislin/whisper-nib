@@ -892,15 +892,20 @@ class F16Transition(unittest.TestCase):
         for s in f16_steps:
             with self.subTest(step=s['name']):
                 self.assertIn(s.get('if'), ("steps.f16.outputs.build == 'true'",
+                                            "needs.freeze.outputs.f16 == 'true'",
                                             "matrix.suite == 'chain' && needs.msi.outputs.f16 == 'true'"))
-        self.assertEqual(self.doc['jobs']['msi']['outputs']['f16'], '${{ steps.f16.outputs.build }}')
+        jobs = self.doc['jobs']
+        self.assertEqual(jobs['freeze']['outputs']['f16'], '${{ steps.f16.outputs.build }}')
+        self.assertEqual(jobs['msi']['outputs']['f16'], '${{ needs.freeze.outputs.f16 }}')
 
     def test_the_f16_msi_is_built_from_its_own_stage_and_replaces_the_full_one(self):
         fetch = self.step('Download and verify the f16 model')
         self.assertIn('ci.py fetch-models --variant f16 --out models', fetch['run'])
-        build = self.step('Stage and build the f16 MSI')['run']
-        self.assertIn('--variant f16 --out build/stage-f16', build)
-        self.assertIn('--notices build/cfg/THIRD_PARTY_NOTICES.txt', build)
+        stage = self.step('Stage the f16 package')['run']
+        self.assertIn('--variant f16 --out build/stage-f16', stage)
+        self.assertIn('--notices build/cfg/THIRD_PARTY_NOTICES.txt', stage)
+        self.assertIn('build/stage-f16', self.step('Pack the staged packages')['run'])
+        build = self.step('Build the f16 MSI')['run']
         self.assertIn('-d Variant=f16', build)
         self.assertIn('-d Version=$env:MSI_VERSION', build)
         self.assertIn('Resolve-Path build/stage-f16)', build)
@@ -908,8 +913,10 @@ class F16Transition(unittest.TestCase):
         install = self.step('Install the f16 MSI over')['run']
         self.assertIn('install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16', install)
         self.assertIn('--wav wcpp-out/samples/jfk.wav', install)       # and it transcribes
-        self.assertLess(self.index('Download and verify the f16 model'), self.index('Stage and build the f16 MSI'))
-        self.assertLess(self.index('Stage and build the f16 MSI'), self.index('Install the f16 MSI over'))
+        order = [self.index(name) for name in ('Download and verify the f16 model', 'Stage the f16 package',
+                                               'Pack the staged packages', 'Build the f16 MSI',
+                                               'Install the f16 MSI over')]
+        self.assertEqual(order, sorted(order))
         self.assertLess(self.index('Install the full MSI over the app-only one'), self.index('Install the f16 MSI over'))
         self.assertLess(self.index('Install the f16 MSI over'), self.index('Uninstall'))
 
@@ -1975,7 +1982,8 @@ class MsiexecRefuses(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             text = f.read()
         self.assertIn(f'-o build/update-test/{ci.BUSY_MSI}', text)
-        self.assertIn(f"$env:NEXT_MSI, 'build/update-test/{ci.BUSY_MSI}'", text, 'handoff-check refuses a stranger')
+        self.assertIn(f'ci.py handoff-list $env:NEXT_MSI build/update-test/{ci.BUSY_MSI})', text,
+                      'handoff-check refuses a stranger')
         import inspect
         source = inspect.getsource(ci.cmd_update_test)
         order = [source.index(f'    {name}(args') for name in (
@@ -2337,7 +2345,7 @@ class DecodeFixtures(unittest.TestCase):
     def test_the_workflow_decodes_with_the_staged_ffmpeg_on_windows(self):
         import yaml
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
-            steps = yaml.safe_load(f)['jobs']['msi']['steps']
+            steps = windows_workflow.steps(yaml.safe_load(f))
         names = [s.get('name', '') for s in steps]
         i = next(i for i, n in enumerate(names) if n.startswith('Smoke - the staged FFmpeg decodes'))
         self.assertIn('ci.py decode-fixtures build/stage/ffmpeg/ffmpeg.exe', steps[i]['run'])
@@ -2409,7 +2417,7 @@ class FFmpegWorkflow(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.workflow = yaml.safe_load(f)
         cls.jobs = cls.workflow['jobs']
-        cls.msi_steps = cls.jobs['msi']['steps']
+        cls.msi_steps = cls.jobs['freeze']['steps']      # what every MSI and zip is made of (#539)
 
     def msi_step(self, prefix):
         found = [s for s in self.msi_steps if s.get('name', '').startswith(prefix)]
@@ -2438,7 +2446,7 @@ class FFmpegWorkflow(unittest.TestCase):
                 self.assertRegex(s['uses'], r'@[0-9a-f]{40}$', 'actions pinned by commit')
 
     def test_the_msi_job_gets_the_build_and_checks_it_before_staging(self):
-        self.assertIn('ffmpeg', self.jobs['msi']['needs'])   # the gate: tests/test_release_milestone.py
+        self.assertIn('ffmpeg', self.jobs['freeze']['needs'])  # the gate: tests/test_release_milestone.py
         get = self.msi_step('Download the FFmpeg build')
         self.assertRegex(get['uses'], r'^actions/download-artifact@[0-9a-f]{40}$')
         self.assertIn('ci.py check-ffmpeg ffmpeg-out', self.msi_step('Check the bundled FFmpeg')['run'])
@@ -2610,7 +2618,7 @@ class BootloaderWithoutComctl32(unittest.TestCase):
         self.assertEqual(str(env['PYINSTALLER_VERSION']), pin.group(1))
         self.assertRegex(env['PYINSTALLER_SDIST_SHA256'], r'^[0-9a-f]{64}$')
         self.assertIn(f'--hash=sha256:{env["PYINSTALLER_SDIST_SHA256"]}', pin.group(0))
-        steps = workflow['jobs']['msi']['steps']
+        steps = workflow['jobs']['freeze']['steps']
         names = [s.get('name', '') for s in steps]
         build = names.index("Build PyInstaller's bootloader without COMCTL32 (#148)")
         check = names.index('Check the launcher imports no COMCTL32 (#148)')

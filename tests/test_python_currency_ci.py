@@ -74,7 +74,7 @@ class WorkflowStepsRun(unittest.TestCase):
 
     def windows_step(self):
         doc = load('windows-msi.yml')
-        steps = doc['jobs']['msi']['steps']
+        steps = doc['jobs']['freeze']['steps']
         step = step_running(steps, 'python_currency.py windows')
         self.assertIsNotNone(step, 'windows-msi.yml has no (single) python_currency.py step')
         return doc, steps, step

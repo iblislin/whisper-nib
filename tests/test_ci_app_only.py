@@ -753,11 +753,14 @@ class Workflow(unittest.TestCase):
         # milestone gate and the job that closes the milestone (tests/test_release_milestone.py).
         # The win-v mirror of a v release (#32) ended with 0.4.0. #376: app-audio builds the helper
         # (tests/test_app_audio_package.py), with the version that a job of its own decides. #539: engine
-        # builds whisper.cpp or takes it from the cache (tests/test_windows_engine_cache.py)
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'engine', 'ffmpeg', 'version', 'app-audio', 'msi',
+        # builds whisper.cpp or takes it from the cache (tests/test_windows_engine_cache.py); the program
+        # is frozen once, and its trials, the MSIs and the update test's MSI run beside each other
+        # (tests/test_windows_ci_jobs.py)
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'engine', 'ffmpeg', 'version', 'app-audio',
+                                                  'freeze', 'trials', 'msi', 'update-msi',
                                                   'install-tests', 'install-gate', 'release', 'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
-                         ['engine', 'msi', 'install-tests'])
+                         ['engine', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True
         self.assertIn('workflow_dispatch', self.doc.get('on', self.doc.get(True)))
 
@@ -811,7 +814,7 @@ class Workflow(unittest.TestCase):
 
     def test_the_full_msis_are_built_with_the_name_their_model_gets_in_the_models_folder(self):
         # the file name comes from src/whispernib/models.py through ci.py, never spelled in the workflow
-        for prefix, variant in (('Build the q8_0 MSI', 'q8_0'), ('Stage and build the f16 MSI', 'f16')):
+        for prefix, variant in (('Build the q8_0 MSI', 'q8_0'), ('Build the f16 MSI', 'f16')):
             run = self.run_of(prefix)
             with self.subTest(step=prefix):
                 self.assertIn(f'ci.py model-file --variant {variant}', run)
@@ -852,7 +855,8 @@ class Workflow(unittest.TestCase):
         # that the app-only work did not bring a hand switch back and that every MSI is counted)
         self.assertNotIn('build_f16', self.text)
         self.assertNotIn('IN_F16', self.text)
-        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 2)     # fetch, build
+        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 3)     # fetch, stage, upload
+        self.assertEqual(self.text.count("needs.freeze.outputs.f16 == 'true'"), 2)    # download, build
         self.assertEqual(self.text.count("needs.msi.outputs.f16 == 'true'"), 1)      # install test
         self.assertEqual(self.text.count('-d Version=$env:MSI_VERSION'), 3)       # q8_0, app, f16
 
@@ -875,7 +879,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('breeze', self.text)
         # CPU, stream (#208) and lavapipe smoke
         self.assertEqual(self.text.count('ci.py model-file --staged'), 3)
-        self.assertIn('ci.py model-file --variant f16', self.run_of('Stage and build the f16 MSI'))
+        self.assertIn('ci.py model-file --variant f16', self.run_of('Build the f16 MSI'))
 
     def test_the_legacy_models_release_is_checked_read_only(self):
         step = self.step('Check the legacy models release is untouched')

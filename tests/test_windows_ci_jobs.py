@@ -1,9 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#240, windows-msi.yml as build -> install tests (a matrix, one fresh runner per suite) -> gate ->
-release: what keeps a skipped, removed or failed suite from passing, what keeps the released files
-the tested ones, and the two caches. The gate's own script is run here with bash.
+#240, #539, windows-msi.yml as freeze -> trials, MSIs and the update test's MSI beside each other ->
+install tests (a matrix, one fresh runner per suite) -> gate -> release: what keeps a skipped, removed
+or failed job or suite from passing, what keeps the released files the tested ones, and the two
+caches. The gate's own script is run here with bash.
 """
 import os
 import sys
@@ -26,6 +27,9 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 import ci  # noqa: E402
 
 SUITES = ['chain', 'desktop-shortcut', 'first-install', 'previous-upgrade']
+# what the gate's script calls the results of the jobs it needs
+RESULTS = ['FREEZE', 'TRIALS', 'BUILD', 'UPDATE_MSI', 'TESTS']
+NOT_A_PASS = ('failure', 'cancelled', 'skipped')
 
 
 def load():
@@ -103,11 +107,15 @@ class Suites(unittest.TestCase):
         names = [s.get('name') for s in self.tests['steps']]
         check = step(self.tests, 'Check the files are the ones the build job made')
         self.assertIn('ci.py handoff-check', check['run'])
-        self.assertEqual(check['env']['HANDOFF'], '${{ needs.msi.outputs.installers }}')
+        self.assertEqual(check['env']['HANDOFF'].splitlines(),
+                         ['${{ needs.msi.outputs.installers }}', '${{ needs.update-msi.outputs.files }}'])
+        self.assertEqual(self.tests['needs'], ['msi', 'update-msi'])
+        self.assertEqual(self.report['env']['HANDOFF_ID'], '${{ needs.msi.outputs.handoff_id }}-'
+                                                           '${{ needs.update-msi.outputs.handoff_id }}')
         self.assertNotIn('if', check)
         downloads = [i for i, s in enumerate(self.tests['steps'])
                      if str(s.get('uses', '')).startswith('actions/download-artifact@')]
-        self.assertEqual(len(downloads), 2)
+        self.assertEqual(len(downloads), 3)
         first_test = next(i for i, s in enumerate(self.tests['steps'])
                           if 'matrix.suite' in str(s.get('if')) and s['id'] != 'deps')
         self.assertLess(max(downloads), names.index(check['name']))
@@ -121,22 +129,29 @@ class Gate(unittest.TestCase):
         self.step = step(self.gate, 'Every install test ran and passed')
 
     def test_it_always_runs_and_reads_every_suite(self):
-        self.assertEqual(self.gate['needs'], ['msi', 'install-tests'])
+        self.assertEqual(self.gate['needs'], ['freeze', 'trials', 'msi', 'update-msi', 'install-tests'])
         # always, but for a run that only fills the engine's cache (#539): what started the run says
         # so, never the result of a job (tests/test_windows_engine_cache.py)
         self.assertEqual(self.gate['if'], "${{ always() && (github.event_name == 'workflow_dispatch' "
                                           "|| github.ref_type == 'tag') }}")
         env = self.step['env']
-        self.assertEqual(env['BUILD'], '${{ needs.msi.result }}')
-        self.assertEqual(env['TESTS'], '${{ needs.install-tests.result }}')
+        self.assertEqual({var: env[var] for var in RESULTS}, {
+            'FREEZE': '${{ needs.freeze.result }}', 'TRIALS': '${{ needs.trials.result }}',
+            'BUILD': '${{ needs.msi.result }}', 'UPDATE_MSI': '${{ needs.update-msi.result }}',
+            'TESTS': '${{ needs.install-tests.result }}'})
+        self.assertEqual({var: env[var] for var in ('STAGED_ID', 'TRIED_ID', 'BUILD_ID', 'UPDATE_ID')}, {
+            'STAGED_ID': '${{ needs.freeze.outputs.staged_id }}', 'TRIED_ID': '${{ needs.trials.outputs.passed }}',
+            'BUILD_ID': '${{ needs.msi.outputs.handoff_id }}',
+            'UPDATE_ID': '${{ needs.update-msi.outputs.handoff_id }}'})
         for suite in SUITES:
             var = suite.upper().replace('-', '_')
             self.assertEqual(env[var], '${{ needs.install-tests.outputs.%s }}' % suite)
             self.assertRegex(self.step['run'], rf'for suite in [A-Z_ ]*\b{var}\b')
 
     def run_gate(self, **changes):
-        env = {'BUILD': 'success', 'TESTS': 'success', 'HANDOFF_ID': 'abc',
-               **{s.upper().replace('-', '_'): 'abc' for s in SUITES}, **changes,
+        env = {**dict.fromkeys(RESULTS, 'success'), 'STAGED_ID': 'st', 'TRIED_ID': 'st',
+               'BUILD_ID': 'abc', 'UPDATE_ID': 'def',
+               **{s.upper().replace('-', '_'): 'abc-def' for s in SUITES}, **changes,
                'PATH': os.environ['PATH']}
         return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.step['run']],
                               env=env, capture_output=True, text=True)
@@ -144,10 +159,14 @@ class Gate(unittest.TestCase):
     @unittest.skipUnless(shutil.which('bash'), 'bash is not on this system')
     def test_green_only_when_every_suite_reported_for_these_files(self):
         self.assertEqual(self.run_gate().returncode, 0, self.run_gate().stdout)
-        for changes in ({'BUILD': 'failure'}, {'BUILD': 'skipped'}, {'TESTS': 'failure'},
-                        {'TESTS': 'skipped'}, {'TESTS': 'cancelled'}, {'CHAIN': ''}, {'FIRST_INSTALL': ''},
+        suites = [s.upper().replace('-', '_') for s in SUITES]
+        for changes in (*({job: result} for job in RESULTS for result in NOT_A_PASS),
+                        {'CHAIN': ''}, {'FIRST_INSTALL': ''},
                         {'DESKTOP_SHORTCUT': ''}, {'PREVIOUS_UPGRADE': ''}, {'CHAIN': 'other files'},
-                        {'HANDOFF_ID': '', **{s.upper().replace('-', '_'): '' for s in SUITES}}):
+                        {'TRIED_ID': ''}, {'TRIED_ID': 'other files'}, {'STAGED_ID': '', 'TRIED_ID': ''},
+                        {'BUILD_ID': '', **dict.fromkeys(suites, '-def')},
+                        {'UPDATE_ID': '', **dict.fromkeys(suites, 'abc-')},
+                        {'BUILD_ID': '', 'UPDATE_ID': '', **dict.fromkeys(suites, '-')}):
             with self.subTest(**changes):
                 result = self.run_gate(**changes)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -185,7 +204,6 @@ class Publishing(unittest.TestCase):
 
     def test_the_release_waits_for_the_gate_and_publishes_the_checked_files(self):
         release = self.jobs['release']
-        self.assertEqual(release['needs'], ['msi', 'install-gate'])
         self.assertEqual(release['if'], "needs.msi.outputs.release == 'true'")   # success() is implied
         check = step(release, 'Check the files are the ones that were tested')
         self.assertIn('ci.py handoff-check', check['run'])
@@ -199,21 +217,154 @@ class Publishing(unittest.TestCase):
         # made on Ubuntu now, the source zip keeps the CRLF text of the Windows-made ones
         self.assertIn('git -c core.autocrlf=true archive --format=zip', release['steps'][-1]['run'])
 
+    def starts(self, job, results):
+        """Does GitHub start `job`, when the jobs that it needs ended so? Its rule: a condition without
+        a status function has success() before it, which is true only when every job of `needs`
+        succeeded. A condition with one is not of this kind: it fails here."""
+        condition = str(self.jobs[job].get('if', ''))
+        self.assertNotRegex(condition, r'\b(always|failure|cancelled|success)\s*\(', job)
+        return all(results[name] == 'success' for name in self.jobs[job]['needs'])
+
+    def test_the_release_cannot_start_unless_every_job_that_builds_or_tests_succeeded(self):
+        # #539: a new job is found here by itself; only what comes after the release, and the milestone
+        # gate, which every one of them needs, are not among them
+        others = [name for name in self.jobs if name not in ('milestone-gate', 'release', 'milestone-close')]
+        self.assertLessEqual({'engine', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests', 'install-gate'},
+                             set(others), 'control: the jobs were read')
+        green = dict.fromkeys(others, 'success')
+        self.assertTrue(self.starts('release', green), 'control')
+        for name in others:
+            for result in NOT_A_PASS:
+                self.assertFalse(self.starts('release', {**green, name: result}), f'{name}: {result}')
+            self.assertNotIn('continue-on-error', self.jobs[name], name)
+
     def test_every_file_the_others_get_has_its_digest_taken_after_the_last_build_step(self):
-        build = self.jobs['msi']
-        names = [s.get('name', '') for s in build['steps']]
-        digests = step(build, 'Digests of the files under test')
-        at = names.index(digests['name'])
-        for i, s in enumerate(build['steps']):
-            if re.search(r'wix build |ci\.py (portable-zip|stage|restage-version)', s.get('run', '')):
-                self.assertLess(i, at, s['name'])
-        uploads = [i for i, s in enumerate(build['steps'])
-                   if s.get('name', '').startswith('Upload the ') and 'MSIs' in s['name'] + 'MSIs']
-        self.assertTrue(uploads)
-        self.assertLess(at, min(uploads))
-        for part in ('-app.msi', '-q8_0.msi', '-f16.msi', '$env:NEXT_MSI', 'jfk.wav', 'portable-name'):
-            self.assertIn(part, digests['run'])
-        self.assertEqual(build['outputs']['handoff_id'], '${{ steps.handoff.outputs.id }}')
+        for job, digests, parts in (
+                ('freeze', 'Pack the staged packages, with their digests',
+                 ('staged/app/app.tar', 'staged/q8_0/q8_0.tar', 'staged/f16/f16.tar')),
+                ('msi', 'Digests of the files under test',
+                 ('-app.msi', '-q8_0.msi', '-f16.msi', 'jfk.wav', 'portable-name')),
+                ('update-msi', "Digests of the update test's files", ('$env:NEXT_MSI', 'busy-installation.msi'))):
+            with self.subTest(job=job):
+                steps = self.jobs[job]['steps']
+                digests = step(self.jobs[job], digests)
+                at = steps.index(digests)
+                made = [i for i, s in enumerate(steps) if re.search(
+                    r'wix build |ci\.py (portable-zip|stage|restage-version)|csc\.exe', s.get('run', ''))]
+                uploads = [i for i, s in enumerate(steps) if s['name'].startswith('Upload the ')]
+                self.assertTrue(made and uploads)
+                self.assertLess(max(made), at)
+                self.assertLess(at, min(uploads))
+                for part in parts:
+                    self.assertIn(part, digests['run'])
+        for job in ('msi', 'update-msi'):
+            self.assertEqual(self.jobs[job]['outputs']['handoff_id'], '${{ steps.handoff.outputs.id }}')
+
+
+class Staged(unittest.TestCase):
+    """#539: the frozen program is staged once; its trials, the MSIs and the update test's MSI start from
+    these files, beside each other."""
+
+    USERS = {'trials': ['q8'], 'msi': ['app', 'q8', 'f16'], 'update-msi': ['app']}
+
+    def setUp(self):
+        self.jobs = load()['jobs']
+
+    def test_each_job_checks_the_files_it_takes_before_it_uses_them(self):
+        outputs = self.jobs['freeze']['outputs']
+        self.assertEqual({k: v for k, v in outputs.items() if k.startswith('staged_')},
+                         {'staged_' + k: '${{ steps.staged.outputs.%s }}' % k for k in ('app', 'q8', 'f16', 'id')})
+        folders = {'app': 'staged/app', 'q8': 'staged/q8_0', 'f16': 'staged/f16'}
+        artifact = 'windows-staged-%s-${{ github.run_number }}'
+        for name, taken in self.USERS.items():
+            with self.subTest(job=name):
+                job = self.jobs[name]
+                self.assertEqual(job['needs'], ['version', 'freeze'])
+                self.assertNotIn('if', job)
+                check = next(s for s in job['steps'] if s['name'].startswith('Check and unpack the staged package'))
+                self.assertEqual(check['env']['HANDOFF'].split('\n')[:len(taken)],
+                                 ['${{ needs.freeze.outputs.staged_%s }}' % k for k in taken])
+                self.assertLess(check['run'].index('ci.py handoff-check'), check['run'].index('ci.py unpack-folders'))
+                self.assertNotIn('if', check)
+                downloads = [s for s in job['steps'] if s.get('uses', '').startswith('actions/download-artifact@')]
+                self.assertEqual([(s['with']['name'], s['with']['path']) for s in downloads],
+                                 [(artifact % folders[k].split('/')[1], folders[k]) for k in taken])
+                self.assertLess(max(job['steps'].index(s) for s in downloads), job['steps'].index(check))
+                uses = [i for i, s in enumerate(job['steps']) if 'build/' in s.get('run', '')]
+                self.assertLess(job['steps'].index(check), min(uses))
+        uploads = {s['with']['name']: s['with']['path'] for s in self.jobs['freeze']['steps']
+                   if s['name'].startswith('Upload the staged')}
+        self.assertEqual(uploads, {artifact % f.split('/')[1]: f'{f}/{f.split("/")[1]}.tar' for f in folders.values()})
+
+    def test_the_trials_report_the_files_at_their_end_only(self):
+        job = self.jobs['trials']
+        self.assertEqual(job['outputs'], {'passed': '${{ steps.passed.outputs.id }}'})
+        report = step(job, 'Report that every trial passed')
+        self.assertEqual((report['id'], report['env']),
+                         ('passed', {'STAGED_ID': '${{ needs.freeze.outputs.staged_id }}'}))
+        self.assertNotIn('if', report)           # success() only: never after a failed step
+        self.assertEqual([s['name'] for s in job['steps'][job['steps'].index(report) + 1:]],
+                         ['Upload logs and reports'])
+        loose = [s['name'] for s in job['steps'] if s.get('continue-on-error') or 'if' in s]
+        self.assertEqual(loose, ['Software Vulkan runtime (lavapipe)',
+                                 'Smoke - whisper-server on lavapipe (best effort)', 'Upload logs and reports'])
+
+    def test_the_jobs_without_the_dependencies_use_the_standard_library_only(self):
+        # msi and update-msi install nothing: each ci.py command of theirs that runs off Windows runs
+        # here without site-packages (-I -S), the portable zips' trial up to the program's start
+        for name in ('msi', 'update-msi'):
+            self.assertNotIn('pip install', str(self.jobs[name]['steps']))
+        code = '''
+import io, os, sys, zipfile
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import ci
+from whispernib import pe_resources
+for command in (['model-file', '--variant', 'q8_0'], ['model-file', '--adapter'], ['next-version', '--version', '0.6.0'],
+                ['portable-name', '--version', '0.6.0', '--with-model']):
+    ci.main(command)
+ci.expected_probe(), ci.models.downloaded_models({'LOCALAPPDATA': os.getcwd(), 'APPDATA': os.getcwd()})
+os.makedirs('stage/_internal')
+open('stage/_internal/build-info.json', 'w').write('{"version": "0.6.0"}')
+ci.main(['pack-folders', 'staged/app.tar', 'stage'])
+ci.main(['unpack-folders', 'staged/app.tar'])
+ci.main(['restage-version', '--stage', 'stage', '--version', '0.6.1', '--out', 'next'])
+os.environ['HANDOFF'] = ci.handoff_list(['staged/app.tar'])[0]
+ci.main(['handoff-check'])
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run([sys.executable, '-I', '-S', '-c', code, os.path.join(REPO, 'packaging', 'windows')],
+                                    cwd=tmp, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_what_is_packed_comes_back_the_same(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            os.makedirs('build/stage/空 的')
+            os.makedirs('build/stage/_internal')
+            for name, data in (('build/stage/_internal/' + 'a' * 120 + '.dll', b'\0MZ'), ('build/stage/說 明.txt', b'x'),
+                               ('build/shim.exe', b'shim'), ('build/other', b'not packed')):
+                with open(name, 'wb') as f:
+                    f.write(data)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.main(['pack-folders', 'staged/app/app.tar', 'build/stage', 'build/shim.exe'])
+                tar = os.path.abspath('staged/app/app.tar')
+                os.mkdir('there')
+                os.chdir('there')
+                ci.main(['unpack-folders', tar])
+
+            def tree(top):
+                return {os.path.relpath(os.path.join(d, n), top): os.path.isdir(os.path.join(d, n))
+                        or ci.sha256(os.path.join(d, n)) for d, ds, fs in os.walk(top) for n in ds + fs}
+            want = tree('../build')
+            self.assertEqual(want.pop('other'), ci.sha256('../build/other'))
+            self.assertEqual(len(want), 6)
+            self.assertEqual(tree('build'), want)
+            for bad in ('missing', '../build', tar):
+                with self.subTest(path=bad), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                    ci.pack_folders('x.tar', [bad])
+            os.chdir(REPO)
 
 
 class Handoff(unittest.TestCase):
@@ -266,7 +417,8 @@ class Handoff(unittest.TestCase):
 
 class Caches(unittest.TestCase):
     def setUp(self):
-        self.build = load()['jobs']['msi']
+        self.jobs = load()['jobs']
+        self.build = self.jobs['freeze']
 
     def cache(self, restore, save):
         a, b = step(self.build, restore), step(self.build, save)
@@ -288,9 +440,14 @@ class Caches(unittest.TestCase):
         self.assertEqual(a['with']['key'], 'wix-${{ env.WIX_VERSION }}')
         self.assertEqual(step(self.build, 'Install WiX ${{ env.WIX_VERSION }}')['if'],
                          "steps.wix.outputs.cache-hit != 'true'")
-        path = step(self.build, 'Put WiX on the PATH')
-        self.assertNotIn('if', path)
-        self.assertIn("'wix.exe') --version", path['run'])
+        names = [s['name'] for s in self.build['steps']]
+        self.assertLess(names.index('Check that WiX runs'), names.index('Save WiX'), 'a broken one is not saved')
+        # it goes on with the staged packages to the two jobs that build an MSI
+        self.assertIn(' wix-tool\n', step(self.build, 'Pack the staged packages, with their digests')['run'])
+        for path in (step(self.build, 'Check that WiX runs'), step(self.jobs['msi'], 'Put WiX on the PATH'),
+                     step(self.jobs['update-msi'], 'Put WiX on the PATH')):
+            self.assertNotIn('if', path)
+            self.assertIn("'wix.exe') --version", path['run'])
 
     def test_the_patch_digest_follows_the_patch(self):
         before = ci.bootloader_patch_digest()
