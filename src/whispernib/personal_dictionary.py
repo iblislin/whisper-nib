@@ -239,6 +239,22 @@ def build(texts, vocabulary=(), hands=(), now=None, cutter=None, factor=text_wor
     return tuple(sorted(named + sorted(computed, key=order)[:MAX_COMPUTED], key=order))
 
 
+LAST_DATE_S = 32503680000.0     # the year 3000: Windows makes no date of a later one
+
+
+def _shown(when):
+    """A time out of a file, as one that can be shown and written as a date; else 0.0 (long ago)."""
+    return when if 0 <= when <= LAST_DATE_S else 0.0
+
+
+def _is_text(value):
+    """Whether `value` is a text that can be written: JSON can hold half a character."""
+    try:
+        return isinstance(value, str) and value.encode('utf-8') is not None
+    except UnicodeError:
+        return False
+
+
 # -- what the user decided by hand ------------------------------------------------------------
 
 class HandFileError(Exception):
@@ -278,7 +294,7 @@ class HandFile:
                 data = json.load(f)
         except FileNotFoundError:
             return (), True
-        except ValueError:          # not JSON, or not UTF-8
+        except (ValueError, RecursionError):        # not JSON, or not UTF-8
             return (), False
         except OSError:
             raise HandFileError('io') from None
@@ -292,13 +308,11 @@ class HandFile:
         out = {}
         for row in words:
             if not isinstance(row, dict) or row.get('state') not in STATES \
-                    or not isinstance(row.get('text'), str) or not key_of(row['text']):
+                    or not _is_text(row.get('text')) or not key_of(row['text']):
                 continue
             readings = row.get('readings')
-            readings = tuple(r for r in readings if isinstance(r, str)) \
-                if isinstance(readings, list) else ()
-            out[key_of(row['text'])] = Hand(row['text'].strip(), row['state'], readings,
-                                            timestamp(row.get('at')))
+            readings = tuple(filter(_is_text, readings)) if isinstance(readings, list) else ()
+            out[key_of(row['text'])] = Hand(row['text'].strip(), row['state'], readings, _shown(timestamp(row.get('at'))))
         return tuple(out.values()), True
 
     def change(self, text, state, readings=(), now=None):
@@ -337,7 +351,7 @@ class HandFile:
     def _write(path, hands, keep_old):
         rows = [{'text': h.text, 'state': h.state, 'readings': list(h.readings),
                  'at': datetime.fromtimestamp(h.at, timezone.utc).isoformat()} for h in hands]
-        tmp = None
+        tmp = None              # it holds words of the user: gone in every case
         try:
             fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp',
                                        dir=os.path.dirname(path) or '.')
@@ -348,13 +362,15 @@ class HandFile:
             if keep_old:
                 os.replace(path, path + '.unreadable')
             os.replace(tmp, path)
-        except OSError:
+            tmp = None
+        except (OSError, UnicodeError):     # (half a character cannot be written)
+            raise HandFileError('io') from None
+        finally:
             if tmp is not None:
                 try:
                     os.remove(tmp)
                 except OSError:
                     pass
-            raise HandFileError('io') from None
 
 
 # -- the sources ------------------------------------------------------------------------------
@@ -367,7 +383,7 @@ def correction_texts(recordings):
         text = (row.get('corrected') or '').strip()
         if text and row['action'] in ('edit', 'accept'):
             draft = (row.get('draft') or '').strip() if row['action'] == 'edit' else None
-            out.append(Text(timestamp(row.get('ts')), draft, text))
+            out.append(Text(_shown(timestamp(row.get('ts'))), draft, text))
     return out
 
 
@@ -401,14 +417,19 @@ class EditedTranscripts:
 
     @staticmethod
     def _edited(path):
+        """A line that is broken is left out, and so is a file that cannot be read."""
         try:
             with open(path, encoding='utf-8') as f:
                 data = json.load(f)
-            return [Text(float(data['created']), str(cue['recognized']).strip(),
-                         str(cue['edited']).strip())
-                    for cue in data['cues'] if (cue.get('edited') or '').strip()]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            cues = [cue for cue in data['cues'] if isinstance(cue, dict)]
+        except (OSError, ValueError, RecursionError, KeyError, TypeError):
             return []
+        try:
+            when = _shown(float(data.get('created')))
+        except (ValueError, TypeError, OverflowError):
+            when = 0.0
+        return [Text(when, str(cue.get('recognized') or '').strip(), cue['edited'].strip())
+                for cue in cues if isinstance(cue.get('edited'), str) and cue['edited'].strip()]
 
 
 def file_stamp(path):

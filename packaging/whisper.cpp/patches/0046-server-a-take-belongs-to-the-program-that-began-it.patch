@@ -1,0 +1,153 @@
+From eff4a36703731e07e196f1bb239bf231ca7ded69 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Tue, 29 Dec 2026 19:41:16 +0800
+Subject: [PATCH] server : a take belongs to the program that began it
+
+- 40 bits of a take's number come from std::random_device; a later take still
+  has a higher number
+- feed and cancel need the number; without it they are refused
+- only begin and reset say the number, and cancel ends exactly that take
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/stream-routes.h | 65 +++++++++++++++++++++------------
+ 1 file changed, 42 insertions(+), 23 deletions(-)
+
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+index 96d9649..a0ef704 100644
+--- a/examples/server/stream-routes.h
++++ b/examples/server/stream-routes.h
+@@ -9,16 +9,20 @@
+ //
+ //   POST /stream/begin          starts a take (and ends the one before): {"status":"ok","take":N}
+ //   POST /stream/reset          the same for a take that exists; 409 "no_take" before the first begin
+-//   POST /stream/feed[?take=N]  body: raw PCM, 16 kHz mono signed 16 bit little endian. Runs every
++//   POST /stream/feed?take=N    body: raw PCM, 16 kHz mono signed 16 bit little endian. Runs every
+ //                               step that is due and answers when they are done:
+ //                               {"status":"ok","take":N,"committed":"...","provisional":"...",
+ //                                "steps":[{"event":"block"|"cut","piece":P,"step":K,"block_ms":x,
+ //                                          "decoder_ms":y,"passes":n}, ...]}
+ //                               One feed at a time: concurrent feeds are run one after the other in
+ //                               no particular order. An empty body only asks for the text.
+-//   POST /stream/cancel[?take=N]  ends the take; never waits for a running feed
++//   POST /stream/cancel?take=N  ends the take N; never waits for a running feed:
++//                               {"status":"ok","cancelled":whether the current take is N, which has ended}
+ //   GET  /stream/info           what was loaded, or why there is no stream; never waits either
+ //
++// The number of a take belongs to the program that began it: 40 bits of it are random, only begin and
++// reset say it, and a feed or a cancel needs it.
++//
+ // Answers other than 200 are {"status":S,"error":"..."}: 400 "bad_request", 403 "forbidden",
+ // 409 "no_take" / "stale_take" / "cancelled", 413 "too_large", 500 "failed" (with "code", an enum
+ // whisper_stream_status; the take is over), 503 "off" / "failed" / "loading" (no stream).
+@@ -47,6 +51,7 @@
+ #include <cstring>
+ #include <mutex>
+ #include <new>
++#include <random>
+ #include <string>
+ #include <vector>
+ 
+@@ -184,7 +189,7 @@ private:
+     std::mutex stream_mutex;
+     struct whisper_stream         * stream  = nullptr;
+     struct whisper_stream_adapter * adapter = nullptr;
+-    int64_t last_take = 0;                       // takes are never numbered twice
++    int64_t n_takes = 0;                         // takes are never numbered twice (next_take)
+     const httplib::Request * feeding = nullptr;  // the request whose feed is running
+ 
+     std::atomic<int64_t> take{0};      // the current take; 0: none
+@@ -329,13 +334,28 @@ private:
+         return true;
+     }
+ 
+-    // the optional ?take=N; false: answered 400. absent: 0
++    // false: there is no stream, answered 503
++    bool ready(httplib::Response & res) {
++        const json now = get_info();
++        if (now["status"] != "ready") {
++            answer(res, 503, now);
++            return false;
++        }
++        return true;
++    }
++
++    // How many takes there were, then 40 random bits from the system. A later take has a higher number,
++    // which the cancelling needs. At most 18 digits for the first 900,000 takes.
++    int64_t next_take() {
++        std::random_device random; // may throw
++        const uint64_t bits = ((uint64_t) random() << 32 | random()) & ((1ull << 40) - 1);
++        return (int64_t) ((uint64_t) ++n_takes << 40 | bits);
++    }
++
++    // ?take=N; false: answered 400
+     static bool take_param(const httplib::Request & req, httplib::Response & res, int64_t & value) {
+         value = 0;
+-        if (!req.has_param("take")) {
+-            return true;
+-        }
+-        const std::string s = req.get_param_value("take");
++        const std::string s = req.get_param_value("take"); // empty when it is missing
+         if (s.empty() || s.size() > 18 || s.find_first_not_of("0123456789") != std::string::npos ||
+             (value = std::strtoll(s.c_str(), nullptr, 10)) == 0) {
+             refuse(res, 400, "bad_request", "take is not a take number");
+@@ -361,26 +381,25 @@ private:
+             refuse_failed(res, rc);
+             return;
+         }
+-        take = ++last_take;
+-        answer(res, 200, json{{"status", "ok"}, {"take", last_take}});
++        try {
++            take = next_take();
++        } catch (const std::exception &) { // the system gives no random bits: no preview
++            refuse_failed(res, WHISPER_STREAM_ERR_COMPUTE);
++            return;
++        }
++        answer(res, 200, json{{"status", "ok"}, {"take", take.load()}});
+     }
+ 
+     void cancel(const httplib::Request & req, httplib::Response & res) {
+         int64_t wanted = 0;
+-        if (!take_param(req, res, wanted)) {
++        if (!ready(res) || !take_param(req, res, wanted)) {
+             return;
+         }
+-        const json now = get_info();
+-        if (now["status"] != "ready") {
+-            answer(res, 503, now);
+-            return;
+-        }
+-        const int64_t current = take.load();
+-        if (wanted == 0 || wanted > current) {
+-            wanted = current;
++        const bool current = wanted == take.load(); // a take before this one has ended already
++        if (current) {
++            cancel_up_to(wanted);
+         }
+-        cancel_up_to(wanted);
+-        answer(res, 200, json{{"status", "ok"}, {"take", current}, {"cancelled", is_cancelled(current)}});
++        answer(res, 200, json{{"status", "ok"}, {"cancelled", current}});
+     }
+ 
+     static void refuse_failed(httplib::Response & res, int rc) {
+@@ -404,7 +423,7 @@ private:
+         const bool whole = form ? reader([](const httplib::MultipartFormData &) { return true; }, keep) : reader(keep);
+ 
+         int64_t wanted = 0;
+-        if (!admit(req, res) || !take_param(req, res, wanted)) {
++        if (!admit(req, res) || !ready(res) || !take_param(req, res, wanted)) {
+             return;
+         }
+         if (form) {
+@@ -440,7 +459,7 @@ private:
+             refuse(res, 409, "no_take", "no take was begun");
+             return;
+         }
+-        if (wanted != 0 && wanted != current) {
++        if (wanted != current) {
+             refuse(res, 409, "stale_take", "this is not the current take");
+             return;
+         }
+-- 
+2.56.1
+

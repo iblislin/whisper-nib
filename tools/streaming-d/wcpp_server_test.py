@@ -187,8 +187,11 @@ class Suite:
 
     # -- helpers ------------------------------------------------------------------------------
 
-    def feed(self, s, pcm, query='', **kw):
-        return s.post('/stream/feed' + query, pcm.tobytes(), **kw)
+    def feed(self, s, pcm, take=None, **kw):
+        return s.post(f'/stream/feed?take={take or s.take}', pcm.tobytes(), **kw)
+
+    def cancel(self, s, take=None):
+        return s.post(f'/stream/cancel?take={take or s.take}')
 
     def play(self, s, pcm, chunk=SAMPLE_RATE // 2):
         """The whole clip in chunks: [(committed, provisional)] of every step, and the last reply."""
@@ -202,12 +205,12 @@ class Suite:
                 self.spoken.add(r['committed'] + r['provisional'])
         return out, r
 
-    def running(self, s, query=''):
+    def running(self, s):
         """A thread that feeds the long body, once it is surely running a step."""
-        box = {}
+        box, take = {}, s.take
 
         def go():
-            box['reply'] = self.feed(s, self.long, query)
+            box['reply'] = self.feed(s, self.long, take)
             box['end'] = time.monotonic()
         t = threading.Thread(target=go)
         t.box = box
@@ -689,11 +692,12 @@ class Suite:
             c.same((status, r['status']), (409, 'no_take'), 'feed before begin')
             status, r = s.post('/stream/reset')
             c.same((status, r['status']), (409, 'no_take'), 'reset before begin')
-            c.same(s.post('/stream/cancel'), (200, {'status': 'ok', 'take': 0, 'cancelled': False}), 'cancel with no take')
+            c.same(self.cancel(s), (200, {'status': 'ok', 'cancelled': False}), 'cancel with no take')
 
             # a take
-            c.same(s.post('/stream/begin'), (200, {'status': 'ok', 'take': 1}), 'begin')
-            c.same(self.feed(s, self.clip[:0]), (200, {'status': 'ok', 'take': 1, 'committed': '', 'provisional': '', 'steps': []}),
+            status, r = s.post('/stream/begin')
+            c.same((status, r), (200, {'status': 'ok', 'take': s.take}), 'begin')
+            c.same(self.feed(s, self.clip[:0]), (200, {'status': 'ok', 'take': s.take, 'committed': '', 'provisional': '', 'steps': []}),
                    'an empty feed')
             steps, last = self.play(s, self.clip)
             # step k needs 2k + 2.03 s; none closes the piece before 26 s
@@ -703,9 +707,12 @@ class Suite:
             c(len(last['committed']) > 5, 'the take has committed text', len(last['committed']))
             self.steps = steps
             self.refused(s, last)
+            self.guessed(s, last)
 
             # reset: a new take, no text; the same sound gives the same text
-            c.same(s.post('/stream/reset'), (200, {'status': 'ok', 'take': 2}), 'reset')
+            before = s.take
+            c.same(s.post('/stream/reset')[0], 200, 'reset')
+            c(s.take > before, 'reset gives a later number')
             c.same(self.feed(s, self.clip[:0])[1]['committed'], '', 'reset drops the text')
             r = self.feed(s, self.clip)[1]
             c(len(r['steps']) >= n_want and all(x['event'] in ('block', 'cut') and x['block_ms'] > 0 and x['decoder_ms'] > 0
@@ -719,7 +726,7 @@ class Suite:
             # stop with a feed running
             s.post('/stream/begin')
             t = self.running(s)
-            s.post('/stream/cancel')
+            self.cancel(s)
             c.same(s.stop(), 0, 'exit code after SIGTERM with a feed running')
             t.join()
             log = s.log()
@@ -730,18 +737,19 @@ class Suite:
         c = self.check
         conn = s.connect()
         form, ctype = multipart([], wav_bytes(self.clip))
+        take, mine = s.take, f'?take={s.take}'
         for body, query, headers, want, what in [
-                (b'\0', '', {}, (400, 'bad_request'), 'half a sample'),
-                (b'\0' * 32001, '', {}, (400, 'bad_request'), 'an odd number of bytes'),
-                (b'\0' * (MAX_FEED + 2), '', {}, (413, 'too_large'), 'more than 60 s'),
+                (b'\0', mine, {}, (400, 'bad_request'), 'half a sample'),
+                (b'\0' * 32001, mine, {}, (400, 'bad_request'), 'an odd number of bytes'),
+                (b'\0' * (MAX_FEED + 2), mine, {}, (413, 'too_large'), 'more than 60 s'),
                 (b'\0\0', '?take=x', {}, (400, 'bad_request'), 'take=x'),
                 (b'\0\0', '?take=0', {}, (400, 'bad_request'), 'take=0'),
                 (b'\0\0', '?take=99', {}, (409, 'stale_take'), 'a take that is not the current one'),
-                (b'\0\0', '', {'Origin': 'http://example.com'}, (403, 'forbidden'), 'a web page'),
-                (form, '', {'Content-Type': ctype}, (400, 'bad_request'), 'a form')]:
+                (b'\0\0', mine, {'Origin': 'http://example.com'}, (403, 'forbidden'), 'a web page'),
+                (form, mine, {'Content-Type': ctype}, (400, 'bad_request'), 'a form')]:
             status, r = s.request('POST', '/stream/feed' + query, body=body, headers=headers, conn=conn)
             c.same((status, r['status']), want, f'feed: {what}')
-        status, r = self.feed(s, self.clip[:0], '?take=1', conn=conn)
+        status, r = self.feed(s, self.clip[:0], conn=conn)
         c.same((status, r.get('committed'), r.get('provisional')), (200, last['committed'], last['provisional']),
                'the refused feeds changed nothing')
         # chunked: refused after the headers (patch 0037), the body is never sent
@@ -750,37 +758,56 @@ class Suite:
         for route in ('begin', 'reset', 'cancel'):
             c.same(s.post(f'/stream/{route}', headers={'Origin': 'null'}, conn=conn)[0], 403, f'{route}: a web page')
         c.same(s.request('GET', '/stream/info', headers={'Origin': 'null'}, conn=conn)[0], 403, 'info: a web page')
-        c.same(self.feed(s, self.clip[:0], conn=conn)[1].get('take'), 1, 'the take is still the first one')
+        c.same(self.feed(s, self.clip[:0], conn=conn)[1].get('take'), take, 'the take is still the first one')
         conn.close()
+
+    def guessed(self, s, last):
+        """Another account of the computer reaches the port too, and does not know the number of the take (patch 0046):
+        it gets no text, no number, and cannot end the take."""
+        c, take = self.check, s.take
+        far = 10**18 - 1
+        for route, query in [('feed', ''), ('cancel', ''), ('feed', '?take=1'), ('cancel', '?take=1'), ('feed', f'?take={far}'),
+                             ('cancel', f'?take={far}'), ('feed', f'?take={take - 1}'), ('cancel', f'?take={take + 1}')]:
+            status, r = s.post(f'/stream/{route}{query}')
+            c.same(status, 400 if not query else 409 if route == 'feed' else 200, f'{route}{query and " with a wrong number"}')
+            c(not {'take', 'committed', 'provisional'} & r.keys(), f'{route}{query and " with a wrong number"}: no text, no number', r)
+        status, r = self.feed(s, self.clip[:0])
+        c.same((status, r.get('committed')), (200, last['committed']), 'the take goes on, with its text (control)')
+        with self.server('api-other', self.a.adapter) as other:
+            takes = [other.post('/stream/begin')[1]['take'] for _ in range(8)]
+        c(all(a < b for a, b in zip(takes, takes[1:])), 'a later take has a higher number')
+        low = [n % 2**40 for n in takes]
+        c(len(set(low)) == 8 and max(low) > 2**33 and take not in takes and len({b - a for a, b in zip(low, low[1:])}) == 7,
+          'the numbers cannot be told from the ones before, or from another start of the server')
 
     def cancelling(self, s):
         c = self.check
         take = s.post('/stream/begin')[1]['take']
         t = self.running(s)
         c.same(self.quick(s, 'GET', '/stream/info', 'info')[0], 200, 'info during a feed')
-        r = self.quick(s, 'POST', '/stream/cancel', 'cancel')
+        r = self.quick(s, 'POST', f'/stream/cancel?take={take}', 'cancel')
         done = time.monotonic()
-        c.same(r, (200, {'status': 'ok', 'take': take, 'cancelled': True}), 'cancel during a feed')
+        c.same(r, (200, {'status': 'ok', 'cancelled': True}), 'cancel during a feed')
         t.join()
         c.same((t.box['reply'][0], t.box['reply'][1]['status']), (409, 'cancelled'), 'the running feed says it was cancelled')
         self.cancel_ms = round(1000 * (t.box['end'] - done))
         c.same(self.feed(s, self.clip[:10])[1]['status'], 'cancelled', 'feed after cancel')
-        c.same(s.post('/stream/cancel')[0], 200, 'cancel twice')
-        c.same(s.post('/stream/begin')[1], {'status': 'ok', 'take': take + 1}, 'begin after cancel')
-        c.same(s.post(f'/stream/cancel?take={take}')[1]['cancelled'], False, 'a late cancel of the take before')
+        c.same(self.cancel(s), (200, {'status': 'ok', 'cancelled': True}), 'cancel twice')
+        c.same(s.post('/stream/begin')[0], 200, 'begin after cancel')
+        c.same(self.cancel(s, take)[1]['cancelled'], False, 'a late cancel of the take before')
         c.same(self.play(s, self.clip)[0], self.steps, 'the text after a cancelled take')
-        s.post('/stream/cancel')
-        c.same(s.post('/stream/reset')[1], {'status': 'ok', 'take': take + 2}, 'reset after cancel')
+        self.cancel(s)
+        c.same(s.post('/stream/reset')[0], 200, 'reset after cancel')
         c.same(self.feed(s, self.clip[:10])[0], 200, 'feed after cancel and reset')
 
         # begin twice, then once more while the second take's feed runs
         a, b = s.post('/stream/begin')[1]['take'], s.post('/stream/begin')[1]['take']
-        c.same(b, a + 1, 'a double begin gives a new take')
-        t = self.running(s, f'?take={b}')
-        c.same(s.post('/stream/begin'), (200, {'status': 'ok', 'take': b + 1}), 'begin during a feed')
+        c(b > a, 'a double begin gives a new take')
+        t = self.running(s)
+        c.same(s.post('/stream/begin')[0], 200, 'begin during a feed')
         t.join()
         c.same(t.box['reply'][1]['status'], 'cancelled', 'begin ends the feed of the take before')
-        c.same(self.feed(s, self.clip[:10], f'?take={b}')[1]['status'], 'stale_take', 'feed for the take before')
+        c.same(self.feed(s, self.clip[:10], b)[1]['status'], 'stale_take', 'feed for the take before')
         c.same(self.play(s, self.clip)[0], self.steps, 'the text of the take after')
 
     def leaving(self, s):
@@ -788,9 +815,9 @@ class Suite:
         c = self.check
         s.post('/stream/begin')
         last = self.play(s, self.clip)[1]
-        head = f'POST /stream/feed HTTP/1.1\r\nHost: 127.0.0.1:{s.port}\r\nContent-Length: %d\r\n\r\n'
+        head = f'POST /stream/feed?take=%d HTTP/1.1\r\nHost: 127.0.0.1:{s.port}\r\nContent-Length: %d\r\n\r\n'
         with socket.create_connection(('127.0.0.1', s.port)) as k:  # half a body
-            k.sendall((head % 320000).encode() + b'\1' * 100000)
+            k.sendall((head % (s.take, 320000)).encode() + b'\1' * 100000)
         time.sleep(0.3)
         r = self.feed(s, self.clip[:0])[1]
         c.same((r.get('committed'), r.get('provisional')), (last['committed'], last['provisional']), 'half a body feeds nothing')
@@ -798,7 +825,7 @@ class Suite:
         s.post('/stream/begin')
         body = self.long.tobytes()
         with socket.create_connection(('127.0.0.1', s.port)) as k:  # gone while the steps run
-            k.sendall((head % len(body)).encode() + body)
+            k.sendall((head % (s.take, len(body))).encode() + body)
             time.sleep(self.a.settle)
         t0 = time.monotonic()
         status, r = self.feed(s, self.clip[:0])
@@ -863,7 +890,7 @@ class Suite:
                     counts.append(len(os.listdir(f'/proc/{s.proc.pid}/task')))
                     time.sleep(0.01)
                 return min(counts)
-            c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
+            c.same(s.post('/stream/begin')[0], 200, 'a take begins')
             seen = []
             for _ in range(8):
                 status, r = self.feed(s, self.clip[:6 * SAMPLE_RATE])       # long enough for a step
@@ -1015,7 +1042,7 @@ class Suite:
                     code = 'still there'
                 c(code in (0, 1), f'two signals, {ms} ms apart: it ends by itself', code)
         with self.server('signals-busy', self.a.adapter) as s:
-            c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
+            c.same(s.post('/stream/begin')[0], 200, 'a take begins')
             feeding = threading.Thread(target=self.feed_until_it_ends, args=(s,))
             feeding.start()
             time.sleep(self.a.settle)

@@ -28,9 +28,9 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import test_config_transfer  # noqa: E402
 import test_plain_server_key  # noqa: E402
 from whispernib import bopomofo_export, bopomofo_taught, config_models, config_transfer, connection_file  # noqa: E402
-from whispernib import input_simulation, own_server  # noqa: E402
+from whispernib import input_simulation, learned_corrections, own_server, personal_dictionary, training_exclusion  # noqa: E402
 from whispernib import transcription as tr  # noqa: E402
-from whispernib.ui import settings_widgets  # noqa: E402
+from whispernib.ui import correction_panel, settings_widgets  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv[:1])
 RULES = ('post_processing', 'replacements')
@@ -195,6 +195,85 @@ class AWordWithVeryManySounds(unittest.TestCase):
         self.assertEqual(len(read(many[:-1])[0]['測試']), bopomofo_taught.MAX_SOUNDS, 'control')
         with self.assertRaises(bopomofo_taught.UnknownForm):
             read(many)
+
+
+class ABrokenLineOrFile(unittest.TestCase):
+    """It costs itself: the dictionary and the list of candidates have the rest."""
+    DEEP = '[' * 200_000
+    WHEN = '2026-12-01T00:00:00+00:00'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = folder.name
+        self.hands = os.path.join(self.root, 'personal-dictionary.json')
+        self.dictionary = personal_dictionary.PersonalDictionary(self.hands, lambda: self.root, lambda: self.root)
+
+    def write(self, name, text):
+        os.makedirs(os.path.dirname(os.path.join(self.root, name)), exist_ok=True)
+        with open(os.path.join(self.root, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def words(self):
+        return {e.text for e in self.dictionary.entries()}
+
+    def test_a_line_of_the_corrections(self):
+        def line(**changed):
+            return json.dumps(dict({'wav': 'b.wav', 'action': 'edit', 'draft': '用cloud寫', 'corrected': '用Broken寫',
+                                    'ts': self.WHEN}, **changed))
+        good = line(wav='a.wav', corrected='用Claude寫')
+        for bad in (self.DEEP, line(wav=['b.wav']), line(wav={}), line(corrected=7), line(corrected=['x']), line(draft=7),
+                    line(action=['edit']), line(action={'edit': 1})):
+            with self.subTest(bad[:60]):
+                self.write('corrections.jsonl', f'{bad}\n{good}\n{bad}\n')
+                self.assertEqual(self.words(), {'Claude'})
+                self.assertEqual(set(learned_corrections.LearnedFile(lambda: self.root).get().bonuses('cloud')), {'Claude'})
+                self.assertEqual(set(correction_panel._last_row_by_wav(os.path.join(self.root, 'corrections.jsonl'), None))
+                                 - {'b.wav'}, {'a.wav'}, 'the list of 「修正」')
+        for when in (7, 'x', None, '0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-14:00'):
+            self.write('corrections.jsonl', line(ts=when, corrected='用Claude寫') + '\n')
+            self.assertEqual(self.words(), {'Claude'}, when)
+
+    def test_a_line_of_the_exclusions(self):
+        self.write('corrections.jsonl', json.dumps({'wav': 'a.wav', 'action': 'edit', 'draft': '用cloud寫',
+                                                    'corrected': '用Claude寫', 'ts': self.WHEN}) + '\n')
+        self.write(training_exclusion.EXCLUSIONS_FILE, self.DEEP + '\n')
+        self.assertEqual(self.words(), {'Claude'})
+
+    def test_a_transcript(self):
+        cue = {'recognized': '用cloud寫', 'edited': '用Claude寫'}
+        self.write('1/transcript.json', json.dumps({'created': 1.0, 'cues': [cue]}))
+        for text in (self.DEEP, '{"created": 1, "cues": 7}', '7'):
+            self.write('2/transcript.json', text)
+            self.assertEqual(self.words(), {'Claude'}, text[:30])
+        redis = {'recognized': '用瑞迪斯寫', 'edited': '用Redis寫'}
+        for created in (1e300, float('inf'), float('nan'), -1e300, 'x', None):
+            self.write('2/transcript.json', json.dumps({'created': created, 'cues': [7, {'edited': 7}, redis]}))
+            entries = {e.text: e for e in self.dictionary.entries()}
+            self.assertEqual(set(entries), {'Claude', 'Redis'}, created)
+            time.localtime(entries['Redis'].last_use)       # the page shows it as a date
+
+    def test_the_words_by_hand(self):
+        self.write('personal-dictionary.json', self.DEEP)
+        self.assertEqual(self.dictionary.hands.read(), ())
+        self.dictionary.hands.change('Redis', 'added')
+        self.assertEqual(self.words(), {'Redis'})
+        self.assertTrue(os.path.exists(self.hands + '.unreadable'))
+
+        def row(text, at=self.WHEN, readings=()):
+            return {'text': text, 'state': 'added', 'at': at, 'readings': list(readings)}
+        self.write('personal-dictionary.json', json.dumps({'format': 1, 'words': [
+            row('half\ud800'), row('Kafka', '9999-12-31T23:59:59-14:00'), row('Qt', readings=['a\ud800', 'b'])]}))
+        self.dictionary.hands.change('Redis', 'added')
+        self.assertEqual({(h.text, h.readings) for h in self.dictionary.hands.read()},
+                         {('Kafka', ()), ('Qt', ('b',)), ('Redis', ())})
+
+    def test_a_failed_change_leaves_no_copy_behind(self):
+        self.dictionary.hands.change('Redis', 'added')
+        with self.assertRaises(personal_dictionary.HandFileError):
+            self.dictionary.hands.change('half\ud800', 'added')
+        self.assertEqual(os.listdir(self.root), ['personal-dictionary.json'])
+        self.assertEqual([h.text for h in self.dictionary.hands.read()], ['Redis'])
 
 
 class ATextForDotool(unittest.TestCase):

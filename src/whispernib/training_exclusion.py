@@ -74,7 +74,7 @@ def excluded_wavs(rec_dir, among=None):
                 continue
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(row, dict):
                 continue
