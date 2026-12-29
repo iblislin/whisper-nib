@@ -854,7 +854,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29; this replaces their rule of
   2026-12-26, "farthest from the word", with which 0 stood at the other end from 1). The highlight begins on row 1 all the
   same, and one step of the arrow keys towards the word is 0. The nine are
-  exactly those of a list without it, with the same digits, and with too little room it is the first to go. A digit without a
+  exactly those of a list without it, with the same digits, and with too little room it is the first to go. **Up to
+  three words of a close sound stand last among the nine** when the selected text is no word (#543, maintainer
+  2026-12-29), each in the place of a row of two syllables run together; no other row gives way. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the

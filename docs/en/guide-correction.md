@@ -58,6 +58,7 @@ Sometimes there is one more, with the number **0** and a line before it. The tex
     [switch](guide-dictation.md#words-from-microsoft-bopomofo) is on the same page.
 - **"near sound"**: the sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
   - It is there only when the selected text is no word and this word fits the sentence clearly better.
+  - When the selected text is no word, up to three more of these words can stand last among 1 to 9.
 
 A number that is not in the list closes the list.
 
