@@ -5,6 +5,14 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.10
+
+### 修正
+
+- **Linux：重新啟動或停止服務時，WhisperNib 不會再偶爾卡住或當掉**（#532）。
+  - systemd 和 WhisperNib 會先後要 whisper-server 結束。兩次太接近時，它可能卡住。
+  - 現在第二次會讓它馬上結束。真的不結束時，大約 1 秒後強制結束它。
+
 ## 0.5.0-rc.9
 
 ### 新增

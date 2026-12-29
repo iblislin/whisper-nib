@@ -24,6 +24,7 @@ import json
 import os
 import re
 import select
+import signal
 import socket
 import struct
 import subprocess
@@ -97,8 +98,8 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'program', 'files', 'fields', 'start_prompt', 'detection', 'windows', 'threads', 'api',
-         'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'program', 'files', 'fields', 'start_prompt', 'detection', 'windows', 'threads', 'signals',
+         'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -998,6 +999,44 @@ class Suite:
         self.alloc = {'allocations': total, 'failed_at': seen}
         c({'model (aborted)', 'model', 'inference', 'adapter', 'stream', 'buffers'} <= seen.keys(), 'a failure in every allocating step was seen', seen)
 
+    def case_signals(self):
+        """Patch 0045 (#532): systemd ends the server and so does the program, a few ms apart. The second SIGTERM ends it
+        at once, wherever the orderly end is; a stock server can stand still there for ever, or crash."""
+        c = self.check
+        for ms in (0, 5, 15, 20, 25, 30, 60):
+            with self.server(f'signals-{ms}', self.a.adapter) as s:
+                s.proc.send_signal(signal.SIGTERM)
+                time.sleep(ms / 1000)
+                if s.proc.poll() is None:
+                    s.proc.send_signal(signal.SIGTERM)
+                try:
+                    code = s.proc.wait(5 * self.a.slow)
+                except subprocess.TimeoutExpired:
+                    code = 'still there'
+                c(code in (0, 1), f'two signals, {ms} ms apart: it ends by itself', code)
+        with self.server('signals-busy', self.a.adapter) as s:
+            c.same(s.request('POST', '/stream/begin')[0], 200, 'a take begins')
+            feeding = threading.Thread(target=self.feed_until_it_ends, args=(s,))
+            feeding.start()
+            time.sleep(self.a.settle)
+            s.proc.send_signal(signal.SIGTERM)
+            time.sleep(0.02)
+            c(s.proc.poll() is None, 'the first signal waits for the request (control)')
+            s.proc.send_signal(signal.SIGTERM)
+            try:
+                code = s.proc.wait(5 * self.a.slow)
+            except subprocess.TimeoutExpired:
+                code = 'still there'
+            c.same(code, 1, 'the second one does not wait for it')
+            s.stop()
+            feeding.join(10)
+
+    def feed_until_it_ends(self, s):
+        try:
+            self.feed(s, self.long)
+        except OSError:
+            pass
+
     def sanitizers(self):
         reports = 0
         for path in self.logs:
@@ -1013,7 +1052,7 @@ def main():
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
     p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'start_prompt', 'detection', 'windows',
-                                     'threads', 'kv_growth'), help='one case that needs no other case before it')
+                                     'threads', 'signals', 'kv_growth'), help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

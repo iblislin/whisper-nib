@@ -136,6 +136,9 @@ REQUEST_TIMEOUT_S = 900.0     # a long dictation on the CPU can take minutes
 # times the length of the recording is of no use; the first text also waits for its shaders.
 GPU_TAKE_LIMIT_S, GPU_TAKE_FACTOR = 180.0, 10
 STOP_WAIT_S = 5.0
+# The same after a SIGTERM (#532): kill() and the wait after it have to come before sigterm.LIMIT_S. A server
+# ends in about 0.1 s.
+STOP_WAIT_AFTER_SIGTERM_S = 1.0
 PROBE_LOG_WAIT_S = 3.0
 LOG_RING_LINES = 200
 BIND_ATTEMPTS = 3
@@ -1366,6 +1369,12 @@ def close_starting():
     servers. The constructor raises EngineClosed then."""
     for engine in list(_STARTING):
         engine.close()
+
+
+def after_sigterm():
+    """SIGTERM ends the program: from now on no server gets longer than STOP_WAIT_AFTER_SIGTERM_S to end."""
+    global STOP_WAIT_S
+    STOP_WAIT_S = min(STOP_WAIT_S, STOP_WAIT_AFTER_SIGTERM_S)
 
 
 class WhisperCppBackend:

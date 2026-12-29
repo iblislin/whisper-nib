@@ -4,8 +4,10 @@
 Say where the program stands when its end by SIGTERM takes too long (#318), just before the limit
 (sigterm.LIMIT_S) ends it. Linux only. Two witnesses, because the end has two parts:
 
-- faulthandler's timer, a C thread: the Python stacks of all threads. The interpreter's last clean-up
-  switches it off, after the atexit functions, the wait for threads and most destructors.
+- a thread of Python: the Python stacks of all threads. It needs the GIL, so it says nothing when C code
+  keeps that, or when the interpreter's last clean-up has begun. Not faulthandler's own timer
+  (`dump_traceback_later`): that C thread reads the other threads without the GIL, and one that ended just
+  then crashed the program (#532: SIGSEGV in pthread_getname_np, Python 3.14.10).
 - a watcher, this file run by a small Python of its own: the C stacks of all threads, read from /proc.
   Nothing in the hanging process has to work for that: no Python, no GIL. So it also sees what runs
   after Python is gone (the exit functions and destructors of C libraries). From source only: the
@@ -27,6 +29,7 @@ import select
 import signal
 import struct
 import sys
+import threading
 import time
 
 _PR_SET_PTRACER = 0x59616d61
@@ -43,7 +46,6 @@ def start(after_s, limit_s):
     longer. Raises nothing: the end of the program goes before."""
     if not sys.platform.startswith('linux'):
         return
-    import faulthandler
     say_at = time.monotonic() + after_s     # one clock for the whole computer
     try:
         # a number of its own: the clean-up may close sys.stderr's
@@ -51,8 +53,8 @@ def start(after_s, limit_s):
     except (AttributeError, OSError, ValueError):
         return
     try:
-        faulthandler.dump_traceback_later(after_s, file=out)
-    except (OSError, RuntimeError, ValueError):
+        threading.Thread(target=_say_python, args=(after_s, out), name='end-watch', daemon=True).start()
+    except RuntimeError:        # the interpreter ends already
         pass
     if getattr(sys, 'frozen', False):
         return
@@ -60,6 +62,12 @@ def start(after_s, limit_s):
         _start_watcher(out, say_at + 0.1, limit_s + 1)      # after the Python stacks, not among them
     except Exception as e:  # noqa: BLE001 -- see above
         print(f'The end is not watched: {type(e).__name__}')
+
+
+def _say_python(after_s, out):
+    import faulthandler
+    time.sleep(after_s)
+    faulthandler.dump_traceback(file=out)       # all threads; this one holds the GIL meanwhile
 
 
 def _start_watcher(out, say_at, limit_s):

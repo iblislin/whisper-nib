@@ -11,6 +11,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ast
 import signal
 import subprocess
 import textwrap
@@ -118,11 +119,11 @@ class Sigterm(unittest.TestCase):
         # (what Python's stacks name, what the C stacks name)
         for case, python, c_code in (
                 ('a slot', 'in hangs_here', 'clock_nanosleep'),
-                ('C code with the GIL', 'in keeps_the_gil', 'sleep'),
+                ('C code with the GIL', None, 'sleep'),
                 ('atexit', 'in hangs_here', 'clock_nanosleep'),
                 ('systemd', 'in hangs_here', 'clock_nanosleep'),
                 ('a thread', 'in _shutdown', 'Py_RunMain'),
-                ('a destructor', 'in __del__', 'clock_nanosleep'),
+                ('a destructor', None, 'clock_nanosleep'),
                 ('after Python', None, 'pause')):
             with self.subTest(case):
                 status, said, _s = self.run_case(case, limit_s=3)
@@ -135,7 +136,15 @@ class Sigterm(unittest.TestCase):
                 if python:
                     self.assertIn(python, stacks)
                 else:
-                    self.assertEqual(stacks, '', 'Python is gone: only the C stacks can tell')
+                    self.assertEqual(stacks, '', 'no Python can run: only the C stacks can tell')
+
+    def test_the_stacks_are_not_read_without_the_gil(self):
+        # #532: faulthandler's own timer crashed the program when a thread ended just then
+        with open(os.path.join(REPO, 'src', 'whispernib', 'end_watch.py'), encoding='utf-8') as f:
+            calls = [n.func.attr for n in ast.walk(ast.parse(f.read()))
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn('dump_traceback', calls, 'the control')
+        self.assertNotIn('dump_traceback_later', calls)
 
     def test_before_the_loop_it_ends_at_once_as_ever(self):
         self.assertEqual(self.run_case('before the loop')[:2], (-signal.SIGTERM, ['sent']))

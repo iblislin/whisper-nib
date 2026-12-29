@@ -832,6 +832,13 @@ def _change_engine(host, old, changed):
         changed.set()
 
 
+def _hurry_the_servers():
+    """SIGTERM ended the loop: a whisper-server that does not end is killed before sigterm.LIMIT_S (#532)."""
+    backend = sys.modules.get('whispernib.whispercpp_backend')      # (not loaded: it has started nothing)
+    if backend is not None:
+        backend.after_sigterm()
+
+
 def _end_engine_change(host):
     """At the end of the program, any thread: a rebuild that runs has the graphics card, with the engine that
     goes or the one that comes, and neither is `local_model`. End both and wait, at most ENGINE_EXIT_WAIT_S: the
@@ -3384,6 +3391,8 @@ class WhisperWriterApp(QObject):
         # loop next happens to run Python
         signal_wakeup.install(self.app, on_signal=sigterm.limit)
         code = self.app.exec()
+        if sigterm.received():
+            _hurry_the_servers()
         if not getattr(self, '_shutting_down', False):
             _end_paste(self)        # cleanup() did it otherwise, before the loop ended
             _recognitions_are_cut_off()     # before the next line, which ends the wait for a server (#357)

@@ -1,0 +1,117 @@
+From a18d1369bd5e24b41c4ee47181690312ee8b7bda Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Tue, 29 Dec 2026 13:52:19 +0800
+Subject: [PATCH] server : a second signal ends it at once, the first one
+ outside of the handler
+
+The handler printed and called exit(1) at the second SIGTERM, and stopped the
+HTTP server at the first one. None of that is allowed in a signal handler.
+systemd sends SIGTERM to every process of a service, and the program that
+started the server sends another one a few ms later: then exit() ran the exit
+functions and destructors beside the ones of the orderly end. With 16 to 31 ms
+between the two signals 10 of 37 servers stood still for ever.
+
+- the first signal writes one byte to a pipe, and a thread of its own stops the
+  server. A signal that comes before the server listens is not lost
+- the second one is _Exit(1), and nothing is printed: a full pipe of a reader
+  that is gone would hold the handler up
+- Windows calls the handler on a thread of its own: only the _Exit is new there
+
+The idea is from llama.cpp, "server: making signal handler async-signal-safe"
+(df636cd8, MIT).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/server.cpp | 47 +++++++++++++++++++++++++++++++++-----
+ 1 file changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 4678013..3b60a54 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -25,8 +25,11 @@
+ #include <atomic>
+ #include <functional>
+ #include <cstdlib>
++#include <cerrno>
+ #if defined (_WIN32)
+ #include <windows.h>
++#else
++#include <unistd.h>
+ #endif
+ 
+ using namespace httplib;
+@@ -55,15 +58,27 @@ constexpr size_t MAX_PROMPT_BYTES    = 64*1024;
+ std::function<void(int)> shutdown_handler;
+ std::atomic_flag is_terminating = ATOMIC_FLAG_INIT;
+ 
++#if !defined (_WIN32)
++int signal_pipe[2] = { -1, -1 };
++#endif
++
++// A signal comes in the middle of anything, on any thread. So the handler takes no lock and no memory, and it
++// prints nothing: whoever reads our output may be gone, and then a full pipe would hold it up for ever.
+ inline void signal_handler(int signal) {
+     if (is_terminating.test_and_set()) {
+-        // in case it hangs, we can force terminate the server by hitting Ctrl+C twice
+-        // this is for better developer experience, we can remove when the server is stable enough
+-        fprintf(stderr, "Received second interrupt, terminating immediately.\n");
+-        exit(1);
++        // The second one ends the server at once, also in the middle of its orderly end. Not exit(): that runs
++        // the exit functions and destructors, beside the ones that run already.
++        std::_Exit(1);
+     }
+ 
+-    shutdown_handler(signal);
++#if defined (_WIN32)
++    shutdown_handler(signal);       // Windows calls this on a thread of its own
++#else
++    const int saved_errno = errno;
++    const char c = (char) signal;
++    (void) !write(signal_pipe[1], &c, 1);
++    errno = saved_errno;
++#endif
+ }
+ 
+ struct server_params
+@@ -1294,7 +1309,11 @@ int main(int argc, char ** argv) {
+         }
+     };
+ 
+-#if defined (__unix__) || (defined (__APPLE__) && defined (__MACH__))
++#if !defined (_WIN32)
++    if (pipe(signal_pipe) != 0) {
++        fprintf(stderr, "error: no pipe for the signals\n");
++        return 1;
++    }
+     struct sigaction sigint_action;
+     sigint_action.sa_handler = signal_handler;
+     sigemptyset (&sigint_action.sa_mask);
+@@ -1323,8 +1342,24 @@ int main(int argc, char ** argv) {
+ 
+     svr->wait_until_ready();
+ 
++#if !defined (_WIN32)
++    // The orderly end runs here and not in the handler. A signal that came before is still in the pipe.
++    std::thread signal_waiter([&] {
++        char signal = 0;
++        while (read(signal_pipe[0], &signal, 1) < 0 && errno == EINTR) {}
++        if (signal != 0) {
++            shutdown_handler(signal);
++        }
++    });
++#endif
++
+     t.join();
+ 
++#if !defined (_WIN32)
++    const char no_signal = 0;
++    (void) !write(signal_pipe[1], &no_signal, 1);
++    signal_waiter.join();
++#endif
+ 
+     clean_up();
+ 
+-- 
+2.56.1
+

@@ -54,8 +54,9 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0042-whisper-language-auto-encode-the-first-window-once.patch` | 語言設為自動偵測時，第一個窗格只編碼一次。以前編碼兩次（#366） | `src/whisper.cpp` +12 / −1 |
 | `0043-vad-compute-32-windows-with-one-graph.patch` | 語音偵測一次計算 32 個窗格，不再一個一個來（#366） | `src/whisper.cpp` +76 / −60 |
 | `0044-vad-up-to-4-threads-inside-whisper_full-again.patch` | `whisper_full` 裡的語音偵測最多用 4 個執行緒，也不超過呼叫的程式給的數量。取代 0018 的設定（#338） | `src/whisper.cpp` +4 / −1 |
+| `0045-server-a-second-signal-ends-it-at-once-the-first-one.patch` | 第二個結束訊號讓 server 馬上結束（#532）。以前它在 signal handler 裡呼叫 `exit(1)`，可能永遠卡住或崩潰。第一個訊號只寫一個位元組到 pipe，由另一個執行緒停止 server。作法來自 llama.cpp 的 `df636cd8`（MIT）。自我測試是 `signals` | `examples/server/server.cpp` +41 / −6 |
 
-44 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+45 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0040 與 0041 改的是 ggml 的檔案，其他 patch 都沒有。** 換新版的 ggml 時，先看這兩個。
 
@@ -126,7 +127,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`0a523e0a7b333cc2583acb657d559059709988f5`，44 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`4a13c43d24a099fe8017f06cd8920bdc5c1252ab`，45 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 

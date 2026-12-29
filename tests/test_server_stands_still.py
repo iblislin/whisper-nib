@@ -108,6 +108,26 @@ class AtTheStart(Case):
             backend.close()
         self.assertFalse(alive(pid))
 
+    def test_after_a_sigterm_the_kill_comes_before_the_limit(self):
+        """#532: the wait was as long as the whole end may take, so kill() was never reached."""
+        from whispernib import main, sigterm
+        usual = wcpp.STOP_WAIT_S
+        with mock.patch.object(wcpp, 'STOP_WAIT_S', usual):
+            main._hurry_the_servers()
+            self.assertLess(2 * wcpp.STOP_WAIT_S, sigterm.LIMIT_S * sigterm.SAY_AT, 'both waits of stop()')
+            self.assertGreaterEqual(wcpp.STOP_WAIT_S, 1, 'a server that ends by itself has the time for it')
+            backend = self.start(still_starts=0, ignore_term=True)
+            pid, waits, wait = backend.server.proc.pid, [], backend.server.proc.wait
+            backend.server.proc.wait = lambda timeout=None: (waits.append(timeout), wait(timeout))[1]
+            backend.close()
+        self.assertFalse(alive(pid))
+        self.assertEqual(waits, [wcpp.STOP_WAIT_AFTER_SIGTERM_S] * 2)
+
+    def test_the_program_says_so_as_soon_as_its_loop_has_ended(self):
+        with open(os.path.join(twb.REPO, 'src', 'whispernib', 'main.py'), encoding='utf-8') as f:
+            run = f.read().split('code = self.app.exec()')[1]
+        self.assertTrue(run.lstrip().startswith('if sigterm.received():\n            _hurry_the_servers()'))
+
     def test_nothing_can_end_it(self):
         """A process inside a call of the driver outlives even a kill. The program goes on without it."""
         class Stuck:
