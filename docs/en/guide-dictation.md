@@ -223,7 +223,7 @@ The line under the switch says how many words can be offered.
 - A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
 - They are only for the candidate list. The model is not told these words.
 
-**Microsoft does not provide or endorse this.** The format of the file is not public, and after an update of Windows the words can become unreadable for WhisperNib. Then use the export.
+**Microsoft does not provide or endorse this.** The format of the file is not public, so a Windows update can make it unreadable. Then use the export.
 
 It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
 
