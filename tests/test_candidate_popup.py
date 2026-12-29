@@ -675,6 +675,16 @@ class LearnsFromTheUser(Case):
         self.key(Qt.Key_Return)
         self.assertEqual(self.edit.toPlainText(), '我覺得文體不好', 'Enter repeats the correction')
 
+    def test_a_correction_of_another_text_to_the_same_word_highlights_nothing(self):
+        cpn.append_jsonl('corrections.jsonl', {
+            'wav': OLDER, 'draft': '好聞題', 'corrected': '好文體', 'action': 'edit', 'ts': cpn.utc_ts()})
+        self.drag(3, 5)
+        popup = self.list_open()
+        self.assertNotIn(cpn.tr('corrected before'), [note for _, note in popup.rows()])
+        self.assertEqual(popup.widget().number(popup.active()), 1)
+        self.key(Qt.Key_Return)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
+
 
 class TheMouse(Case):
     """The selection at every moment of a double click and what follows it (the maintainer,
@@ -1583,6 +1593,17 @@ class Pages(Room):
         self.start()
         self.assertGreater(self.rows.height(), 10 * self.rows.row_px, 'control')
 
+    def test_the_highlight_can_begin_on_row_0_below_and_above(self):
+        for word in (self.HIGH, self.LOW):
+            for apart, begin, number in ((self.APART, True, 0), (self.APART, False, 1), (None, True, 1)):
+                self.start(word, apart=apart, keep_apart=True, begin_apart=begin)
+                self.assertEqual(self.rows.number(self.popup.active()), number)
+                away = 1 if word == self.HIGH else -1
+                self.popup.step(away)
+                self.assertEqual(self.rows.number(self.popup.active()), number + 1)
+                self.popup.step(-away)
+                self.assertEqual(self.rows.number(self.popup.active()), number)
+
     def test_a_low_screen_makes_more_pages_of_the_same_words(self):
         seen = {}
         for height in range(200, 460, 4):
@@ -1789,6 +1810,11 @@ class PagesByKey(Case):
         rows = self.popup.widget()
         self.assertEqual(self.popup.rows()[-1], ('零', cpn.tr('corrected before')))
         self.assertEqual(rows.number(self.popup.active()), 0)
+        below = not self.popup.upwards()
+        self.key(Qt.Key_Down if below else Qt.Key_Up)
+        self.assertEqual(rows.number(self.popup.active()), 1, 'away from the word')
+        self.key(Qt.Key_Up if below else Qt.Key_Down)
+        self.assertEqual(rows.number(self.popup.active()), 0, 'and back')
         self.key(Qt.Key_Right)
         self.key(Qt.Key_Left)
         self.assertEqual(rows.number(self.popup.active()), 1, 'after a turn on row 1')

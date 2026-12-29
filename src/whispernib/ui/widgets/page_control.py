@@ -17,11 +17,12 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from whispernib.ui import tokens
 from .colour import qcolor
 
-# In em of the control's font
-HEIGHT_EM = 1.8
-ARROW_EM = 2.0          # the width of one arrow to click
+# In em of the control's font. The size is the one that the control will have, Fomantic's `mini` button: about 116 x 34 px
+# (measured with the library's parts in the sketch of #537), so that the list does not change with it.
+HEIGHT_EM = 2.62
+ARROW_EM = 2.77         # the width of one arrow to click
 ICON_EM = 1.1
-NUMBER_PADDING_EM = 0.5
+NUMBER_PADDING_EM = 0.92
 
 
 class _Arrow(QWidget):
