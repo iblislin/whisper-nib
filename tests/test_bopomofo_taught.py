@@ -17,6 +17,7 @@ import io
 import random
 import shutil
 import struct
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -26,13 +27,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from wait_support import assert_within, sleep_pump  # noqa: E402
-from whispernib import bopomofo_export as be  # noqa: E402
 from whispernib import bopomofo_taught as bt  # noqa: E402
-from whispernib import config_models, elevated_window, engine_gate  # noqa: E402
+from whispernib import config_models, elevated_window, engine_gate, lock_rests  # noqa: E402
+from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
+from whispernib.lexicon import split_syllable  # noqa: E402
+from whispernib.own_terms import OwnTerms, typed_reading  # noqa: E402
 from whispernib.terms import Term  # noqa: E402
 import test_decode_log  # noqa: E402
-from test_taught_row import Source  # noqa: E402
+from test_taught_row import SENTENCE, WRONG, Hates, Source, engine, lexicon, row_of  # noqa: E402
+
+W = '\u3000'                    # an empty slot
 
 REST = 147_840                  # bytes behind the words in every file that was seen
 WRITTEN_BY_WINDOWS = bytes.fromhex(
@@ -81,6 +86,34 @@ def words_in(data):
     return words
 
 
+class Sounds(unittest.TestCase):
+    def test_a_syllable_is_the_one_of_the_dictionary(self):
+        for bopomofo, pinyin in (
+                (f'ㄓ{W}{W}ˉ', 'zhi1'), (f'ㄙ{W}{W}ˇ', 'si3'), (f'ㄖ{W}{W}ˋ', 'ri4'), (f'{W}ㄧ{W}ˉ', 'yi1'),
+                (f'{W}ㄨ{W}ˇ', 'wu3'), (f'{W}ㄩ{W}ˊ', 'yu2'), (f'{W}ㄧㄚˊ', 'ya2'), (f'{W}ㄧㄝˇ', 'ye3'),
+                (f'{W}ㄧㄡˇ', 'you3'), ('ㄌㄧㄡˊ', 'liu2'), (f'{W}ㄧㄣˉ', 'yin1'), (f'{W}ㄧㄥˉ', 'ying1'),
+                ('ㄒㄧㄥˊ', 'xing2'), (f'{W}ㄨㄟˋ', 'wei4'), ('ㄉㄨㄟˋ', 'dui4'), (f'{W}ㄨㄣˊ', 'wen2'),
+                ('ㄌㄨㄣˊ', 'lun2'), (f'{W}ㄨㄥˉ', 'weng1'), ('ㄉㄨㄥˉ', 'dong1'), (f'ㄌㄩ{W}ˇ', 'lv3'),
+                (f'ㄐㄩ{W}ˊ', 'ju2'), ('ㄒㄩㄝˊ', 'xue2'), (f'{W}ㄩㄝˋ', 'yue4'), ('ㄑㄩㄢˊ', 'quan2'),
+                (f'{W}ㄩㄢˊ', 'yuan2'), ('ㄐㄩㄣˉ', 'jun1'), (f'{W}ㄩㄣˊ', 'yun2'), ('ㄒㄩㄥˊ', 'xiong2'),
+                (f'{W}ㄩㄥˇ', 'yong3'), (f'{W}{W}ㄦˋ', 'er4'), (f'{W}{W}ㄢˉ', 'an1'), (f'ㄅ{W}ㄛˉ', 'bo1'),
+                ('ㄍㄨㄛˊ', 'guo2'), (f'ㄉ{W}ㄜ˙', 'de5'), (f'ㄗ{W}ㄟˊ', 'zei2'), ('ㄍㄨㄤˉ', 'guang1')):
+            with self.subTest(pinyin):
+                spelt = bt.pinyin_of(bopomofo)
+                self.assertEqual((split_syllable(spelt), spelt[-1]), (split_syllable(pinyin), pinyin[-1]))
+                self.assertIsNotNone(typed_reading(spelt), 'and the index takes it')
+
+    def test_what_is_no_syllable(self):
+        for text in (f'{W}{W}{W}ˉ', f'ㄅ{W}{W}ˉ', f'ㄐ{W}{W}ˉ', f'{W}ㄧㄟˉ', f'{W}ㄩㄚˉ', f'ㄐ{W}ㄚˉ'):
+            self.assertIsNone(bt.pinyin_of(text), text)
+
+    def test_every_syllable_that_is_taken_is_taken_by_the_index(self):
+        spelt = [bt.pinyin_of(a + b + c + 'ˉ') for a in bt.INITIALS for b in bt.MEDIALS for c in bt.FINALS]
+        taken = [s for s in spelt if s is not None]
+        self.assertGreater(len(taken), 400)
+        self.assertEqual([s for s in taken if typed_reading(s) is None], [])
+
+
 class Form(unittest.TestCase):
     def test_what_windows_wrote(self):
         words = words_in(WRITTEN_BY_WINDOWS)
@@ -108,7 +141,7 @@ class Form(unittest.TestCase):
         """The row does not offer it, and the file is still one that is known."""
         self.assertEqual(words_in(taught(('𠀀予', (ZHAN, YU)), NAME)), {'湛予禾': (SOUND,)})
 
-    def test_every_sound_is_the_one_of_the_export(self):
+    def test_every_sound_is_the_one_of_its_signs(self):
         taken = 0
         for n in range(1 << 16):
             try:
@@ -119,7 +152,7 @@ class Form(unittest.TestCase):
                 continue
             taken += 1
             slots = bt.INITIALS[n >> 11] + bt.MEDIALS[n >> 9 & 3] + bt.FINALS[n >> 5 & 15] + bt.TONES[(n >> 2 & 7) - 1]
-            self.assertEqual(pinyin, be.pinyin_of(slots))
+            self.assertEqual(pinyin, bt.pinyin_of(slots))
         self.assertGreater(taken, 2000, 'control')
 
     def refused(self, data):
@@ -447,7 +480,7 @@ class TheCalls(unittest.TestCase):
 class WhenItIsRead(Files):
     def test_the_terms(self):
         self.write(taught(NAME, PLACE))
-        self.assertEqual(self.state(), be.State('read', 2))
+        self.assertEqual(self.state(), bt.State('read', 2))
         self.assertEqual(self.source.terms()[0], Term('湛予禾', 0.0, (SOUND,), 'input method', None, True))
         self.assertEqual(self.said.getvalue(), '')
 
@@ -456,23 +489,23 @@ class WhenItIsRead(Files):
         self.state()
         first = self.source.terms()
         self.calls = Calls()
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
         self.assertEqual((self.calls.log, self.source.terms() is first), ([], True))
         self.state()
         self.write(taught(NAME, PLACE), age=50)
-        self.assertEqual(self.words(), (be.State('read', 2), ['湛予禾', '沐嵐坊']))
+        self.assertEqual(self.words(), (bt.State('read', 2), ['湛予禾', '沐嵐坊']))
 
     def test_off_nothing_is_opened_and_nobody_looks(self):
         self.write(taught(NAME))
         self.state()
         self.on, self.calls = False, Calls()
         with mock.patch.object(bt.os, 'stat', side_effect=AssertionError('looked')):
-            self.assertEqual((self.source.terms(), self.source.state()), ((), be.State('none')))
+            self.assertEqual((self.source.terms(), self.source.state()), ((), bt.State('none')))
         self.assertEqual(self.calls.log, [])
 
     def waits(self, held=0):
         self.calls = Calls()
-        self.assertEqual(self.state(), be.State('waiting', held))
+        self.assertEqual(self.state(), bt.State('waiting', held))
         self.assertEqual(self.calls.log, [], 'it was not opened')
 
     def test_not_right_after_a_change(self):
@@ -485,20 +518,20 @@ class WhenItIsRead(Files):
         self.now += bt.QUIET_S - 1
         self.waits(held=1)
         self.now += 1
-        self.assertEqual(self.state(), be.State('read', 2))
+        self.assertEqual(self.state(), bt.State('read', 2))
 
     def test_a_time_in_the_future_does_not_keep_it_away_for_ever(self):
         self.write(taught(NAME), age=-86400)
         self.waits()
         self.now += bt.QUIET_S
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
 
     def test_not_while_the_tool_runs(self):
         self.write(taught(NAME))
         self.tool = True
         self.waits()
         self.tool = False
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
 
     def test_not_while_something_is_recorded_or_recognised(self):
         self.write(taught(NAME))
@@ -511,7 +544,7 @@ class WhenItIsRead(Files):
         for work in (gate.dictation(), gate.transcript(lambda: False)):
             with work:
                 self.waits()
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
 
     def test_not_under_another_account(self):
         self.write(taught(NAME))
@@ -519,7 +552,7 @@ class WhenItIsRead(Files):
         self.person, self.calls = False, Calls()
         with mock.patch.object(bt.os, 'stat', side_effect=AssertionError('looked')):
             for _ in range(3):
-                self.assertEqual(self.words(), (be.State('other account'), []))
+                self.assertEqual(self.words(), (bt.State('other account'), []))
         self.assertEqual(self.calls.log, [])
         self.assertEqual(self.said.getvalue().count('\n'), 1, self.said.getvalue())
         self.assertIn('account', self.said.getvalue())
@@ -531,15 +564,15 @@ class WhenItIsRead(Files):
         with mock.patch.object(elevated_window, 'default_system', return_value=system), \
                 mock.patch.object(bt, 'of_the_person', self.real_of_the_person), \
                 mock.patch.object(bt, 'accounts', return_value=(b'one', b'one')):
-            self.assertEqual(self.words(), (be.State('read', 1), [NAME[0]]))
+            self.assertEqual(self.words(), (bt.State('read', 1), [NAME[0]]))
 
     def test_somebody_uses_it_then_later(self):
         self.write(taught(NAME))
         self.calls = Calls(refuses={'lock': bt.NotNow()})
         for _ in range(bt.FAULTS + 2):
-            self.assertEqual(self.state(), be.State('waiting'))
+            self.assertEqual(self.state(), bt.State('waiting'))
         self.calls = Calls()
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
         self.assertEqual(self.said.getvalue(), '', 'that is no fault')
 
     def test_it_changes_while_it_is_read(self):
@@ -553,8 +586,8 @@ class WhenItIsRead(Files):
             self.write(taught(NAME, PLACE), age=40)
             return data
         with mock.patch.object(bt, 'read_guarded', slowly):
-            self.assertEqual(self.words(), (be.State('waiting', 1), ['湛予禾']), 'the words of before')
-        self.assertEqual(self.state(), be.State('read', 2))
+            self.assertEqual(self.words(), (bt.State('waiting', 1), ['湛予禾']), 'the words of before')
+        self.assertEqual(self.state(), bt.State('read', 2))
 
     def test_the_tool_is_opened_while_it_is_read(self):
         self.write(taught(NAME))
@@ -564,41 +597,41 @@ class WhenItIsRead(Files):
             self.tool = True
             return real(path, size)
         with mock.patch.object(bt, 'read_guarded', slowly):
-            self.assertEqual(self.state(), be.State('waiting'))
+            self.assertEqual(self.state(), bt.State('waiting'))
 
     def test_it_grew_since_we_looked(self):
         self.write(taught(NAME))
         size = os.path.getsize(self.path)
         with mock.patch.object(bt, 'read_guarded', lambda path, _size: bytes(size + 1)):
-            self.assertEqual(self.state(), be.State('waiting'))
+            self.assertEqual(self.state(), bt.State('waiting'))
 
     def test_nothing_was_ever_taught_and_everything_was_deleted(self):
-        self.assertEqual(self.state(), be.State('none'))
+        self.assertEqual(self.state(), bt.State('none'))
         self.write(taught(NAME))
         self.state()
         os.remove(self.path)
-        self.assertEqual(self.words(), (be.State('none'), []))
+        self.assertEqual(self.words(), (bt.State('none'), []))
 
     def test_a_word_with_a_sound_that_is_not_known(self):
         self.write(taught(NAME, ('沐嵐', (MU, NO_SYLLABLE))))
-        self.assertEqual(self.words(), (be.State('read', 1, 1), ['湛予禾']))
+        self.assertEqual(self.words(), (bt.State('read', 1, 1), ['湛予禾']))
 
     def test_an_empty_file_is_a_form_that_is_not_known_and_no_fault(self):
         self.write(b'')
         for _ in range(bt.FAULTS + 1):
-            self.assertEqual(self.state(), be.State('unknown'))
+            self.assertEqual(self.state(), bt.State('unknown'))
         self.assertEqual(self.calls.log, [], 'there is nothing to read')
         self.write(taught(NAME))
-        self.assertEqual(self.state(), be.State('read', 1))
+        self.assertEqual(self.state(), bt.State('read', 1))
 
     def test_too_large_or_no_file(self):
         self.write(b'')
         os.truncate(self.path, bt.MAX_BYTES + 1)
         then = bt.time.time() - 60
         os.utime(self.path, (then, then))
-        self.assertEqual((self.state(), self.calls.log), (be.State('unknown'), []))
+        self.assertEqual((self.state(), self.calls.log), (bt.State('unknown'), []))
         self.path = self.tmp
-        self.assertEqual((self.state(), self.calls.log), (be.State('unknown'), []))
+        self.assertEqual((self.state(), self.calls.log), (bt.State('unknown'), []))
 
 
 class NothingGetsOut(Files):
@@ -612,20 +645,20 @@ class NothingGetsOut(Files):
     def test_a_form_that_is_not_known_is_one_line(self):
         for n, data in enumerate((taught(NAME)[:-3], b'', '湛予禾'.encode('utf-16-le') * 50)):
             self.write(data, age=60 + n)
-            self.assertEqual(self.words(), (be.State('unknown'), []))
+            self.assertEqual(self.words(), (bt.State('unknown'), []))
         self.assertEqual(self.said.getvalue().count('\n'), 1)
         self.check_said()
         self.write(taught(NAME))
-        self.assertEqual(self.state(), be.State('read', 1), 'and a good one is read again')
+        self.assertEqual(self.state(), bt.State('read', 1), 'and a good one is read again')
 
     def test_an_error_that_nobody_thought_of(self):
         self.write(taught(NAME))
         for error in (IndexError('湛予禾'), PermissionError(13, '湛予禾', self.path), MemoryError()):
             self.source = bt.TaughtDirectly(lambda: self.path)
             with mock.patch.object(bt, 'read_guarded', side_effect=error):
-                self.assertEqual(self.state(), be.State('unreadable'))
+                self.assertEqual(self.state(), bt.State('unreadable'))
             self.assertIn(type(error).__name__, self.said.getvalue())
-            self.assertEqual(self.state(), be.State('read', 1), 'tried again')
+            self.assertEqual(self.state(), bt.State('read', 1), 'tried again')
         self.check_said()
 
     def test_after_repeated_faults_the_pauses_get_longer(self):
@@ -634,7 +667,7 @@ class NothingGetsOut(Files):
         def looks(times=3):
             before = asked.call_count
             for _ in range(times):
-                self.assertEqual(self.state(), be.State('unreadable'))
+                self.assertEqual(self.state(), bt.State('unreadable'))
             return asked.call_count - before
         with mock.patch.object(bt, 'read_guarded', side_effect=OSError('湛予禾')) as asked:
             self.assertEqual(looks(bt.FAULTS + 3), bt.FAULTS)
@@ -650,17 +683,27 @@ class NothingGetsOut(Files):
         self.assertEqual(self.said.getvalue().count('\n'), 2, 'and nothing more is said')
         self.check_said()
         self.now += bt.LONGEST_S
-        self.assertEqual(self.state(), be.State('read', 1), 'never for good')
+        self.assertEqual(self.state(), bt.State('read', 1), 'never for good')
         self.write(taught(NAME, PLACE), age=50)
         with mock.patch.object(bt, 'read_guarded', side_effect=OSError()) as asked:
             self.state()
             self.state()
             self.assertEqual(asked.call_count, 2, 'one good reading, and it counts from the beginning')
 
+    def test_a_setting_that_can_not_be_asked_and_a_thread_that_does_not_start(self):
+        self.write(taught(NAME))
+        broken = bt.TaughtDirectly(mock.Mock(side_effect=RuntimeError('湛予禾')))
+        self.assertEqual((broken.terms(), broken.state()), ((), bt.State('none')))
+        with mock.patch.object(bt.threading, 'Thread', side_effect=RuntimeError('湛予禾')), \
+                contextlib.redirect_stdout(self.said):
+            self.assertEqual((self.source.terms(), self.source.state()), ((), bt.State('unreadable')))
+        self.assertEqual(self.state(), bt.State('read', 1))
+        self.check_said()
+
     def test_a_list_of_processes_that_can_not_be_had_reads_nothing(self):
         self.write(taught(NAME))
         with mock.patch.object(bt, 'tool_runs', side_effect=OSError()):
-            self.assertEqual(self.state(), be.State('unreadable'))
+            self.assertEqual(self.state(), bt.State('unreadable'))
         self.assertEqual(self.calls.log, [])
 
 
@@ -701,21 +744,113 @@ class ADictationGoesOn(Files):
             return real(event, timeout)
         self.source.state(wait=0)
         self.assertTrue(self.inside.wait(20))
-        with mock.patch.object(threading.Event, 'wait', wait), mock.patch.object(be.threading, 'Thread') as second:
+        with mock.patch.object(threading.Event, 'wait', wait), mock.patch.object(bt.threading, 'Thread') as second:
             for _ in range(5):
                 self.assertEqual((self.source.terms(), self.source.state().kind), ((), 'reading'))
-        self.assertEqual((waits, second.called), ([be.WAIT_S], False))
+        self.assertEqual((waits, second.called), ([bt.WAIT_S], False), 'only the first one waits')
+        self.assertLessEqual(bt.WAIT_S, 0.1)
+
+    def test_another_file_is_read_meanwhile_and_the_late_words_go_nowhere(self):
+        late, now = taught(NAME), taught(PLACE)
+        first, second = self.path, os.path.join(self.tmp, 'other.UPT')
+
+        def hangs(path, _size):
+            if path == first:
+                self.inside.set()
+                self.release.wait(120)
+                return late
+            return now
+        with mock.patch.object(bt, 'read_guarded', hangs):
+            self.source.state(wait=0)
+            self.assertTrue(self.inside.wait(20))
+            self.path = second
+            self.write(now)
+            self.assertEqual(self.words(), (bt.State('read', 1), ['沐嵐坊']))
+            self.release.set()
+            self.join()
+            self.assertEqual(self.words(), (bt.State('read', 1), ['沐嵐坊']))
+
+    def test_the_program_ends_meanwhile(self):
+        code = ('import sys, threading\n'
+                f'sys.path.insert(0, {os.path.join(REPO, "src")!r})\n'
+                'from whispernib import bopomofo_taught as bt\n'
+                'inside = threading.Event()\n'
+                'def hangs(path, size):\n'
+                '    inside.set()\n'
+                '    threading.Event().wait()\n'
+                'bt.read_guarded, bt.of_the_person, bt.tool_runs = hangs, lambda: True, lambda: False\n'
+                f'source = bt.TaughtDirectly(lambda: {self.path!r})\n'
+                'print(source.state().kind, inside.wait(20), source.busy())\n')
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.split(), done.stderr), (0, ['reading', 'True', 'True'], ''))
 
 
-class BothOfBopomofo(unittest.TestCase):
-    def test_a_word_of_both_is_there_once_with_all_its_sounds(self):
-        def term(word, *sounds):
-            return Term(word, 0.0, sounds, 'input method', None, True)
-        chewing = Term('湛予禾', 0.0, (), 'input method')
-        both = imw.TaughtWords(Source(chewing), Source(term('湛予禾', 'a1'), term('沐嵐坊', 'c1')),
-                               Source(term('湛予禾', 'a1', 'b1'), term('雲杉筆', 'd1')))
-        self.assertEqual(both.terms(), (chewing, term('湛予禾', 'a1', 'b1'), term('沐嵐坊', 'c1'), term('雲杉筆', 'd1')))
-        self.assertIs(both.terms(), both.terms())
+class ALargeFile(Files):
+    """5,000 words, read on a thread of its own that rests, so that the window goes on (#373)."""
+
+    def test_five_thousand_words(self):
+        self.write(taught(*(('湛' + chr(0x4e00 + n), (ZHAN, YU)) for n in range(5000))))
+        rests, at_once, threads = [], [], set()
+        real = lock_rests._resting
+
+        def resting(items, *args):
+            threads.add(threading.current_thread().name)
+
+            def counted():
+                for item in items:
+                    at_once.append(1)
+                    yield item
+            return real(counted(), *args)
+        with mock.patch.object(lock_rests, '_resting', resting), \
+                mock.patch.object(lock_rests._Rests, 'look', lambda _self: rests.append(len(at_once))):
+            self.assertEqual(self.state(), bt.State('read', 5000))
+        self.assertEqual(threads, {bt._OwnFile.THREAD}, 'nothing of it on the thread that asks')
+        self.assertGreaterEqual(len(at_once), 5000, 'control: the words went through it')
+        self.assertLessEqual(max(b - a for a, b in zip(rests, rests[1:])), 16, 'never far from a rest')
+
+
+class TheSound(unittest.TestCase):
+    """The sound of the file stands alone; Chewing's words and the person's own ones sound like their characters."""
+
+    def test_a_term_that_sounds_only_as_it_says(self):
+        said = ('mu4 lan2 fang2',)      # 沐坊坊 taught as 木藍房
+        for only, others in ((False, True), (True, False)):
+            term = Term('沐坊坊', 0.0, said, 'input method', None, only)
+            with self.subTest(only=only):
+                self.assertEqual(row_of(engine(term).suggest(SENTENCE, *WRONG)).text, '沐坊坊')
+                terms = OwnTerms(lexicon(), (term,))
+                self.assertEqual(bool(terms.sounding_like(lexicon(), '沐房房')), others)
+
+    def test_without_a_reading_it_still_sounds_like_its_characters(self):
+        term = Term('沐嵐坊', 0.0, (), 'input method', None, True)
+        self.assertEqual(row_of(engine(term).suggest(SENTENCE, *WRONG)).text, '沐嵐坊')
+
+    def test_the_rows_of_the_others_are_those_of_before(self):
+        self.assertIs(Term('沐嵐坊', 0.0, (), 'user').sounds_only_so, False)
+        places = [(a, b) for a in range(6) for b in range(a, 7)]
+        plain = ('沐嵐坊', '沐嵐', Term('沐坊坊', 0.0, ('mu4 lan2 fang2',), 'user'))
+        alone, beside = imw.TaughtWords(Source(*plain)), imw.TaughtWords(Source(*plain), Source())
+        for a, b in places:
+            before = engine(*plain).suggest(SENTENCE, a, b)
+            for source in (alone, beside):
+                made = hc.CandidateEngine(lexicon, lambda: Hates(), taught=source)
+                self.assertEqual(made.suggest(SENTENCE, a, b), before)
+
+
+class BothInputMethods(unittest.TestCase):
+    def test_the_words_of_both_and_the_same_object_until_one_changes(self):
+        first, second = Source('沐嵐坊'), Source()
+        both = imw.TaughtWords(first, second)
+        self.assertIs(both.terms(), first.now)
+        second.now = (Term('湛予禾', 0.0, (), 'input method'),)
+        joined = both.terms()
+        self.assertEqual([t.text for t in joined], ['沐嵐坊', '湛予禾'])
+        self.assertIs(both.terms(), joined)
+        first.now = ()
+        self.assertIs(both.terms(), second.now)
+
+    def test_the_engine_asks_both_for_the_row(self):
+        self.assertEqual(hc.default_engine()._taught_source.sources, (imw.default_words(), bt.default_words()))
 
 
 class TheSetting(unittest.TestCase):

@@ -871,14 +871,12 @@ def default_engine():
     """The app's engine: the compact dictionary and the trigram of the program, the
     corrections in the recordings folder, the personal dictionary, and the words taught to an input
     method while the settings for them say so."""
-    from whispernib import (
-        app_paths, bopomofo_export, bopomofo_taught, input_method_words, learned_corrections, personal_dictionary)
+    from whispernib import app_paths, bopomofo_taught, input_method_words, learned_corrections, personal_dictionary
     engine = CandidateEngine(
         load_lexicon, lambda: default_ranker(engine.lexicon),
         learned_corrections.LearnedFile(app_paths.recordings_dir).get,
         can_warm=lambda: os.path.exists(lexicon_path())
         or os.path.exists(os.path.join(dictionary_dir(), CEDICT_FILE)),
         own=personal_dictionary.default_dictionary(),
-        taught=input_method_words.TaughtWords(
-            input_method_words.default_words(), bopomofo_taught.default_words(), bopomofo_export.default_words()))
+        taught=input_method_words.TaughtWords(input_method_words.default_words(), bopomofo_taught.default_words()))
     return engine

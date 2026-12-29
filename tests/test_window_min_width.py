@@ -179,6 +179,40 @@ class EveryPageEnglish(unittest.TestCase):
     def test_every_page_of_the_column_fits(self):
         self.check_every_page()
 
+    def test_what_an_input_method_has_is_not_shortened(self):
+        """#439: beside the title of its row on 「詞庫」; the row for Bopomofo is there on Windows only, so both stand
+        for themselves here, as wide as on the page."""
+        from whispernib import bopomofo_taught, input_method_words
+        from whispernib.ui import bopomofo_block, dictionary_page
+        from whispernib.ui import settings_window as sw
+        from whispernib.ui.widgets import switch_row
+        self.use_screen(self.base_width() + sw.FRAME_ALLOWANCE[0], 1080)        # no room for it at all
+        self.show_page(self.window.dictionary_index)
+        page = self.window.dictionary_page
+        width = page.word_box.width()
+        source = mock.Mock(held=lambda: bopomofo_taught.State('none'), busy=lambda: False)
+        direct = bopomofo_block.BopomofoDirectBlock(source)
+        self.addCleanup(direct.deleteLater)
+        many = 100_000
+        says = [(page.taught_block.switch.text(), dictionary_page.chewing_says(
+                    input_method_words.State(kind, many if kind == 'read' else 0), True))
+                for kind in ('read', 'found', *dictionary_page.CHEWING)]
+        says += [(direct.switch.text(), bopomofo_block.direct_says(
+                    bopomofo_taught.State(kind, many if kind == 'read' else 0), True))
+                 for kind in ('read', 'none', *bopomofo_block.SHORT)]
+        self.assertEqual(len({title for title, _said in says}), 2, 'control')
+        for title, (text, detail, level) in says:
+            with self.subTest(title=title, text=text):
+                row = switch_row.SwitchRow(title, '')
+                self.addCleanup(row.deleteLater)
+                margins = row.contentsMargins()         # (a window of its own has the ink margin inside)
+                row.resize(width + margins.left() + margins.right(), 40)
+                row.show()
+                row.say(text, detail, level)
+                self.settle()
+                self.assertEqual((row.state.text(), row.state.toolTip()), (text, detail))
+                row.hide()
+
     def test_the_bottom_row_holds_the_restart_notice_at_the_smallest_width(self):
         """#486: the notice and its button beside Revert, Apply and OK, none squeezed."""
         from whispernib import restart_state

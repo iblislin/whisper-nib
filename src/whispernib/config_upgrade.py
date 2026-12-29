@@ -284,9 +284,21 @@ def without_engine(overlay):
     return overlay
 
 
+def upgrade_9_to_10(config, ask):
+    """0.5.0-rc.11 (#439, #521): the words from a file that an input method exported are gone, and so are
+    misc.bopomofo_words (the switch) and misc.bopomofo_export (the path), which only 0.5.0-rc.1 to rc.10 had.
+
+    Nothing is taken over: misc.bopomofo_direct reads another file, which is the person's own decision. The
+    exported file is not touched."""
+    misc = config.get('misc')
+    if isinstance(misc, dict):
+        misc.pop('bopomofo_words', None)
+        misc.pop('bopomofo_export', None)
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
 STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6,
-         upgrade_6_to_7, upgrade_7_to_8, upgrade_8_to_9)
+         upgrade_6_to_7, upgrade_7_to_8, upgrade_8_to_9, upgrade_9_to_10)
 
 
 # -- running the chain -----------------------------------------------------------------------

@@ -13,7 +13,7 @@ Term = namedtuple('Term', 'text weight readings origin used sounds_only_so', def
 #           counting less. 0: nothing is known but the term itself
 # readings  extra readings the user typed; mostly (). A reading that can be computed is the reader's
 # origin    the strongest one: 'user', 'settings', 'correction' or 'text', for a measurement by source; or
-#           'input method' (input_method_words.py, bopomofo_export.py, bopomofo_taught.py)
+#           'input method' (input_method_words.py, bopomofo_taught.py)
 # used      when it was last used, seconds since the epoch; None: not known. A counter of another program
 #           is no such time
 # sounds_only_so  True: `readings` are all its sounds, for the user taught them with the word (#439). The

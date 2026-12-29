@@ -228,21 +228,6 @@ class ChewingWords(TermSource):
             return self._state
 
 
-def _joined(parts):
-    """The terms of all parts. A word that two of them have with sounds of its own (the file of Bopomofo and an
-    export of it) is there once, with the sounds of both."""
-    out, places = [], {}
-    for term in with_rests([term for part in parts for term in part]):
-        at = places.get(term.text) if term.sounds_only_so else None
-        if at is not None:
-            out[at] = out[at]._replace(readings=tuple(dict.fromkeys(out[at].readings + term.readings)))
-            continue
-        if term.sounds_only_so:
-            places[term.text] = len(out)
-        out.append(term)
-    return tuple(out)
-
-
 class TaughtWords(TermSource):
     """The words of several sources as one, for the engine: the same object until one of them gives another."""
 
@@ -255,7 +240,7 @@ class TaughtWords(TermSource):
         before, together = self._now
         if len(before) != len(parts) or any(a is not b for a, b in zip(before, parts)):
             filled = [part for part in parts if part]
-            together = filled[0] if len(filled) == 1 else _joined(filled)
+            together = filled[0] if len(filled) == 1 else tuple(with_rests([t for part in filled for t in part]))
             self._now = parts, together
         return together
 

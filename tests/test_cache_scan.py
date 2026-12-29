@@ -53,7 +53,6 @@ NO_LIMIT_NEEDED = {
             'icons.py:_logo_layer_cache': 'one value',
             'icons.py:_glyph_parts_cache': 'one value',
             'input_method_words.py:_DEFAULT': 'one object',
-            'bopomofo_export.py:_DEFAULT': 'one object',
             'bopomofo_taught.py:_DEFAULT': 'one object',
             'bopomofo_taught.py:_windows': 'one object',
             'bopomofo_taught.py:_KEPT': 'only what belongs to a request that Windows does not end within 5 s',
