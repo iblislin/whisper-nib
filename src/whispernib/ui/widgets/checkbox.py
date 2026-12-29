@@ -12,18 +12,19 @@ a QCheckBox. Space toggles.
 the signals of the box are blocked, use `setCheckState` and not `setChecked`: only that one restyles the
 box without them.
 
-`RowCheck` is the box of a long list, one in each row: a plain button that shows pictures of the library's
-box. 2,000 of the library's own took 0.32 s to build, 2,000 QCheckBoxes 0.05 s (2026-12-27). It has no text:
-give it an accessible name. When the library has a function that paints its box (fomantic-qt #102), `_picture`
-and `_Model` go.
+`RowCheck` is the box of a long list, one in each row: a plain button that paints its box with the
+library's `paint_checkbox()`, at rest (no fade). 2,000 of the library's own widgets took 0.32 s to build,
+2,000 QCheckBoxes 0.05 s (2026-12-27). It is as large as the library's widget without a text, with the
+box at its left. It has no text: give it an accessible name.
 """
 import functools
 
 from fomantic_qt.checkbox import Checkbox as FomanticCheckbox
+from fomantic_qt.checkbox import checkbox_size, paint_checkbox
 from fomantic_qt.config import root_px
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QImage, QPainter, QRegion
-from PySide6.QtWidgets import QAbstractButton, QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QAbstractButton
 
 __all__ = ['Checkbox', 'RowCheck']
 
@@ -36,29 +37,13 @@ class Checkbox(FomanticCheckbox):
         super().keyPressEvent(event)
 
 
-class _Model(FomanticCheckbox):
-    """The library's box in a state that nobody brought about with a mouse or a key."""
-
-    shown = 'default'
-
-    def interaction(self):
-        return self.shown
-
-
-@functools.lru_cache(maxsize=64)
-def _picture(ticked, interaction, _root, ratio):
-    model = _Model()
-    model.shown = interaction
-    model.setChecked(ticked)
-    for track in model.tracks():
-        track.jump(track.end)           # at rest: no fade from the state it was built in
-    model.resize(model.sizeHint())
-    picture = QImage(model.size() * ratio, QImage.Format.Format_ARGB32_Premultiplied)
-    picture.setDevicePixelRatio(ratio)
-    picture.fill(Qt.GlobalColor.transparent)
-    model.render(picture, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
-    model.deleteLater()
-    return picture
+@functools.lru_cache(maxsize=8)
+def _size(_root):
+    """The size of the library's widget without a text: the box, and the padding where a label would be."""
+    box = FomanticCheckbox()
+    size = box.sizeHint()
+    box.deleteLater()
+    return size
 
 
 class RowCheck(QAbstractButton):
@@ -67,7 +52,7 @@ class RowCheck(QAbstractButton):
         self.setCheckable(True)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)      # a repaint when the pointer comes and goes
         # fixed, and no sizeHint() of ours: a table asks for it four times for each row
-        self.setFixedSize(_picture(False, 'default', root_px(), 1.0).size())
+        self.setFixedSize(_size(root_px()))
 
     def interaction(self):
         """The state in the library's words, the first that holds (`Checkbox.interaction`)."""
@@ -81,6 +66,5 @@ class RowCheck(QAbstractButton):
 
     def paintEvent(self, event):  # noqa: N802
         painter = QPainter(self)
-        painter.drawImage(0, 0, _picture(self.isChecked(), self.interaction(), root_px(),
-                                         self.devicePixelRatioF()))
+        paint_checkbox(painter, QRectF(QPointF(), checkbox_size()), self.isChecked(), self.interaction())
         painter.end()
