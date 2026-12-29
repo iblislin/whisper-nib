@@ -29,6 +29,7 @@ import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
 from button_form import is_labeled, wrong_forms  # noqa: E402
 from frame_time import on_screen  # noqa: E402
+from wait_support import picture_at_rest  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whispernib import app_paths  # noqa: E402
 from whispernib.transcripts import live_session as ls  # noqa: E402
@@ -454,7 +455,8 @@ class TheWave(BlockCase):
 
     def test_a_frame_paints_the_wave_and_nothing_else(self):
         self.hear(-10.0, -10.0)
-        QApplication.processEvents()
+        # The button that stops took the focus with the recording, and its colour changes once, for 0.1 s
+        picture_at_rest(self, self.shown_block.stop_button)
         ticks = []
         self.wave.beat.timeout.connect(lambda: ticks.append(1))
         with WorkCounter(QApplication.instance()) as work:
