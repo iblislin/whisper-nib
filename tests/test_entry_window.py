@@ -43,7 +43,9 @@ from whispernib.correction_paste import paste_correction  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 from whispernib.ui import correction_popup as cp  # noqa: E402
 
-A, B, C = '111', '222', '333'       # windows
+# Windows of other programs. Offscreen our own windows are numbered 1, 2, 3 ... through the whole run: with '111' here
+# the popup of a late test had that number itself, and was taken for the window in front.
+A, B, C = '900000111', '900000222', '900000333'
 
 
 def wav(number):
