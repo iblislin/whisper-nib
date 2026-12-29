@@ -50,6 +50,8 @@ import struct
 import sys
 import zlib
 
+from whispernib.shared_file import open_shared
+
 MAGIC = b'WNCHNGRM'
 VERSION = 1
 PREFIX = struct.Struct('<8sIII')        # magic, version, head length, head CRC-32
@@ -168,7 +170,7 @@ class CharNgram:
             raise ModelError(f'{path}: the head of the model file is damaged ({error!r})') from None
 
     def _open(self, path):
-        with open(path, 'rb') as f:
+        with open_shared(path) as f:            # the map keeps what `open` asked for (#533)
             if not f.read(1):
                 raise ModelError(f'{path}: not a model file, or cut: it is empty')
             self._map = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)

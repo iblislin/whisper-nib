@@ -20,6 +20,9 @@ in this order:
   leave_library_closed()   the program never keeps the zip open, so an MSI run over a running
                            program replaces everything in place (measured: exit code 0, nothing
                            queued in our folder)
+  held_files()             ... nor any other file of the folder: 0.5.0-rc.1 to rc.8 mapped two data
+                           files, and an MSI with administrator rights over a program that it had not
+                           closed cost both of them at the next restart (#533, shared_file.py)
   wait_until_free()        the in-app update starts msiexec only once no other program uses a
                            file of the folder (Restart Manager, what msiexec itself asks)
   queued_here()            a queued operation on our folder stops the next in-app update
@@ -141,6 +144,37 @@ def programs_using(files):
 
 def files_in(folder):
     return [os.path.join(where, name) for where, _dirs, names in os.walk(folder) for name in names]
+
+
+DELETE_ACCESS, SHARE_ALL, OPEN_EXISTING = 0x00010000, 0x7, 3
+ERROR_SHARING_VIOLATION = 32
+
+
+def _move_error(path):
+    """What Windows answers when `path` is opened for a move or a deletion: 0, or its error number."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = k.CreateFileW(path, DELETE_ACCESS, SHARE_ALL, None, OPEN_EXISTING, 0x80, None)
+    if handle is None or handle == ctypes.c_void_p(-1).value:
+        return ctypes.get_last_error()
+    k.CloseHandle(handle)
+    return 0
+
+
+def held_files(folder, move_error=None):
+    """The files of `folder` that somebody, this process included, has open without FILE_SHARE_DELETE (#533): the
+    ones that Windows Installer cannot move out of the way. A DLL or EXE in use is not among them. Nothing is
+    moved. [] off Windows."""
+    if move_error is None:
+        if not _on_windows():
+            return []
+        move_error = _move_error
+    return [path for path in files_in(folder) if move_error(path) == ERROR_SHARING_VIOLATION]
 
 
 def own_children(folder):

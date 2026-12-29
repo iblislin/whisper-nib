@@ -988,6 +988,63 @@ class TheWindowsBuild(unittest.TestCase):
         silent(selftest.add_library_held, report)
         self.assertEqual(report, {'library_held': None}, 'from source')
 
+    def test_ci_refuses_any_held_file_and_an_unseen_control(self):
+        silent(self.ci.check_no_file_held, {'files_held': []})
+        for bad in ({'files_held': ['a.bin']}, {'files_held': None}, {}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                silent(self.ci.check_no_file_held, bad)
+
+    def test_both_selftest_checks_ask_for_it(self):
+        with open(self.ci.__file__, encoding='utf-8') as f:
+            self.assertEqual(f.read().count('    check_no_file_held(rep)\n'), 2)
+
+    def test_the_selftest_uses_both_files_of_the_candidates_while_it_looks(self):
+        from whispernib import app_paths
+        from whispernib import homophone_candidates as hc
+        from whispernib import selftest
+        library, open_now, looked = os.path.join('app', '_internal', files.LIBRARY), set(), []
+
+        class Used:
+            def __init__(self, name):
+                self.name = name
+                open_now.add(name)
+
+            def close(self):
+                open_now.remove(self.name)
+
+        def run(*answers):
+            answers, report = iter(answers), {}
+
+            def held(folder):
+                looked.append((folder, sorted(open_now)))
+                return next(answers)
+            with mock.patch.object(app_paths, 'is_frozen', return_value=True), \
+                    mock.patch.object(app_paths, 'bundle_dir', return_value=os.path.dirname(library)), \
+                    mock.patch.object(selftest.sys, 'platform', 'win32'), \
+                    mock.patch.object(selftest.sys, 'executable', os.path.join('app', 'WhisperNib.exe')), \
+                    mock.patch.object(selftest, 'open', mock.mock_open(), create=True), \
+                    mock.patch.object(hc, 'open_lexicon', lambda path: Used('dictionary')), \
+                    mock.patch.object(hc, 'load_ranker', lambda path: SimpleNamespace(model=Used('model'))), \
+                    mock.patch.object(files, 'held_files', held):
+                silent(selftest.add_files_held, report)
+            self.assertEqual(open_now, set(), 'let go of afterwards')
+            return report['files_held']
+        self.assertEqual(run([library], []), [])
+        self.assertEqual(looked, [('app', ['dictionary', 'model'])] * 2)
+        self.assertEqual(run([library], [os.path.join('app', 'b'), os.path.join('app', 'a')]), ['a', 'b'])
+        self.assertIsNone(run([]), 'the control was not seen')
+        report = {}
+        silent(selftest.add_files_held, report)
+        self.assertEqual(report, {'files_held': None}, 'from source')
+
+    def test_the_workflow_updates_over_a_program_that_is_not_closed(self):
+        import yaml
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            jobs = yaml.safe_load(f)['jobs']
+        steps = [s for job in jobs.values() for s in job.get('steps', ()) if 'unclosed-update-test' in s.get('run', '')]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]['if'], "matrix.suite == 'chain'")
+
     def test_the_spec_names_the_module(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             self.assertIn("'whispernib.install_files'", f.read())

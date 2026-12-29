@@ -398,7 +398,7 @@ def full_report(**over):
            'dictionary': ci.repo_dictionary(), 'candidate_model': ci.candidate_model_pin(),
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
-           'skill_export_stamped': True, 'library_held': False,
+           'skill_export_stamped': True, 'library_held': False, 'files_held': [],
            'version': '0.5.0', 'app_audio': fake_app_audio.answers('0.5.0'),      # #376
            **training_skill_fields(),
            'fonts': fake_font_check.GOOD,
@@ -421,7 +421,7 @@ def no_model_report(**over):
            'dictionary': ci.repo_dictionary(), 'candidate_model': ci.candidate_model_pin(),
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
-           'skill_export_stamped': True, 'library_held': False,
+           'skill_export_stamped': True, 'library_held': False, 'files_held': [],
            'app_audio': fake_app_audio.answers('0.2.0-rc.5'),
            **training_skill_fields(),
            'fonts': fake_font_check.GOOD,

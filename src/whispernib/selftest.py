@@ -378,6 +378,31 @@ def add_library_held(report):
     print(f'selftest: {install_files.LIBRARY} held open: {report["library_held"]}', flush=True)
 
 
+def add_files_held(report):
+    """#533: the files of the install folder that this process holds so that nobody can move them, with the two
+    that the list of candidates maps in use. There must be none. None where it cannot be told (not frozen, not
+    Windows, or the control was not seen: a file that is opened with Python's own `open`)."""
+    from whispernib import app_paths, install_files
+    from whispernib import homophone_candidates as hc
+    report['files_held'] = None
+    if app_paths.is_frozen() and sys.platform == 'win32':
+        folder = os.path.dirname(sys.executable)
+        control = os.path.normcase(os.path.join(app_paths.bundle_dir(), install_files.LIBRARY))
+        in_use = []
+        try:
+            in_use = [hc.open_lexicon(hc.shipped_lexicon_path()), hc.load_ranker(hc.model_path())]
+            with open(control, 'rb'):
+                seen = control in map(os.path.normcase, install_files.held_files(folder))
+            if seen:
+                report['files_held'] = sorted(os.path.relpath(path, folder)
+                                              for path in install_files.held_files(folder))
+        except OSError as error:
+            print(f'selftest: the files of the list of candidates: {type(error).__name__}', flush=True)
+        for one in in_use:
+            getattr(one, 'model', one).close()
+    print(f'selftest: files held that nobody can move: {report["files_held"]}', flush=True)
+
+
 APP_AUDIO_RECORDS_S = 1.0
 APP_AUDIO_WAIT_S = 20.0
 
@@ -567,6 +592,7 @@ def run(args):
     add_packed_model(report)
     add_dictionary(report)
     add_library_held(report)
+    add_files_held(report)
     add_app_audio(report)
     ConfigManager.initialize()
     if args.no_gpu:

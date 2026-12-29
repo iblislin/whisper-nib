@@ -13,7 +13,7 @@ used: opening a folder with it creates files there.
 **Chewing must be able to save while we read.** It writes a new file and renames it over the old one. On Windows
 that fails while somebody has the old one open without FILE_SHARE_DELETE, which is how Python's `open` does it:
 the word that the person just taught was lost (measured on 2026-12-26 with 26.7.2.0 and 26.12.793). So
-`open_shared` is the only way in here.
+`shared_file.open_shared` is the only way in here.
 
 Two forms, both read from the source of libchewing (codeberg.org/chewing) and from files that it wrote:
 
@@ -30,6 +30,7 @@ import threading
 from collections import namedtuple
 
 from whispernib.lock_rests import with_rests
+from whispernib.shared_file import open_shared
 from whispernib.terms import Term, TermSource
 from whispernib.word_cutting import is_han
 
@@ -76,32 +77,6 @@ def places(environ=None, platform=None):
 
 
 # -- reading ------------------------------------------------------------------------------------
-
-GENERIC_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL = 0x80000000, 3, 0x80
-SHARE_ALL = 0x1 | 0x2 | 0x4     # FILE_SHARE_READ, _WRITE and _DELETE
-
-
-def _kernel32():
-    import ctypes
-    from ctypes import wintypes
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-                              wintypes.DWORD, wintypes.HANDLE]
-    k.CreateFileW.restype = wintypes.HANDLE
-    return k
-
-
-def open_shared(path, platform=None, kernel32=None):
-    """`path` opened to read, so that its owner can meanwhile write it, replace it and delete it."""
-    if (platform or sys.platform) != 'win32':
-        return open(path, 'rb')
-    import ctypes
-    import msvcrt
-    handle = (kernel32 or _kernel32()).CreateFileW(path, GENERIC_READ, SHARE_ALL, None, OPEN_EXISTING,
-                                                   FILE_ATTRIBUTE_NORMAL, None)
-    if handle is None or handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-    return os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb')
 
 
 def _der(data, at):

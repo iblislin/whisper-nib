@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
+from whispernib import shared_file  # noqa: E402
 
 REAL = base64.b64decode(
     'MIIBZAwEQ0hFVwIBADA3DAzmiJHnmoToqZ7luqsMB1Vua25vd24MB1Vua25vd24MBTAuMC4wDA5jaGV3aW5nIDAuMTMuMQSBoAAA'
@@ -159,16 +160,17 @@ class TheOwnerCanSaveMeanwhile(Folder):
         self.assertEqual(share, 0x7, 'FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE')
 
     def test_the_module_opens_a_file_in_no_other_way(self):
-        with open(imw.__file__, encoding='utf-8') as f:
-            tree = ast.parse(f.read())
-        inside = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'open_shared')
+        def tree_of(module):
+            with open(module.__file__, encoding='utf-8') as f:
+                return ast.parse(f.read())
 
         def opens(node):
             return [n for n in ast.walk(node) if isinstance(n, ast.Call) and (
                 isinstance(n.func, ast.Name) and n.func.id == 'open'
                 or isinstance(n.func, ast.Attribute) and n.func.attr in ('open', 'read_bytes', 'read_text'))]
-        self.assertEqual(len(opens(inside)), 1)
-        self.assertEqual(len(opens(tree)), 1)
+        self.assertIs(imw.open_shared, shared_file.open_shared)
+        self.assertEqual(len(opens(tree_of(shared_file))), 1, 'the control: the search finds one there')
+        self.assertEqual(opens(tree_of(imw)), [])
 
     def test_it_can_be_replaced_while_it_is_open(self):
         path, new = self.write('chewing.dat', b'old'), self.write('new', b'new')

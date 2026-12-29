@@ -29,7 +29,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci       # noqa: E402
 import msi_ui   # noqa: E402
 from ci import fail, ok      # noqa: E402
-from whispernib import install_files      # noqa: E402  (ci put src/ on the path)
+from whispernib import homophone_candidates as hc      # noqa: E402  (ci put src/ on the path)
+from whispernib import install_files      # noqa: E402
 
 # WhisperWriter.wxs: the HKCU mark that says the installer made the shortcut, the public property.
 DESKTOP_MARKER_VALUE = 'DesktopShortcut'
@@ -582,6 +583,41 @@ def start_program():
     return program
 
 
+def candidate_files():
+    """The two data files that the program maps for the list of candidates."""
+    folder = os.path.join(ci.install_dir(), '_internal', 'whispernib')
+    return [os.path.join(folder, name) for name in (hc.LEXICON_FILE, hc.MODEL_FILE)]
+
+
+def cmd_unclosed_update_test(args):
+    """#533: an MSI over a program that it does NOT close (MSIRESTARTMANAGERCONTROL=Disable; on a real computer:
+    an installation from another session). The runner is an administrator, and only then does Windows
+    Installer leave a deletion to the next restart. The program must have both files of the candidates in use
+    before, and must still run afterwards, or nothing was shown."""
+    ci.msiexec('/i', os.path.abspath(args.app_msi), log=os.path.join(args.log_dir, 'unclosed-0.log'))
+    before = install_files.queued_here(install_files.read_operations(), ci.install_dir())
+    program = start_program()
+    try:
+        ci.wait_for('the program to use both files of the candidates',
+                    lambda: all(program.pid in install_files.programs_using([path]) for path in candidate_files()), 120)
+        ci.msiexec('/i', os.path.abspath(args.next_msi), 'MSIRESTARTMANAGERCONTROL=Disable',
+                   log=os.path.join(args.log_dir, 'unclosed-1.log'))
+        print_holders('after the update', program)
+        if program.poll() is not None:
+            fail('the program was closed: this shows nothing about files in use')
+        queued = [op for op in install_files.queued_here(install_files.read_operations(), ci.install_dir())
+                  if op not in before]
+        if queued:
+            fail(f'the next restart would change the new version: {queued}')
+        missing = [path for path in candidate_files() if not os.path.exists(path)]
+        if missing or ci.bundle_version(ci.install_dir()) != args.next_version:
+            fail(f'missing: {missing}; the install dir holds {ci.bundle_version(ci.install_dir())}')
+    finally:
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(program.pid)])
+    ok('an update over a program that was not closed leaves nothing to the next restart')
+    ci.msiexec('/x', os.path.abspath(args.next_msi), log=os.path.join(args.log_dir, 'unclosed-2.log'))
+
+
 def print_holders(when, program):
     """For the log: whether the program started here still runs, and who has files of the install
     folder open (the Restart Manager's answer, which is what msiexec asks)."""
@@ -636,6 +672,10 @@ def main(argv=None):
     for name in ('--app-msi', '--full-msi', '--next-msi', '--version', '--next-version', '--shots'):
         p.add_argument(name, required=True)
     p.set_defaults(func=cmd_first_install_test)
+    p = sub.add_parser('unclosed-update-test')
+    for name in ('--app-msi', '--next-msi', '--next-version', '--log-dir'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_unclosed_update_test)
     args = ap.parse_args(argv)
     args.func(args)
 

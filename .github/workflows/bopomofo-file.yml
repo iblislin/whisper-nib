@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Reading the file of Microsoft Bopomofo must be in nobody's way (#439, src/whispernib/bopomofo_taught.py): on a real
 # Windows, another program that wants the file while we read is never refused. On a file of our own.
+# The same for a file of our own folder that we map: it can still be moved (#533, src/whispernib/shared_file.py).
 #
-# It runs only when that module or its test changes, and by hand. It publishes nothing. The rest of the
-# module is tested on Linux, in tests.yml.
+# It runs only when those modules or their tests change, and by hand. It publishes nothing. The rest of the
+# modules is tested on Linux, in tests.yml.
 name: bopomofo-file
 
 on:
@@ -13,6 +14,9 @@ on:
     paths:
       - src/whispernib/bopomofo_taught.py
       - tests/test_bopomofo_taught_windows.py
+      - src/whispernib/shared_file.py
+      - src/whispernib/install_files.py
+      - tests/test_shared_file.py
       - .github/workflows/bopomofo-file.yml
   workflow_dispatch:
 
@@ -49,3 +53,8 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: python -m unittest -v tests.test_bopomofo_taught_windows
+
+      - name: A mapped file of our own can be moved
+        env:
+          PYTHONUTF8: '1'
+        run: python -m unittest -v tests.test_shared_file

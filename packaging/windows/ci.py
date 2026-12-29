@@ -1606,6 +1606,16 @@ def check_library_not_held(rep):
     ok('the running program does not hold base_library.zip open')
 
 
+def check_no_file_held(rep):
+    """#533: the same for every other file of the folder, with the dictionary and the language model of the
+    candidates in use. None (the control was not seen, or a file is missing) fails as well."""
+    held = rep.get('files_held')
+    if held != []:
+        fail(f'files of the install folder that Windows Installer could not move: {held!r}, expected none '
+             '(open them with shared_file.open_shared)')
+    ok('the running program holds no file of its folder that cannot be moved')
+
+
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
                           model_source=None, model_file=None, load_only=False):
     """`load_only` says which kind of run this must be (#12): False is the full run (a
@@ -1636,6 +1646,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_no_file_held(rep)
     check_app_audio(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -1714,6 +1725,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_packed_model(rep)
     check_dictionary(rep)
     check_library_not_held(rep)
+    check_no_file_held(rep)
     check_app_audio(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "

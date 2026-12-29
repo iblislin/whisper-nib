@@ -173,6 +173,31 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 沒有驗證的部分：「更新」頁的整個流程有單元測試，也在 Linux（Xvfb、本機的假 release 伺服器、AppImage 那條路徑）實際走過一次；在 Windows 上點系統匣通知還沒有試過。安裝那一步（msiexec、順序、重新開啟、結果、沒有 PowerShell）由 CI 的「In-app update from a local MSI」在 runner 上跑（`--update-from-file`，只有 CI 用），但從系統匣按下更新到 msiexec 的整段，**還要在真的 Windows 桌面（最好裝有卡巴斯基）上跑一次**。0.1.2 以前的版本沒有更新程式，要手動裝一次 0.1.3。
 
+## 更新並重新開機後，候選清單變差（#533）
+
+**誰會遇到**：從 0.5.0-rc.1 到 rc.8 更新的人，而且兩件事同時成立。
+
+1. 安裝程式以系統管理員的權限執行。
+2. 安裝時，舊的 WhisperNib 沒有被關掉。例如從另一個登入階段（ssh）安裝。
+
+**會怎樣**：下一次重新開機後，少了兩個檔案：`_internal\whispernib` 裡的 `lexicon-1.bin` 和 `.ngram`。程式照樣能用，但候選清單第一次出現得慢，順序也比較差。錄音、修正紀錄和設定不受影響。
+
+**避免**：先結束 WhisperNib，再安裝。
+
+**已經少了檔案**：在重新開機**之後**，再安裝一次目前的版本。
+
+**原因**：這兩個檔案用 `mmap` 讀，程式執行時一直開著。
+
+1. 移除舊版時，Windows Installer 刪不掉它們，就排到下一次重新開機再刪。
+2. 新版看到同樣內容的檔案還在，就沿用。
+3. 重新開機時，檔案被刪掉。中間再安裝幾次都沒有用。
+
+沒有系統管理員權限的安裝不會排隊（記錄寫 `unsafe path/junction present, skipping delete`）。
+
+**做法**：用 `shared_file.open_shared()` 打開。這樣檔案在使用中也能搬走，Windows Installer 就不必排隊。舊程式手上的內容不變。
+
+**CI**：`first_install_ci.py unclosed-update-test` 在程式沒有關掉時更新，再看排隊清單。
+
 ## 重新開機後打不開：排隊等重新開機的舊檔案（#130）
 
 **症狀**：WhisperNib 一直正常，某次 Windows 重新開機後就打不開。它會跳出標題為「Error」的小視窗，內容是 `Failed to start embedded python interpreter: Failed to import encodings module`（PyInstaller 的 bootloader 顯示的；隨 Windows 自動啟動時可能被其他視窗蓋住）。`whisperwriter.log` 沒有任何新的一行，因為 Python 還沒啟動。
@@ -193,6 +218,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 - **程式不再佔著 `base_library.zip`**（`leave_library_closed()`，由 PyInstaller 的啟動步驟 `packaging/windows/rth_library_closed.py` 呼叫，排在 PyInstaller 自己的步驟之前；放在 `main.py` 太晚，0.3.1-rc.3 的第一次建置就是因此被 CI 擋下）。實測：同樣是程式開著時裝新版，msiexec 回傳 0，安裝資料夾沒有任何排隊動作（只剩 `C:\Config.Msi\*.rbf` 的清理，無害）。凍結後的 `--selftest` 回報 `library_held`，CI 要求它是 `false`。
 - **程式內更新**：下載前先看安裝資料夾有沒有排隊中的動作，有就請使用者先重新開機；啟動 msiexec 前等其他程式放開安裝資料夾的檔案（Restart Manager 查詢，最多 15 秒；先在程式還開著時查一次，`cleanup()` 之後再查一次並確認 whisper-server 已結束），還有人佔著就列出名稱並停止更新，不讓 msiexec 去排隊。
+- **其他檔案也不能這樣佔著**（#533，見下面「更新並重新開機後，候選清單變差」）。要一直開著或用 `mmap` 讀的檔案，用 `shared_file.open_shared()` 打開。`--selftest` 回報 `files_held`，CI 要求它是空的。
 - **3010 與 1641 不再當成單純的成功**：下次啟動的通知會說要重新開機與原因。
 - **警告**：啟動 20 秒後在背景執行緒讀一次排隊清單（讀取不需要系統管理員權限），按順序推演重新開機後的結果；只有真的會讓程式打不開（檔案被刪、換成別的 Python 的標準程式庫、換成內容不同的檔案）才跳出說明視窗，每次執行最多一次。只是把同一個更新做完的排隊不會警告。
 

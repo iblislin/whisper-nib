@@ -1032,6 +1032,17 @@ jobs:
           NEXT_MSI: ${{ needs.msi.outputs.next_msi }}
         run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
 
+      # #533: the same update as an administrator over a program that the installer does not close.
+      # Nothing of ours may wait for the next restart. It leaves nothing installed.
+      - name: Update over a program that is not closed (nothing left to the next restart)
+        id: unclosed
+        if: matrix.suite == 'chain'
+        env:
+          VERSION: ${{ needs.msi.outputs.version }}
+          NEXT_VERSION: ${{ needs.msi.outputs.next_version }}
+          NEXT_MSI: ${{ needs.msi.outputs.next_msi }}
+        run: python packaging/windows/first_install_ci.py unclosed-update-test --app-msi out/WhisperNib-$env:VERSION-app.msi --next-msi $env:NEXT_MSI --next-version $env:NEXT_VERSION --log-dir logs
+
       # #139: the desktop shortcut. First without pages (/qn and /passive: the property, updates, a
       # shortcut the user deleted, renamed or made himself, a redirected / unreachable / read-only
       # desktop), then the dialogs of an install by hand on the runner's real desktop with real

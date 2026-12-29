@@ -56,6 +56,7 @@ import sys
 import zlib
 from collections import defaultdict, namedtuple
 
+from whispernib.shared_file import open_shared
 from whispernib.word_cutting import is_han
 
 # -- readings and the Taiwan-accent mergers ---------------------------------------------------
@@ -341,7 +342,7 @@ class CompactLexicon(Words):
         if isinstance(source, bytes):
             data = source
         else:
-            with open(source, 'rb') as f:
+            with open_shared(source) as f:      # the map keeps what `open` asked for (#533)
                 try:
                     data = self._map = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
                 except ValueError:          # an empty file cannot be mapped

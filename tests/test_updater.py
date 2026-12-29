@@ -2135,7 +2135,7 @@ class CiSteps(unittest.TestCase):
                 'skill_files': self.ci.repo_skill_files(),
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
-                'library_held': False,                             # #130
+                'library_held': False, 'files_held': [],                             # #130
                 'app_audio': fake_app_audio.answers('0.0.9'),      # #376
                 'training_skill_files': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),   # #68
                 'training_skill_export_ok': True, 'training_skill_export_error': None,
