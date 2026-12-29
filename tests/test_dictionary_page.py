@@ -2127,6 +2127,10 @@ class TaughtDirectly(Case):
                 self.assertTrue(text)
                 self.assertNotIn('{', text)
 
+    def test_words_that_were_left_out_are_told(self):
+        text, level = bopomofo_block.direct_line_of(be.State('read', 5, 2), True)
+        self.assertEqual((text, level), ('已從微軟注音讀取，有 5 個詞可以提供。有 2 個詞的讀音無法辨認，沒有使用。', 'normal'))
+
     def test_it_stands_above_the_export_and_each_has_its_own_switch(self):
         exported = be.BopomofoWords(be.file_in_use)
         page, block = self.block(exported=exported)

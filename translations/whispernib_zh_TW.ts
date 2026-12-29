@@ -708,6 +708,10 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>微軟注音裡還沒有可以提供的詞。</translation>
     </message>
     <message>
+        <source>Words with an unknown sound, not used: {count}.</source>
+        <translation>有 {count} 個詞的讀音無法辨認，沒有使用。</translation>
+    </message>
+    <message>
         <source>Reading the words…</source>
         <translation>正在讀取這些詞…</translation>
     </message>

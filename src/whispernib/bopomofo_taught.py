@@ -15,7 +15,9 @@ message (tried on Windows Server 2022 and Windows 11, every time). So there is o
 2. a filter oplock on it: from here on Windows lets another program that wants the file wait, and tells us;
 3. only then the handle that reads, one reading, and everything is closed.
 
-Refused, broken or late: nothing was read, and a later look tries again. There is never a plain opening. The order
+Refused, broken or late: nothing was read, and a later look tries again. There is never a plain opening. While
+somebody waits for our lock, our own opening of step 3 waits for them, so an alarm ends each opening that is late
+(`_Alarm`); without one nothing is opened. The order
 matters: the first opening after a save takes about 10 ms on Windows 11 (else under 1 ms), and with one handle
 for both, the file was open and not guarded for that time (another program was refused in 149 of 300 openings, with
 this order in 0 of 300). What is left is the end of our process in the middle of it.
@@ -26,9 +28,14 @@ recognised. What the person taught by typing reaches the file late with the new 
 opened. Before that nobody can see it here.
 
 **The form** is not documented by Microsoft. It was read from files with invented words, and is the same on Windows
-Server 2022 and Windows 11 26H2. A file that differs in one place gives no words at all.
+Server 2022 and Windows 11 26H2. It has no checksum that we know of. Checked are the head, each size, the end of each
+text, that there are as many sounds as characters, and the number of words; a file that fails there gives no words
+at all. A change that keeps to all this, another character in a word for example, is not noticed. A word with a
+sound that is not in our table is left out and counted; with more than MOST_ODD of them the file is one that is not
+known.
 """
 import functools
+import math
 import os
 import stat
 import struct
@@ -49,7 +56,11 @@ MAX_BYTES = 5_000_000   # 400 words are 0.16 MB, and 0.15 of that is there witho
 # to 5 s later). Three times as much costs nobody anything: a word taught now is offered 10 s later.
 QUIET_S = 10.0
 LIMIT_S = 1.0           # a reading takes 1 to 17 ms; whoever wants the file waits about this long for us at most
-FAULTS = 3              # after so many in a row it is left alone until the next start
+AGAIN_S = 0.05          # how often an opening that is late is ended, until it has come back
+ALARM = 'bopomofo-alarm'
+FAULTS = 3              # after so many in a row the pauses begin
+PAUSE_S, LONGEST_S = 60.0, 3600.0       # the first one; each further fault doubles it up to the longest
+MOST_ODD = 3            # words with a sound that is not known. A guess: no such word has been seen
 
 
 class NotNow(Exception):
@@ -65,14 +76,14 @@ FINALS, TONES = EMPTY + 'ㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ', 'ˉˊˇˋ˙'
 
 
 def sound_of(number):
-    """The numbered pinyin of a syllable: 5 bits initial, 2 medial, 4 final, 3 tone, 2 that are 0."""
+    """The numbered pinyin of a syllable: 5 bits initial, 2 medial, 4 final, 3 tone, 2 that are 0. None when it has
+    this form and is no syllable that we know."""
     initial, medial, final, tone = number >> 11, number >> 9 & 3, number >> 5 & 15, number >> 2 & 7
-    if number & 3 or initial >= len(INITIALS) or final >= len(FINALS) or not 1 <= tone <= len(TONES):
+    if number & 3 or not 1 <= tone <= len(TONES):
         raise UnknownForm('a sound')
-    pinyin = pinyin_of((INITIALS[initial], MEDIALS[medial], FINALS[final], TONES[tone - 1]))
-    if pinyin is None:
-        raise UnknownForm('a sound')
-    return pinyin
+    if initial >= len(INITIALS) or final >= len(FINALS):
+        return None
+    return pinyin_of((INITIALS[initial], MEDIALS[medial], FINALS[final], TONES[tone - 1]))
 
 
 def _text_at(units, at):
@@ -110,7 +121,8 @@ def _entry(units):
 
 
 def read_words(data):
-    """{word: its sounds} that the row can offer. Raises UnknownForm for anything that is not as known."""
+    """({word: its sounds} that the row can offer, how many were left out for a sound that is not known). Raises
+    UnknownForm for anything else that is not as known."""
     if len(data) < FIRST:
         raise UnknownForm('too short')
     magic, zero, version, first, end, size, count, _other, _last = HEAD.unpack(data[:HEAD.size])
@@ -118,13 +130,18 @@ def read_words(data):
         raise UnknownForm('the head')
     if count > MAX_WORDS:
         raise UnknownForm('too many words')
-    words, at = {}, first
+    words, odd, at = {}, 0, first
     for _ in with_rests(range(count)):
         length = int.from_bytes(data[at:at + 2], 'little')
         if length < 12 or length % 4 or at + length > end:
             raise UnknownForm('a size')
         word, sounds, key = _entry(struct.unpack(f'<{length // 2}H', data[at:at + length]))
         at += length
+        if None in sounds:
+            odd += 1
+            if odd > MOST_ODD:
+                raise UnknownForm('the sounds')
+            continue
         if key or len(word) not in LENGTHS or not all(map(is_han, word)):
             continue
         sound, known = ' '.join(sounds), words.get(word, ())
@@ -132,7 +149,7 @@ def read_words(data):
             words[word] = (*known, sound)
     if at != end:
         raise UnknownForm('the number of words')
-    return words
+    return words, odd
 
 
 # -- the way in ---------------------------------------------------------------------------------
@@ -141,6 +158,8 @@ GENERIC_READ, SHARE_ALL, OPEN_EXISTING = 0x80000000, 0x1 | 0x2 | 0x4, 3
 FILE_FLAG_OVERLAPPED = 0x40000000
 FSCTL_REQUEST_FILTER_OPLOCK = 0x9005C
 ERROR_SHARING_VIOLATION, ERROR_OPERATION_ABORTED, ERROR_IO_PENDING = 32, 995, 997
+ERROR_OPLOCK_NOT_GRANTED = 300
+IN_USE = ERROR_SHARING_VIOLATION, ERROR_OPERATION_ABORTED, ERROR_OPLOCK_NOT_GRANTED     # not now, and no fault
 THREAD_TERMINATE = 0x1          # the right that CancelSynchronousIo asks for
 WAIT_OBJECT_0 = 0
 _KEPT = []                      # what Windows may still write to, should a request never end
@@ -175,7 +194,7 @@ class Windows:
 
     def _refused(self):
         error = self._c.get_last_error()
-        if error in (ERROR_SHARING_VIOLATION, ERROR_OPERATION_ABORTED):
+        if error in IN_USE:
             raise NotNow
         raise self._c.WinError(error)
 
@@ -188,21 +207,30 @@ class Windows:
     def prepare(self, size):
         """What a reading of `size` bytes needs: the buffer, the request for the lock, the one for the bytes."""
         kit = self._c.create_string_buffer(size), self._overlapped(), self._overlapped()
+        made = []
         for request in kit[1:]:
-            request.hEvent = self._k.CreateEventW(None, True, False, None)
-            if not request.hEvent:
-                raise self._c.WinError(self._c.get_last_error())
+            event = self._k.CreateEventW(None, True, False, None)
+            if not event:
+                error = self._c.get_last_error()
+                for other in made:
+                    self._k.CloseHandle(other)
+                raise self._c.WinError(error)
+            request.hEvent = event
+            made.append(event)
         return kit
 
     def open_attributes(self, path):
         return self._open(path, 0)
 
     def lock(self, handle, kit):
-        """The filter oplock; it stays until somebody else wants the file or `handle` is closed."""
+        """The filter oplock; it stays until somebody else wants the file or `handle` is closed. NotNow when somebody
+        has the file; another refusal is an error: a disk that knows no such lock will not know it later either."""
         done = self._k.DeviceIoControl(handle, FSCTL_REQUEST_FILTER_OPLOCK, None, 0, None, 0, None,
                                        self._c.byref(kit[1]))
-        if done or self._c.get_last_error() != ERROR_IO_PENDING:
+        if done:
             raise NotNow
+        if self._c.get_last_error() != ERROR_IO_PENDING:
+            self._refused()
 
     def open_to_read(self, path):
         return self._open(path, GENERIC_READ)
@@ -251,26 +279,37 @@ class Windows:
 
 
 class _Alarm:
-    """Ends an opening that does not come back within `seconds`: meanwhile we could be in somebody's way."""
+    """Ends an opening that does not come back within `seconds`: meanwhile we could be in somebody's way. One ring is
+    not enough: it can fall between two calls, and the next opening would wait for ever. So it rings on every AGAIN_S
+    until `off`. NotNow when there can be no alarm; then nothing may be opened."""
 
     def __init__(self, calls, seconds):
         self._calls, self._on, self._lock = calls, True, threading.Lock()
+        self._off = threading.Event()
         self._thread = calls.this_thread()
-        self._timer = threading.Timer(seconds, self._ring)
-        self._timer.daemon = True
-        self._timer.start()
+        if not self._thread:
+            raise NotNow
+        try:
+            threading.Thread(target=self._run, args=(seconds,), name=ALARM, daemon=True).start()
+        except RuntimeError:        # no more threads, or the program ends
+            calls.close(self._thread)
+            raise NotNow from None
+
+    def _run(self, seconds):
+        while not self._off.wait(seconds):
+            self._ring()
+            seconds = AGAIN_S
 
     def _ring(self):
         with self._lock:
-            if self._on and self._thread:
+            if self._on:
                 self._calls.wake(self._thread)
 
     def off(self):
-        self._timer.cancel()
+        self._off.set()
         with self._lock:            # never into a later call of this thread
             self._on = False
-            if self._thread:
-                self._calls.close(self._thread)
+            self._calls.close(self._thread)
 
 
 @functools.cache
@@ -292,6 +331,8 @@ def read_guarded(path, size, calls=None, seconds=LIMIT_S):
             guard = calls.open_attributes(path)
             calls.lock(guard, kit)
             locked = True
+            if time.monotonic() >= until:
+                raise NotNow
             file = calls.open_to_read(path)
             if not calls.broken(kit):
                 read = calls.read(file, kit, until - time.monotonic())
@@ -415,17 +456,20 @@ class _OwnFile(_File):
         super().__init__(path, clock)
         self._seen = None           # (the stamp at the last look, since when)
         self._faults = 0            # in a row
+        self._again = -math.inf     # before this time nobody looks
         self._unknown_said = self._other_said = False
 
     def look(self, wait):
-        if self._faults < FAULTS:
+        if self._clock() >= self._again:
             super().look(wait)
 
     def _fault(self, error):
         self._faults += 1
         super()._fault(error)
+        if self._faults >= FAULTS:
+            self._again = self._clock() + min(PAUSE_S * 2 ** min(self._faults - FAULTS, 20), LONGEST_S)
         if self._faults == FAULTS:
-            print('they are left alone until the next start')
+            print('they are tried again after longer and longer pauses')
 
     def _rested(self, info, stamp):
         """Nothing has changed for QUIET_S, by its own time or since we look (its time can lie in the future)."""
@@ -457,6 +501,8 @@ class _OwnFile(_File):
             self._not_known(stamp)
         elif not self._rested(info, stamp) or work_runs() or tool_runs():
             self._keep('waiting')
+        elif not info.st_size:          # (there is nothing to read, which Windows calls an error)
+            self._not_known(stamp)
         else:
             self._read_it(stamp, info.st_size)
 
@@ -470,12 +516,12 @@ class _OwnFile(_File):
             self._keep('waiting')
             return
         try:
-            words = read_words(data)
+            words, odd = read_words(data)
         except UnknownForm:
             self._not_known(stamp)
             return
         terms = tuple(Term(w, 0.0, sounds, 'input method', None, True) for w, sounds in with_rests(words.items()))
-        self._take(stamp, terms, State('read', len(terms)))
+        self._take(stamp, terms, State('read', len(terms), odd))
 
     def _not_known(self, stamp):
         if not self._unknown_said:

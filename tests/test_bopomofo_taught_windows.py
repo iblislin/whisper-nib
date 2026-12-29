@@ -155,6 +155,34 @@ class AnotherProgram(unittest.TestCase):
                 calls.close(handle)
             calls.drop(kit, True)
 
+    def test_somebody_who_comes_when_the_alarm_has_rung_already(self):
+        """Our time is over, the first ring ended nothing, and then another program wants the file: it waits for our
+        lock, and our opening waits for it. Only another ring ends that."""
+        self.save()
+        test, seconds = self, 0.2
+
+        class Late(bt.Windows):
+            def open_to_read(self, path):
+                time.sleep(seconds + 0.1)           # (the ring falls into no call of Windows)
+                test.other.stdin.write(f'{time.perf_counter()!r}\n')
+                test.other.stdin.flush()
+                time.sleep(0.3)                     # it is in its opening now
+                return super().open_to_read(path)
+        begun = time.monotonic()
+        with self.assertRaises(bt.NotNow):
+            bt.read_guarded(self.path, SIZE, Late(), seconds=seconds)
+        self.assertLess(time.monotonic() - begun, 5)
+        error, took = self.other.stdout.readline().split()
+        print(f'the other program: error {error}, it waited {float(took) * 1000:.0f} ms')
+        self.assertEqual(int(error), 0)
+        self.assertGreater(float(took), 0.2, 'control: it did wait for us')
+
+    def test_a_file_that_somebody_reads_is_one_for_later(self):
+        self.save()
+        with open(self.path, 'rb'):
+            print('while somebody reads it:', self.guarded())       # not now, or read; never an error
+        self.assertEqual(self.guarded(), 'read')
+
     def test_no_handle_is_left(self):
         self.save()
         for _ in range(50):
@@ -162,7 +190,7 @@ class AnotherProgram(unittest.TestCase):
         os.remove(self.path)                        # it would stay while a handle is open
         self.assertFalse(os.path.exists(self.path))
         self.assertEqual(bt._KEPT, [])
-        self.assertEqual([t for t in threading.enumerate() if isinstance(t, threading.Timer) and not t.finished.is_set()], [])
+        self.assertEqual([t for t in threading.enumerate() if t.name == bt.ALARM], [])
 
     def test_a_program_that_runs_is_found(self):
         self.assertIs(bt.tool_runs(), False)
