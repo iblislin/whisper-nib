@@ -640,14 +640,6 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>先用上次讀到的 {count} 個詞。</translation>
     </message>
     <message>
-        <source>WhisperNib reads the file with these words and never changes it. They stay on this computer.</source>
-        <translation>WhisperNib 只讀取存放這些詞的檔案，不會改動它。詞留在這台電腦。</translation>
-    </message>
-    <message>
-        <source>Read from Microsoft Bopomofo: {count} words that can be offered.</source>
-        <translation>已從微軟注音讀取，有 {count} 個詞可以提供。</translation>
-    </message>
-    <message>
         <source>Microsoft Bopomofo has no taught words that can be offered yet.</source>
         <translation>微軟注音裡還沒有可以提供的詞。</translation>
     </message>
@@ -656,8 +648,28 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>有 {count} 個詞的讀音無法辨認，沒有使用。</translation>
     </message>
     <message>
-        <source>Reading the words…</source>
-        <translation>正在讀取這些詞…</translation>
+        <source>Reading</source>
+        <translation>讀取中</translation>
+    </message>
+    <message>
+        <source>Not possible now</source>
+        <translation>暫時無法讀取</translation>
+    </message>
+    <message>
+        <source>Another account</source>
+        <translation>帳號不同</translation>
+    </message>
+    <message>
+        <source>Unreadable</source>
+        <translation>無法讀取</translation>
+    </message>
+    <message>
+        <source>Other format</source>
+        <translation>格式不明</translation>
+    </message>
+    <message>
+        <source>The candidate list can offer these words.</source>
+        <translation>候選清單可以提供這些詞。</translation>
     </message>
     <message>
         <source>The words can not be read at the moment. It is tried again shortly.</source>
@@ -674,6 +686,12 @@ Download it here and put it in the place of {path}. Your settings and recordings
     <message>
         <source>This version of Microsoft Bopomofo keeps its words in a form that WhisperNib does not know.</source>
         <translation>WhisperNib 不認得這一版微軟注音存放詞的格式。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n word(s)</source>
+        <translation>
+            <numerusform>%n 個詞</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -709,7 +727,7 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
 <context>
     <name>config:misc.bopomofo_direct</name>
     <message>
-        <source>Read the words from Microsoft Bopomofo directly</source>
+        <source>Read Microsoft Bopomofo&apos;s words</source>
         <translation>直接讀取微軟注音的詞</translation>
     </message>
     <message>
@@ -3063,6 +3081,10 @@ This cannot be undone.</source>
         <translation>建議提示模型的詞</translation>
     </message>
     <message>
+        <source>Chewing&apos;s dictionary has no words that can be offered yet.</source>
+        <translation>新酷音的詞庫裡還沒有可以提供的詞。</translation>
+    </message>
+    <message>
         <source>You corrected dictations to these words more than once. One click tells the model.</source>
         <translation>你把口述修正成這些詞不只一次。按一下就打開「提示模型」。</translation>
     </message>
@@ -3157,14 +3179,6 @@ This cannot be undone.</source>
     <message>
         <source>The model takes at most {cap} characters of words, the marks between them included.</source>
         <translation>模型最多能收 {cap} 個字的提示詞，詞和詞之間的符號也算。</translation>
-    </message>
-    <message>
-        <source>Chewing&apos;s dictionary is on this computer. It is not read now.</source>
-        <translation>這台電腦有新酷音的詞庫。目前沒有讀取。</translation>
-    </message>
-    <message>
-        <source>Read from Chewing&apos;s dictionary: {count} words that can be offered.</source>
-        <translation>已讀取新酷音的詞庫，有 {count} 個詞可以提供。</translation>
     </message>
     <message>
         <source>There is no dictionary of Chewing on this computer.</source>

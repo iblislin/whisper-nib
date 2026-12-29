@@ -1965,7 +1965,7 @@ class Misc(Section):
             'there, and the words are sent nowhere. While it is off, that file is not opened.'))
     # #439. On the same page, and as the one above. Off by itself: it reads a file that nobody chose.
     bopomofo_direct: bool = Field(
-        False, title='Read the words from Microsoft Bopomofo directly',
+        False, title="Read Microsoft Bopomofo's words",
         json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught Microsoft '
