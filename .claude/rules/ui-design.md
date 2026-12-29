@@ -230,7 +230,8 @@ extend this section rather than styling a page by hand.
   **Fewer frames on purpose** are allowed only for a soft change without a moving edge (the sheen on a bar),
   as a whole divisor of the same pace, with the reason beside the number, and for that effect alone: the
   update bar slid with 27 frames a second because it shared the clock of the sheen (#407). What follows
-  data and not time (the live waveform) keeps the pace of its data.
+  data and not time (the live waveform) keeps the pace of its data. The wave of 「錄製視窗的聲音」 repaints at the
+  same rate as the label's (`rec_indicator.WAVE_FPS`, #544).
 - **Shadows fade** (maintainer, 2026-12-24): a shadow or a lit rim that WE draw (an engraving, a
   groove, something raised, a cast shadow) goes over into its ground in steps, never as one hard band.
   An engraving uses the one recipe of #273, `ui/widgets/soft_shade.py`: full strength for half the
@@ -723,7 +724,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   while it has the focus. Guarded by `tests/test_transcripts_view.py::OpeningFromTheList`.
 - **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
   with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
-  While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
+  While it records: the program, the time, the level, 「停止」 and one line that says whether sound
   arrives, at the very TOP of the page, as a `ui red segment` (a red line on top; without a recording it is a
   plain `ui segment`, as the export toolbox is: fomantic-qt's `Segment`, #460); the drop zone is its slim strip then, the
   tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.

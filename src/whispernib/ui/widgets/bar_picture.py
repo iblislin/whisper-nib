@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-`BarPicture`: the bars of `waveform.paint_peak_bars` as one picture, for a wave that is painted in every
-frame of the screen (#544).
+`BarPicture`: the bars of `waveform.paint_peak_bars` as one picture, for a wave as wide as a page
+that is painted 30 times a second for hours (#544).
 
 The bars stand still and only their heights change. So what each column of pixels has of its bar is
 computed once, and a frame is a few numpy steps over all the pixels. A page wide has 230 bars and more: one

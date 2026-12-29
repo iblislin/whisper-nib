@@ -66,7 +66,8 @@ REPEATING = {
 # Fewer frames on purpose, with the reason that the rule asks for: a soft change without an edge that
 # moves, or something that follows its data and not the time.
 ON_PURPOSE = {
-    'ui/rec_indicator.py:WAVE_FPS': 'the live waveform follows its data: a level comes each 30 ms',
+    'ui/rec_indicator.py:WAVE_FPS': 'the live waveform follows its data: a level comes each 30 ms; the wave '
+                                      'of a recorded window (ui/capture_block.py) goes with it, #544',
     'ui/tokens.py:WATER_FPS': 'the join of the label and its box: a soft fade that drifts 4 px a second',
 }
 OTHER_CLOCKS = {'QBasicTimer', 'QChronoTimer', 'QTimeLine', 'startTimer', 'timerEvent', 'set_soft_rate'}
@@ -228,16 +229,24 @@ class ThePace(unittest.TestCase):
             label.hide()
 
     def test_the_wave_of_a_recording(self):
-        """#544: it moved 4 times a second, with each report."""
-        for refresh, rate in self.each_screen():
+        """#544: it moved 4 times a second, with each report. Now it has the pace of the voice on the status
+        label, whatever the screen, and not the screen's own."""
+        for refresh, _rate in self.each_screen():
+            label = rec_indicator.RecIndicator(
+                platform_name='xcb', compositor_probe=lambda: True, position_source=lambda: 'top',
+                playful_source=lambda: False, opacity_source=lambda: 80,
+                cursor_source=lambda: QPoint(-5000, -5000), style_source=lambda: STYLES['bar'])
+            self.addCleanup(label.deleteLater)
+            on_screen(label, refresh)
+            label.updateStatus('recording')
             wave = self.shown(capture_block.LevelBars(), (600, 40))
-            wave._clock = lambda: self.time.now
             on_screen(wave, refresh).geometry = APP.primaryScreen().geometry
-            at = []
-            for _ in range(8):
-                wave.push(-10.0)
-                at += self.asked(wave, 0.25)
-            self.assert_even(at, refresh, rate, 2.0, least=0.95)
+            wave.push(-10.0)
+            self.assertEqual((wave.beat.isActive(), wave.beat.moving()), (True, False))
+            self.assertEqual(wave.beat.rate(), label._level_timer.rate())
+            self.assertAlmostEqual(wave.beat.rate(), rec_indicator.WAVE_FPS, delta=0.5)
+            label.hide()
+            wave.hide()
 
     def test_what_a_widget_draws_from_its_own_clock(self):
         for refresh, rate in self.each_screen():

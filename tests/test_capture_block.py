@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
 from button_form import is_labeled, wrong_forms  # noqa: E402
-from frame_time import FrameTime, on_screen  # noqa: E402
+from frame_time import on_screen  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whispernib import app_paths  # noqa: E402
 from whispernib.transcripts import live_session as ls  # noqa: E402
@@ -311,16 +311,31 @@ class ItsButtons(BlockCase):
         self.assertEqual(speed, block.level_bars.speed())
 
 
+class BeatTime:
+    """A time that only the test moves, with the beats of `beat` in it for as long as it is active."""
+    GAP = round(1000 / rec_indicator.WAVE_FPS) / 1000
+
+    def __init__(self, beat):
+        self.now, self._beat = 100.0, beat
+
+    def run(self, seconds):
+        end = self.now + seconds
+        while self.now + self.GAP <= end + 1e-9:
+            self.now += self.GAP
+            if self._beat.isActive():
+                self._beat.timeout.emit()
+        self.now = end
+
+
 class TheWave(BlockCase):
-    """#544: the wave runs like the one of the status label, with reports that come 4 times a second. The time
-    is the test's (FrameTime)."""
+    """#544: the wave runs like the one of the status label, with reports that come 4 times a second."""
     EVERY = ls.TICK_MS / 1000
 
     def setUp(self):
         super().setUp()
-        self.time = FrameTime(self)
         self.shown_block = block = self.block()
         self.wave = block.level_bars
+        self.time = BeatTime(self.wave.beat)
         self.wave._clock = lambda: self.time.now
         on_screen(self.wave, 60).geometry = QApplication.primaryScreen().geometry
         block.set_live(MEETING)
@@ -407,11 +422,11 @@ class TheWave(BlockCase):
         self.hear(-10.0, -10.0, -10.0)
         self.assertTrue(self.wave.beat.isActive())
         newest = []
-        for _ in range(60):
-            self.time.run(1 / 60)
+        for _ in range(30):
+            self.time.run(self.time.GAP)
             newest.append(self.wave.heights()[-1])
         self.assertEqual(newest, sorted(newest, reverse=True), 'only down')
-        self.assertLess(max(a - b for a, b in zip(newest, newest[1:])), 0.15, 'no jump')
+        self.assertLess(max(a - b for a, b in zip(newest, newest[1:])), 0.25, 'no jump')
         self.assertEqual(newest[-1], 0.0)
         self.assertGreater(max(self.wave.heights()), 0.5, 'the hill is on its way to the left')
         self.time.run(self.wave.width() / self.wave.speed() + 0.1)
@@ -420,11 +435,11 @@ class TheWave(BlockCase):
         self.hear(*[-120.0] * 4)
         self.assertEqual(self.frames(2.0), [], 'silence does not move')
         self.hear(-10.0)
-        self.assertGreater(len(self.frames(1.0)), 50, 'control')
+        self.assertEqual(len(self.frames(1.0)), 30, 'control')
 
     def test_nothing_runs_while_nobody_sees_it(self):
         self.hear(-10.0, -10.0)
-        self.assertGreater(len(self.frames(0.2)), 9, 'control')
+        self.assertEqual(len(self.frames(0.2)), 6, 'control')
         block = self.shown_block
         for away, back in ((block.hide, block.show), (block.showMinimized, block.showNormal),
                            (lambda: block.set_live(None), lambda: block.set_live(MEETING))):
@@ -435,7 +450,7 @@ class TheWave(BlockCase):
             self.assertFalse(self.wave.beat.isActive(), 'a report does not start it')
             back()
             self.hear(-10.0, -10.0)
-            self.assertGreater(len(self.frames(0.2)), 9, 'it goes on')
+            self.assertEqual(len(self.frames(0.2)), 6, 'it goes on')
 
     def test_a_frame_paints_the_wave_and_nothing_else(self):
         self.hear(-10.0, -10.0)
@@ -444,7 +459,7 @@ class TheWave(BlockCase):
         self.wave.beat.timeout.connect(lambda: ticks.append(1))
         with WorkCounter(QApplication.instance()) as work:
             for _ in range(5):
-                self.time.run(1 / 60)
+                self.time.run(self.time.GAP)
                 QApplication.processEvents()
         painted = {widget: count for (kind, widget), count in work.counts.items() if kind == 'paints'}
         self.assertEqual([widget for widget in painted if 'LevelBars' not in widget], [])
@@ -464,7 +479,7 @@ class TheWave(BlockCase):
         """The wave of the bar label follows the voice all the same."""
         with mock.patch.object(motion, 'motion_reduced', return_value=True):
             self.hear(-10.0, -10.0)
-            self.assertGreater(len(self.frames(0.2)), 9)
+            self.assertEqual(len(self.frames(0.2)), 6)
 
 
 class RoomOnTheDisk(BlockCase):
