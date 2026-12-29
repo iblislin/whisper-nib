@@ -383,7 +383,7 @@ class InTheView(EditorCase):
     def test_the_slider_shows_the_size_and_the_samples_follow_it(self):
         self.open_at(150)
         self.assertEqual((self.bar.size_slider.value(), self.bar.size_slider.text()), (150, '150%'))
-        self.assertEqual(self.bar.size_label.text(), '大小')
+        self.assertEqual(self.bar.size_slider.slider.accessibleName(), '大小 150%')
         self.assertAlmostEqual(self.label.scale(), 0.75 * 1.5)
         wide = self.label.width()
         self.slide(200)

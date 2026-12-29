@@ -363,6 +363,11 @@ tooltip speak for both.
   (`ui/label_sample.py`), so what it shows is what a recording shows (`tests/test_label_what_you_see.py`).
   Its windows are MANAGED ones: with the recording label's bypass flag GNOME takes the keyboard away.
   The recording label keeps its flags and never takes input.
+- Its card has the size, the opacity and the width of the preview as three sliders one under the other
+  (#506, maintainer 2026-12-28), each with the name, range and default of its setting. The card covers no
+  sample where there is room, stays while a slider is held, and gives up its sentence and a part of its
+  width on a small screen. An arrow moves the label only from a sample. `tests/test_label_card.py` tries
+  every place, style, size and width.
 - Where a sample is, is computed and never read back from the window manager; a place that nobody asked
   for is answered at most twice.
 - The settings window is hidden meanwhile, not minimised (KDE would minimise the samples with it), and gets

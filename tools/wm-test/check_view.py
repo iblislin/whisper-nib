@@ -145,7 +145,9 @@ def run(checks, app, qwait, xdo):
             self.editor, self.heard = LabelEditor(), []
             self.editor.done.connect(lambda place, percent: self.heard.append(('done', place, percent)))
             self.editor.ended.connect(lambda: self.heard.append('ended'))
-            self.editor.open(Start(Place(*place), percent, STYLES[style], 80, screen))
+            # asked for anew, as the settings window does: PySide lets go of a QScreen's wrapper with the
+            # widget that asked for its screen last, here a slider of the view before this one
+            self.editor.open(Start(Place(*place), percent, STYLES[style], 80, app.primaryScreen()))
             self.label, self.box, self.bar = self.editor.windows()
             self.ids = [int(window.winId()) for window in self.editor.windows()]
             qwait(700)
@@ -200,7 +202,7 @@ def run(checks, app, qwait, xdo):
     check('the view is where the program asked for', view.in_place(),
           [r and r.getRect() for r in view.rects()])
     check('and that is the place of the formula', near(view.rects()[0], view.by_the_formula()))
-    checks.note(f'asked again: {[2 - w._tries for w in (view.label, view.box, view.bar)]} (label, box, toolbar)')
+    checks.note(f'asked again: {[2 - w._tries for w in (view.label, view.box, view.bar)]} (label, box, card)')
     check('the label has the keyboard at once', view.moved_by('Right') == (1, 0))
 
     def on_top():
@@ -299,15 +301,42 @@ def run(checks, app, qwait, xdo):
               f'{edge} px of {by}, {percent} to {view.editor.percent()} %')
         check(f'{name}: all in place, nothing covered', view.in_place() and view.clear())
     label, box, bar = view.rects()
-    for name, point in (('the box', box.center()), ('the toolbar', bar.topLeft() + QPoint(5, 5)),
+    for name, point in (('the box', box.center()), ('the card', bar.topLeft() + QPoint(5, 5)),
                         ('the label', label.center())):
         click(point)
-        check(f'after a click on {name}: the arrows', view.moved_by('Right', 'Down', 'Down') == (1, 2))
-        check(f'after a click on {name}: with Shift', view.moved_by('shift+Left') == (-10, 0))
+        moves = name != 'the card'      # an arrow moves the label only from a sample (#506)
+        check(f'after a click on {name}: the arrows',
+              view.moved_by('Right', 'Down', 'Down') == ((1, 2) if moves else (0, 0)))
+        check(f'after a click on {name}: with Shift',
+              view.moved_by('shift+Left') == ((-10, 0) if moves else (0, 0)))
         percent = view.editor.percent()
         key('ctrl+Left', 'ctrl+Left', 'ctrl+Right')
         check(f'after a click on {name}: Ctrl changes the width', view.editor.percent() == percent - 1)
         check(f'after a click on {name}: all in place', view.in_place())
+
+    # The sliders of the card (#506), with the mouse and with the keyboard.
+    for name, of, value in (('the size', 'size_slider', view.editor.size),
+                            ('the opacity', 'opacity_slider', view.editor.opacity),
+                            ('the width', 'width_slider', view.editor.percent)):
+        slider, stood, before = getattr(view.bar, of).slider, view.rects()[2], value()
+        thumb = slider.mapToGlobal(slider.thumb_rect().center().toPoint())
+        held = []
+        slider.valueChanged.connect(lambda *_: held.append(view.bar.asked()))
+        drag(thumb, thumb - QPoint(40, 0))
+        check(f'{name} follows its slider', value() < before, f'{before} to {value()} %')
+        check(f'{name}: the card stays while the slider is held', len(held) > 3
+              and all(near(stood, rect) for rect in held[:-1]), f'{len(held)} steps')
+        check(f'{name}: all in place, nothing covered', view.in_place() and view.clear())
+    click(view.rects()[0].center())
+    for name, value in (('size', view.editor.size), ('opacity', view.editor.opacity),
+                        ('width', view.editor.percent)):
+        before, at = value(), view.editor.place()
+        key('Tab')
+        key('Right')
+        check(f'Tab and an arrow change the {name} and move nothing',
+              (value(), view.editor.place()) == (before + 1, at), f'{before} to {value()} %')
+    view.editor._card.size_slider.setValue(100)
+    click(view.rects()[0].center())
 
     # Alt taken during a drag: no snapping. (Before the press openbox moves the window itself.)
     grab = QPoint(view.label.width() // 3, view.label.height() // 2)
