@@ -55,6 +55,7 @@ jobs:
         run: python -m unittest -v tests.test_bopomofo_taught_windows
 
       - name: A mapped file of our own can be moved
+        if: ${{ !cancelled() }}
         env:
           PYTHONUTF8: '1'
         run: python -m unittest -v tests.test_shared_file

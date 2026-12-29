@@ -120,9 +120,12 @@ class AnotherProgram(unittest.TestCase):
 
     def test_control_a_plain_opening_is_in_its_way(self):
         def plain():
-            with open(self.path, 'rb') as f:
-                f.read()
-                time.sleep(0.01)
+            try:
+                with open(self.path, 'rb') as f:
+                    f.read()
+                    time.sleep(0.01)
+            except PermissionError:     # the other one was first and has it alone: this round shows nothing
+                pass
         errors, _longest, _results = self.rounds(plain, True)
         self.assertGreater(errors.count(REFUSED), ROUNDS // 10)
 
