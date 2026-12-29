@@ -719,6 +719,7 @@ class States(ListCase):
     def test_use_is_disabled_and_says_why_while_the_file_is_checked(self):
         self.put(Q8, self.gh.model)
         self.put(F16, b'f' * 10)
+        os.utime(os.path.join(self.dir, F16), (1, 1))        # q8_0 is the newest: f16 is not in use
         self.list.refresh()
         spec = next(s for s in self.list.specs if s.key == 'f16')
         for state in ('verifying', 'queued'):
@@ -905,7 +906,7 @@ class ProgressReports(ListCase):
         for key in ('q8_0', 'f16'):
             self.ctl._set_check(key, update_ui.QUEUED)
             self.ctl._on_hash_progress(cancel, key, 0)       # queued -> checking: a new state
-        self.assertEqual((self.state('q8_0'), self.state('f16')), ('in_use', 'verifying'))
+        self.assertEqual((self.state('q8_0'), self.state('f16')), ('verifying', 'verifying'))
 
         def reports():
             for percent in range(1, 11):
@@ -915,7 +916,8 @@ class ProgressReports(ListCase):
         self.assertEqual(work.pop('_show_state'), 20)
         self.assertEqual(set(work.values()), {0}, work)
         self.assertEqual(self.list.status_text('f16'), '檢查中… 10%')
-        self.assertEqual(self.list.status_text('q8_0'), '使用中')
+        self.assertEqual(self.list.status_text('q8_0'), '檢查中… 10%')  # #542: the row in use too
+        self.assertTrue(self.list.button('q8_0').isHidden())
 
     def test_a_file_that_is_read_shows_no_percentage_while_the_checksums_are_awaited(self):
         """#432: its last report was 「檢查中… 100%」, and the row stayed on that until the checksums came."""
