@@ -44,19 +44,34 @@ A wrong Chinese word often has the same sound as the right one. You can pick the
 - Ctrl+Z brings the old word back.
 - With a Zhuyin input method, press Alt and the number.
 
-The words 1 to 9 have the same sound or almost the same sound. "Run together" means two characters that sound like one when somebody speaks fast.
+The text beside a word says where it comes from:
 
-Sometimes there is one more, with the number **0** and a line before it. The text beside it says what it is:
+| Text | What it means |
+|---|---|
+| corrected before | You changed the same text to this word before |
+| my word | A word from your [dictionary](guide-dictation.md#dictionary) with the same sound as the wrong text |
+| same sound, near sound | A word from the general dictionary with the same sound, or almost the same sound |
+| run together | Two characters that sound like one when somebody speaks fast |
 
-- **"my word"**: a name from your [dictionary](guide-dictation.md#dictionary) with the same sound as the wrong text.
-  - It replaces the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房.
+The places are fixed:
+
+| Number | What is there |
+|---|---|
+| 0 | The best one of your own words |
+| 1 | The best word from the general dictionary |
+| 2 and 3 | More of your own words. If you have none, words from the general dictionary |
+| 4 to 9 | More words from the general dictionary |
+
+- **Your own words** replace the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房.
   - Double-click 木 and press 0. All three characters change.
-  - The name must have two to four Chinese characters. It is not there when one of the words 1 to 9 is the same.
+  - After a double click, the name must have two to four Chinese characters. For a longer name, drag over all the characters first.
+  - The better the sound fits, the earlier the word comes. If two words fit equally, a word that you corrected before comes first. Then come the words of your dictionary, then the words that you taught an input method.
+  - A word that you excluded is never there.
   - The words that you taught the input method Chewing can be used too. Turn on the
     [switch](guide-dictation.md#words-from-chewing) on the page "Dictionary".
   - The words that you taught Microsoft Bopomofo or ASUS Smart Input can be used on Windows. Their
     [switch](guide-dictation.md#words-from-microsoft-bopomofo) is on the same page.
-- **"near sound"**: the sound is different, but close, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
+- **If none of your own words has the sound**, there is usually no 0. Sometimes 0 is a word with a close sound, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
   - It is there only when the selected text is no word and this word fits the sentence clearly better.
 
 A number that is not in the list closes the list.

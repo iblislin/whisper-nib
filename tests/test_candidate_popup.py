@@ -535,7 +535,7 @@ class CloseSound(Case):
         self.key(Qt.Key_Return)
         (choice,) = self.rows()[-1]['choices']
         self.assertEqual({k: choice[k] for k in ('old', 'new', 'rank', 'shown', 'sound', 'learned')},
-                         {'old': '問提', 'new': '問低', 'rank': 10, 'shown': shown, 'sound': 'close',
+                         {'old': '問提', 'new': '問低', 'rank': 0, 'shown': shown, 'sound': 'close',
                           'learned': False})
 
     def test_the_hint_names_the_key(self):
@@ -591,7 +591,7 @@ class WordOfTheUser(Case):
         self.key(Qt.Key_Return)
         (choice,) = self.rows()[-1]['choices']
         self.assertEqual({k: choice[k] for k in ('start', 'end', 'old', 'new', 'rank', 'sound', 'learned')},
-                         {'start': 3, 'end': 6, 'old': '問提不', 'new': '文體我', 'rank': 10, 'sound': 'taught',
+                         {'start': 3, 'end': 6, 'old': '問提不', 'new': '文體我', 'rank': 0, 'sound': 'taught',
                           'learned': False})
 
 
@@ -660,7 +660,7 @@ class LearnsFromTheUser(Case):
     def make_engine(self):
         return engine(liked=(), learned=learned_corrections.LearnedFile(cpn.recordings_dir).get)
 
-    def test_a_submitted_correction_leads_the_next_list_and_says_so(self):
+    def test_a_submitted_correction_is_row_0_of_the_next_list_and_says_so(self):
         self.drag(3, 5)
         self.assertEqual(self.list_open().rows()[0][0], '問題')
         self.key(Qt.Key_Escape)
@@ -668,8 +668,10 @@ class LearnsFromTheUser(Case):
             'wav': OLDER, 'draft': '好問提', 'corrected': '好文體', 'action': 'edit',
             'ts': cpn.utc_ts()})
         self.double_click(4)
-        assert_within(self, lambda: self.is_open() and self.panel.candidate_popup.rows()[0]
-                      == ('文體', cpn.tr('corrected before')), 'the correction leads the list')
+        assert_within(self, lambda: self.is_open() and self.panel.candidate_popup.rows()[-1]
+                      == ('文體', cpn.tr('corrected before')), 'the correction is there')
+        self.assertTrue(self.panel.candidate_popup.has_apart())
+        self.assertEqual(self.panel.candidate_popup.rows()[0][0], '問題', "row 1 is everybody's best word")
 
 
 class TheMouse(Case):

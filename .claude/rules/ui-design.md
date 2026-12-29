@@ -848,13 +848,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   everybody since 0.5.0, #275). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
   no platform activates. **Row 1 is always next to the word**, or next to the row apart (maintainer, 2026-12-23): the list is below
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
-  round; one column, wholly on the screen, and on the same side as long as it is open. **At most nine rows of
-  words that sound the same, and one row apart** (#406, maintainer 2026-12-26): the key 0, for one word of a close sound when the selected text is no word (卡住 for 卡出), or, before that, for a word of the user that has the sound of
-  the text (#440; its note is 「我的詞」, and it may replace more than the nine do). **The row apart stands next to the
-  word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29; this replaces their rule of
-  2026-12-26, "farthest from the word", with which 0 stood at the other end from 1). The highlight begins on row 1 all the
-  same, and one step of the arrow keys towards the word is 0. The nine are
-  exactly those of a list without it, with the same digits, and with too little room it is the first to go. A digit without a
+  round; one column, wholly on the screen, and on the same side as long as it is open. **The places are fixed** (#537,
+  maintainer 2026-12-29; `dictionary_federation.py`): row 0 is the best of the person's own words with the sound of the text, row 1
+  always everybody's best word, from row 2 further own words (three on the first page with row 0), then the rest of
+  everybody's. An own word may replace more than the others do; its note is 「我的詞」, or 「改過」 when it was corrected from
+  this text before. Without an own word row 0 is there only for one word of a close sound, when the selected text is no word
+  (卡住 for 卡出, #406). **Row 0 stands apart, next to the
+  word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29). The highlight begins on row 1 all the
+  same, and one step of the arrow keys towards the word is 0. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the
@@ -865,8 +866,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   the answer: a list that replaces more than the word, because an error cut a word in two, selects that
   only at the pick. **Nothing to offer is one quiet line at the word** (maintainer, 2026-12-23), never no
   reaction: it takes no key but Esc and goes at the first key, press or turn of the wheel; none for a
-  selection of marks only or of a whole sentence. All rows replace one span, which holds the
-  selection. Guarded by `tests/test_candidate_popup.py`.
+  selection of marks only or of a whole sentence. Everybody's words replace one span, which holds the
+  selection. Guarded by `tests/test_candidate_popup.py` and `tests/test_dictionary_federation.py`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
 

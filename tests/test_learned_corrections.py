@@ -82,25 +82,68 @@ class Bonuses(unittest.TestCase):
         self.assertLess(self.bonus([edit('我問提', '我問題', ts=None)]), 0.01, 'long ago')
 
 
+class Replaced(unittest.TestCase):
+    """What stood in the place of exactly this text after a correction (#537)."""
+
+    def of(self, span, *rows):
+        return {new: last for new, (_, last) in lc.Learned(rows).replaced(span, NOW).items()}
+
+    def test_the_whole_text_and_every_part_that_holds_the_change(self):
+        row = edit('我問提好', '我問題好')
+        for old, new in (('提', '題'), ('問提', '問題'), ('提好', '題好'), ('我問提好', '我問題好')):
+            self.assertEqual(self.of(old, row), {new: NOW}, old)
+        for old in ('問', '好', '提不', '問提不', ''):
+            self.assertEqual(self.of(old, row), {}, old)
+
+    def test_two_changes_in_one_text(self):
+        self.assertEqual(self.of('林家慧', edit('找林家慧談', '找琳家惠談')), {'琳家惠': NOW})
+
+    def test_not_a_piece_of_a_change(self):
+        row = edit('用克勞德寫', '用Claude寫')
+        self.assertEqual(self.of('克勞德', row), {'Claude': NOW})
+        self.assertEqual(self.of('克勞', row), {})
+
+    def test_a_text_that_stands_there_twice(self):
+        self.assertEqual(self.of('問提', edit('問提和問提', '問提和問題')), {'問題': NOW})
+
+    def test_more_often_and_later_weigh_more(self):
+        old = edit('我問提', '我問題', ts='2026-01-01T00:00:00+00:00')
+        new = edit('我問提', '我文體')
+        found = lc.Learned([old, new]).replaced('問提', NOW)
+        self.assertGreater(found['文體'][0], found['問題'][0])
+        found = lc.Learned([old, old, old, old, new]).replaced('問提', NOW)
+        self.assertGreater(found['問題'][0], found['文體'][0])
+
+
 class InTheList(unittest.TestCase):
     def suggest(self, rows, text, start, end, ranker=None, now=NOW):
         learned = lc.Learned(rows)
         engine = hc.CandidateEngine(lexicon, lambda: ranker or hc.PriorRanker(), lambda: learned)
         return engine.suggest(text, start, end, now=now)
 
-    def test_a_correction_made_before_comes_first(self):
-        self.assertEqual(self.suggest([], '好問提', 1, 3)[0].text, '問題', 'control')
-        first = self.suggest([edit('我問提', '我文體')], '好問提', 1, 3)[0]
-        self.assertEqual((first.text, first.learned, first.sound), ('文體', True, 'homophone'))
+    def zero(self, *asked):
+        """(text, learned, sound) of row 0."""
+        row = self.suggest(*asked)[-1]
+        self.assertEqual(row.rank, hc.CLOSE_RANK)
+        return row.text, row.learned, row.sound
 
-    def test_a_pair_made_once_does_not_dominate_a_better_candidate(self):
+    def test_a_correction_made_before_has_row_0(self):
+        self.assertEqual(self.suggest([], '好問提', 1, 3)[0].text, '問題', 'control')
+        self.assertEqual(self.zero([edit('我問提', '我文體')], '好問提', 1, 3), ('文體', True, 'taught'))
+
+    def test_a_correction_does_not_push_everybodys_best_word_away(self):
         class Sure(FakeRanker):
             def score(self, texts):
                 return [6.0 * ('問題' in t) for t in texts]
-        out = self.suggest([edit('我問提', '我文體')], '好問提', 1, 3, Sure())
-        self.assertEqual(out[0].text, '問題')
-        out = self.suggest([edit('我問提', '我文體')] * 12, '好問提', 1, 3, Sure())
-        self.assertEqual(out[0].text, '文體', 'made a dozen times it does')
+        for times in (1, 12):
+            out = self.suggest([edit('我問提', '我文體')] * times, '好問提', 1, 3, Sure())
+            self.assertEqual([s.text for s in (out[0], out[-1])], ['問題', '文體'], times)
+
+    def test_a_corrected_part_counts_for_the_text_that_was_corrected(self):
+        """雨林 -> 雨玲 is stored as 林 -> 玲. What else holds the character was not corrected."""
+        rows = [edit('我問提好', '我問題好')]
+        self.assertEqual(self.zero(rows, '他問提好', 1, 4), ('問題好', True, 'taught'))
+        self.assertNotIn('taught', {s.sound for s in self.suggest(rows, '是提好', 0, 2)})
 
     def test_a_latin_word_in_place_of_han_characters(self):
         rows = [edit('我用克勞好', '我用Claude好')]
@@ -128,10 +171,7 @@ class InTheList(unittest.TestCase):
 
     def test_a_pair_widened_to_no_word_is_not_offered_by_itself(self):
         rows = [edit('我問提好', '我問題好')]
-        out = self.suggest(rows, '提好', 0, 2)
-        self.assertEqual(out[0].text, '題好')
-        self.assertEqual((out[0].sound, out[0].learned), ('homophone', True),
-                         'the character was replaced, not the two')
+        self.assertEqual(self.zero(rows, '提好', 0, 2), ('題好', True, 'taught'), 'all of what the person selected')
         clicked = self.suggest(rows, '他提好', 1, 1)
         self.assertEqual({(s.start, s.end) for s in clicked}, {(1, 2)}, 'nor is it the word')
 

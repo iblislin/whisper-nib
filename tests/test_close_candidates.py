@@ -124,7 +124,7 @@ class List(unittest.TestCase):
     def test_it_has_the_same_rank_whatever_the_limit_is(self):
         for limit in (1, 9, 1000):
             found = engine(Likes(卡住=20.0)).suggest(self.SENTENCE, 2, 3, limit=limit)
-            self.assertEqual((found[-1].text, found[-1].rank), ('住', 10))
+            self.assertEqual((found[-1].text, found[-1].rank), ('住', 0))
             self.assertEqual(len(found), min(limit, 4) + 1)
 
     def test_only_a_word_that_is_clearly_better_than_the_text(self):

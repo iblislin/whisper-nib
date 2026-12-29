@@ -722,7 +722,7 @@ class BothSources(unittest.TestCase):
 
     def test_the_engine_asks_all_of_them_for_the_row(self):
         made = hc.default_engine()
-        self.assertEqual(made._taught_source.sources,
+        self.assertEqual(made._federation.sources[2].source.sources,
                          (imw.default_words(), bopomofo_taught.default_words(), be.default_words()))
 
 

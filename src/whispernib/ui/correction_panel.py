@@ -3632,7 +3632,7 @@ class CorrectionPanel(QWidget):
         # and it came with one in seven wrong words.
         if not cursor.hasSelection():       # the menu key at a caret
             self._select(found[0].start, found[0].end)
-        rows, apart = ([s for s in found if (s.sound in ('close', 'taught')) == wanted] for wanted in (False, True))
+        rows, apart = ([s for s in found if (s.rank == 0) == wanted] for wanted in (False, True))
         if self._open_candidates(rows, apart=apart[0] if apart else None):
             popup = self.candidate_popup
             self._suggestions = rows[:popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
@@ -3650,9 +3650,11 @@ class CorrectionPanel(QWidget):
     def _open_candidates(self, found, message='', apart=None):
         """Show the list of the Suggestions `found`, `apart` as the row apart (or the one line `message`), at
         the selection, else at the caret. False: no room."""
-        rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
+        def row(s):
+            return s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])
+        rows = [row(s) for s in found]
         if apart is not None:
-            apart = apart.text, tr(CANDIDATE_SOUNDS[apart.sound]), tr(candidate_keys(close=True))
+            apart = *row(apart), tr(candidate_keys(close=True))
         if self.candidate_popup is None:
             from whispernib.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)

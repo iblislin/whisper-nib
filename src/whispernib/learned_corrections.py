@@ -25,6 +25,7 @@ also with the Han character before or after it, because the user selects words a
 often one character of a word (`Pair.widened`).
 """
 import difflib
+import itertools
 import json
 import math
 import os
@@ -100,6 +101,8 @@ class Learned:
         self._raw = set()                   # (old, new) seen as a replacement, not only widened
         self._used = defaultdict(int)       # one and two Han characters -> count
         self._texts = []
+        self._edits = defaultdict(list)     # old, as it was replaced -> [(number, time, draft, corrected), ...]
+        self._opcodes = {}                  # (draft, corrected) -> `_aligned`, for what `replaced` has looked at
         for row in with_rests(rows, every=1):
             self.add(row)
 
@@ -111,10 +114,12 @@ class Learned:
             return
         if row['action'] == 'edit':
             when = timestamp(row.get('ts'))
-            for pair in pairs_of((row.get('draft') or '').strip(), text.strip()):
+            draft = (row.get('draft') or '').strip()
+            for pair in pairs_of(draft, text.strip()):
                 self._pairs[pair.old][pair.new].append(when)
                 if not pair.widened:
                     self._raw.add((pair.old, pair.new))
+                    self._edits[pair.old].append((len(self._texts), when, draft, text.strip()))
         self._texts.append(text)
         for i, ch in enumerate(text):
             if is_han(ch):
@@ -143,6 +148,41 @@ class Learned:
                    for new, times in fixes.items()}
         total = sum(weights.values()) + self.used(old) + 1.0
         return {new: math.log1p(w * (w / total) / LEARNED_SCALE) for new, w in weights.items()}
+
+    def replaced(self, span, now=None):
+        """{new: (weight, the last time)} for what stood in the place of exactly `span` after a correction, of a part of
+        it too: 林 -> 玲 in 雨林 makes 雨林 -> 雨玲 (#537). The weight is the number of times, older ones counting
+        less."""
+        now = time.time() if now is None else now
+        edits = {edit for a in range(len(span)) for b in range(a + 1, len(span) + 1)
+                 for edit in self._edits.get(span[a:b], ()) if span in edit[2]}
+        out = {}
+        for _, when, draft, corrected in edits:
+            if (draft, corrected) not in self._opcodes:
+                self._opcodes[draft, corrected] = _aligned(draft, corrected)
+            opcodes = self._opcodes[draft, corrected]
+            for new in {_counterpart(opcodes, corrected, m.start(), m.start() + len(span))
+                        for m in re.finditer(f'(?={re.escape(span)})', draft)} - {None, '', span}:
+                weight, last = out.get(new, (0.0, when))
+                out[new] = weight + 0.5 ** (max(0.0, now - when) / DAY_S / HALF_LIFE_DAYS), max(last, when)
+        return out
+
+
+def _aligned(draft, corrected):
+    """The opcodes from `draft` to `corrected`, in characters."""
+    a, b = UNIT.findall(draft), UNIT.findall(corrected)
+    at, to = ([0, *itertools.accumulate(map(len, units))] for units in (a, b))
+    return [(tag, at[i1], at[i2], to[j1], to[j2]) for tag, i1, i2, j1, j2
+            in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()]
+
+
+def _counterpart(opcodes, corrected, start, end):
+    """What stands in `corrected` for [start, end) of the draft; None when one of its ends is inside a change."""
+    first = next((j1 + (start - i1 if tag == 'equal' else 0) for tag, i1, i2, j1, j2 in opcodes
+                  if i1 <= start < i2 and (tag == 'equal' or start == i1)), None)
+    last = next((j2 - (i2 - end if tag == 'equal' else 0) for tag, i1, i2, j1, j2 in opcodes
+                 if i1 < end <= i2 and (tag == 'equal' or end == i2)), None)
+    return corrected[first:last] if first is not None and last is not None else None
 
 
 def read_rows(recordings):

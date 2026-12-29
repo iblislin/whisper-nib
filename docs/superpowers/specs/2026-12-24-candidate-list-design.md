@@ -240,7 +240,11 @@ What follows is the way there. "Both kinds" is the form that did not pass.
   stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
-**A word of the person in the same row** (#440, for #439 too; `CandidateEngine._taught_row`). A name that somebody added by hand was mostly not among the nine rows. The n-gram
+**Since 2026-12-29 the person's words have fixed places** (#537; `dictionary_federation.py`, which states the order): the best one in row 0, further ones from row 2, everybody's best word always
+in row 1. The next part describes what was there before, a single row, and its measurement; what it says of dictionary words, of the length of a selected piece and of a piece that is an own word
+already does not hold any more.
+
+**A word of the person in the same row** (#440, for #439 too; until 0.5.0). A name that somebody added by hand was mostly not among the nine rows. The n-gram
 has never seen it and puts it far down: four invented names stood at 5, 30, 35 and 197. After a double click none of them was offered, because the list then replaces one or two
 characters of a wrong name.
 

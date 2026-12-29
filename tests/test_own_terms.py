@@ -17,7 +17,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import homophone_candidates as hc  # noqa: E402
-from whispernib import lexicon as lx, own_terms, personal_dictionary  # noqa: E402
+from whispernib import dictionary_federation, lexicon as lx, own_terms, personal_dictionary  # noqa: E402
 from whispernib.terms import Term, TermSource  # noqa: E402
 
 LINES = """\
@@ -68,13 +68,12 @@ def texts(*asked):
 class ANameTheDictionaryDoesNotHave(unittest.TestCase):
     def test_it_is_offered_by_the_sound_of_its_characters(self):
         self.assertNotIn('林曉', texts('我問臨小提', 2, 4, None), 'control')
-        out = suggest('我問臨小提', 2, 4, Source(term('林曉')))
-        self.assertEqual((out[0].start, out[0].end, out[0].text), (2, 4, '林曉'))
-        self.assertEqual((out[0].sound, out[0].kind, out[0].learned), ('homophone', 'same', False))
+        row = suggest('我問臨小提', 2, 4, Source(term('林曉')))[-1]
+        self.assertEqual((row.start, row.end, row.text, row.rank), (2, 4, '林曉', hc.CLOSE_RANK))
+        self.assertEqual((row.sound, row.kind, row.learned), ('taught', 'same', False))
 
-    def test_the_accent_mergers_count_and_are_said(self):
-        self.assertIn(('林曉', 'tw-near'), [(s.text, s.sound) for s in
-                                          suggest('玲小', 0, 2, Source(term('林曉')))])
+    def test_the_accent_mergers_count(self):
+        self.assertEqual(suggest('玲小', 0, 2, Source(term('林曉')))[-1].text, '林曉')
 
     def test_another_sound_is_not_offered(self):
         self.assertNotIn('林曉', texts('問小', 0, 2, Source(term('林曉'))))
@@ -84,7 +83,7 @@ class ANameTheDictionaryDoesNotHave(unittest.TestCase):
 
     def test_a_long_one(self):
         out = suggest('臨小問題提', 0, 5, Source(term('林曉問題題')))
-        self.assertEqual(out[0].text, '林曉問題題')
+        self.assertEqual((out[-1].text, out[-1].rank), ('林曉問題題', hc.CLOSE_RANK))
 
     def test_no_reading_no_offer(self):
         self.assertNotIn('林煒', texts('臨小', 0, 2, Source(term('林煒'))))
@@ -102,7 +101,8 @@ class ATermWithLatinLetters(unittest.TestCase):
             def score(self, texts):
                 return [-50.0 * t.isascii() for t in texts]
         source = Source(term('Claude', readings=('ke lao de',)))
-        self.assertGreater(suggest('克勞德', 0, 3, source, ranker=HatesLatin)[0].score, 0)
+        self.assertEqual([(s.text, s.rank) for s in suggest('克勞德', 0, 3, source, ranker=HatesLatin)],
+                         [('Claude', hc.CLOSE_RANK)])
 
     def test_a_reading_that_is_no_pinyin_is_left_out(self):
         for typed in ('', 'ㄎㄜˋ ㄌㄠˊ', 'k l d', 'ke, lao', '克勞德', 'zh4'):
@@ -111,8 +111,10 @@ class ATermWithLatinLetters(unittest.TestCase):
 
 
 class TheWeight(unittest.TestCase):
+    """As a part of what the list replaces; a word for all of it is in row 0 and has no score."""
+
     def score(self, source, learned=None):
-        return next(s.score for s in suggest('問提', 0, 2, source, learned) if s.text == '問題')
+        return next(s.score for s in suggest('我問提', 0, 3, source, learned) if s.text == '我問題')
 
     def test_it_counts_in_nats(self):
         self.assertAlmostEqual(self.score(Source(term('問題', 2.5))) - self.score(None), 2.5, 2)
@@ -127,6 +129,9 @@ class TheWeight(unittest.TestCase):
 
             def only_widened(self, old, new):
                 return False
+
+            def replaced(self, span, now=None):
+                return {}
         plain, said = self.score(None), 1.0 + hc.PRIOR_USED * 3
         self.assertAlmostEqual(self.score(None, Learned) - plain, said, 2)
         self.assertAlmostEqual(self.score(Source(term('問題', 1.0)), Learned) - plain, said, 2)
@@ -158,7 +163,7 @@ class AChange(unittest.TestCase):
 
     def test_the_index_is_made_once_for_the_same_terms(self):
         engine = hc.CandidateEngine(lexicon, own=Source(term('林曉')))
-        with mock.patch.object(hc, 'OwnTerms', wraps=own_terms.OwnTerms) as made:
+        with mock.patch.object(dictionary_federation, 'OwnTerms', wraps=own_terms.OwnTerms) as made:
             engine.warm()
             self.assertEqual(made.call_count, 1, 'warm makes it')
             engine.suggest('臨小', 0, 2)
@@ -166,7 +171,7 @@ class AChange(unittest.TestCase):
         self.assertEqual(made.call_count, 1)
 
     def test_the_app_reads_the_one_personal_dictionary(self):
-        self.assertIs(hc.default_engine()._source, personal_dictionary.default_dictionary())
+        self.assertIs(hc.default_engine()._federation.sources[1].source, personal_dictionary.default_dictionary())
 
 
 if __name__ == '__main__':

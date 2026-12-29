@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#440, #439: behind its rows the candidate list offers ONE word of the person (the personal dictionary, or
-words taught to an input method) that has the sound of the text and that the dictionary does not have.
+#440, #439: row 0 of the candidate list is the best word of the person (the personal dictionary, or words taught to an
+input method) that has the sound of the text. The further ones: test_dictionary_federation.py (#537).
 
 The dictionary is a handful of lines written for these tests. Every name and sentence is made up.
 
@@ -82,10 +82,10 @@ def engine(*words, own=None, ranker=None, **more):
 
 
 def row_of(found):
-    """The taught row of a list, or None."""
-    rows = [s for s in found if s.sound == 'taught']
+    """Row 0 of a list when it holds a word of the person, or None."""
+    rows = [s for s in found if s.rank == hc.CLOSE_RANK]
     assert len(rows) < 2, rows
-    return rows[0] if rows else None
+    return rows[0] if rows and rows[0].sound == 'taught' else None
 
 
 def after(suggestion, text=SENTENCE):
@@ -104,7 +104,10 @@ class Selected(unittest.TestCase):
             with self.subTest(start=start, end=end):
                 plain = engine().suggest(SENTENCE, start, end)
                 found = engine('沐嵐坊', '沐嵐', '嵐坊').suggest(SENTENCE, start, end)
-                self.assertEqual([s for s in found if s.sound != 'taught'], plain)
+                others = [s._replace(rank=rank) for rank, s in enumerate(
+                    (s for s in found if s.sound != 'taught'), 1)]
+                self.assertEqual(others, plain, 'in the same order')
+                self.assertEqual(found[:1], plain[:1], 'and the best of them is row 1')
 
     def test_nothing_taught_no_row(self):
         self.assertIsNone(row_of(engine().suggest(SENTENCE, *WRONG)))
@@ -151,47 +154,42 @@ class DoubleClick(unittest.TestCase):
 
 
 class WhichWords(unittest.TestCase):
-    def test_two_to_four_han_characters(self):
+    def test_two_han_characters_or_more_and_around_a_click_at_most_four(self):
         text = '木藍房木藍房'
-        for word, there in (('沐', False), ('沐嵐', True), ('沐嵐坊', True), ('沐嵐坊沐', True),
-                            ('沐嵐坊沐嵐', False)):
-            found = engine(word).suggest(text, 0, len(word))
-            self.assertEqual(row_of(found) is not None, there, word)
+        for word, there, clicked in (('沐', False, False), ('沐嵐', True, True), ('沐嵐坊', True, True),
+                                     ('沐嵐坊沐', True, True), ('沐嵐坊沐嵐', True, False)):
+            self.assertEqual(row_of(engine(word).suggest(text, 0, len(word))) is not None, there, word)
+            self.assertEqual(row_of(engine(word).suggest(text, 0, 0)) is not None, clicked, word)
 
-    def test_a_term_with_latin_letters_or_another_length_does_not(self):
+    def test_a_term_with_latin_letters_or_another_length_by_its_reading(self):
         reading = ('mu4 lan2 fang2',)
         for word in ('Mulan', '沐嵐', '沐嵐a'):
-            term = Term(word, 0.0, reading, 'user')
-            self.assertIsNone(row_of(engine(term).suggest(SENTENCE, *WRONG)), word)
+            row = row_of(engine(Term(word, 0.0, reading, 'user')).suggest(SENTENCE, *WRONG))
+            self.assertEqual(row.text, word)
 
     def test_a_typed_reading_counts(self):
         # 沐坊坊 said like 木藍房
         term = Term('沐坊坊', 0.0, ('mu4 lan2 fang2',), 'user')
         self.assertEqual(row_of(engine(term).suggest(SENTENCE, *WRONG)).text, '沐坊坊')
 
-    def test_not_a_word_that_the_dictionary_has(self):
-        self.assertIsNone(row_of(engine('木藍').suggest('沐嵐', 0, 2)))
+    def test_a_word_that_the_dictionary_has_too(self):
+        self.assertEqual(row_of(engine('木藍').suggest('沐嵐', 0, 2)).text, '木藍')
 
     def test_not_where_the_word_stands_already(self):
         self.assertIsNone(row_of(engine('沐嵐坊').suggest('在沐嵐坊見面', 1, 4)))
 
-    def test_not_for_a_piece_that_is_another_taught_word(self):
-        for other, there in ((engine('沐嵐坊', '沐嵐房'), False), (engine('沐嵐坊', own=Source('沐嵐房')), False),
-                             (engine('沐嵐坊'), True)):
-            found = other.suggest('在沐嵐房見面', 1, 4, limit=0)
-            self.assertEqual(row_of(found) is not None, there)
+    def test_also_for_a_piece_that_is_another_word_of_the_person(self):
+        # #537: two names with one sound, and the wrong one of them was written
+        for other in (engine('沐嵐坊', '沐嵐房'), engine('沐嵐坊', own=Source('沐嵐房')), engine('沐嵐坊')):
+            self.assertEqual(row_of(other.suggest('在沐嵐房見面', 1, 4)).text, '沐嵐坊')
 
     def test_not_a_blocked_word(self):
         self.assertIsNone(row_of(engine('沐嵐坊', own=Source(never=['沐嵐坊'])).suggest(SENTENCE, *WRONG)))
 
-    def test_not_what_one_of_the_rows_gives_already(self):
-        own = Source('沐嵐坊')
-        likes = hc.PriorRanker()
-        found = engine(own=own, ranker=likes).suggest(SENTENCE, *WRONG)
-        self.assertIn('沐嵐坊', [s.text for s in found], 'one of the nine')
-        self.assertIsNone(row_of(found))
-        hidden = engine(own=own, ranker=Hates('沐嵐坊')).suggest(SENTENCE, *WRONG, limit=2)
-        self.assertEqual(row_of(hidden).text, '沐嵐坊', 'a word of the personal dictionary has the row too')
+    def test_it_stands_there_once_whatever_the_model_thinks_of_it(self):
+        for ranker in (hc.PriorRanker(), Hates('沐嵐坊')):
+            found = engine(own=Source('沐嵐坊'), ranker=ranker).suggest(SENTENCE, *WRONG)
+            self.assertEqual([s.rank for s in found if s.text == '沐嵐坊'], [hc.CLOSE_RANK])
 
 
 class Several(unittest.TestCase):
@@ -199,9 +197,8 @@ class Several(unittest.TestCase):
     the text."""
 
     def best(self, text, at, *words):
-        """The word in the row, whatever the order in which the words come. `limit` 0: some of the made-up
-        words would be among the nine rows, by one character of theirs, and then there is no such row."""
-        rows = {row_of(engine(*some).suggest(text, *at, limit=0)).text for some in itertools.permutations(words)}
+        """The word in the row, whatever the order in which the words come."""
+        rows = {row_of(engine(*some).suggest(text, *at)).text for some in itertools.permutations(words)}
         self.assertEqual(len(rows), 1, rows)
         return rows.pop()
 
