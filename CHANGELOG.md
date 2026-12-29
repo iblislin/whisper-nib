@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.5.0-rc.11
+
+### 新增
+
+- **「調整位置」的畫面也能調不透明度和預覽框寬度**（#506）。三支滑桿在同一張小卡片上，拖動時馬上看得到結果。
+
 ## 0.5.0-rc.10
 
 ### 改變

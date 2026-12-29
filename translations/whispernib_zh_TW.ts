@@ -4341,10 +4341,6 @@ This cannot be undone.</source>
         <translation>拖曳標籤到想要的位置，拉預覽框的左右邊改寬度</translation>
     </message>
     <message>
-        <source>Size</source>
-        <translation>大小</translation>
-    </message>
-    <message>
         <source>Restore default</source>
         <translation>恢復預設</translation>
     </message>

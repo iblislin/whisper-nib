@@ -103,15 +103,16 @@ The mouse and the keyboard go through it. "Show status window" turns it on and o
 
 - The label snaps near an edge or a middle line of the screen. Hold Alt to stop this.
 - Drag the left or right side of the text box to change its width.
-- The "Size" slider in the toolbar changes the size of the label.
-- "Restore default" brings back the default place, width and size.
+- The small card has three sliders: "Size", "Opacity" and "Preview box width". You see the result while you drag.
+- The card moves away when the label comes near. On a very small screen it can cover a part.
+- "Restore default" brings back the default place and the default of all three sliders.
 
 | Key | What it does |
 |---|---|
 | Arrow keys | Move by 1 px |
 | Shift and arrow keys | Move by 10 px |
 | Ctrl and Left or Right | Make the text box narrower or wider by 1% |
-| Tab | Go to the "Size" slider, then use the arrow keys |
+| Tab | Go through the three sliders and the buttons. On a slider, use the arrow keys |
 | Enter | Done |
 | Esc | Cancel |
 
