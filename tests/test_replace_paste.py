@@ -144,6 +144,7 @@ class Rig:
             mock.patch.object(input_simulation.pyperclip, 'paste', lambda: 'OLD'),
             mock.patch.object(input_simulation, 'read_clipboard_for_restore', lambda: 'OLD'),
             mock.patch.object(input_simulation, 'wait_for_modifiers_released', lambda: True),
+            mock.patch.object(input_simulation, 'wait_for_keys_before_deletion', lambda: True),
             mock.patch.object(input_simulation, '_x11_clipboard', NoX11Clipboard()),
             mock.patch.object(input_simulation.pyperclip, 'copy',
                               lambda t: self.events.append(('copy', t))),
@@ -483,6 +484,52 @@ class ReplaceSequenceTests(unittest.TestCase):
         self.rig.correct(verified=False)
         last = self.rig.sim.last_paste
         self.assertEqual((last.text, last.armed), ('fixed text ', True))
+
+    # -- Shift is still down from Shift+Enter ------------------------------------------
+
+    def in_order(self, verified=True):
+        """What is waited for and sent, in order: 'any' (every modifier up), 'deletion' (all but Shift), a pause."""
+        found = []
+        with mock.patch.object(input_simulation, 'wait_for_modifiers_released', lambda: found.append('any') or True), \
+                mock.patch.object(input_simulation, 'wait_for_keys_before_deletion',
+                                  lambda: found.append('deletion') or True), \
+                mock.patch.object(input_simulation.time, 'sleep', lambda s: found.append(('pause', s))):
+            self.rig.on_run = lambda argv: found.append(argv[-1])
+            self.rig.correct(verified=verified)
+        # (between two BackSpaces nothing is waited for; and what comes after the paste key is not asked here)
+        found = found[:found.index('ctrl+v') + 1]
+        return [e for i, e in enumerate(found) if i == 0 or e != 'BackSpace' or found[i - 1] != 'BackSpace']
+
+    def test_the_deletion_does_not_wait_for_shift_and_the_paste_key_does(self):
+        self.rig.dictate()
+        order = [e for e in self.in_order() if not isinstance(e, tuple)]
+        self.assertEqual(order, ['deletion', 'BackSpace', 'any', 'ctrl+v'])
+
+    def test_the_clipboard_gets_its_time_while_the_old_text_is_deleted(self):
+        self.rig.dictate()
+        order = self.in_order()
+        first, key = order.index('BackSpace'), order.index('ctrl+v')
+        before = sum(e[1] for e in order[:first] if isinstance(e, tuple))
+        self.assertLess(before, .1, 'what the user waits for after the window is in front')
+        with self.subTest('and the paste key comes no sooner after the text is on the clipboard than before'):
+            pauses = [e[1] for e in order[first:key] if isinstance(e, tuple)]
+            self.assertAlmostEqual(sum(pauses), input_simulation.CLIPBOARD_SETTLE_DELAY, delta=.05)
+
+    def test_a_replacement_that_is_refused_waits_before_its_plain_paste(self):
+        self.rig.dictate()
+        real, asked = self.rig.active, []
+
+        def in_front():         # another window came between: nothing is deleted
+            asked.append(1)
+            return '222' if len(asked) == 1 else real
+        with mock.patch.object(input_simulation, 'active_window_id', in_front):
+            order = [e for e in self.in_order() if not isinstance(e, tuple)]
+        self.assertEqual(order, ['deletion', 'any', 'ctrl+v'])
+
+    def test_enter_waits_as_before(self):
+        self.rig.dictate()
+        order = [e for e in self.in_order(verified=False) if not isinstance(e, tuple)]
+        self.assertEqual(order, ['any', 'ctrl+v'])
 
     # -- last-moment safety --------------------------------------------------------
 

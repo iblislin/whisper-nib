@@ -155,6 +155,47 @@ class Deleting(OnAnXServer):
         self.assertEqual(self.typed(), [BACKSPACE] * 5)
 
 
+class WhatIsWaitedForBefore(OnAnXServer):
+    """Shift+Enter has just been pressed, and its keys may still be down (12-29: the deletion waited for Shift)."""
+
+    SHIFT, RETURN, KP_ENTER = 0xFFE1, 0xFF0D, 0xFF8D
+
+    def down(self, keysym):
+        self.key(keysym, release=False)
+        self.addCleanup(self.key, keysym, press=False)
+
+    def test_not_for_shift(self):
+        self.down(self.SHIFT)
+        self.assertTrue(input_simulation.held_modifier_keycodes(), 'control: the paste key waits for it')
+        self.assertEqual(x11_keys.keys_in_the_way(), set())
+
+    def test_for_enter_which_the_server_would_repeat_in_the_target(self):
+        for keysym in (self.RETURN, self.KP_ENTER):
+            with self.subTest(hex(keysym)):
+                self.key(keysym, release=False)
+                self.assertEqual(x11_keys.keys_in_the_way(), {self.user.keysym_to_keycode(keysym)})
+                self.key(keysym, press=False)
+                self.assertEqual(x11_keys.keys_in_the_way(), set())
+
+    def test_for_what_makes_another_command_of_backspace(self):
+        for keysym in (0xFFE3, 0xFFE9, 0xFFEB, 0xFE03):         # Ctrl, Alt, Super, AltGr
+            with self.subTest(hex(keysym)):
+                self.key(keysym, release=False)
+                self.assertTrue(x11_keys.keys_in_the_way())
+                self.key(keysym, press=False)
+
+    def test_for_shift_where_backspace_is_another_key_with_it(self):
+        code = self.user.keysym_to_keycode(BACKSPACE)
+        self.user.change_keyboard_mapping(code, [(BACKSPACE, 0xFFFF)])
+        self.user.sync()
+        self.down(self.SHIFT)
+        self.assertTrue(x11_keys.keys_in_the_way())
+
+    def test_no_server_is_no_wait(self):
+        with mock.patch.dict(os.environ, {'DISPLAY': ':4711'}):
+            self.assertEqual(x11_keys.keys_in_the_way(), set())
+
+
 class TheKeyboard(OnAnXServer):
     def layout(self, **codes):
         """Give these keys (by the letter that they are now) another keysym, on every level."""

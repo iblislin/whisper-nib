@@ -93,6 +93,10 @@ check, without sleeping), `False` once the deadline passes with something still 
 - Why it exists: xdotool's `--clearmodifiers` lifts held modifiers before its keystroke and presses
   them again afterwards; if the user released a modifier in between, xdotool leaves it logically
   stuck. Starting the paste with nothing held avoids that.
+- `wait_for_keys_before_deletion()` waits in the same way, before the BackSpaces of a replacement on X11, until
+  `x11_keys.keys_in_the_way()` is empty: the modifiers that make another command of BackSpace (step 8 of section 6),
+  and Return and the keypad's Enter, which the X server would repeat into the target. Not Shift: it is still down
+  after Shift+Enter (2026-12-29: held for 1.2 s, it kept the old text on the screen for 1.5 s).
 
 ### 4.3 `read_clipboard_for_restore() -> str | dict | LOST | None`
 
@@ -383,7 +387,8 @@ the order of the questions.
 The observable sequence, in order:
 
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
-   1.5 s; pasting anyway.` via `console_print` and continue.
+   1.5 s; pasting anyway.` via `console_print` and continue. With a `replace` on X11
+   `wait_for_keys_before_deletion()` instead, without a message; this one follows in step 7 or 8.
 2. `previous = read_clipboard_for_restore()`.
 3. `target` = the argument `target` when one was given, else `target_window_id`; or, if that is falsy,
    `active_window_id()`.
@@ -397,7 +402,8 @@ The observable sequence, in order:
    - otherwise the replace goes ahead with `replace.chars` characters.
 6. `paste_key = paste_key_for_window(target)`; print `Pasting into window <target> (class
    <class or "unknown">) with <paste_key>.` via `console_print`.
-7. `pyperclip.copy(text)`, then sleep `CLIPBOARD_SETTLE_DELAY`.
+7. `pyperclip.copy(text)`, then sleep `CLIPBOARD_SETTLE_DELAY`. With a `replace` on X11: when it goes ahead, no
+   sleep here; when it was refused, the wait of step 1 for every modifier comes before the sleep.
 8. If the replace goes ahead (and `chars` is non-zero): `blocked_reason()` (§4.7a), then enter
    `last_paste.synthetic(guard)`, where `guard` is `replace.guard()` and, if that allows, a re-read of
    `active_window_id()` that must still be `target` (#343; else `'the target window lost the focus'`).
@@ -418,6 +424,8 @@ The observable sequence, in order:
      before, it lost the release of the last key, and BackSpace was repeated without an end). When some had gone out, the replacement ends as above, with `'no-paste-key'`:
      a part of the old text with the new one behind it helps nobody. When none had: note
      `'the BackSpaces could not be sent'`, and the plain paste.
+   - Unless the replacement ended there: the wait of step 1 for every modifier, and what is left of
+     `CLIPBOARD_SETTLE_DELAY` since the beginning of this step.
 9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). With a known target,
    `active_window_id()` must be it now (#353; before, only for a replacement, #343). When it is not, a plain
    paste activates it once more and looks again. Still not: the text goes to the clipboard, no key is

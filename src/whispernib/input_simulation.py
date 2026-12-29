@@ -358,8 +358,18 @@ def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
     """
     if sys.platform == 'win32':
         return True
+    return _wait_until_up(lambda: held_modifier_keycodes(), timeout)
+
+
+def wait_for_keys_before_deletion(timeout=MODIFIER_RELEASE_TIMEOUT_S):
+    """The same before the BackSpaces of a replacement on X11, which do not mind Shift: it is still down after
+    Shift+Enter, and until 2026-12-29 the old text stood there until the user let it go."""
+    return _wait_until_up(lambda: x11_keys.keys_in_the_way(), timeout)
+
+
+def _wait_until_up(held, timeout):
     deadline = time.monotonic() + timeout
-    while held_modifier_keycodes():
+    while held():
         if time.monotonic() >= deadline:
             return False
         time.sleep(MODIFIER_POLL_S)
@@ -689,6 +699,12 @@ def blocked_reason():
     return None
 
 
+def _wait_for_the_paste_key():
+    if not wait_for_modifiers_released():
+        ConfigManager.console_print(
+            'A modifier key is still held after 1.5 s; pasting anyway.')
+
+
 def _stop_if_blocked(text, route):
     """Directly before a key: raise PasteNotSent, with the whole `text` on the clipboard, when no
     key may be sent."""
@@ -906,6 +922,10 @@ class X11Route:
             except x11_loan.Busy:       # the X server is gone, or hangs
                 self._loan = None
 
+    # Shift may be down while it deletes, and the time of settle() passes meanwhile: press_paste() waits for the
+    # rest of both before the paste key.
+    WAITS_WHILE_DELETING = True
+
     def settle(self):
         """Wait until other programs can see what set_selections() set."""
         time.sleep(CLIPBOARD_SETTLE_DELAY)
@@ -999,6 +1019,7 @@ class X11Route:
         burst_failed = False
         moves, ended = typist.last_paste.moves, None
         if erase:
+            begun = time.monotonic()
             _stop_if_blocked(text, self)
             # (asked before the bracket, whose lock everybody waits for: xdotool takes its time)
             there = active_window_id() == target
@@ -1024,6 +1045,9 @@ class X11Route:
                     elif why is not None:       # nothing is gone: a plain paste, as after a refusal
                         note = ('the target window lost the focus' if why == x11_keys.OTHER_WINDOW
                                 else 'a key is held down, or came just now')
+            if not ended:
+                _wait_for_the_paste_key()
+                time.sleep(max(0, begun + CLIPBOARD_SETTLE_DELAY - time.monotonic()))
 
         try:
             if ended:
@@ -1126,6 +1150,8 @@ class WindowsRoute(X11Route):
     """The same steps on Windows (the functions they call ask for the platform); the keys differ, and
     the clipboard is lent to the program in front and taken back once it has read the text (#256,
     win_clipboard.py). No clipboard call waits without a limit (#197)."""
+
+    WAITS_WHILE_DELETING = False
 
     def prepare(self):
         """The wait for the last text is in restore()."""
@@ -1570,6 +1596,8 @@ class WaylandRoute(X11Route):
     RemoteDesktop portal once the user has set it up (GNOME, KDE), else the compositor's virtual
     keyboard, else xdotool. No BackSpace is ever sent here: nobody can check where it would go.
     """
+
+    WAITS_WHILE_DELETING = False
 
     _by_compositor = False      # who holds the text set last
     _xwayland = None            # or the Loans of XWayland's two selections
@@ -2252,10 +2280,12 @@ class InputSimulator:
 
     def _typewrite_clipboard(self, text, replace=None, target=REMEMBERED, only_there=None):
         """Paste `text` through the clipboard into the target window, then restore it."""
-        if not wait_for_modifiers_released():
-            ConfigManager.console_print(
-                'A modifier key is still held after 1.5 s; pasting anyway.')
         route = self.route
+        deletes = replace is not None and route.WAITS_WHILE_DELETING
+        if deletes:
+            wait_for_keys_before_deletion()     # (one that stays down is seen before the first BackSpace)
+        else:
+            _wait_for_the_paste_key()
         # #405: the key of the paste before may still come. It would paste this text, and ours would do so again.
         on_the_gui = threading.current_thread() is threading.main_thread()
         not_now = (route.prepare() if _xdotool_is_through(X11_GUI_WAITS_S if on_the_gui else _KEY_TIMEOUT_S)
@@ -2291,7 +2321,10 @@ class InputSimulator:
         route.stop_when_over()
         route.set_selections(text)
         self._has_begun = True
-        route.settle()
+        if not (deletes and erase):
+            if deletes:                         # refused: what waits for Shift is a plain paste now
+                _wait_for_the_paste_key()
+            route.settle()
         if only_there is not None and wayland_session.is_wayland():     # (elsewhere press_paste() looks itself)
             route.only_into(target, text)
         route.report = self._report_paste

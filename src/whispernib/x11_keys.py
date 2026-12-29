@@ -23,7 +23,7 @@ import subprocess
 import threading
 import time
 
-BACKSPACE = 0xFF08          # its keysym
+BACKSPACE, RETURN, KP_ENTER = 0xFF08, 0xFF0D, 0xFF8D        # their keysyms
 # Why it ended before the last key.
 OTHER_WINDOW, USER = 'other-window', 'user'
 # The wheel (buttons 4 to 7) moves no caret.
@@ -65,6 +65,46 @@ def backspaces(count, window, may_go_on, sent, pause_s, answer_s):
         failed = Failed(f'{type(error).__name__}: {error}')
         failed.sent = done
         raise failed from error
+
+
+def keys_in_the_way():
+    """The codes of the keys that are down and have to go up before a deletion: the modifiers that `backspaces` minds,
+    and Enter. Shift is still down after Shift + Enter and changes nothing. Enter does: the X server repeats a key
+    that is held, and the repeats go to the window that is in front by then. Never raises; empty when nobody can tell."""
+    try:
+        from Xlib.display import Display
+        display = Display()
+    except Exception:
+        return set()
+    try:
+        codes = _modifiers(display, _code_of_backspace(display))
+        codes |= {code for keysym in (RETURN, KP_ENTER) for code, _index in display.keysym_to_keycodes(keysym)}
+        down = display.query_keymap()
+        return {code for code in codes if down[code // 8] >> code % 8 & 1}
+    except Exception:
+        return set()
+    finally:
+        try:
+            display.close()
+        except Exception:
+            pass
+
+
+def _code_of_backspace(display):
+    """The key that is BackSpace without Shift or AltGr, wherever the layout has it."""
+    codes = [code for code, index in display.keysym_to_keycodes(BACKSPACE) if index == 0]
+    if not codes:
+        raise Failed('no key of this keyboard is BackSpace')
+    return min(codes)
+
+
+def _modifiers(display, key):
+    """The codes of the modifiers that make another command of BackSpace, which is on `key`."""
+    shift, _caps_lock, *others = display.get_modifier_mapping()
+    # (0: nothing of its own with Shift, so it stays BackSpace)
+    if display.keycode_to_keysym(key, 1) not in (0, BACKSPACE):
+        others.append(shift)
+    return {code for group in others for code in group if code}
 
 
 _open = set()       # the _Keyboards whose connection is not closed yet
@@ -170,24 +210,13 @@ class _Keyboard:
         self._active = self._display.intern_atom('_NET_ACTIVE_WINDOW')
         if not self._display.has_extension('XTEST') or not self._display.has_extension('XInputExtension'):
             raise Failed('no XTEST or no XInput')
-        self._key = self._code()
-        shift, _caps_lock, *others = self._display.get_modifier_mapping()
-        # (0: nothing of its own with Shift, so it stays BackSpace)
-        if self._display.keycode_to_keysym(self._key, 1) not in (0, BACKSPACE):
-            others.append(shift)
-        self._modifiers = {code for group in others for code in group if code}
+        self._key = _code_of_backspace(self._display)
+        self._modifiers = _modifiers(self._display, self._key)
         # 2.2: with 2.0 the server tells nothing while another client has the keyboard for itself
         self._opcode = self._display.display.get_extension_major(xinput.extname)
         xinput.XIQueryVersion(display=self._display.display, opcode=self._opcode, major_version=2, minor_version=2)
         self._root.xinput_select_events([
             (_ALL_MASTER_DEVICES, 1 << _RAW_KEY_PRESS | 1 << _RAW_BUTTON_PRESS)])
-
-    def _code(self):
-        """The key that is BackSpace without Shift or AltGr, wherever the layout has it."""
-        codes = [code for code, index in self._display.keysym_to_keycodes(BACKSPACE) if index == 0]
-        if not codes:
-            raise Failed('no key of this keyboard is BackSpace')
-        return min(codes)
 
     def press_unless(self, window, may_go_on):
         """Press BackSpace once, right after the look; None, or why it was not pressed."""
