@@ -314,7 +314,7 @@ class WhisperASRDataset(Dataset):
         # --windows (#145): callable (row index) -> seconds of the window of the micro-batch the row is in
         # (fixed_windows.WindowSampler.window_of), or None
         self.window_of = None
-        self.charset = charset     # ctc_aux.Charset when the CTC auxiliary loss is on, else None
+        self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
         self.with_valid_frames = with_valid_frames   # SpecAugment on: each item says how many frames are audio
         self.processor = processor
         self.max_label_len = max_label_len

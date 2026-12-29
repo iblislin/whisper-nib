@@ -99,6 +99,36 @@ class Layout(unittest.TestCase):
         self.assertEqual(list(iter(a)), first)
         self.assertNotEqual(list(iter(fw.WindowSampler(d, 3, PARSED, 16))), first)
 
+    def test_the_window_a_dataset_names_is_that_of_the_current_pass_also_in_worker_processes(self):
+        # the trainer loads in its own process (num_workers=0); a worker has a copy of the sampler, made when the
+        # pass's iterator is made, so both must name the windows of the pass that is being read
+        sampler = fw.WindowSampler(rows_of(durations(640)), 2, PARSED, 16)
+
+        class Rows(torch.utils.data.Dataset):
+            def __len__(self):
+                return 640
+
+            def __getitem__(self, row):
+                return sampler.epoch, row, sampler.window_of(row)
+
+        for workers in (0, 2):
+            loader = torch.utils.data.DataLoader(Rows(), batch_size=16, sampler=sampler, drop_last=True,
+                                                 num_workers=workers, collate_fn=list,
+                                                 generator=torch.Generator())
+            for epoch, skip in ((0, 0), (1, 0), (1, 3)):      # two passes, and a resume inside the second
+                sampler.set_epoch(epoch)
+                sampler.skip_next(skip * 16)
+                batches = list(loader)
+                self.assertEqual(len(batches), 40 - skip, (workers, epoch))
+                sampler.set_epoch(epoch)
+                want = fw.WindowSampler(rows_of(durations(640)), 2, PARSED, 16)
+                want.set_epoch(epoch)
+                planned = {row: want.window_of(row) for row in iter(want)}
+                for batch in batches:
+                    self.assertEqual({seen for seen, _, _ in batch}, {epoch}, workers)
+                    self.assertEqual(len({window for _, _, window in batch}), 1, (workers, epoch))
+                    self.assertTrue(all(planned[row] == window for _, row, window in batch), (workers, epoch))
+
     def test_skip_next_goes_on_where_it_stood(self):
         sampler = fw.WindowSampler(rows_of(durations(1600)), 2, PARSED, 16)
         whole = list(iter(sampler))
@@ -326,6 +356,22 @@ class Train(base.MainSmoke):
                 self.train("r", **over)
             self.assertEqual(cm.exception.code, 3)
             self.assertIn("windows: checkpoint=", self.log_text("r").split("RESUME REFUSED")[-1])
+
+    def test_a_resume_with_another_pinned_window_is_refused(self):
+        # the field changes the batches: the fingerprint holds it (the digest of the manifest, and the number of pins)
+        self.train("r", **{**self.WINDOWS, "--max-steps": "2"})
+        path = os.path.join(self.data, "manifest.jsonl")
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f]
+        rows[2][fw.PIN] = 10                                  # the 9.5 s row
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        with self.assertRaises(SystemExit) as cm:
+            self.train("r", **{**self.WINDOWS, "--max-steps": "4"})
+        self.assertEqual(cm.exception.code, 3)
+        refused = self.log_text("r").split("RESUME REFUSED")[-1]
+        self.assertIn("data_sha256: checkpoint=", refused)
+        self.assertIn("'pinned_rows': 1", refused)
 
     def test_without_the_option_nothing_of_it_runs(self):
         never = mock.Mock(side_effect=AssertionError("called without the option"))
