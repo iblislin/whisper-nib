@@ -166,7 +166,9 @@ def _stamp(info):
 
 class _File:
     """The file at one path, and what was read of it. A look runs on a thread of its own, one at a time; `held` is
-    replaced as a whole, so it is read without a lock."""
+    replaced as a whole, so it is read without a lock. bopomofo_taught.py has a second kind of file."""
+    SAID = 'the exported words of Bopomofo were not read'
+    THREAD = THREAD
 
     def __init__(self, path, clock):
         self.path, self._clock = path, clock
@@ -189,7 +191,7 @@ class _File:
                 ended = self._ended = threading.Event()
                 self._late = False
                 try:
-                    threading.Thread(target=self._work, args=(ended,), name=THREAD, daemon=True).start()
+                    threading.Thread(target=self._work, args=(ended,), name=self.THREAD, daemon=True).start()
                 except RuntimeError as error:       # no more threads, or the program ends
                     self._ended = None
                     self._fault(error)
@@ -214,7 +216,7 @@ class _File:
     def _fault(self, error):
         fault = type(error).__name__        # never its text, which can hold a word or the path
         if fault != self._said:
-            print(f'the exported words of Bopomofo were not read ({fault})')
+            print(f'{self.SAID} ({fault})')
         self._said = fault
         self._keep('unreadable')
 
@@ -277,6 +279,7 @@ class BopomofoWords(TermSource):
     """`chosen()`: the path of the file or None, asked each time. `terms()` and `state()` cause a look at the file,
     wait for it WAIT_S at most, and never raise. While the file is the same, a look reads its time and size only.
     Another path is another `_File`: what a look at the old one still finds goes nowhere."""
+    FILE = _File
 
     def __init__(self, chosen, clock=time.monotonic):
         self._chosen, self._clock = chosen, clock
@@ -292,7 +295,7 @@ class BopomofoWords(TermSource):
             if not path:
                 self._file = None
             elif self._file is None or self._file.path != path:
-                self._file = _File(path, self._clock)
+                self._file = self.FILE(path, self._clock)
             return self._file
 
     def _held(self, wait):

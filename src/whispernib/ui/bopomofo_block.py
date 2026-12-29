@@ -1,9 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The switch for the words that a person taught Microsoft Bopomofo, on the page 「詞庫」 (#439; bopomofo_export.py),
-in the form of the one for Chewing. They come from a file, so beside it are how to make one and 「瀏覽」. The line
-says how many words, never which.
+The two switches for the words that a person taught Microsoft Bopomofo, on the page 「詞庫」 (#439), in the form of
+the one for Chewing. The line says how many words, never which.
+
+`BopomofoDirectBlock` reads them where Microsoft Bopomofo keeps them (bopomofo_taught.py). `BopomofoBlock` takes them
+from a file that the person exported (bopomofo_export.py), so beside it are how to make one and 「瀏覽」.
 
 Without a file the switch is off, and switching it on asks for one. Off keeps the file that was chosen; choosing
 one switches it on. `browse` is the only way to a file.
@@ -17,7 +19,7 @@ from urllib.parse import quote
 from PySide6.QtCore import QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtWidgets import QLabel
 
-from whispernib import bopomofo_export, config_models
+from whispernib import bopomofo_export, bopomofo_taught, config_models
 from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
@@ -47,6 +49,24 @@ FAULTS = {
     'unknown': QT_TRANSLATE_NOOP(
         'bopomofo_block', 'The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.'),
 }
+# the switch that reads without an export
+DIRECT_OFF = QT_TRANSLATE_NOOP(
+    'bopomofo_block', 'WhisperNib reads the file with these words and never changes it. They stay on this computer.')
+DIRECT_READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from Microsoft Bopomofo: {count} words that can be offered.')
+DIRECT_NONE = QT_TRANSLATE_NOOP('bopomofo_block', 'Microsoft Bopomofo has no taught words that can be offered yet.')
+DIRECT_STATES = {
+    'none': DIRECT_NONE,
+    'reading': QT_TRANSLATE_NOOP('bopomofo_block', 'Reading the words…'),
+    'waiting': QT_TRANSLATE_NOOP(
+        'bopomofo_block', 'The words can not be read at the moment. It is tried again shortly.'),
+    'other account': QT_TRANSLATE_NOOP(
+        'bopomofo_block', 'The words are not read, because WhisperNib runs under another account than the desktop.'),
+    # faults
+    'unreadable': QT_TRANSLATE_NOOP('bopomofo_block', 'The words of Microsoft Bopomofo could not be read.'),
+    'unknown': QT_TRANSLATE_NOOP(
+        'bopomofo_block', 'This version of Microsoft Bopomofo keeps its words in a form that WhisperNib does not know.'),
+}
+DIRECT_ELSE = QT_TRANSLATE_NOOP('bopomofo_block', 'You can export them and choose the file below.')
 AGAIN = QT_TRANSLATE_NOOP('bopomofo_block', 'Press "Browse" and choose the file again.')
 GUIDE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/'
 # the page under docs/ and its heading; the translation names the Chinese page
@@ -100,25 +120,101 @@ def _text_of(setting):
     return translate(context, field.title), translate(context, field.description)
 
 
-class BopomofoBlock(SwitchWithLine):
-    """`source`: the bopomofo_export.BopomofoWords. The page stores what the person does, and calls `look`, which
-    shows what is stored then."""
-    switched = Signal(bool)         # with a file chosen
-    chosen = Signal(str)            # the path
+class _AskingBlock(SwitchWithLine):
+    """A block over a source that reads on a thread of its own. The page stores what the person does, and calls
+    `look`, which shows what is stored then. A class of it has `_show(state)` and `_toggled(on)`."""
+    switched = Signal(bool)
 
-    def __init__(self, source, parent=None):
-        actions = QLabel(_guide_link()), Button(translate('widgets', 'Browse'))
-        super().__init__(*_text_of(bopomofo_export.SWITCH), actions=actions, parent=parent)
-        self.how, self.browse_button = actions
-        self.setObjectName('dictionary_bopomofo')
+    def __init__(self, source, setting, actions=(), parent=None):
+        super().__init__(*_text_of(setting), actions=actions, parent=parent)
         self._source = source
         self._running = False       # a look had not ended at the last question
         self._asked = 0             # the questions since the last `look`
         self._showing = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._ask)
+        self.switch.toggled.connect(self._toggled)
+
+    def look(self):
+        """Show what is stored now, and have the file looked at. Never waits for the disk."""
+        self._source.state(wait=0)
+        self._running, self._asked = True, 0
+        self._ask()
+
+    def _ask(self):
+        """Has the look that runs ended? When it has and the file could not be read yet, a new one follows later."""
+        if not self._running:
+            if self.isVisible():    # the next visit looks again
+                self.look()
+            return
+        self._running = self._source.busy()     # before `held`: what a look found is there when it has ended
+        state = self._source.held()
+        self._show(state)
+        self._asked += 1
+        if self._running:
+            if self._asked <= SOON or self.isVisible():
+                self._timer.start(SOON_MS if self._asked <= SOON else LATER_MS)
+        elif state.kind in ('cut', 'waiting'):
+            self._timer.start(LATER_MS)
+        else:
+            self._timer.stop()
+
+    def _set_switch(self, on):
+        self._showing = True        # never with the signals blocked: the knob moves on `toggled`
+        try:
+            self.switch.setChecked(on)
+        finally:
+            self._showing = False
+
+
+def direct_line_of(state, on):
+    """(what the line of the direct reading says, its level); `on`: the switch."""
+    if not on:
+        return translate(C, DIRECT_OFF), 'normal'
+    if state.kind == 'read':
+        return translate(C, DIRECT_READ if state.count else DIRECT_NONE).format(count=state.count), 'normal'
+    said = [translate(C, DIRECT_STATES[state.kind])]
+    if state.count:
+        said.append(translate(C, HELD).format(count=state.count))
+    fault = state.kind in ('unreadable', 'unknown')
+    if fault:
+        said.append(translate(C, DIRECT_ELSE))
+    return join_sentences(said), 'error' if fault else 'normal'
+
+
+class BopomofoDirectBlock(_AskingBlock):
+    """The switch for reading the file of Microsoft Bopomofo itself. `source`: the bopomofo_taught.TaughtDirectly."""
+
+    def __init__(self, source, parent=None):
+        super().__init__(source, bopomofo_taught.SETTING, parent=parent)
+        self.setObjectName('dictionary_bopomofo_direct')
+        self.switch.setObjectName('dictionary_bopomofo_direct_switch')
+        self.line.setObjectName('dictionary_bopomofo_direct_line')
+        self._show(source.held())
+
+    def _toggled(self, on):
+        if not self._showing:
+            self.switched.emit(on)
+
+    def _show(self, state):
+        on = bopomofo_taught.switched_on()
+        self._set_switch(on)
+        self.say(*direct_line_of(state, on))
+
+
+class BopomofoBlock(_AskingBlock):
+    """`source`: the bopomofo_export.BopomofoWords. `switched` comes only with a file chosen."""
+    chosen = Signal(str)            # the path
+
+    def __init__(self, source, parent=None):
+        actions = QLabel(_guide_link()), Button(translate('widgets', 'Browse'))
+        super().__init__(source, bopomofo_export.SWITCH, actions=actions, parent=parent)
+        self.how, self.browse_button = actions
+        self.setObjectName('dictionary_bopomofo')
         self._picker = native_picker
         self._file_title = _text_of(bopomofo_export.SETTING)[0]
         self.switch.setObjectName('dictionary_bopomofo_switch')
-        self.switch.toggled.connect(self._toggled)
         self.line.setObjectName('dictionary_bopomofo_line')
         self.how.setObjectName('dictionary_bopomofo_how')
         self.how.setProperty(ROLE, 'count')
@@ -129,9 +225,6 @@ class BopomofoBlock(SwitchWithLine):
         self.how.setToolTip(translate(C, NONE))
         self.browse_button.setObjectName('dictionary_bopomofo_browse')
         self.browse_button.clicked.connect(self.browse)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self._ask)
         self._show(source.held())
 
     def browse(self):
@@ -150,37 +243,9 @@ class BopomofoBlock(SwitchWithLine):
         elif not (on and self.browse()):
             self._show(self._source.held())         # off again
 
-    def look(self):
-        """Show what is stored now, and have the file looked at. Never waits for the disk."""
-        self._source.state(wait=0)
-        self._running, self._asked = True, 0
-        self._ask()
-
-    def _ask(self):
-        """Has the look that runs ended? When it has and the file was not complete, a new one follows later."""
-        if not self._running:
-            if self.isVisible():    # the next visit looks again
-                self.look()
-            return
-        self._running = self._source.busy()     # before `held`: what a look found is there when it has ended
-        state = self._source.held()
-        self._show(state)
-        self._asked += 1
-        if self._running:
-            if self._asked <= SOON or self.isVisible():
-                self._timer.start(SOON_MS if self._asked <= SOON else LATER_MS)
-        elif state.kind == 'cut':
-            self._timer.start(LATER_MS)
-        else:
-            self._timer.stop()
-
     def _show(self, state):
         path = bopomofo_export.chosen_file()
-        self._showing = True        # never with the signals blocked: the knob moves on `toggled`
-        try:
-            self.switch.setChecked(bopomofo_export.file_in_use() is not None)
-        finally:
-            self._showing = False
+        self._set_switch(bopomofo_export.file_in_use() is not None)
         self.say(*line_of(state, path))
         self.line.setToolTip(path or '')
         self.browse_button.setToolTip(path or translate(C, NONE))

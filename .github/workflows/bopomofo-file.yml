@@ -1,0 +1,51 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Reading the file of Microsoft Bopomofo must be in nobody's way (#439, src/whispernib/bopomofo_taught.py): on a real
+# Windows, another program that wants the file while we read is never refused. On a file of our own.
+#
+# It runs only when that module or its test changes, and by hand. It publishes nothing. The rest of the
+# module is tested on Linux, in tests.yml.
+name: bopomofo-file
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - src/whispernib/bopomofo_taught.py
+      - tests/test_bopomofo_taught_windows.py
+      - .github/workflows/bopomofo-file.yml
+  workflow_dispatch:
+
+concurrency:
+  group: bopomofo-file-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: 3.14.11       # the one of the installer (windows-msi.yml)
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Another program is never refused
+        env:
+          PYTHONUTF8: '1'
+        run: python -m unittest -v tests.test_bopomofo_taught_windows

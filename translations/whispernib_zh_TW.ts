@@ -696,6 +696,42 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>檔案 {file} 不像微軟注音匯出的檔案，沒有使用。</translation>
     </message>
     <message>
+        <source>WhisperNib reads the file with these words and never changes it. They stay on this computer.</source>
+        <translation>WhisperNib 只讀取存放這些詞的檔案，不會改動它。詞留在這台電腦。</translation>
+    </message>
+    <message>
+        <source>Read from Microsoft Bopomofo: {count} words that can be offered.</source>
+        <translation>已從微軟注音讀取，有 {count} 個詞可以提供。</translation>
+    </message>
+    <message>
+        <source>Microsoft Bopomofo has no taught words that can be offered yet.</source>
+        <translation>微軟注音裡還沒有可以提供的詞。</translation>
+    </message>
+    <message>
+        <source>Reading the words…</source>
+        <translation>正在讀取這些詞…</translation>
+    </message>
+    <message>
+        <source>The words can not be read at the moment. It is tried again shortly.</source>
+        <translation>現在還不能讀取，等一下會再試。</translation>
+    </message>
+    <message>
+        <source>The words are not read, because WhisperNib runs under another account than the desktop.</source>
+        <translation>WhisperNib 是用別的 Windows 帳號執行的，所以不會讀取這些詞。</translation>
+    </message>
+    <message>
+        <source>The words of Microsoft Bopomofo could not be read.</source>
+        <translation>讀不到微軟注音的詞。</translation>
+    </message>
+    <message>
+        <source>This version of Microsoft Bopomofo keeps its words in a form that WhisperNib does not know.</source>
+        <translation>WhisperNib 不認得這一版微軟注音存放詞的格式。</translation>
+    </message>
+    <message>
+        <source>You can export them and choose the file below.</source>
+        <translation>你可以改用匯出的方式，在下面選檔案。</translation>
+    </message>
+    <message>
         <source>Press &quot;Browse&quot; and choose the file again.</source>
         <translation>請按「瀏覽」重新選擇檔案。</translation>
     </message>
@@ -732,6 +768,25 @@ If another program already holds it, Ctrl+Alt+Q is used and the message below sa
 Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受，所以右 Ctrl+/ 和左 Ctrl+/ 是同一個快捷鍵。
 
 如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.bopomofo_direct</name>
+    <message>
+        <source>Read the words from Microsoft Bopomofo directly</source>
+        <translation>直接讀取我教過微軟注音的詞，不用匯出</translation>
+    </message>
+    <message>
+        <source>The candidate list can offer a word that you taught Microsoft Bopomofo, without an export.
+
+WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change it, and the words stay on this computer. While this is off, the file is not opened.
+
+With the new Microsoft Bopomofo, a word that you taught by typing is found only after its tool for user phrases was opened.</source>
+        <translation>候選清單可以提供你教過微軟注音的詞，不用先匯出。
+
+WhisperNib 只讀取微軟注音存放這些詞的檔案，不會改動它，詞也留在這台電腦。關閉時不會打開那個檔案。
+
+新版微軟注音會晚一點才存下打字時教的詞。要先打開一次「使用者造詞工具」，這裡才看得到。</translation>
     </message>
 </context>
 <context>

@@ -202,7 +202,28 @@ The line under the switch says how many words can be offered.
 Do you use Microsoft Bopomofo (微軟注音)? The words that you taught it can be in the
 [candidate list](guide-correction.md) too.
 
-This is for Windows only. First you export the words to a file.
+This is for Windows only. There are two ways, and one of them is enough.
+
+#### Read them directly
+
+1. Open the page "Dictionary", then "My words".
+2. Turn on "Read the words from Microsoft Bopomofo directly".
+
+The line under the switch says how many words can be offered.
+
+- WhisperNib only reads the file in which Microsoft Bopomofo keeps these words. It does not change it.
+- The words are sent nowhere. They are not in the log or in an exported settings file.
+- While the switch is off, that file is not opened. It is off at first.
+- A word that you teach now can be offered after about 10 seconds.
+- The new Microsoft Bopomofo saves a word that you taught by typing late. Open its tool for user phrases once and close it. Then the word is found here.
+- Nothing is read during a recording or a recognition, or while that tool is open.
+- Nothing is read while WhisperNib runs under another Windows account than the one that is signed in.
+
+It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
+
+When the page says that it does not know the form, or that the words could not be read, use the export.
+
+#### Export them to a file
 
 Export them from Microsoft Bopomofo:
 
@@ -232,7 +253,7 @@ The line under the switch says how many words can be offered.
 - WhisperNib only reads the file that you choose. It does not change it.
 - The words are sent nowhere. They are not in the log or in an exported settings file.
 
-The export was tried on Windows Server 2022, in Chinese. **We have not tried Windows 10 and 11.**
+The export was tried on Windows Server 2022 and Windows 11 (26H2), in Chinese. **We have not tried Windows 10.**
 
 - The tool for user phrases can be missing there.
 - The form of the file can be different. The page then says that it does not know the file, or some lines.

@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 from test_taught_row import SENTENCE, WRONG, Hates, Source, engine, lexicon, row_of  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
-from whispernib import config_models, lock_rests  # noqa: E402
+from whispernib import bopomofo_taught, config_models, lock_rests  # noqa: E402
 from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib.lexicon import split_syllable  # noqa: E402
@@ -525,9 +525,10 @@ class BothSources(unittest.TestCase):
         first.now = ()
         self.assertIs(both.terms(), second.now)
 
-    def test_the_engine_asks_both_for_the_row(self):
+    def test_the_engine_asks_all_of_them_for_the_row(self):
         made = hc.default_engine()
-        self.assertEqual(made._taught_source.sources, (imw.default_words(), be.default_words()))
+        self.assertEqual(made._taught_source.sources,
+                         (imw.default_words(), bopomofo_taught.default_words(), be.default_words()))
 
 
 class TheSetting(unittest.TestCase):

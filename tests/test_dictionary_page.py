@@ -40,7 +40,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_model_overrides import HOTWORDS, MODEL_PATH, R32, WITH_R32, Case as ConfigCase, at, deep # noqa: E402
 from wait_support import assert_within, picture_at_rest, wait_out_timers  # noqa: E402
+import test_bopomofo_taught  # noqa: E402
 from whispernib import bopomofo_export as be  # noqa: E402
+from whispernib import bopomofo_taught as bt  # noqa: E402
 from whispernib import config_models, i18n  # noqa: E402
 from whispernib import input_method_words as imw  # noqa: E402
 from whispernib import personal_dictionary as pd  # noqa: E402
@@ -2030,6 +2032,118 @@ class ExportedWords(Case):
             self.assertTrue(self.exported.busy(), 'control')
 
 
+class TaughtDirectly(Case):
+    """The switch that reads the file of Microsoft Bopomofo itself (#439). Invented words; no Windows."""
+
+    TITLE = '直接讀取我教過微軟注音的詞，不用匯出'
+    OFF = 'WhisperNib 只讀取存放這些詞的檔案，不會改動它。詞留在這台電腦。'
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.path('TCEUDP.UPT')
+        self.read, self.person, self.tool = [], True, False
+
+        def guarded(path, size):
+            self.read.append(path)
+            with open(path, 'rb') as f:
+                return f.read(size + 1)
+        for owner, name, value in ((be, 'offered_here', lambda: True), (bt, 'place', lambda: self.file),
+                                   (bt, 'read_guarded', guarded), (bt, 'tool_runs', lambda: self.tool),
+                                   (bt, 'of_the_person', lambda: self.person), (bopomofo_block, 'LATER_MS', 20)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.direct = bt.TaughtDirectly(bt.file_in_use)
+        self.addCleanup(self.join)
+
+    def join(self):
+        for thread in threading.enumerate():
+            if thread.name == bt._OwnFile.THREAD:
+                thread.join(20)
+
+    def put(self, data):
+        with open(self.file, 'wb') as f:
+            f.write(data)
+        os.utime(self.file, (1, 1))
+
+    def block(self, on=None, **more):
+        page = self.page({} if on is None else {'misc': {'bopomofo_direct': on}}, direct=self.direct, **more)
+        return page, page.bopomofo_direct
+
+    def says(self, block, text, level='normal'):
+        assert_within(self, lambda: block.line.text() == text, text)
+        self.assertEqual(block.line.property(NOTE_LEVEL), level)
+
+    def test_off_opens_nothing_and_on_reads(self):
+        self.put(test_bopomofo_taught.WRITTEN_BY_WINDOWS)
+        page, block = self.block()
+        self.assertEqual((block.switch.isChecked(), block.switch.text()), (False, self.TITLE))
+        self.says(block, self.OFF)
+        self.assertEqual((self.direct.terms(), self.read), ((), []))
+        block.switch.click()
+        self.assertIs(at(self.saved(), bt.SETTING), True)
+        self.says(block, '已從微軟注音讀取，有 2 個詞可以提供。')
+        self.assertEqual((len(self.direct.terms()), len(self.read)), (2, 1))
+        shown = ' '.join(label.text() for label in page.findChildren(QLabel)) + ' '.join(self.words(page))
+        for term in self.direct.terms():
+            self.assertNotIn(term.text, shown, 'how many, never which')
+        block.switch.click()
+        self.assertIs(at(self.saved(), bt.SETTING), False)
+        self.says(block, self.OFF)
+        self.assertEqual((self.direct.terms(), len(self.read)), ((), 1))
+        self.assertFalse(block._timer.isActive())
+
+    def test_what_it_says_when_there_are_none(self):
+        page, block = self.block(on=True)
+        self.says(block, '微軟注音裡還沒有可以提供的詞。')
+        self.person = False
+        block.look()
+        self.says(block, 'WhisperNib 是用別的 Windows 帳號執行的，所以不會讀取這些詞。')
+        self.assertTrue(block.switch.isChecked(), 'the choice of the person stays')
+
+    def test_it_is_read_by_itself_when_the_tool_is_closed(self):
+        self.put(test_bopomofo_taught.WRITTEN_BY_WINDOWS)
+        self.tool = True
+        page, block = self.block(on=True)
+        self.says(block, '現在還不能讀取，等一下會再試。')
+        self.assertEqual(self.read, [])
+        self.tool = False
+        self.says(block, '已從微軟注音讀取，有 2 個詞可以提供。')
+        self.assertFalse(block._timer.isActive(), 'and then it rests')
+
+    def test_a_form_that_is_not_known_and_a_fault_name_the_way_back(self):
+        self.put(b'something else')
+        page, block = self.block(on=True)
+        self.says(block, 'WhisperNib 不認得這一版微軟注音存放詞的格式。你可以改用匯出的方式，在下面選檔案。', 'error')
+        self.put(test_bopomofo_taught.WRITTEN_BY_WINDOWS)
+        with mock.patch.object(bt, 'read_guarded', side_effect=OSError()):
+            block.look()
+            self.says(block, '讀不到微軟注音的詞。你可以改用匯出的方式，在下面選檔案。', 'error')
+
+    def test_every_state_has_a_line(self):
+        for kind in ('none', 'reading', 'read', 'waiting', 'other account', 'unreadable', 'unknown'):
+            for count in (0, 3):
+                text, _level = bopomofo_block.direct_line_of(be.State(kind, count), True)
+                self.assertTrue(text)
+                self.assertNotIn('{', text)
+
+    def test_it_stands_above_the_export_and_each_has_its_own_switch(self):
+        exported = be.BopomofoWords(be.file_in_use)
+        page, block = self.block(exported=exported)
+        self.assertLess(block.y(), page.bopomofo.y())
+        block.switch.click()
+        self.assertTrue(block.switch.isChecked())
+        self.assertFalse(page.bopomofo.switch.isChecked())
+        self.assertIsNone(self.page().bopomofo_direct, 'without the source there is none')
+
+    def test_a_setting_that_can_not_be_stored_stays_as_it_was(self):
+        page, block = self.block()
+        with mock.patch.object(ConfigManager, 'save_config', side_effect=PermissionError()):
+            block.switch.click()
+        self.assertFalse(block.switch.isChecked())
+        self.assertEqual(page.strip.text(), dp.tr(dp.CONFIG_IO))
+
+
 class OneBox(Case):
     """#481: one box searches and adds."""
     HOTWORDS = ('GitHub',)
@@ -2318,6 +2432,7 @@ class InTheWindow(Case):
                 window = app_window.AppWindow()
             self.addCleanup(window.deleteLater)
             self.assertIs(window.dictionary_page.bopomofo is not None, windows)
+            self.assertIs(window.dictionary_page.bopomofo_direct is not None, windows)
 
     def test_the_links_open_their_tabs_and_count(self):
         self.start()
