@@ -33,7 +33,8 @@ sentence as it is + the prior (`PRIOR*`) + the user's own word use and correctio
 (`Learned.used`, `Learned.bonuses`; the weights are in learned_corrections.py).
 
 **The person's own words** (#537; the maintainer, 2026-12-29) have an order and places of their own: the best one is
-row 0, everybody's best word is always row 1, further own words follow (dictionary_federation.py). The score above orders
+row 0, further ones follow from row 2 on (dictionary_federation.py). Everybody's best word is always row 1, also when it is
+an own word too; it is judged without the last two parts of the score. The score above orders
 everybody's words. A language model that has never seen a name puts it behind a hundred others, so it cannot judge it
 (#440). What keeps own words rare is that the whole piece of text has to have their sound.
 
@@ -380,14 +381,16 @@ def sentence_window(text, start, end, reach=CONTEXT_REACH):
 
 # -- the engine ---------------------------------------------------------------------------------
 
-Suggestion = namedtuple('Suggestion', 'start end text rank sound kind score learned')
+Suggestion = namedtuple('Suggestion', 'start end text rank sound kind score learned first', defaults=(False,))
 # text replaces [start, end). `sound` / `kind` describe the part of it that changes (Candidate);
-# `learned`: the user made this replacement before. The row of a word of the person that has the sound of the whole text
+# `learned`: the user made this replacement before. `first`: the highlight begins on row 0 and not on row 1. The row of a word of the person that has the sound of the whole text
 # to replace has the sound 'taught' and the score 0: nothing scored it.
 
 TAUGHT_LENGTHS = 2, 3, 4    # Han characters of a piece around a clicked one that such a word may replace
 
-Option = namedtuple('Option', 'text nats candidate learned')
+Option = namedtuple('Option', 'text nats candidate learned fair', defaults=(None,))
+# nats: all priors. fair: only that of the sound, without what the person's corrections and words add; None: it is no
+# word of everybody's dictionary
 
 
 class CandidateEngine:
@@ -545,6 +548,7 @@ class CandidateEngine:
         is not."""
         span = text[start:end]
         found = {}                  # the text: (its Candidate, the nats of its sound)
+        theirs = set()              # those that everybody's dictionary does not give
         if all(is_han(c) for c in span):
             if len(span) <= Lexicon.MAX_LENGTH:
                 readings = self.lexicon.span_readings(span)
@@ -556,10 +560,12 @@ class CandidateEngine:
                     c = Candidate(start, end, own.text,
                                   'homophone' if own.same_sound else 'tw-near', kind)
                     found[own.text] = c, PRIOR[c.sound] + PRIOR_SAME_TONES * own.same_tones
+                    theirs.add(own.text)
         bonuses = learned.bonuses(span, now) if learned is not None else {}
         for new in bonuses:
             if new not in found and (new in self.lexicon or not learned.only_widened(span, new)):
                 found[new] = Candidate(start, end, new, 'learned', 'other'), 0.0
+                theirs.add(new)
         out = []
         for new, (candidate, nats) in found.items():
             if new.casefold() in self._never:
@@ -570,7 +576,7 @@ class CandidateEngine:
             # The weight of a term comes from the same texts and corrections, so they do not add up
             if self._own:
                 said = max(said, self._own.weight(new))
-            out.append(Option(new, nats + said, candidate, new in bonuses))
+            out.append(Option(new, nats + said, candidate, new in bonuses, None if new in theirs else nats))
         return out
 
     @staticmethod
@@ -614,7 +620,7 @@ class CandidateEngine:
 
     @staticmethod
     def _close_row(ranked, narrow):
-        """The one (gain, Option) of `ranked`, best first, for the row of its own, or None. The narrow case goes
+        """The one of `ranked` (`_ranked`), best first, for the row of its own, or None. The narrow case goes
         before a counted exchange, whatever their gains: what is selected is no word."""
         clear = [x for x in ranked if x[1].candidate.sound == 'close' and x[0] > CLOSE_MARGIN]
         return next((x for x in clear if x[1].text in narrow), clear[0] if clear else None)
@@ -650,7 +656,7 @@ class CandidateEngine:
         return [row for _, row in sorted(found.values())]
 
     def _gains(self, text, start, end, options, earlier='', close=()):
-        """[(nats over the text as it is, Option)]: each Option's text put in place of
+        """[(nats over the text as it is, Option, what the ranker alone gives)]: each Option's text put in place of
         text[start:end]. `close`: the Options of a close sound, at most MAX_CLOSE."""
         a, b = sentence_window(text, start, end)
         if len(options) > MAX_CANDIDATES:
@@ -663,14 +669,14 @@ class CandidateEngine:
                                              before[-EARLIER_REACH:])
         out = []
         for option, score in zip(options, scores):
-            gain = score - as_it_is
+            gain = said = score - as_it_is
             if option.learned or option.candidate.kind == 'other':
                 # The user has said it can be right, by a correction or by a reading, so a model only
                 # adds to that: an n-gram cannot judge a Latin word in the place of Han characters.
                 gain = max(gain, 0.0)
             if not self.ranker.uses_context:
                 gain += PRIOR_LENGTH * (option.candidate.end - option.candidate.start - 1)
-            out.append((gain + option.nats, option))
+            out.append((gain + option.nats, option, said))
         return out
 
     def word_at(self, text, position, now=None, earlier=''):
@@ -693,7 +699,7 @@ class CandidateEngine:
         for start, end in windows_around(text, *unit):
             options = self._options(text, start, end, False, learned, now)
             if options:
-                gain = max(g for g, _ in self._gains(text, start, end, options, earlier))
+                gain = max(g for g, *_ in self._gains(text, start, end, options, earlier))
                 if word[0] <= start and end <= word[1]:
                     inside = max(inside, gain)
                 else:
@@ -733,39 +739,52 @@ class CandidateEngine:
         learned = self._corrections()
         if not chosen:
             span = self._word_at(text, start, unit, learned, now, earlier)
-        ranked, narrow = self._ranked(text, *span, chosen, learned, now, earlier)
-        everybodys = [x for x in ranked if x[1].candidate.sound != 'close']
-
         own = self._own_rows(text, start, end, span, now)
-        zero, rows = self._joined(text, *span, own, everybodys) if own else (self._close_row(ranked, narrow), everybodys)
+        fair = {} if own else None
+        ranked, narrow = self._ranked(text, *span, chosen, learned, now, earlier, fair)
+        everybodys = [x for x in ranked if x[1].candidate.sound != 'close']
+        zero, rows = self._joined(text, *span, own, everybodys, fair) if own else (None, everybodys)
+        if zero is None:
+            zero = self._close_row(ranked, narrow)
         numbered = [*enumerate(rows[:limit], 1), *([(CLOSE_RANK, zero)] if zero is not None else [])]
         return [row._replace(rank=rank) if isinstance(row, Suggestion) else
                 Suggestion(*span, row[1].text, rank, row[1].candidate.sound, row[1].candidate.kind, round(row[0], 3),
                            row[1].learned) for rank, row in numbered]
 
-    def _joined(self, text, start, end, own, everybodys):
-        """(row 0, the other rows): own words and everybody's in one list (`dictionary_federation.arrange`)."""
-        whole = [text[:row.start] + row.text + text[row.end:] for row in own]
-        # Everybody's best word can be a word of the person too, far down among theirs: then it has the last of
-        # their places on the first page, for it was on that page before.
-        best = next((text[:start] + o.text + text[end:] for _, o in everybodys if o.text in self.lexicon), None)
-        if best in whole[OWN_ON_FIRST_PAGE:]:
-            own.insert(OWN_ON_FIRST_PAGE - 1, own.pop(whole.index(best)))
-        whole = set(whole)
-        others = [x for x in everybodys if text[:start] + x[1].text + text[end:] not in whole]
-        return dictionary_federation.arrange(
-            own, others, OWN_ON_FIRST_PAGE,
-            lambda x: x[1].learned or x[1].candidate.text in self._federation)
+    def _joined(self, text, start, end, own, everybodys, fair):
+        """(row 0 or None, the other rows): own words and everybody's in one list (`dictionary_federation.arrange`).
+        Everybody's best word is the first one of the same scores without the person's part: `fair`, see `_ranked`.
+        The model is not asked again for it."""
+        def whole(option):
+            return text[:start] + option.text + text[end:]
+        scored = [(x[2] + fair[x[1].text], x) for x in everybodys if x[1].text in fair]
+        top = max((score for score, _ in scored), default=0.0)
+        best = min((x for score, x in scored if score == top), default=None, key=lambda x: (    # as `_ranked` orders
+            -self.lexicon.lines(x[1].candidate.text), x[1].text))
+        places = {text[:row.start] + row.text + text[row.end:]: n for n, row in enumerate(own)}
+        others = [x for x in everybodys if x is not best and whole(x[1]) not in places]
+        at = places.get(whole(best[1])) if best is not None else None
+        if at is not None:
+            twin = own.pop(at)
+            best = best[0], best[1]._replace(learned=best[1].learned or twin.learned), best[2]
+        if own and own[0].learned:      # Enter repeats the correction: the better one, if both were corrected to
+            own[0] = own[0]._replace(first=not (at == 0 and best[1].learned))
+        return dictionary_federation.arrange(best, at is not None, own, others, OWN_ON_FIRST_PAGE)
 
-    def _ranked(self, text, start, end, chosen, learned, now, earlier):
-        """([(gain, Option)], the best first, for text[start:end]; the texts of the narrow case among them)."""
+    def _ranked(self, text, start, end, chosen, learned, now, earlier, fair):
+        """([(gain, Option, the ranker's part of the gain)], the best first, for text[start:end]; the texts of the
+        narrow case among them). `fair`: None, or a dict to be filled: {text: the nats of its sound} for what everybody's
+        dictionary gives, without what the person's words and corrections add. Only a list with own words needs it."""
         span = start, end
         found = {}
+        length = 0.0 if self.ranker.uses_context else PRIOR_LENGTH
         for a, b in itertools.combinations(range(start, end + 1), 2):
             if cuts_a_word(text, a, b):
                 continue
             for option in self._options(text, a, b, chosen and (a, b) == span, learned, now):
                 new = text[start:a] + option.text + text[b:end]
+                if fair is not None and option.fair is not None:
+                    fair[new] = max(fair.get(new, -math.inf), option.fair + length * (b - a - 1))
                 if new not in found or option.nats > found[new].nats:
                     found[new] = option._replace(text=new)
         options = [option for new, option in found.items()

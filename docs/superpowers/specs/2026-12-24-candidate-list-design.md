@@ -241,7 +241,7 @@ What follows is the way there. "Both kinds" is the form that did not pass.
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
 **Since 2026-12-29 the person's words have fixed places** (#537; `dictionary_federation.py`, which states the order): the best one in row 0, further ones from row 2, everybody's best word always
-in row 1. The next part describes what was there before, a single row, and its measurement; what it says of dictionary words, of the length of a selected piece and of a piece that is an own word
+in row 1, also when it is an own one. The next part describes what was there before, a single row, and its measurement; what it says of dictionary words, of the length of a selected piece and of a piece that is an own word
 already does not hold any more.
 
 **A word of the person in the same row** (#440, for #439 too; until 0.5.0). A name that somebody added by hand was mostly not among the nine rows. The n-gram

@@ -171,7 +171,7 @@ The same box finds words:
 - One Chinese character needs 1 to 2 tokens. One English word needs 1 to 4.
 - If there is no more room, turn off words that you seldom use.
 
-These words are also in the [candidate list](guide-correction.md#pick-a-chinese-word-from-a-list), with the numbers 0, 2 and 3.
+These words are also in the [candidate list](guide-correction.md#pick-a-chinese-word-from-a-list), with the numbers 0, 2 and 3, and sometimes 1.
 The "Model" switch does not have to be on for this.
 
 To replace a word, open "Replacements". Fill in the columns "Wrong" and "Right".

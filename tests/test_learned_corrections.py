@@ -142,7 +142,7 @@ class InTheList(unittest.TestCase):
     def test_a_corrected_part_counts_for_the_text_that_was_corrected(self):
         """雨林 -> 雨玲 is stored as 林 -> 玲. What else holds the character was not corrected."""
         rows = [edit('我問提好', '我問題好')]
-        self.assertEqual(self.zero(rows, '他問提好', 1, 4), ('問題好', True, 'taught'))
+        self.assertEqual(self.zero(rows, '他問提好', 1, 4, FakeRanker(('文體',))), ('問題好', True, 'taught'))
         self.assertNotIn('taught', {s.sound for s in self.suggest(rows, '是提好', 0, 2)})
 
     def test_a_latin_word_in_place_of_han_characters(self):
@@ -171,7 +171,8 @@ class InTheList(unittest.TestCase):
 
     def test_a_pair_widened_to_no_word_is_not_offered_by_itself(self):
         rows = [edit('我問提好', '我問題好')]
-        self.assertEqual(self.zero(rows, '提好', 0, 2), ('題好', True, 'taught'), 'all of what the person selected')
+        self.assertEqual([(s.text, s.learned, s.rank) for s in self.suggest(rows, '提好', 0, 2)], [('題好', True, 1)],
+                         "all of what the person selected; everybody's only word, so row 1")
         clicked = self.suggest(rows, '他提好', 1, 1)
         self.assertEqual({(s.start, s.end) for s in clicked}, {(1, 2)}, 'nor is it the word')
 

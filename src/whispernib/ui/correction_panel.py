@@ -3669,7 +3669,7 @@ class CorrectionPanel(QWidget):
             return s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])
         rows = [row(s) for s in found]
         own = apart is not None and apart.sound == 'taught'
-        repeated = own and apart.learned        # exactly this text was corrected to it: Enter does it again
+        repeated = own and apart.first      # exactly this text was corrected to it: Enter does it again
         if apart is not None:
             apart = *row(apart), tr(candidate_keys(close=True))
         if self.candidate_popup is None:

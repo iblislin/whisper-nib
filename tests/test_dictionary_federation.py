@@ -26,7 +26,7 @@ from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import learned_corrections as lc  # noqa: E402
 from whispernib import lock_rests  # noqa: E402
 from whispernib.terms import Term, TermSource  # noqa: E402
-from test_taught_row import CEDICT, Hates, Source, lexicon  # noqa: E402
+from test_taught_row import CEDICT, Hates, Likes, Source, lexicon  # noqa: E402
 
 TEXT = '在木藍見面'
 AT = 1, 3               # 木藍, mu4 lan2; the same sound: 沐嵐, 沐攔 (tones too), 沐覽
@@ -42,8 +42,8 @@ def corrected(new, times=1, draft=TEXT, day=1):
 
 
 def engine(own=(), taught=(), by_itself=(), rows=(), never=(), ranker=None, words=lexicon, **more):
-    learned = lc.Learned(rows)
-    return hc.CandidateEngine(words, lambda: ranker or Hates(), lambda: learned, own=Source(*own, never=never),
+    learned = lc.Learned(rows)      # everybody's best words are none of the own ones, unless a test wants it
+    return hc.CandidateEngine(words, lambda: ranker or Likes('木覽', '木玲'), lambda: learned, own=Source(*own, never=never),
                               taught=Source(*taught), by_itself=Source(*by_itself), **more)
 
 
@@ -114,11 +114,14 @@ class ThePlaces(unittest.TestCase):
     OWN = '沐嵐', '沐攔', '木嵐', '木攔', '幕嵐'
 
     def test_row_1_is_everybodys_best_word_whatever_the_person_has(self):
-        plain = [s.text for s in asked(engine(words=larger))[1]]
-        for count in range(1, 6):
-            zero, others = asked(engine(own=self.OWN[:count], words=larger))
-            self.assertEqual(zero.sound, 'taught')
-            self.assertEqual(others[0].text, next(t for t in plain if t not in self.OWN[:count]), count)
+        for best in ('木覽', *self.OWN):
+            for count in range(6):
+                zero, others = asked(engine(own=self.OWN[:count], words=larger, ranker=Likes(best)))
+                if best not in ('沐嵐', '沐攔', '幕嵐'):        # two characters differ: only own words can be these
+                    self.assertEqual(others[0].text, best, count)
+                self.assertNotIn(others[0].text, ('沐嵐', '沐攔', '幕嵐'))
+                left = [w for w in self.OWN[:count] if w != others[0].text]
+                self.assertEqual(zero.text if zero else None, min(left, default=None), 'equal but for the text')
 
     def test_so_many_on_the_first_page_and_the_others_after_it(self):
         for most in (2, 3, 4):
@@ -134,25 +137,42 @@ class ThePlaces(unittest.TestCase):
         found = [s.text for s in asked(engine(own=self.OWN, words=larger))[1] if s.sound != 'taught']
         self.assertEqual(found, [t for t in plain if t not in self.OWN][:len(found)])
 
-    def test_everybodys_best_word_that_is_an_own_one_stays_on_the_first_page(self):
-        """木籃 is in the dictionary too, the best one there, and the last of five own words."""
-        words = hc.Lexicon(hc.parse_cedict((CEDICT + MORE + '木籃 木篮 [mu4 lan3] /made up/\n').splitlines()))
+    def test_an_own_word_on_row_1_counts_as_one_of_the_first_page(self):
+        for best in ('木嵐', '木攔'):
+            for most in (2, 3, 4):
+                with mock.patch.object(hc, 'OWN_ON_FIRST_PAGE', most):
+                    zero, others = asked(engine(own=self.OWN, words=larger, ranker=Likes(best)))
+                first = [zero.text, *(s.text for s in others[:9])]
+                self.assertEqual((others[0].text, others[0].sound, others[0].learned), (best, 'homophone', False))
+                self.assertEqual(sum(text in self.OWN for text in first), most)
+                texts = [zero.text, *(s.text for s in others)]
+                self.assertEqual(len(texts), len(set(texts)))
+                self.assertEqual([t for t in texts if t in self.OWN and t != best], sorted({*self.OWN} - {best}))
 
-        class Likes(hc.Ranker):
+    def test_what_the_person_adds_does_not_make_a_word_everybodys_best(self):
+        """木嵐 is 1 nat behind 木覽 for everybody, and before it with what the person did."""
+        class Close(hc.Ranker):
             def score(self, texts):
-                return [9.0 * ('木籃' in t) for t in texts]
-        made = engine(own=self.OWN + ('木籃',), words=lambda: words, ranker=Likes())
-        zero, others = asked(made)
-        self.assertEqual(made._federation.words(words, '木藍')[-1].text, '木籃', 'control')
-        self.assertEqual(others[hc.OWN_ON_FIRST_PAGE - 1].text, '木籃')
-        self.assertNotEqual(others[0].sound, 'taught')
+                return [20.0 * ('木覽' in t) + 19.0 * ('木嵐' in t) for t in texts]
+        self.assertEqual([s.text for s in asked(engine(ranker=Close()))[1][:2]], ['木覽', '木嵐'], 'control')
+        for more in ({'own': [Term('木嵐', 6.0, (), 'user')]}, {'rows': corrected('木嵐', 9)}):
+            zero, others = asked(engine(ranker=Close(), **more))
+            self.assertEqual((zero.text, others[0].text), ('木嵐', '木覽'))
+            self.assertEqual((zero.learned, zero.first), ('rows' in more,) * 2)
+
+    def test_the_highlight_and_the_note_of_a_corrected_word_on_row_1(self):
+        zero, others = asked(engine(rows=corrected('木嵐'), ranker=Likes('木嵐')))
+        self.assertIsNone(zero)
+        self.assertEqual((others[0].text, others[0].learned), ('木嵐', True), 'Enter repeats the correction')
+        # corrected to two words: the better one of them, wherever it stands
+        for one, two, first in ((5, 1, False), (1, 5, True)):
+            zero, others = asked(engine(rows=corrected('木嵐', one) + corrected('木攔', two), ranker=Likes('木嵐')))
+            self.assertEqual((zero.text, zero.learned, others[0].text, others[0].learned), ('木攔', True, '木嵐', True))
+            self.assertEqual(zero.first, first)
 
     def test_a_part_made_by_the_person_is_not_everybodys_best(self):
-        class Likes(hc.Ranker):
-            def score(self, texts):
-                return [9.0 * ('在沐嵐' in t) for t in texts]
-        made = engine(own=['在沐攔', '沐嵐'], ranker=Likes())
-        self.assertEqual(asked(engine(own=['沐嵐'], ranker=Likes()), at=(0, 3))[1][0].text, '在沐嵐', 'control')
+        made = engine(own=['在沐攔', '沐嵐'], ranker=Likes('在沐嵐'))
+        self.assertEqual(asked(engine(own=['沐嵐'], ranker=Likes('在沐嵐')), at=(0, 3))[1][0].text, '在沐嵐', 'control')
         zero, others = asked(made, at=(0, 3))
         self.assertEqual(zero.text, '在沐攔')
         self.assertNotEqual(others[0].text, '在沐嵐')
@@ -236,6 +256,22 @@ class AFault(unittest.TestCase):
             gate.set()
             made._federation._readings[-1]._ended.wait(20)
         self.assertEqual(self.ask(made), (['沐嵐', '沐攔'], []))
+
+    def test_the_sources_behind_a_slow_one_answer(self):
+        """All are asked on one thread; one that hangs keeps it, and the others get another."""
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        slow, behind = Broken(wait=gate), Broken()
+        made = hc.CandidateEngine(lexicon, lambda: Likes('木覽'), own=Source('沐嵐'), taught=slow, by_itself=behind)
+        with mock.patch.object(df, 'SLOW_S', 0.05):
+            for times in (1, 2, 3):
+                found, _log = self.ask(made)
+                self.assertEqual(found, ['沐嵐', '沐攔'])
+                self.assertEqual((slow.asked, behind.asked), (1, times), 'each once a list, the slow one not again')
+            gate.set()
+            made._federation._readings[1]._ended.wait(20)
+        self.ask(made)
+        self.assertEqual((slow.asked, behind.asked), (2, 4), 'and asked again when it is over')
 
     def test_getting_ready_says_nothing_of_a_slow_one(self):
         gate = threading.Event()

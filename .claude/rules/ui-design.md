@@ -850,13 +850,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   the word, past the edge of our window if need be; where the screen ends above it with the rows turned
   round; one column, wholly on the screen, and on the same side as long as it is open. **The places are fixed** (#537,
   maintainer 2026-12-29; `dictionary_federation.py`): row 0 is the best of the person's own words with the sound of the text, row 1
-  always everybody's best word, from row 2 further own words (three on the first page with row 0), then the rest of
-  everybody's. An own word may replace more than the others do; its note is 「我的詞」, or 「改過」 when it was corrected from
+  always everybody's best word, also when it is an own word (row 0 is then the best other one), from row 2 further own words
+  (three on the first page, rows 0 and 1 counted), then the rest of everybody's. "Everybody's best" is judged without what
+  the person's words and corrections add. An own word may replace more than the others do; its note is 「我的詞」, or 「改過」 when it was corrected from
   this text before. Without an own word row 0 is there only for one word of a close sound, when the selected text is no word
   (卡住 for 卡出, #406). **Row 0 stands apart, next to the
   word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29). The highlight begins on row 1 all the
   same; only when exactly this text was corrected to the word on row 0 before, it begins there, so that Enter repeats that
-  correction (maintainer, 2026-12-29). From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
+  correction (maintainer, 2026-12-29); of two corrected words on rows 0 and 1 it begins on the better one. From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
   most 27 beside row 0): PageDown and PageUp, Right and Left (never with Shift, and only with two pages or more; after Esc
   they move the caret), the wheel over the list and the arrows of 「‹ 1/3 ›」, which stands on a line of its own farthest from
   the word (`ui/widgets/page_control.py`; its look is provisional). "Next" is always the less likely words, and at the ends

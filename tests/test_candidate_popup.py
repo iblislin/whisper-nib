@@ -686,6 +686,25 @@ class LearnsFromTheUser(Case):
         self.assertEqual(self.edit.toPlainText(), FIXED)
 
 
+class AnOwnWordThatIsEverybodysBest(Case):
+    """#537: whoever puts a frequent word into 「詞庫」 gets it with Enter, as before."""
+
+    def make_engine(self):
+        class Own(TermSource):
+            def terms(self, words=(Term('問題', 1.8, (), 'user'), Term('聞題', 1.8, (), 'user'))):
+                return words
+        return hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict(CEDICT_LINES)), lambda: FakeRanker(('問題',)),
+                                  own=Own())
+
+    def test_enter_takes_it(self):
+        self.drag(3, 5)
+        popup = self.list_open()
+        self.assertEqual(popup.rows()[0], ('問題', cpn.tr('same sound')))
+        self.assertEqual([text for text, _ in popup.rows()].count('問題'), 1)
+        self.key(Qt.Key_Return)
+        self.assertEqual(self.edit.toPlainText(), FIXED)
+
+
 class TheMouse(Case):
     """The selection at every moment of a double click and what follows it (the maintainer,
     2026-12-23: the whole sentence flashed before the word was selected)."""
@@ -1737,7 +1756,7 @@ class PagesByKey(Case):
     def setUp(self):
         super().setUp()
         found = [hc.Suggestion(3, 5, f'字{n}', n, 'homophone', '', 1.0, False) for n in range(1, self.ROWS + 1)]
-        self.zero = hc.Suggestion(3, 5, '零', hc.CLOSE_RANK, 'taught', 'same', 0.0, True)
+        self.zero = hc.Suggestion(3, 5, '零', hc.CLOSE_RANK, 'taught', 'same', 0.0, True, True)
         patch = mock.patch.object(self.panel.candidates, 'suggest', lambda *_a, **_k: [*found, self.zero])
         patch.start()
         self.addCleanup(patch.stop)
@@ -1819,7 +1838,7 @@ class PagesByKey(Case):
         self.key(Qt.Key_Left)
         self.assertEqual(rows.number(self.popup.active()), 1, 'after a turn on row 1')
         self.key(Qt.Key_Escape)
-        for changed in ({'learned': False}, {'learned': False, 'sound': 'close'}):
+        for changed in ({'first': False}, {'learned': False}, {'sound': 'close'}):
             self.zero = self.zero._replace(**changed)
             self.again()
             self.assertTrue(self.popup.has_apart())

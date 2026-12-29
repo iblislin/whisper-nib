@@ -62,7 +62,8 @@ The places are fixed:
 | 2 and 3 | More of your own words. If you have none, words from the general dictionary |
 | 4 to 9 | More words from the general dictionary |
 
-- **Enter** picks word 1. If "corrected before" is beside word 0, Enter picks word 0.
+- If one of your own words is also the best word from the general dictionary, it is word 1.
+- **Enter** picks word 1. If "corrected before" is beside word 0, Enter usually picks word 0.
 - **Your own words** replace the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房.
   - Double-click 木 and press 0. All three characters change.
   - After a double click, the name must have two to four Chinese characters. For a longer name, drag over all the characters first.

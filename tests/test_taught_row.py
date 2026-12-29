@@ -77,6 +77,17 @@ class Hates(hc.Ranker):
         return [-50.0 * any(w in t for w in self.words) for t in texts]
 
 
+class Likes(hc.Ranker):
+    """Everybody's best word is one that holds one of these: with it on row 1, own words have the other places."""
+    name = 'likes'
+
+    def __init__(self, *words):
+        self.words = words
+
+    def score(self, texts):
+        return [20.0 * any(w in t for w in self.words) for t in texts]
+
+
 def engine(*words, own=None, ranker=None, **more):
     return hc.CandidateEngine(lexicon, lambda: ranker or Hates(), own=own, taught=Source(*words), **more)
 
@@ -198,7 +209,8 @@ class Several(unittest.TestCase):
 
     def best(self, text, at, *words):
         """The word in the row, whatever the order in which the words come."""
-        rows = {row_of(engine(*some).suggest(text, *at)).text for some in itertools.permutations(words)}
+        rows = {row_of(engine(*some, ranker=Likes('木覽', '木玲')).suggest(text, *at)).text
+                for some in itertools.permutations(words)}
         self.assertEqual(len(rows), 1, rows)
         return rows.pop()
 
@@ -236,20 +248,17 @@ class TheOneRowApart(unittest.TestCase):
     """#406 has a row with the same key."""
     CLOSE = {('initial', 'z', 'c'): -1.0}
 
-    class Likes(hc.Ranker):
-        name = 'likes'
-
-        def score(self, texts):
-            return [20.0 * ('卡住' in t) for t in texts]
-
-    def asked(self, *words):
-        return engine(*words, ranker=self.Likes(), narrow=self.CLOSE).suggest('卡出', 0, 2, limit=0)
+    def zero(self, *words):
+        found = engine(*words, ranker=Likes('卡住'), narrow=self.CLOSE).suggest('卡出', 0, 2)
+        self.assertEqual([s.text for s in found if s.rank == 1], ['卡初'], "everybody's best word")
+        return [(s.text, s.sound) for s in found if s.rank == hc.CLOSE_RANK]
 
     def test_the_taught_word_goes_before_the_close_one(self):
-        self.assertEqual([(s.text, s.sound) for s in self.asked() if s.rank == hc.CLOSE_RANK],
-                         [('卡住', 'close')], 'control')
-        self.assertEqual([(s.text, s.sound) for s in self.asked('卡初') if s.rank == hc.CLOSE_RANK],
-                         [('卡初', 'taught')])
+        self.assertEqual(self.zero(), [('卡住', 'close')], 'control')
+        self.assertEqual(self.zero(Term('卡見', 0.0, ('ka3 chu1',), 'user')), [('卡見', 'taught')])
+
+    def test_a_taught_word_on_row_1_leaves_it_to_the_close_one(self):
+        self.assertEqual(self.zero('卡初'), [('卡住', 'close')])
 
 
 class TheSources(unittest.TestCase):
