@@ -795,8 +795,8 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>下載失敗。</translation>
     </message>
     <message>
-        <source>You can also install the same version of WhisperNib again.</source>
-        <translation>重新安裝同一版 WhisperNib 也可以。</translation>
+        <source>You can also uninstall WhisperNib and install the same version again. Your settings stay.</source>
+        <translation>也可以先移除 WhisperNib，再安裝同一版。設定會保留。</translation>
     </message>
     <message>
         <source>You can also download the same version of WhisperNib again.</source>

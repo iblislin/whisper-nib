@@ -55,7 +55,8 @@ TEXTS = {
     (D,): '候選清單打不開。有一個檔案不見了或已損壞。',
     (D, M): '候選清單打不開。有兩個檔案不見了或已損壞。',
 }
-INSTALL, GET = '重新安裝同一版 WhisperNib 也可以。', '重新下載同一版 WhisperNib 也可以。'
+INSTALL = '也可以先移除 WhisperNib，再安裝同一版。設定會保留。'
+GET = '重新下載同一版 WhisperNib 也可以。'
 
 
 def quiet():

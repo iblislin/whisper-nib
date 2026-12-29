@@ -51,8 +51,9 @@ FAILURES = {
 }       # one line under the bar each, also in the smallest window
 # In the text of the message: the folder when the disk is the reason, else the other way out
 THE_FOLDER = QT_TRANSLATE_NOOP('candidate_files', 'The folder for the file: {folder}')
+# (measured on Windows 11: the same MSI over itself brings back a missing file and leaves a damaged one as it is)
 INSTALL_AGAIN = QT_TRANSLATE_NOOP(
-    'candidate_files', 'You can also install the same version of WhisperNib again.')
+    'candidate_files', 'You can also uninstall WhisperNib and install the same version again. Your settings stay.')
 GET_AGAIN = QT_TRANSLATE_NOOP(
     'candidate_files', 'You can also download the same version of WhisperNib again.')     # portable, AppImage
 
