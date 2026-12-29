@@ -93,7 +93,8 @@ check, without sleeping), `False` once the deadline passes with something still 
 - Why it exists: xdotool's `--clearmodifiers` lifts held modifiers before its keystroke and presses
   them again afterwards; if the user released a modifier in between, xdotool leaves it logically
   stuck. Starting the paste with nothing held avoids that.
-- `wait_for_keys_before_deletion()` waits in the same way, before the BackSpaces of a replacement on X11, until
+- `wait_for_keys_before_deletion()` waits in the same way, before the BackSpaces of a replacement on X11 into a window
+  whose class is in `SHIFT_BACKSPACE_DELETES` (urxvt; xterm and WezTerm can send another sequence with Shift), until
   `x11_keys.keys_in_the_way()` is empty: the modifiers that make another command of BackSpace (step 8 of section 6),
   and Return and the keypad's Enter, which the X server would repeat into the target. Not Shift: it is still down
   after Shift+Enter (2026-12-29: held for 1.2 s, it kept the old text on the screen for 1.5 s).
@@ -388,7 +389,8 @@ The observable sequence, in order:
 
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
    1.5 s; pasting anyway.` via `console_print` and continue. With a `replace` on X11
-   `wait_for_keys_before_deletion()` instead, without a message; this one follows in step 7 or 8.
+   into a class of `SHIFT_BACKSPACE_DELETES`: `wait_for_keys_before_deletion()` instead, without a message; this one
+   follows in step 7 or 8.
 2. `previous = read_clipboard_for_restore()`.
 3. `target` = the argument `target` when one was given, else `target_window_id`; or, if that is falsy,
    `active_window_id()`.

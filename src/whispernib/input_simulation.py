@@ -311,6 +311,12 @@ def _xdotool(*args):
     return done.stdout.strip()
 
 
+# The window classes where Shift+BackSpace is known to delete one character, whatever runs inside. Measured on
+# 2026-12-29: urxvt sends the same byte in every keyboard mode; xterm and WezTerm send another sequence once the
+# program inside has asked for it (modifyOtherKeys), and it would not be deleted. No other one was tried.
+SHIFT_BACKSPACE_DELETES = frozenset({'urxvt'})
+
+
 def held_modifier_keycodes():
     """Keycodes of modifier keys the X server currently reports as pressed.
 
@@ -362,8 +368,8 @@ def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
 
 
 def wait_for_keys_before_deletion(timeout=MODIFIER_RELEASE_TIMEOUT_S):
-    """The same before the BackSpaces of a replacement on X11, which do not mind Shift: it is still down after
-    Shift+Enter, and until 2026-12-29 the old text stood there until the user let it go."""
+    """The same before the BackSpaces of a replacement in a window of SHIFT_BACKSPACE_DELETES: Shift is still down
+    after Shift+Enter, and the old text stood there until the user let it go."""
     return _wait_until_up(lambda: x11_keys.keys_in_the_way(), timeout)
 
 
@@ -922,8 +928,8 @@ class X11Route:
             except x11_loan.Busy:       # the X server is gone, or hangs
                 self._loan = None
 
-    # Shift may be down while it deletes, and the time of settle() passes meanwhile: press_paste() waits for the
-    # rest of both before the paste key.
+    # The time of settle() passes while it deletes, and Shift may be down then (SHIFT_BACKSPACE_DELETES):
+    # press_paste() waits for the rest of both before the paste key.
     WAITS_WHILE_DELETING = True
 
     def settle(self):
@@ -2282,7 +2288,9 @@ class InputSimulator:
         """Paste `text` through the clipboard into the target window, then restore it."""
         route = self.route
         deletes = replace is not None and route.WAITS_WHILE_DELETING
-        if deletes:
+        shift_may_stay = deletes and window_class(
+            self.target_window_id if target is REMEMBERED else target) in SHIFT_BACKSPACE_DELETES
+        if shift_may_stay:
             wait_for_keys_before_deletion()     # (one that stays down is seen before the first BackSpace)
         else:
             _wait_for_the_paste_key()
@@ -2322,7 +2330,7 @@ class InputSimulator:
         route.set_selections(text)
         self._has_begun = True
         if not (deletes and erase):
-            if deletes:                         # refused: what waits for Shift is a plain paste now
+            if shift_may_stay:                  # refused: what waits for Shift is a plain paste now
                 _wait_for_the_paste_key()
             route.settle()
         if only_there is not None and wayland_session.is_wayland():     # (elsewhere press_paste() looks itself)

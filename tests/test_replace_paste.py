@@ -487,9 +487,12 @@ class ReplaceSequenceTests(unittest.TestCase):
 
     # -- Shift is still down from Shift+Enter ------------------------------------------
 
-    def in_order(self, verified=True):
+    def in_order(self, verified=True, window='urxvt'):
         """What is waited for and sent, in order: 'any' (every modifier up), 'deletion' (all but Shift), a pause."""
         found = []
+        patch = mock.patch.object(input_simulation, 'window_class', lambda _window: window)
+        patch.start()
+        self.addCleanup(patch.stop)
         with mock.patch.object(input_simulation, 'wait_for_modifiers_released', lambda: found.append('any') or True), \
                 mock.patch.object(input_simulation, 'wait_for_keys_before_deletion',
                                   lambda: found.append('deletion') or True), \
@@ -497,18 +500,27 @@ class ReplaceSequenceTests(unittest.TestCase):
             self.rig.on_run = lambda argv: found.append(argv[-1])
             self.rig.correct(verified=verified)
         # (between two BackSpaces nothing is waited for; and what comes after the paste key is not asked here)
-        found = found[:found.index('ctrl+v') + 1]
+        found = ['paste key' if e in ('ctrl+v', 'ctrl+Meta_L+v') else e for e in found]
+        found = found[:found.index('paste key') + 1]
         return [e for i, e in enumerate(found) if i == 0 or e != 'BackSpace' or found[i - 1] != 'BackSpace']
 
     def test_the_deletion_does_not_wait_for_shift_and_the_paste_key_does(self):
         self.rig.dictate()
         order = [e for e in self.in_order() if not isinstance(e, tuple)]
-        self.assertEqual(order, ['deletion', 'BackSpace', 'any', 'ctrl+v'])
+        self.assertEqual(order, ['deletion', 'BackSpace', 'any', 'paste key'])
+
+    def test_where_shift_backspace_may_be_another_key_shift_is_waited_for_first(self):
+        for window in ('xterm', 'org.wezfurlong.wezterm', 'firefox', ''):
+            with self.subTest(window):
+                self.rig.dictate()
+                order = [e for e in self.in_order(window=window) if not isinstance(e, tuple)]
+                self.assertEqual(order[:2], ['any', 'BackSpace'])
+                self.assertNotIn('deletion', order)
 
     def test_the_clipboard_gets_its_time_while_the_old_text_is_deleted(self):
         self.rig.dictate()
         order = self.in_order()
-        first, key = order.index('BackSpace'), order.index('ctrl+v')
+        first, key = order.index('BackSpace'), order.index('paste key')
         before = sum(e[1] for e in order[:first] if isinstance(e, tuple))
         self.assertLess(before, .1, 'what the user waits for after the window is in front')
         with self.subTest('and the paste key comes no sooner after the text is on the clipboard than before'):
@@ -524,12 +536,12 @@ class ReplaceSequenceTests(unittest.TestCase):
             return '222' if len(asked) == 1 else real
         with mock.patch.object(input_simulation, 'active_window_id', in_front):
             order = [e for e in self.in_order() if not isinstance(e, tuple)]
-        self.assertEqual(order, ['deletion', 'any', 'ctrl+v'])
+        self.assertEqual(order, ['deletion', 'any', 'paste key'])
 
     def test_enter_waits_as_before(self):
         self.rig.dictate()
         order = [e for e in self.in_order(verified=False) if not isinstance(e, tuple)]
-        self.assertEqual(order, ['any', 'ctrl+v'])
+        self.assertEqual(order, ['any', 'paste key'])
 
     # -- last-moment safety --------------------------------------------------------
 
