@@ -126,7 +126,7 @@ SCOPE_OFF = QT_TRANSLATE_NOOP('dictionary_page', 'This model uses the list of al
 # The words of Chewing (#439): why there are none. The words at the end of the row are bopomofo_block's.
 CHEWING = {
     'read': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary has no words that can be offered yet."),
-    'none':QT_TRANSLATE_NOOP('dictionary_page', 'There is no dictionary of Chewing on this computer.'),
+    'none': QT_TRANSLATE_NOOP('dictionary_page', 'There is no dictionary of Chewing on this computer.'),
     'unknown': QT_TRANSLATE_NOOP(
         'dictionary_page', 'This version of Chewing keeps its words in a form that WhisperNib does not know.'),
     'unreadable': QT_TRANSLATE_NOOP('dictionary_page', "Chewing's dictionary could not be read just now."),
