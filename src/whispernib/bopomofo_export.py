@@ -1,18 +1,25 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The words a person has taught Microsoft Bopomofo (微軟注音), from the file that they exported there, for the list
-of candidates (#439). A `terms.TermSource` beside input_method_words.ChewingWords. The input method itself is never
-asked: that disturbed the person's own typing.
+The words a person has taught Microsoft Bopomofo (微軟注音) or added to ASUS Smart Input (華碩智慧輸入法), from the
+file that they exported there, for the list of candidates (#439, #521). A `terms.TermSource` beside
+input_method_words.ChewingWords. The input method itself is never asked: that disturbed the person's own typing.
 
 **Only a file that the person chose** (`misc.bopomofo_export`, none by default), while the switch
 `misc.bopomofo_words` is on, on Windows. Nothing is written, and no word, sound, line or path goes into a log or an error text.
 
-**The form** is not documented by Microsoft. It was read from exports of invented words, made with the tool of
+**Microsoft's form** is not documented by Microsoft. It was read from exports of invented words, made with the tool of
 Windows Server 2022 (10.0.20348): UTF-16 LE with its mark, CRLF, and in a line the word, two spaces, the sound, two
 or three spaces, and a shortcut key in brackets, for which the sound is empty. A syllable is three slots (initial,
 medial, final; an empty one is U+3000) and the tone, the first one too. Windows 10 and 11 were not tried, so a line
 that does not fit is counted and never guessed at. UTF-8 is taken when every line fits.
+
+**ASUS's form** (#521) was read from exports of invented words, made with version 1.1.13.0 on Windows 11: JSON in
+UTF-8 without a mark and without a line end, `{"schemaVersion": 1, "personal-ch": [{"t": word, "b": sounds}],
+"personal-en": [...], "shortcut": [...]}`. In `b` the syllables are written together, and each one ends with its
+tone, the first one too. A file is taken as a whole or not at all.
+**Only `personal-ch` is used.** `shortcut` holds texts such as a telephone number or an address: it is not looked
+at, and nothing of it is kept, counted or said.
 
 **The tool writes into the old file**, so half a file can be met. One that looks cut, or that changed while it was
 read, leaves the words as they were, until nothing has moved for SETTLED_S.
@@ -21,6 +28,7 @@ read, leaves the words as they were, until nothing has moved for SETTLED_S.
 Who asks waits WAIT_S at most and gets the words that are held. The thread is a daemon, so it does not hold up the
 end of the program either.
 """
+import json
 import os
 import re
 import stat
@@ -120,20 +128,95 @@ def read_lines(text):
             continue
         fit += 1
         if found:
-            word, sound = found
-            sounds = words.get(word, ())
-            if sound not in sounds:
-                words[word] = (*sounds, sound)
-            if len(words) > MAX_WORDS:
-                raise UnknownForm('too many words')
+            _offer(words, *found)
     return words, fit, odd
 
+
+# -- the form of ASUS Smart Input ----------------------------------------------------------------
+
+# initial, medial, final, tone: the three that can be left out, in their order
+_SPOKEN = re.compile('([ㄅ-ㄙ])?([ㄧㄨㄩ])?([ㄚ-ㄦ])?([ˉˊˇˋ˙])')
+
+
+class _Pairs(list):
+    """The members of a JSON object as they stand, so that a key that comes twice is seen."""
+
+
+def _document(data):
+    """(whether `data` is JSON, its value). No error of the parser leaves here: it holds the file."""
+    try:
+        return True, json.loads(data.decode('utf-8'), object_pairs_hook=_Pairs)
+    except (ValueError, RecursionError):
+        return False, None
+
+
+def _members(value):
+    """The dict of an object; UnknownForm for another value and for a key that comes twice."""
+    found = dict(value) if isinstance(value, _Pairs) else None
+    if found is None or len(found) != len(value):
+        raise UnknownForm('no object with each key once')
+    return found
+
+
+def _sounds_of(written, count):
+    """The numbered pinyin of `count` syllables that are written together; None when `written` is not that."""
+    if len(written) > 4 * count:        # a syllable is four signs at most
+        return None
+    sounds, at = [], 0
+    while at < len(written):
+        m = _SPOKEN.match(written, at)
+        sound = pinyin_of(''.join(sign or EMPTY for sign in m.groups())) if m else None
+        if sound is None:
+            return None
+        sounds.append(sound)
+        at = m.end()
+    return ' '.join(sounds) if len(sounds) == count else None
+
+
+def _offer(words, word, sound):
+    sounds = words.get(word, ())
+    if sound not in sounds:
+        words[word] = (*sounds, sound)
+    if len(words) > MAX_WORDS:
+        raise UnknownForm('too many words')
+
+
+def _read_asus(data):
+    """What `read_lines` gives, for ASUS's form; no line is odd, for one wrong entry refuses the file."""
+    parsed, value = _document(data)
+    if not parsed:
+        raise UnknownForm('no JSON in UTF-8')
+    document = _members(value)
+    version, entries = document.get('schemaVersion'), document.get('personal-ch')
+    if type(version) is not int or version != 1 or type(entries) is not list:
+        raise UnknownForm('another version or other parts')
+    words = {}
+    for entry in with_rests(entries):
+        entry = _members(entry)
+        word, written = entry.get('t'), entry.get('b')
+        if len(entry) != 2 or type(word) is not str or type(written) is not str:
+            raise UnknownForm('an entry of another form')
+        if len(word) in LENGTHS and all(map(is_han, word)):
+            sound = _sounds_of(written, len(word))
+            if sound is None:
+                raise UnknownForm('a sound that does not fit its word')
+            _offer(words, word, sound)
+    return words, len(entries), 0
+
+
+def _is_json(data):
+    return data.lstrip()[:1] == b'{'
+
+
+# -- either form -----------------------------------------------------------------------------------
 
 UTF_16 = b'\xff\xfe'
 
 
 def read_bytes(data):
-    """What `read_lines` gives for a file. Raises UnknownForm."""
+    """What `read_lines` gives, for a file of either form. Raises UnknownForm."""
+    if _is_json(data):
+        return _read_asus(data)
     if data.startswith(UTF_16):
         found = read_lines(data[2:].decode('utf-16-le', 'replace'))
     else:
@@ -152,7 +235,10 @@ def read_bytes(data):
 
 
 def looks_cut(data):
-    """Whether the last line has no end, as in half a file; also a file without any line."""
+    """Whether `data` can be half a file. JSON that cannot be parsed; else a last line without an end, and a file
+    without any line."""
+    if _is_json(data):
+        return not _document(data)[0]
     if data.startswith(UTF_16):
         return len(data) % 2 != 0 or not data.endswith(b'\n\0')
     return not data.endswith(b'\n')

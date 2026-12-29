@@ -5,6 +5,9 @@
 (whispernib.bopomofo_export). Every word is made up; the form is that of an export of invented words, made with
 the tool of Windows Server 2022.
 
+#521: the same for the file that ASUS Smart Input (華碩智慧輸入法) exports from its page of own words, a JSON
+document. Every word, number and address here is invented.
+
 Run: python -m unittest tests.test_bopomofo_export
 """
 import os
@@ -13,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
 import io
+import json
 import random
 import shutil
 import subprocess
@@ -45,6 +49,24 @@ ODD = '雲杉筆\tㄩㄣˊ\r\n'
 
 def exported(*lines):
     return MARK + ''.join(lines).encode('utf-16-le')
+
+
+# -- the form of ASUS Smart Input (#521): the sounds of a word are written together, each ends with its tone --
+ASUS_HE = {'t': '湛予禾', 'b': 'ㄓㄢˋㄩˇㄏㄜˊ'}
+ASUS_MULAN = {'t': '沐嵐坊', 'b': 'ㄇㄨˋㄌㄢˊㄈㄤˉ'}
+ASUS_ZHAN = {'t': '雲杉筆', 'b': 'ㄩㄣˊㄕㄢˉㄅㄧˇ'}
+ASUS_BA = {'t': '兮安吧', 'b': 'ㄒㄧˉㄢˉㄅㄚ˙'}
+PRIVATE = ('0900-000-000', 'Z999999999', '虛構市假想路0號', 'qqsecretkey', 'zzsecretword')
+SHORTCUT = [{'key': 'qqsecretkey', 'value': text} for text in PRIVATE[:3]]
+ENGLISH = [{'t': 'zzsecretword'}]
+
+
+def asus(*entries, **parts):
+    """The file as the program writes it: no mark, no line end behind it."""
+    document = {'schemaVersion': 1, 'personal-ch': list(entries or (ASUS_HE,)), 'personal-en': ENGLISH,
+                'shortcut': SHORTCUT}
+    document.update(parts)
+    return json.dumps(document, ensure_ascii=False, indent=2).replace('\n', '\r\n').encode()
 
 
 class Shape(unittest.TestCase):
@@ -379,6 +401,174 @@ class TheSource(Files):
         self.assertEqual(self.words(), (be.State('gone'), []))
         self.chosen = None
         self.assertEqual((self.source.terms(), self.source.state()), ((), be.State('none')))
+
+
+class TheAsusForm(unittest.TestCase):
+    def refused(self, data):
+        with self.assertRaises(imw.UnknownForm) as caught:
+            be.read_bytes(data)
+        return caught.exception
+
+    def test_the_words_with_their_sounds(self):
+        data = asus(ASUS_HE, ASUS_MULAN, ASUS_ZHAN, ASUS_BA)
+        self.assertEqual(be.read_bytes(data), ({
+            '湛予禾': ('zhan4 yu3 he2',), '沐嵐坊': ('mu4 lan2 fang1',), '雲杉筆': ('yun2 shan1 bi3',),
+            '兮安吧': ('xi1 an1 ba5',)}, 4, 0))
+        self.assertFalse(be.looks_cut(data), 'there is no line end behind it')
+        for around in (b' \r\n\t' + data, data + b'\r\n'):
+            self.assertEqual(be.read_bytes(around), be.read_bytes(data))
+            self.assertFalse(be.looks_cut(around))
+
+    def test_the_parts_that_are_not_used_can_be_anything(self):
+        twice = asus().replace(b'"shortcut": [', b'"shortcut": [{"a": 1, "a": 2}, ')
+        self.assertIn(b'"a": 2', twice, 'control')
+        for data in (twice, asus(shortcut=None), asus(shortcut='x', **{'personal-en': 7}),
+                     json.dumps({'schemaVersion': 1, 'personal-ch': [ASUS_HE]}).encode()):
+            self.assertEqual(be.read_bytes(data), ({'湛予禾': ('zhan4 yu3 he2',)}, 1, 0))
+
+    def test_a_word_with_two_sounds_keeps_both(self):
+        other = {'t': '沐嵐坊', 'b': 'ㄇㄨˋㄌㄢˊㄈㄤˊ'}
+        self.assertEqual(be.read_bytes(asus(ASUS_MULAN, ASUS_MULAN, other)),
+                         ({'沐嵐坊': ('mu4 lan2 fang1', 'mu4 lan2 fang2')}, 3, 0))
+
+    def test_what_the_row_cannot_offer_fits_and_is_passed_over(self):
+        five = {'t': '湛' * 5, 'b': 'ㄓㄢˋ' * 5}
+        entries = ({'t': '湛', 'b': 'ㄓㄢˋ'}, five, {'t': '湛a', 'b': 'whatever'}, {'t': '', 'b': ''})
+        self.assertEqual(be.read_bytes(asus(*entries)), ({}, 4, 0))
+
+    def test_no_words_is_a_good_file(self):
+        self.assertEqual(be.read_bytes(asus(**{'personal-ch': []})), ({}, 0, 0))
+
+    def test_one_wrong_entry_refuses_the_whole_file(self):
+        good = {'t': '湛予', 'b': 'ㄓㄢˋㄩˇ'}
+        self.assertEqual(be.read_bytes(asus(ASUS_HE, good))[1], 2, 'control: the same file without the fault')
+        for what, entry in (
+                ('one sound for two characters', {'t': '湛予', 'b': 'ㄓㄢˋ'}),
+                ('three sounds for two', {'t': '湛予', 'b': 'ㄓㄢˋㄩˇㄏㄜˊ'}),
+                ('no sound', {'t': '湛予', 'b': ''}),
+                ('no tone at the end', {'t': '湛予', 'b': 'ㄓㄢˋㄩ'}),
+                ('a tone alone', {'t': '湛予', 'b': 'ˋㄩˇ'}),
+                ('no syllable', {'t': '湛予', 'b': 'ㄅˋㄩˇ'}),
+                ('signs in another order', {'t': '湛予', 'b': 'ㄢㄓˋㄩˇ'}),
+                ('a sign twice', {'t': '湛予', 'b': 'ㄓㄓㄢˋㄩˇ'}),
+                ('a blank between', {'t': '湛予', 'b': 'ㄓㄢˋ ㄩˇ'}),
+                ('the empty slot written', {'t': '湛予', 'b': f'ㄓ{W}ㄢˋㄩˇ'}),
+                ('other letters', {'t': '湛予', 'b': 'zhan4yu3'}),
+                ('very long', {'t': '湛予', 'b': 'ㄓㄢˋ' * 100_000}),
+                ('a key too many', {'t': '湛予', 'b': 'ㄓㄢˋㄩˇ', 'x': 1}),
+                ('a key missing', {'t': '湛予'}),
+                ('other keys', {'t': '湛予', 'c': 'ㄓㄢˋㄩˇ'}),
+                ('the word is no text', {'t': 5, 'b': 'ㄓㄢˋㄩˇ'}),
+                ('the sound is no text', {'t': '湛予', 'b': None}),
+                ('the sound is no text for a word left out', {'t': '湛', 'b': ['ㄓㄢˋ']}),
+                ('no object', ['湛予', 'ㄓㄢˋㄩˇ']),
+                ('a text', '湛予')):
+            with self.subTest(what):
+                self.refused(asus(ASUS_HE, entry))
+
+    def test_what_is_no_export_is_refused(self):
+        self.assertEqual(be.read_bytes(asus())[1], 1, 'control')
+        whole = asus().decode()
+        for what, data in (
+                ('no version', json.dumps({'personal-ch': [ASUS_HE]}).encode()),
+                ('version 2', asus(schemaVersion=2)),
+                ('version true', asus(schemaVersion=True)),
+                ('version 1.0', asus(schemaVersion=1.0)),
+                ('version "1"', asus(schemaVersion='1')),
+                ('no personal-ch', json.dumps({'schemaVersion': 1, 'personal-en': []}).encode()),
+                ('personal-ch is no list', asus(**{'personal-ch': {}})),
+                ('personal-ch is null', asus(**{'personal-ch': None})),
+                ('personal-ch twice', whole.replace('"personal-en"', '"personal-ch": [], "personal-en"').encode()),
+                ('the version twice', whole.replace('"personal-en"', '"schemaVersion": 1, "personal-en"').encode()),
+                ('a key twice in an entry', whole.replace('"t": "湛予禾"', '"t": "湛予禾", "t": "湛予禾"').encode()),
+                ('an empty object', b'{}'),
+                ('a mark before it', b'\xef\xbb\xbf' + asus()),
+                ('not UTF-8', whole.encode('cp950')),
+                ('something behind it', asus() + b'x'),
+                ('two documents', asus() + asus()),
+                ('nested deeply', b'{"a": ' + b'[' * 200_000 + b']' * 200_000 + b'}'),
+                ('nested deeply and cut', b'{"a": ' + b'[' * 200_000),
+                ('a number too long', b'{"a": ' + b'9' * 10_000 + b'}')):
+            with self.subTest(what):
+                self.refused(data)
+                be.looks_cut(data)          # does not raise
+
+    def test_a_file_cut_at_any_byte_looks_cut_and_is_no_shorter_good_one(self):
+        data = asus(ASUS_HE, ASUS_MULAN, ASUS_BA)
+        for size in range(1, len(data)):
+            self.assertTrue(be.looks_cut(data[:size]), size)
+            try:
+                words, fit, _odd = be.read_bytes(data[:size])
+            except imw.UnknownForm:
+                continue
+            self.fail(f'read at {size}: {len(words)} words, {fit} entries')
+
+    def test_more_words_than_anybody_teaches(self):
+        with mock.patch.object(be, 'MAX_WORDS', 2):
+            self.assertEqual(be.read_bytes(asus(ASUS_HE, ASUS_MULAN, ASUS_HE))[1], 3, 'control')
+            self.refused(asus(ASUS_HE, ASUS_MULAN, ASUS_ZHAN))
+
+
+class TheAsusFile(Files):
+    """#521: the file on the disk, and what must never be seen of it."""
+
+    PIECES = (*PRIVATE, '湛', '沐', 'ㄓ', 'ㄇ', 'zhan4', 'mu4')
+
+    def check(self, texts, what):
+        for text in texts:
+            for piece in self.PIECES:
+                self.assertNotIn(piece, text, what)
+
+    def of_the_error(self, data):
+        """Every text of the error that `read_bytes` raises; () when it raises none."""
+        try:
+            be.read_bytes(data)
+        except Exception as error:      # any: a fault that nobody thought of must hold nothing either
+            return (str(error), repr(error), repr(error.args), repr(error.__context__), repr(error.__cause__),
+                    repr(getattr(error, '__notes__', None)))
+        return ()
+
+    def test_the_words_and_nothing_of_the_other_parts(self):
+        self.write(data=asus(ASUS_HE, ASUS_MULAN))
+        self.assertEqual(self.words(), (be.State('read', 2), ['湛予禾', '沐嵐坊']))
+        for piece in PRIVATE:
+            self.assertIn(piece.encode(), asus(), 'control: they are in the file')
+            self.assertNotIn(piece, repr((self.source._file.held, self.said.getvalue())))
+
+    def test_nothing_gets_out_of_a_file_that_is_cut_or_broken(self):
+        whole = asus(ASUS_HE, ASUS_MULAN)
+        broken = asus(ASUS_HE, {'t': '沐嵐坊', 'b': 'ㄇㄨˋ'})
+        other = asus(ASUS_HE, {'t': '沐嵐坊', 'b': 'ㄇㄨˋ', 'x': '0900-000-000'})
+        for name, data in (('whole', whole), ('broken', broken), ('other', other)):
+            for size in range(len(data) + 1):
+                some = data[:size]
+                self.check(self.of_the_error(some), f'{name} at {size}')
+                self.write(data=some)
+                self.source = be.BopomofoWords(lambda: self.chosen, clock=lambda: self.now)
+                for _ in range(2):      # the second look: after it has stood still long enough
+                    with contextlib.redirect_stdout(self.said), contextlib.redirect_stderr(self.said):
+                        self.source._current().look(30)
+                    state, terms = self.source.held(), self.source._file.held[0]
+                    if state.kind == 'read' and size:
+                        self.assertEqual((name, size), ('whole', len(whole)))
+                        self.assertEqual([t.text for t in terms], ['湛予禾', '沐嵐坊'])
+                    else:
+                        self.assertEqual(terms, (), f'{name} at {size}')
+                    self.check((repr(state),), name)
+                    self.now += be.SETTLED_S
+        self.check((self.said.getvalue(),), 'printed')
+        self.assertNotIn(self.tmp, self.said.getvalue())
+        self.assertTrue(self.of_the_error(broken), 'control: there is an error to look at')
+
+    def test_a_cut_file_waits_and_is_then_of_another_form(self):
+        self.write(data=asus(ASUS_HE))
+        self.assertEqual(self.words(), (be.State('read', 1), ['湛予禾']))
+        self.write(data=asus(ASUS_HE, ASUS_MULAN)[:-1])
+        self.assertEqual(self.words(), (be.State('cut', 1), ['湛予禾']))
+        self.now += be.SETTLED_S
+        self.assertEqual(self.words(), (be.State('unknown'), []))
+        self.write(data=asus(ASUS_HE, ASUS_MULAN))
+        self.assertEqual(self.words(), (be.State('read', 2), ['湛予禾', '沐嵐坊']))
 
 
 class NothingGetsOut(Files):

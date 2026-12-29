@@ -648,10 +648,6 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>文字檔 (*.txt);;所有檔案 (*)</translation>
     </message>
     <message>
-        <source>Export your words once in the settings of Microsoft Bopomofo, then choose that file.</source>
-        <translation>在微軟注音的設定匯出一次，再選那個檔案。</translation>
-    </message>
-    <message>
         <source>The file {file} is chosen. It is not read now.</source>
         <translation>已選擇檔案 {file}。目前沒有讀取。</translation>
     </message>
@@ -692,8 +688,12 @@ Download it here and put it in the place of {path}. Your settings and recordings
         <translation>剛才讀不到檔案 {file}。</translation>
     </message>
     <message>
-        <source>The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.</source>
-        <translation>檔案 {file} 不像微軟注音匯出的檔案，沒有使用。</translation>
+        <source>Export your words once from Microsoft Bopomofo or ASUS Smart Input, then choose that file.</source>
+        <translation>在微軟注音或華碩智慧輸入法匯出一次，再選那個檔案。</translation>
+    </message>
+    <message>
+        <source>The file {file} does not look like an export of Microsoft Bopomofo or ASUS Smart Input. It is not used.</source>
+        <translation>檔案 {file} 不像微軟注音或華碩智慧輸入法匯出的檔案，沒有使用。</translation>
     </message>
     <message>
         <source>WhisperNib reads the file with these words and never changes it. They stay on this computer.</source>
@@ -792,27 +792,27 @@ WhisperNib 只讀取微軟注音存放這些詞的檔案，不會改動它，詞
 <context>
     <name>config:misc.bopomofo_export</name>
     <message>
-        <source>File exported from Microsoft Bopomofo</source>
-        <translation>微軟注音匯出的檔案</translation>
+        <source>File exported from Microsoft Bopomofo or ASUS Smart Input</source>
+        <translation>微軟注音或華碩智慧輸入法匯出的檔案</translation>
     </message>
     <message>
-        <source>The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.</source>
-        <translation>這個檔案裡有你教過微軟注音的詞。在「詞庫」頁選擇它。</translation>
+        <source>The file with the words that you taught Microsoft Bopomofo or ASUS Smart Input. It is chosen on the page Dictionary.</source>
+        <translation>這個檔案裡有你教過微軟注音或華碩智慧輸入法的詞。在「詞庫」頁選擇它。</translation>
     </message>
 </context>
 <context>
     <name>config:misc.bopomofo_words</name>
     <message>
-        <source>Also offer the words I taught Microsoft Bopomofo</source>
-        <translation>候選字也用我教過微軟注音的詞</translation>
+        <source>Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input</source>
+        <translation>候選字也用我教過微軟注音或華碩智慧輸入法的詞</translation>
     </message>
     <message>
-        <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo, with the key 0.
+        <source>When a name is written wrong, the candidate list can offer a word that you taught Microsoft Bopomofo or ASUS Smart Input, with the key 0.
 
 WhisperNib only reads the file that you choose. It does not change it, and the words are sent nowhere. While this is off, the file is not opened.
 
 Export to the same file again later, and the words are updated by themselves.</source>
-        <translation>名字寫錯時，候選清單可以提供你教過微軟注音的詞，按 0 就能選。
+        <translation>名字寫錯時，候選清單可以提供你教過微軟注音或華碩智慧輸入法的詞，按 0 就能選。
 
 WhisperNib 只讀你選的檔案。它不會改動檔案，也不會把詞送出去。關閉時，不會打開那個檔案。
 

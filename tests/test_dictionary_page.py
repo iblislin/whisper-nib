@@ -1756,10 +1756,11 @@ class ExportedWords(Case):
             block.look()
         self.assertNotIn(mock.call(self.file), asked.mock_calls)
         self.assertEqual((block.switch.isChecked(), block.switch.text(), block.line.text()),
-                         (False, '候選字也用我教過微軟注音的詞', '在微軟注音的設定匯出一次，再選那個檔案。'))
+                         (False, '候選字也用我教過微軟注音或華碩智慧輸入法的詞',
+                          '在微軟注音或華碩智慧輸入法匯出一次，再選那個檔案。'))
         self.assertIn('>怎麼匯出</a>', block.how.text())
         self.assertEqual((block.browse_button.text(), block.browse_button.accessibleName()),
-                         ('瀏覽', '微軟注音匯出的檔案：還沒有選檔案'))
+                         ('瀏覽', '微軟注音或華碩智慧輸入法匯出的檔案：還沒有選檔案'))
         self.assertFalse(block._timer.isActive())
 
     def test_switched_on_without_a_file_it_asks_for_one(self):
@@ -1837,7 +1838,7 @@ class ExportedWords(Case):
             with mock.patch.object(bopomofo_block, '_documents', return_value=self.path('')):
                 block.browse_button.click()
             _parent, mode, title, start, _filter = block._picker.call_args.args
-            self.assertEqual((mode, title, start), ('file', '微軟注音匯出的檔案', os.path.normpath(folder)))
+            self.assertEqual((mode, title, start), ('file', '微軟注音或華碩智慧輸入法匯出的檔案', os.path.normpath(folder)))
 
     def test_a_file_that_cannot_be_used_is_an_error_with_its_name_and_what_to_do(self):
         page, block = self.block()
@@ -1909,11 +1910,30 @@ class ExportedWords(Case):
         self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
         self.assertEqual(self.stored(), (self.file, True))
         self.assertTrue(block.switch.isChecked())
-        self.assertEqual(block.browse_button.accessibleName(), '微軟注音匯出的檔案：words.txt')
+        self.assertEqual(block.browse_button.accessibleName(), '微軟注音或華碩智慧輸入法匯出的檔案：words.txt')
         shown = ' '.join(label.text() for label in page.findChildren(QLabel)) + ' '.join(self.words(page))
         self.assertNotIn('湛予禾', shown, 'how many, never which')
         self.assertEqual([t.text for t in self.exported.terms()], ['湛予禾'])
         self.assertEqual(changed, [], 'the lists of the settings pages did not change')
+
+    def test_a_file_of_asus_smart_input_is_read_and_a_broken_one_is_refused(self):
+        """#521. The part with the text shortcuts is neither shown nor counted."""
+        document = {'schemaVersion': 1, 'personal-ch': [{'t': '湛予禾', 'b': 'ㄓㄢˋㄩˇㄏㄜˊ'}], 'personal-en': [],
+                    'shortcut': [{'key': 'qqsecretkey', 'value': '0900-000-000'}]}
+        page, block = self.block(chosen=False)
+        with open(self.file, 'w', encoding='utf-8') as f:
+            json.dump(document, f, ensure_ascii=False)
+        self.pick(block, self.file)
+        self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')
+        self.assertEqual([t.text for t in self.exported.terms()], ['湛予禾'])
+        shown = ' '.join(label.text() + label.toolTip() for label in page.findChildren(QLabel))
+        for piece in ('湛予禾', 'qqsecretkey', '0900'):
+            self.assertNotIn(piece, shown)
+        document['personal-ch'][0]['b'] = 'ㄓㄢˋ'
+        with open(self.file, 'w', encoding='utf-8') as f:
+            json.dump(document, f, ensure_ascii=False)
+        APP.sendEvent(page, QEvent(QEvent.WindowActivate))
+        self.says(block, '檔案 words.txt 不像微軟注音或華碩智慧輸入法匯出的檔案，沒有使用。請按「瀏覽」重新選擇檔案。')
 
     def test_what_the_line_says(self):
         State = be.State
@@ -1928,9 +1948,10 @@ class ExportedWords(Case):
                 (State('cut', 5), '這個檔案還沒有寫完，等一下會再讀。先用上次讀到的 5 個詞。', 'normal'),
                 (State('gone', 5), '找不到檔案 words.txt。先用上次讀到的 5 個詞。' + again, 'error'),
                 (State('unreadable', 5), '剛才讀不到檔案 words.txt。先用上次讀到的 5 個詞。' + again, 'error'),
-                (State('unknown'), '檔案 words.txt 不像微軟注音匯出的檔案，沒有使用。' + again, 'error')):
+                (State('unknown'), '檔案 words.txt 不像微軟注音或華碩智慧輸入法匯出的檔案，沒有使用。' + again,
+                 'error')):
             self.assertEqual(bopomofo_block.line_of(state, self.file), (text, level))
-        self.assertEqual(bopomofo_block.line_of(State('none')), ('在微軟注音的設定匯出一次，再選那個檔案。', 'normal'))
+        self.assertEqual(bopomofo_block.line_of(State('none')), ('在微軟注音或華碩智慧輸入法匯出一次，再選那個檔案。', 'normal'))
         self.assertEqual(bopomofo_block.short_name('/a/' + 'b' * 40 + 'c' * 40 + '.txt'),
                          'b' * 24 + '…' + 'c' * 8 + '.txt')
         self.addCleanup(i18n.install, 'zh_TW', APP, TRANSLATIONS)
@@ -1952,7 +1973,7 @@ class ExportedWords(Case):
     def test_a_new_export_shows_when_the_person_comes_back_to_the_window(self):
         self.put(self.ODD)
         page, block = self.block()
-        self.says(block, '檔案 words.txt 不像微軟注音匯出的檔案，沒有使用。請按「瀏覽」重新選擇檔案。')
+        self.says(block, '檔案 words.txt 不像微軟注音或華碩智慧輸入法匯出的檔案，沒有使用。請按「瀏覽」重新選擇檔案。')
         self.put(self.LINE)
         APP.sendEvent(page, QEvent(QEvent.WindowActivate))
         self.says(block, '已讀取 words.txt，有 1 個詞可以提供。')

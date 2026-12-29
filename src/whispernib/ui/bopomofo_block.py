@@ -5,7 +5,8 @@ The two switches for the words that a person taught Microsoft Bopomofo, on the p
 the one for Chewing. The line says how many words, never which.
 
 `BopomofoDirectBlock` reads them where Microsoft Bopomofo keeps them (bopomofo_taught.py). `BopomofoBlock` takes them
-from a file that the person exported (bopomofo_export.py), so beside it are how to make one and 「瀏覽」.
+from a file that the person exported there or in ASUS Smart Input (bopomofo_export.py, #521), so beside it are how
+to make one and 「瀏覽」.
 
 Without a file the switch is off, and switching it on asks for one. Off keeps the file that was chosen; choosing
 one switches it on. `browse` is the only way to a file.
@@ -31,7 +32,7 @@ NO_FILE = QT_TRANSLATE_NOOP('bopomofo_block', 'No file chosen')
 NAME = QT_TRANSLATE_NOOP('bopomofo_block', '{title}: {state}')     # for a screen reader
 FILES = QT_TRANSLATE_NOOP('bopomofo_block', 'Text files (*.txt);;All files (*)')
 NONE = QT_TRANSLATE_NOOP(
-    'bopomofo_block', 'Export your words once in the settings of Microsoft Bopomofo, then choose that file.')
+    'bopomofo_block', 'Export your words once from Microsoft Bopomofo or ASUS Smart Input, then choose that file.')
 OFF = QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} is chosen. It is not read now.')
 HOW = QT_TRANSLATE_NOOP('bopomofo_block', 'How to export')
 READ = QT_TRANSLATE_NOOP('bopomofo_block', 'Read from {file}: {count} words that can be offered.')
@@ -47,7 +48,8 @@ FAULTS = {
     'gone': QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} was not found.'),
     'unreadable': QT_TRANSLATE_NOOP('bopomofo_block', 'The file {file} could not be read just now.'),
     'unknown': QT_TRANSLATE_NOOP(
-        'bopomofo_block', 'The file {file} does not look like one exported by Microsoft Bopomofo. It is not used.'),
+        'bopomofo_block',
+        'The file {file} does not look like an export of Microsoft Bopomofo or ASUS Smart Input. It is not used.'),
 }
 # the switch that reads without an export
 DIRECT_OFF = QT_TRANSLATE_NOOP(

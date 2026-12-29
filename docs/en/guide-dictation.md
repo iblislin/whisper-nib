@@ -204,6 +204,8 @@ Do you use Microsoft Bopomofo (微軟注音)? The words that you taught it can b
 
 This is for Windows only. There are two ways, and one of them is enough.
 
+Do you use ASUS Smart Input (華碩智慧輸入法)? See [how to export from it](#export-from-asus-smart-input).
+
 #### Read them directly
 
 1. Open the page "Dictionary", then "My words".
@@ -238,7 +240,7 @@ Export them from Microsoft Bopomofo:
 Then choose the file in WhisperNib:
 
 1. Open the page "Dictionary", then "My words".
-2. Turn on "Also offer the words I taught Microsoft Bopomofo".
+2. Turn on "Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input".
 3. Choose the file that you exported.
 
 The line under the switch says how many words can be offered.
@@ -261,6 +263,29 @@ The export was tried on Windows Server 2022 and Windows 11 (26H2), in Chinese. *
 
 If you see this, [tell us](https://github.com/iblislin/whisper-nib/issues) what is on the screen.
 Do not attach the exported file. It has your words in it.
+
+#### Export from ASUS Smart Input
+
+Export the words from ASUS Smart Input (華碩智慧輸入法):
+
+1. Open the settings of ASUS Smart Input.
+2. Open the page of your own words (個人詞庫).
+3. Click Export (匯出).
+4. Save the file.
+
+Then choose the file in WhisperNib:
+
+1. Open the page "Dictionary", then "My words".
+2. Turn on "Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input".
+3. Choose the file that you saved.
+
+- The export holds only the words that you added by hand.
+- Words that it learned from your typing are not in it.
+- WhisperNib takes only the Chinese words. It does not take text shortcuts or English words.
+- A word must have two to four Chinese characters.
+- After you add new words, export again with the same file name.
+- You can choose one file only: from Microsoft Bopomofo or from ASUS.
+- It was tried with version 1.1.13.0 on Windows 11 only.
 
 ## Post processing
 

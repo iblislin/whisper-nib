@@ -1966,18 +1966,20 @@ class Misc(Section):
     # #439. On the same page, and as the one above. The default is on, but without a file there is nothing to
     # use: the page shows the switch off, and a file that somebody chooses is on (bopomofo_export.file_in_use).
     bopomofo_words: bool = Field(
-        True, title='Also offer the words I taught Microsoft Bopomofo',
+        True, title='Also offer the words I taught Microsoft Bopomofo or ASUS Smart Input',
         json_schema_extra=ui(apply='live', portability=MACHINE, hidden=True, platforms=['win32']),
         description=(
             'When a name is written wrong, the candidate list can offer a word that you taught Microsoft '
-            'Bopomofo, with the key 0.\n\n'
+            'Bopomofo or ASUS Smart Input, with the key 0.\n\n'
             'WhisperNib only reads the file that you choose. It does not change it, and the words are sent '
             'nowhere. While this is off, the file is not opened.\n\n'
             'Export to the same file again later, and the words are updated by themselves.'))
     bopomofo_export: str | None = Field(
-        None, title='File exported from Microsoft Bopomofo',
+        None, title='File exported from Microsoft Bopomofo or ASUS Smart Input',
         json_schema_extra=ui(apply='live', portability=MACHINE, path='file', hidden=True, platforms=['win32']),
-        description='The file with the words that you taught Microsoft Bopomofo. It is chosen on the page Dictionary.')
+        description=(
+            'The file with the words that you taught Microsoft Bopomofo or ASUS Smart Input. It is chosen on the '
+            'page Dictionary.'))
     # #439. On the same page, and as the ones above. Off by itself: it reads a file that nobody chose.
     bopomofo_direct: bool = Field(
         False, title='Read the words from Microsoft Bopomofo directly',
