@@ -19,6 +19,7 @@ two-rank save protocol with gloo.
 Run: python -m unittest -v test_train_main_cpu     (from tools/gpu-train; see README.md)
 """
 import contextlib
+import io
 import json
 import os
 import re
@@ -858,6 +859,211 @@ class MainSmoke(unittest.TestCase):
             with self.subTest(over), self.assertRaises(SystemExit) as cm:
                 self.train("x", **over)
             self.assertEqual(cm.exception.code, 2)
+
+    # ------------------------------------------------------------------ --init-adapter, --keep-adapters-every (#548)
+
+    def source_run(self, run="src", **over):
+        """A finished run with the CTC loss: ckpt-6 (final), best-dev and final/ of it can be a start."""
+        self.train(run, **{**self.ARM_A, **self.dev(), **over})
+        return os.path.join(self.ckpt_root(run), "ckpt-6", "adapter")
+
+    def restart(self, folder, **over):
+        return {**self.ARM_A, **self.dev(), "--init-adapter": folder, "--seed": "1", **over}
+
+    def fingerprint(self, run, step):
+        with open(os.path.join(self.ckpt_root(run), f"ckpt-{step}", rt.META_FILE), encoding="utf-8") as f:
+            return json.load(f)["fingerprint"]
+
+    def assert_init_refused(self, run, want, **over):
+        with self.assertRaises(SystemExit) as cm:
+            self.train(run, **over)
+        self.assertEqual(cm.exception.code, 3)
+        said = self.log_text(run).split("INIT ADAPTER REFUSED")
+        self.assertEqual(len(said), 2, "not refused as a start")
+        self.assertIn(want, said[1])
+        self.assertEqual(rt.CheckpointManager(self.ckpt_root(run)).list_complete(), [])      # nothing was trained
+
+    def test_a_start_from_an_adapter_is_the_source_model_until_the_first_step_changes_it(self):
+        start = self.source_run()
+        # a learning rate of 0 changes nothing, so the dev pass after one step is that of the start
+        still = {"--lr": "0", "--stop-at-step": "1", "--seed": "0"}
+        self.train("still", **self.restart(start, **still))
+        self.train("new", **{k: v for k, v in self.restart(start, **still).items() if k != "--init-adapter"})
+        (h, a), (h1, a1) = self.head_and_adapter("src", 6), self.head_and_adapter("still", 1)
+        for old, new in ((h, h1), (a, a1)):
+            self.assertEqual(old.keys(), new.keys())
+            self.assertTrue(all(torch.equal(old[k], new[k]) for k in old))
+        final = {run: re.search(r"FINAL_DEV_LOSS (.*)", self.log_text(run))[1] for run in ("src", "still", "new")}
+        self.assertEqual(final["src"], final["still"])
+        self.assertNotEqual(final["src"], final["new"])           # control: the figures can tell two models apart
+
+    def test_every_kind_of_folder_gives_its_own_weights_and_head(self):
+        self.source_run(**{"--keep-adapters-every": "3"})
+        root = self.ckpt_root("src")
+        for i, name in enumerate(("best-dev", "adapter-3")):
+            with self.subTest(name):
+                self.train(f"w{i}", **self.restart(os.path.join(root, name), **{"--lr": "0", "--stop-at-step": "1"}))
+                head, adapter = self.head_and_adapter(f"w{i}", 1)
+                want = self.adapter_file(os.path.join(root, name))
+                self.assertTrue(all(torch.equal(want[k], adapter[k]) for k in want))
+                want = torch.load(os.path.join(root, name, "ctc_head.pt"), weights_only=True)
+                self.assertTrue(all(torch.equal(want[k], head[k]) for k in want))
+
+    def test_the_restart_is_a_new_run_and_resumes_bitwise(self):
+        start = self.source_run()
+        self.train("s", **self.restart(start))
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **self.restart(start))
+        self.train("r", **self.restart(start))
+        self.assert_run_equal("s", "r")
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("r"))
+        self.assertEqual(self.best_json("s")["value"], self.best_json("r")["value"])
+        lrs = {run: re.findall(r" step=(\d+/\d+) loss=.* lr=(\S+) ", self.log_text(run)) for run in ("s", "src")}
+        self.assertEqual(lrs["s"], lrs["src"])                    # one whole curve of its own, from its first step
+        self.assertEqual(len(lrs["s"]), 6)
+        self.assertRegex(self.log_text("s"), r" step=1/6 .* epoch=0 batch_in_epoch=2 ")
+        states = [torch.load(os.path.join(self.ckpt_root(run), "ckpt-6", rt.STATE_FILE), weights_only=False)
+                  for run in ("src", "s")]
+        for state in states:            # the optimizer of the source is not carried on: 6 steps, not 12
+            self.assertEqual({int(p["step"]) for p in state["optimizer"]["state"].values()}, {6})
+        fp = self.fingerprint("s", 6)["init_adapter"]
+        self.assertEqual(fp["adapter_sha256"], rt.file_sha256(os.path.join(start, "adapter_model.safetensors")))
+        self.assertRegex(fp["ctc_head_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_the_seed_of_the_restart_gives_it_another_order(self):
+        start = self.source_run()
+        self.train("a", **self.restart(start, **{"--seed": "0"}))
+        self.train("b", **self.restart(start, **{"--seed": "1"}))
+        self.assert_different_adapter(self.final_adapter("a"), self.final_adapter("b"))
+
+    def test_an_adapter_of_another_kind_is_refused(self):
+        start = self.source_run()
+        self.assert_init_refused("r", "lora_r: adapter=4 this run=8", **self.restart(start, **{"--lora-r": "8"}))
+        self.assert_init_refused("a", "lora_alpha: adapter=8 this run=16",
+                                 **self.restart(start, **{"--lora-alpha": "16"}))
+        for i, (change, want) in enumerate((({"target_modules": ["q_proj", "v_proj"]}, "target_modules: adapter="),
+                                            ({"use_rslora": True}, "use_rslora: adapter=True"),
+                                            ({"rank_pattern": {"fc1": 8}}, "rank_pattern: adapter="))):
+            with self.subTest(want):
+                other = os.path.join(self.tmp, f"other{i}")
+                shutil.copytree(start, other)
+                path = os.path.join(other, "adapter_config.json")
+                with open(path, encoding="utf-8") as f:
+                    cfg = json.load(f)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({**cfg, **change}, f)
+                self.assert_init_refused(f"t{i}", want, **self.restart(other))
+
+    def test_a_base_model_of_another_shape_is_refused(self):
+        start = self.source_run()
+        cfg = WhisperConfig.from_pretrained(self.base)
+        cfg.decoder_layers = 2
+        shallow = os.path.join(self.tmp, "shallow")
+        WhisperForConditionalGeneration(cfg).save_pretrained(shallow)
+        self.processor.save_pretrained(shallow)
+        self.assert_init_refused("b", "base model of another shape", **self.restart(start, **{"--base-model": shallow}))
+        alone = os.path.join(self.tmp, "alone")         # without a checkpoint beside it the tensors themselves say it
+        shutil.copytree(start, alone)
+        self.assert_init_refused("c", "does not fit a base model of this shape",
+                                 **self.restart(alone, **{"--base-model": shallow}))
+
+    def test_a_missing_ctc_head_is_refused_only_while_the_ctc_loss_is_on(self):
+        self.source_run()
+        self.assert_init_refused("h", "there is no CTC head", **self.restart(self.final_adapter("src")))
+        self.train("n", **{"--init-adapter": self.final_adapter("src"), "--seed": "1", "--max-steps": "4"})
+        self.assertIsNone(self.fingerprint("n", 4)["init_adapter"]["ctc_head_sha256"])
+
+    def test_a_head_that_spells_other_characters_is_refused(self):
+        start = self.source_run()
+        with open(os.path.join(self.data, "manifest.jsonl"), encoding="utf-8") as f:
+            text = f.read()
+        for run, new, want in (("size", "請打開檔案夾", "has another size"),       # one character more
+                               ("same", "請打開檔柜", "spells other characters")):       # as many, another one
+            with self.subTest(run):
+                other = os.path.join(self.data, f"{run}.jsonl")
+                with open(other, "w", encoding="utf-8") as f:
+                    f.write(text.replace("請打開檔案", new))
+                self.assert_init_refused(run, want, **self.restart(start, **{"--manifests": other}))
+        alone = os.path.join(self.tmp, "alone")             # nothing beside it says which characters
+        shutil.copytree(self.best_dir("src"), alone)
+        self.assert_init_refused("alone", "is not known", **self.restart(alone))
+
+    def test_checkpoints_of_different_runs_beside_the_adapter_are_refused(self):
+        self.source_run()
+        with open(os.path.join(self.ckpt_root("src"), "ckpt-4", rt.META_FILE), encoding="utf-8") as f:
+            meta = json.load(f)
+        meta["fingerprint"]["ctc"]["charset_sha256"] = "0" * 64
+        with open(os.path.join(self.ckpt_root("src"), "ckpt-4", rt.META_FILE), "w", encoding="utf-8") as f:
+            json.dump(meta, f)
+        self.assert_init_refused("m", "of different runs", **self.restart(self.best_dir("src")))
+
+    def test_a_checkpoint_of_another_start_is_not_continued(self):
+        start = self.source_run()
+        self.train("new", **{**self.ARM_A, **self.dev(), "--stop-at-step": "2"})
+        self.train("old", **self.restart(start, **{"--seed": "0", "--stop-at-step": "2"}))
+        same = self.restart(start, **{"--seed": "0"})
+        for run, over in (("new", same),                                                     # began from a new LoRA
+                          ("old", {k: v for k, v in same.items() if k != "--init-adapter"}),
+                          ("old", {**same, "--init-adapter": os.path.join(self.ckpt_root("src"), "ckpt-4", "adapter")})):
+            with self.subTest(run), self.assertRaises(SystemExit) as cm:
+                self.train(run, **over)
+            self.assertEqual(cm.exception.code, 3)
+            self.assertIn("init_adapter: checkpoint=", self.log_text(run).split("RESUME REFUSED")[-1])
+        self.train("old", **same)                            # control: the same start goes on
+        self.assertIn("RESUMED from", self.log_text("old"))
+
+    def test_a_folder_without_an_adapter_and_a_bad_interval_are_refused_at_start(self):
+        for over, want in (({"--init-adapter": os.path.join(self.tmp, "nowhere")}, "--init-adapter: no adapter_config"),
+                           ({"--init-adapter": self.data}, "--init-adapter: no adapter_config"),
+                           ({"--keep-adapters-every": "0"}, "--keep-adapters-every must be at least 1")):
+            said = io.StringIO()
+            with self.subTest(over), contextlib.redirect_stderr(said), self.assertRaises(SystemExit) as cm:
+                self.train("x", **over)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn(want, said.getvalue())
+
+    def test_without_the_options_nothing_of_them_runs_and_the_fingerprint_has_the_old_keys(self):
+        import init_adapter
+        never = mock.Mock(side_effect=AssertionError("called without the option"))
+        with mock.patch.object(init_adapter, "load_adapter", never), \
+                mock.patch.object(init_adapter, "load_head", never), mock.patch.object(rt, "write_folder", never):
+            self.source_run("o")
+        self.assertEqual(set(self.fingerprint("o", 6)), {
+            *rt.COMPAT_KEYS, "arch", "data_sha256", "hotwords_sha256", "terms_sha256", "weight_decay",
+            "max_grad_norm", "lr_decay", "spec_augment", "ctc"})
+        self.assertFalse([n for n in os.listdir(self.ckpt_root("o")) if n.startswith("adapter-")])
+
+    def test_kept_adapters_are_those_of_their_steps_and_are_not_pruned(self):
+        over = {**self.ARM_A, "--keep-adapters-every": "2", "--keep-checkpoints": "1"}
+        self.train("k", **over)
+        root = self.ckpt_root("k")
+        self.assertEqual(sorted(os.listdir(root)),
+                         ["adapter-2", "adapter-4", "adapter-6", "ckpt-4", "ckpt-6", "progress.json"])
+        for step in (4, 6):
+            self.assert_same_adapter(os.path.join(root, f"adapter-{step}"), os.path.join(root, f"ckpt-{step}", "adapter"))
+        self.assertNotIn(rt.STATE_FILE, os.listdir(os.path.join(root, "adapter-2")))
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=5, **{**over, "--checkpoint-every": "3"})      # goes back from 5 to 3: step 4 again
+        self.train("r", **{**over, "--checkpoint-every": "3"})
+        for step in (2, 4, 6):
+            self.assert_same_adapter(os.path.join(root, f"adapter-{step}"),
+                                     os.path.join(self.ckpt_root("r"), f"adapter-{step}"))
+        self.assertEqual(self.log_text("r").count("adapter-4\n"), 2)
+
+    def test_a_kept_adapter_that_cannot_be_written_does_not_stop_the_run(self):
+        real, seen = rt._fsync_tree, []
+
+        def full(path):
+            if os.path.basename(path) == "adapter-2.tmp":
+                seen.append(path)
+                raise OSError(28, "No space left on device")
+            return real(path)
+        with mock.patch.object(rt, "_fsync_tree", full):
+            self.train("f", **{"--keep-adapters-every": "2"})
+        self.assertEqual(len(seen), 1)
+        self.assertIn("WARNING: keeping the adapter of step 2 FAILED", self.log_text("f"))
+        self.assertEqual([n for n in sorted(os.listdir(self.ckpt_root("f"))) if n.startswith("adapter-")],
+                         ["adapter-4", "adapter-6"])
 
     def test_tiny_model_is_not_turbo_shaped(self):
         # the smoke model must differ from both turbo (4 decoder layers) and Breeze (80 mel)

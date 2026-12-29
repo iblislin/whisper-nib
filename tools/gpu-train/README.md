@@ -15,6 +15,7 @@ repository.
 | `resumable_train.py` | the step loop, full-state checkpoints, `--resume`, `progress.json` (imported by `train_lora_r32.py`; see "Checkpoints and resuming") |
 | `ctc_aux.py` | the CTC auxiliary loss of #91 (`--ctc-weight`): the character set, `tolerant_ctc_loss`, the loss combination, and the export guard; needs only torch. Imported by `train_lora_r32.py` and `merge_adapter.py`; see "CTC auxiliary loss" |
 | `best_dev.py` | `--keep-best-dev`: the keeper of the lowest-dev-loss adapter (`<checkpoint-dir>/best-dev/`); standard library only. See "Regularisation and the best-dev checkpoint" |
+| `init_adapter.py` | `--init-adapter`: a new run that begins from a finished adapter and its CTC head, and what is refused as a start (#548). See "A new run from a finished adapter" |
 | `spec_augment.py` | `--spec-augment`: SpecAugment on the log-mel input of the training batches; needs only torch |
 | `distill.py` | `--distill-teacher` / `--distill-weight`: online logit distillation from a frozen teacher (#111). See "Online distillation and r6" |
 | `build_train_mix_r6.py` | the r6 mix: the teacher's public rows, the Common Voice 25 clips two teachers agree on, and the user's clips, without any row that touches an evaluation set by clip, sentence, speaker or decoded audio |
@@ -242,6 +243,29 @@ bit-for-bit what it was before** (same weights, same log lines, same checkpoints
 * **What a resume is compared on** (added to the fingerprint only when the option is on, so old checkpoints
   still resume): the explicit `--weight-decay`, `--lr-decay` kind and `--max-steps`, the `--spec-augment`
   settings, `--max-grad-norm`, and (inside the CTC entry) a non-default `--ctc-norm` and `--ctc-warmup-steps`. `--keep-best-dev` is not part of it (it selects, it does not change training).
+
+## A new run from a finished adapter (#548)
+
+`--resume` continues one run. `--init-adapter` begins another one from its weights, for example to raise the
+learning rate once more after a cosine has ended. Both options default to off, and a run without them is what
+it was before, its fingerprint included.
+
+| Option | Meaning |
+|---|---|
+| `--init-adapter FOLDER` | begin from the LoRA weights in FOLDER: `<checkpoint-dir>/ckpt-<step>/adapter`, `best-dev` or `adapter-<step>` of an earlier run. With `--ctc-weight` > 0 the CTC head that belongs to it is taken too (`ctc_head.pt` in the folder, or `trainer_state.pt` of the checkpoint). The step counter, the optimizer, the LR curve and the data order are new. The folder must stay: a resume of the new run reads it again |
+| `--keep-adapters-every N` | keep the adapter (and the CTC head) of every N-th step in `<checkpoint-dir>/adapter-<step>/`: no optimizer state, never pruned. A write that fails is logged and the run goes on |
+
+* **Refused with exit code 3** (`INIT ADAPTER REFUSED: ...`), before anything is trained: another rank, alpha or
+  set of target modules; a base model of another shape; no CTC head while the CTC loss is on (`final/` has
+  none); a head of another size or of other characters.
+* **Which characters a head spells** is not in its file: the rows follow the sorted characters of the training
+  texts. The checkpoints beside it hold their sha256 (`fingerprint` in `meta.json`), and that is compared. So
+  copy a whole checkpoint, not only the folder with the weights.
+* **What a resume is compared on:** the sha256 of the adapter file and of the head, only when the option is
+  used. A checkpoint that began elsewhere is refused.
+* **Take a new `--seed` with care.** The order of pass `e` comes from `seed + e`: seed 1 begins with the order of
+  the second pass of a run with seed 0. For an order that the first run has not had, the seed must be
+  larger than its last pass.
 
 ## Online distillation and r6 (#111)
 

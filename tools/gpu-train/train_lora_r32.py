@@ -94,6 +94,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import best_dev            # noqa: E402  (--keep-best-dev: the lowest-dev-loss adapter)
 import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
 import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
+import init_adapter        # noqa: E402  (--init-adapter: a new run from a finished adapter, #548)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import noise_mix           # noqa: E402  (--noise-pool: background-noise augmentation, #177)
 import short_window        # noqa: E402  (--short-window-share: encoder windows below 30 s, #145)
@@ -583,6 +584,16 @@ def main():
                           "hyperparameters is refused, with the differences listed")
     ap.add_argument("--keep-checkpoints", type=int, default=2,
                      help="keep the newest N periodic checkpoints (the final one is always kept)")
+    ap.add_argument("--keep-adapters-every", type=int, default=None, metavar="N",
+                     help="also keep the adapter (and the CTC head) of every N-th step in "
+                          "<checkpoint-dir>/adapter-<step>/, without the optimizer state and never "
+                          "pruned, e.g. to average them. Default off: nothing is written")
+    ap.add_argument("--init-adapter", default=None, metavar="FOLDER",
+                     help="#548: begin this run from the LoRA weights of a finished adapter of this trainer "
+                          "(ckpt-<step>/adapter, best-dev or adapter-<step>), and with --ctc-weight > 0 "
+                          "from the CTC head that belongs to it. Everything else is a new run: step 0, "
+                          "optimizer, LR curve, data order. An adapter of another kind, base shape or "
+                          "character set is refused (exit code 3). Not --resume, which continues a run")
     ap.add_argument("--hotwords-file", default=os.environ.get("WW_HOTWORDS_FILE"),
                      help="the live hotwords string: one line, terms separated by commas "
                           "(default: $WW_HOTWORDS_FILE; required)")
@@ -629,6 +640,11 @@ def main():
         ap.error("--short-window-share with --distill-weight is not supported (the teacher reads 30 s)")
     if args.stop_at_step is not None and args.stop_at_step < 1:
         ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
+    if args.keep_adapters_every is not None and args.keep_adapters_every < 1:
+        ap.error(f"--keep-adapters-every must be at least 1, got {args.keep_adapters_every}")
+    if args.init_adapter and not init_adapter.is_adapter_folder(args.init_adapter):
+        ap.error(f"--init-adapter: no {init_adapter.CONFIG_FILE} and {init_adapter.WEIGHTS_FILE} in "
+                 f"{args.init_adapter}")
     if args.keep_best_dev and not args.dev_manifest:
         ap.error("--keep-best-dev needs --dev-manifest (the dev loss it compares)")
     if args.weight_decay is not None and args.weight_decay < 0:
@@ -766,6 +782,26 @@ def main():
                                    if args.deadline_epoch is not None else ""))
     if args.weight_decay is not None:
         log(f"AdamW weight decay: {args.weight_decay}")
+
+    def refuse_init(e):
+        log(f"INIT ADAPTER REFUSED: {e}")
+        if log_f is not None:
+            log_f.close()
+        sys.exit(3)
+
+    # --init-adapter (#548): the weights of a finished adapter in place of the new LoRA's. A resume of
+    # this run overwrites them with its own checkpoint; the digests in the fingerprint refuse a
+    # checkpoint that began elsewhere.
+    if args.init_adapter:
+        try:
+            digest, source_base = init_adapter.load_adapter(
+                model, args.init_adapter, r=args.lora_r, alpha=args.lora_alpha,
+                target_modules=TARGET_MODULES, arch=fingerprint["arch"])
+        except init_adapter.InitRefused as e:
+            refuse_init(e)
+        fingerprint["init_adapter"] = {"adapter_sha256": digest, "ctc_head_sha256": None}
+        log(f"init adapter: {args.init_adapter} (sha256 {digest[:16]}, trained on {source_base}); "
+            f"optimizer, LR curve and data order are new")
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -783,6 +819,14 @@ def main():
     if args.ctc_weight > 0:
         charset = ctc_aux.Charset.build(r["text"] for r in rows)
         ctc_head = ctc_aux.make_head(base_cfg.d_model, charset).cuda(LOCAL_RANK)
+        if args.init_adapter:
+            try:
+                digest = init_adapter.load_head(ctc_head, args.init_adapter, charset)
+            except init_adapter.InitRefused as e:
+                refuse_init(e)
+            fingerprint["init_adapter"]["ctc_head_sha256"] = digest
+            log(f"init CTC head: the one of {args.init_adapter} (sha256 {digest[:16]}, the same "
+                f"{charset.num_classes - 1} characters)")
         if IS_DISTRIBUTED:
             ctc_aux.sync_head_grads(ctc_head, WORLD_SIZE, dist)
         fingerprint["ctc"] = {"weight": args.ctc_weight, "targets": args.ctc_targets,
@@ -1063,6 +1107,21 @@ def main():
         unwrapped.save_pretrained(path)
         processor.save_pretrained(path)
 
+    def save_adapter_and_head(path):
+        save_adapter(path)
+        if ctc_head is not None:
+            torch.save(ctc_head.state_dict(), os.path.join(path, init_adapter.HEAD_FILE))
+
+    def keep_adapter(step):
+        """--keep-adapters-every. A failed write (disk full) is logged and the run goes on."""
+        path = os.path.join(ckpt_root, f"adapter-{step}")
+        try:
+            rt.write_folder(path, save_adapter_and_head)
+        except OSError as e:
+            log(f"WARNING: keeping the adapter of step {step} FAILED ({e!r}); training continues without it")
+            return
+        log(f"kept adapter -> {path}")
+
     def consider_best_dev(step, dev_loss, dev_parts):
         """--keep-best-dev: keep this adapter when it has the lowest dev loss so far. A failed
         write (disk full) is logged and the run goes on with the previous best-dev."""
@@ -1072,13 +1131,9 @@ def main():
         if short is not None:       # the run has two goals: judge the checkpoint on both windows
             value = (value + dev_parts["ce_short" if "ce" in dev_parts else "loss_short"]) / 2
 
-        def save(path):
-            save_adapter(path)
-            if ctc_head is not None:
-                torch.save(ctc_head.state_dict(), os.path.join(path, "ctc_head.pt"))
         extra = {"dev_loss": dev_loss, **{f"dev_{name}": v for name, v in dev_parts.items()}}
         try:
-            saved = keeper.consider(step, value, save, extra=extra)
+            saved = keeper.consider(step, value, save_adapter_and_head, extra=extra)
         except OSError as e:
             log(f"WARNING: best-dev save at step {step} FAILED ({e!r}); training continues, "
                 f"the previous best-dev is kept")
@@ -1091,6 +1146,8 @@ def main():
             dev_loss, dev_parts = run_dev_loss()
             log(f"step={step} DEV_LOSS {dev_loss_text(dev_loss, dev_parts)}")
             consider_best_dev(step, dev_loss, dev_parts)
+        if IS_MAIN and args.keep_adapters_every is not None and step % args.keep_adapters_every == 0:
+            keep_adapter(step)
 
     # The step loop, checkpointing and progress.json live in resumable_train.run_training (also
     # what test_resumable_train.py drives on a tiny CPU model).
