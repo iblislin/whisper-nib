@@ -580,5 +580,62 @@ class Mutations(unittest.TestCase):
         self.assertEqual(package.install({**DESKTOP, **MARK, **UPGRADE}), (False, True))
 
 
+class AnUpdateOverAProgramThatIsNotClosed(unittest.TestCase):
+    """#533, `unclosed-update-test`: what it must refuse, and that the policy never stays."""
+
+    def run_test(self, ended=None, queued=(), there=True, version='0.5.1'):
+        policy, during = {}, []
+
+        class Reg:
+            HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_DWORD = 'HKLM', 2, 4
+
+            @staticmethod
+            def CreateKeyEx(root, key, _reserved, _access):     # noqa: N802
+                return contextlib.nullcontext((root, key))
+
+            @staticmethod
+            def SetValueEx(key, name, _reserved, _kind, value):     # noqa: N802
+                policy[key + (name,)] = value
+
+            @staticmethod
+            def DeleteValue(key, name):     # noqa: N802
+                del policy[key + (name,)]
+        program = mock.Mock(pid=7, poll=mock.Mock(return_value=ended))
+        args = mock.Mock(app_msi='a.msi', next_msi='b.msi', next_version='0.5.1', log_dir='logs')
+        answers = iter([[], list(queued)])
+        with mock.patch.dict(sys.modules, winreg=Reg), \
+                mock.patch.object(fi.ci, 'msiexec', lambda what, msi, log: during.append(
+                    (what, os.path.basename(msi), dict(policy)))), \
+                mock.patch.object(fi.ci, 'install_dir', return_value='app'), \
+                mock.patch.object(fi.ci, 'bundle_version', return_value=version), \
+                mock.patch.object(fi, 'start_program', return_value=program), \
+                mock.patch.object(fi, 'print_holders'), \
+                mock.patch.object(fi.subprocess, 'run'), \
+                mock.patch.object(fi.os.path, 'exists', return_value=there), \
+                mock.patch.object(fi.install_files, 'programs_using', return_value={7: 'WhisperNib'}), \
+                mock.patch.object(fi.install_files, 'read_operations', return_value=[]), \
+                mock.patch.object(fi.install_files, 'queued_here', lambda *_: next(answers)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fi.cmd_unclosed_update_test(args)
+                result = 'ok'
+            except SystemExit:
+                result = 'refused'
+        self.assertEqual(policy, {}, 'the policy stays behind')
+        return result, during
+
+    def test_the_policy_holds_during_the_update_only(self):
+        result, during = self.run_test()
+        on = {('HKLM', fi.POLICY_KEY, fi.POLICY_VALUE): 1}
+        self.assertEqual(result, 'ok')
+        self.assertEqual(during, [('/i', 'a.msi', {}), ('/i', 'b.msi', on), ('/x', 'b.msi', {})])
+
+    def test_what_it_refuses(self):
+        for name, case in (('the program was closed', {'ended': 0}), ('a deletion waits', {'queued': ['x']}),
+                           ('a file is missing', {'there': False}), ('the older version', {'version': '0.5.0'})):
+            with self.subTest(name):
+                self.assertEqual(self.run_test(**case)[0], 'refused')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -17,6 +17,7 @@ exits non-zero on failure. Both commands start and end with nothing installed, a
 runner only: they redirect the desktop folder and put it back.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -36,6 +37,9 @@ from whispernib import install_files      # noqa: E402
 DESKTOP_MARKER_VALUE = 'DesktopShortcut'
 DESKTOP_PROPERTY = 'DESKTOPSHORTCUT'
 USER_SHELL_FOLDERS = r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+# Windows Installer's own policy (installer_closes_no_program)
+POLICY_KEY = r'Software\Policies\Microsoft\Windows\Installer'
+POLICY_VALUE = 'DisableAutomaticApplicationShutdown'
 # WhisperWriter.wxs, InstallerUI: what the dialogs say
 PAGE_TITLE = '安裝 WhisperNib'
 PAGE_HEADING = '安裝 WhisperNib {version}'
@@ -589,19 +593,34 @@ def candidate_files():
     return [os.path.join(folder, name) for name in (hc.LEXICON_FILE, hc.MODEL_FILE)]
 
 
+@contextlib.contextmanager
+def installer_closes_no_program(reg=None):
+    """The policy that keeps Windows Installer from closing programs. The property MSIRESTARTMANAGERCONTROL is not
+    enough: the removal of the older version is an installation of its own, does not get it, and closed the
+    program. With the policy 0.5.0-rc.8 lost both files on a Windows 11 (2026-12-29)."""
+    if reg is None:
+        import winreg as reg
+    with reg.CreateKeyEx(reg.HKEY_LOCAL_MACHINE, POLICY_KEY, 0, reg.KEY_SET_VALUE) as key:
+        reg.SetValueEx(key, POLICY_VALUE, 0, reg.REG_DWORD, 1)
+        try:
+            yield
+        finally:
+            reg.DeleteValue(key, POLICY_VALUE)
+
+
 def cmd_unclosed_update_test(args):
-    """#533: an MSI over a program that it does NOT close (MSIRESTARTMANAGERCONTROL=Disable; on a real computer:
-    an installation from another session). The runner is an administrator, and only then does Windows
-    Installer leave a deletion to the next restart. The program must have both files of the candidates in use
-    before, and must still run afterwards, or nothing was shown."""
+    """#533: an MSI over a program that it does NOT close (on a real computer: an installation from another
+    session). The runner is an administrator, and only then does Windows Installer leave a deletion to the next
+    restart. The program must have both files of the candidates in use before, and must still run afterwards, or
+    nothing was shown."""
     ci.msiexec('/i', os.path.abspath(args.app_msi), log=os.path.join(args.log_dir, 'unclosed-0.log'))
     before = install_files.queued_here(install_files.read_operations(), ci.install_dir())
     program = start_program()
     try:
         ci.wait_for('the program to use both files of the candidates',
                     lambda: all(program.pid in install_files.programs_using([path]) for path in candidate_files()), 120)
-        ci.msiexec('/i', os.path.abspath(args.next_msi), 'MSIRESTARTMANAGERCONTROL=Disable',
-                   log=os.path.join(args.log_dir, 'unclosed-1.log'))
+        with installer_closes_no_program():
+            ci.msiexec('/i', os.path.abspath(args.next_msi), log=os.path.join(args.log_dir, 'unclosed-1.log'))
         print_holders('after the update', program)
         if program.poll() is not None:
             fail('the program was closed: this shows nothing about files in use')
