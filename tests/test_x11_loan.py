@@ -52,8 +52,9 @@ REAL_GUARD_S = x11_loan.GUARD_S         # (Case switches it off)
 # takes it anew 0.5 s later, and answers from then on. With --slow TEXT it owns it and needs 0.2 s for each answer.
 # With --viewer it is the window of a remote computer, as Remmina's VNC (#299): it reads after every change and sends
 # the text over, but not within 1 s after the last one it sent; Ctrl+V prints what has arrived there.
+# With --proxy TEXT it has no window for keys, as Vim in tmux: at SIGUSR1 it reads, and then copies TEXT itself.
 PROGRAM = r'''
-import select, subprocess, sys, time
+import select, signal, subprocess, sys, time
 from Xlib import X, XK, Xatom, display
 from Xlib.protocol import event as events
 from Xlib.ext import xfixes
@@ -135,7 +136,9 @@ if watch:
     d.xfixes_query_version()
     d.xfixes_select_selection_input(w, clipboard, xfixes.XFixesSetSelectionOwnerNotifyMask)
     d.sync()
-if viewer or not watch:
+proxy, told = sys.argv[1] == '--proxy', []
+signal.signal(signal.SIGUSR1, lambda *_: told.append(True))
+if viewer or not watch and not proxy:
     w.map()
     while d.next_event().type != X.MapNotify:
         pass
@@ -158,6 +161,14 @@ def answer(request, text):
         property=place))
     d.flush()
 
+
+if proxy:
+    while not told:
+        time.sleep(0.01)
+    print(repr(paste()), flush=True)
+    held = sys.argv[2]
+    w.set_selection_owner(clipboard, X.CurrentTime)
+    d.sync()
 
 while True:
     event = d.next_event()
@@ -780,6 +791,34 @@ class SomebodyEmptiesTheClipboard(Case):
             self.within(lambda: 'asked' in manager.pasted, 'the manager to be asked')
             loan = clipboard.last()
             self.assertIn(manager.process.pid, [process for process, _when in loan.readers], 'control: after the key')
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
+
+    def test_one_that_pasted_and_then_copied_something_else_took_nothing_over(self):
+        # Vim in tmux: it reads for the program in front, and then copies what was replaced (#302)
+        proxy = Program(self, '--proxy', 'copied')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5):
+            self.paste(Program(self, 'never'))
+            self.clear_and_wait(1)
+            proxy.process.send_signal(signal.SIGUSR1)
+            self.join()
+        self.assertEqual(proxy.pasted, [NEW], 'control: it pasted')
+        self.assertEqual((self.reported, self.on_the_clipboard()), ([], 'copied'))
+
+    def test_one_that_offers_our_text_and_was_emptied_pasted_nothing(self):
+        # the control of the test above: a manager that read OUR text there and took it over is still found
+        real, seen = x11_loan.Clipboard.echo, []
+
+        def echo(clipboard, loan, *given, **named):
+            seen.append(real(clipboard, loan, *given, **named))
+            return seen[-1]
+
+        Program(self, '--echo', '0.4', 'once')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5), mock.patch.object(x11_loan.Clipboard, 'echo', echo):
+            self.paste(Program(self, 'never'))
+            self.within(lambda: any(seen), 'the wait to know of the echo')
             self.clear_and_wait(1)
             self.join()
         self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
