@@ -38,7 +38,7 @@ import threading
 import time
 from collections import namedtuple
 
-from whispernib.input_method_words import LENGTHS, MAX_BYTES, MAX_WORDS, UnknownForm, open_shared
+from whispernib.input_method_words import LENGTHS, MAX_BYTES, MAX_SOUNDS, MAX_WORDS, UnknownForm, open_shared
 from whispernib.lock_rests import beside_a_window, with_rests
 from whispernib.terms import Term, TermSource
 from whispernib.word_cutting import is_han
@@ -179,6 +179,8 @@ def _sounds_of(written, count):
 def _offer(words, word, sound):
     sounds = words.get(word, ())
     if sound not in sounds:
+        if len(sounds) >= MAX_SOUNDS:
+            raise UnknownForm('too many sounds')
         words[word] = (*sounds, sound)
     if len(words) > MAX_WORDS:
         raise UnknownForm('too many words')

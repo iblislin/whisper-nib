@@ -592,7 +592,7 @@ def _label_of(line):
     try:
         # #354: a line that was cut off, also inside a character, is skipped
         row = json.loads(line if isinstance(line, str) else line.decode('utf-8', errors='replace'))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return None
     return row if isinstance(row, dict) and row.get('action') and isinstance(row.get('wav'), str) else None
 
@@ -860,7 +860,7 @@ def undo_silence(wav, directory=None):
                     continue
                 try:
                     row = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
                     continue
                 if isinstance(row, dict) and row.get('wav') == wav and row.get('action') \
                         and row['action'] not in (SILENCE_ACTION, CLEAR_ACTION):

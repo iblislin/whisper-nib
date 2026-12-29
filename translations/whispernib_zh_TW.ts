@@ -6166,6 +6166,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>按下按鍵（再按一下取消）</translation>
     </message>
     <message>
+        <source>A rule cannot contain a line break or a tab</source>
+        <translation>規則裡不能有換行或 Tab</translation>
+    </message>
+    <message>
         <source>What the model writes when it gets the word wrong. It is replaced in every dictation, whatever stands around it, so add only a form you have really seen.</source>
         <translation>模型寫錯時寫成什麼。每一次口述都會替換，不看前後文，所以只加你真的看過的錯法。</translation>
     </message>

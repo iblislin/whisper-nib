@@ -540,6 +540,18 @@ class Checks(unittest.TestCase):
             self.assertIs(fi.start_program(), program)
         self.assertEqual(list(answers), [], 'it went on before the engine was among the holders')
 
+    def test_without_an_engine_the_log_says_where_the_program_stood(self):
+        told = []
+        with mock.patch.object(fi.ci, 'install_dir', return_value='nowhere'), \
+                mock.patch.object(fi.ci, 'installed_exe', return_value='WhisperNib.exe'), \
+                mock.patch.object(fi.ci, 'wait_for', mock.Mock(side_effect=SystemExit(1))), \
+                mock.patch.object(fi.ci, 'app_log_tail', lambda: told.append('log')), \
+                mock.patch.object(fi, 'print_holders', lambda when, program: told.append('holders')), \
+                mock.patch.object(fi.subprocess, 'run', lambda cmd: told.append(cmd[0])), \
+                mock.patch.object(fi.subprocess, 'Popen'):
+            self.assertRaises(SystemExit, fi.start_program)
+        self.assertEqual(told, ['holders', 'tasklist', 'log'])
+
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'
         was = '\n'.join([line.format(0, 0, 'MS Shell Dlg'), line.format(1, 0, 'Arial')])

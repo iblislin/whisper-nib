@@ -37,6 +37,11 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 - **Linux：停止或重新啟動 WhisperNib 的服務時，不會再偶爾卡住。**
   - 以前偶爾要等 5 秒，也可能留下當機紀錄。
   - 辨識的結果不變。
+- **即時預覽的文字，只會交給開始那段錄音的程式。** 建議有多人共用的電腦更新。
+- **一筆壞掉的紀錄，不會再讓「詞庫」和候選清單整個停掉。**
+- **匯入別人的檔案時，檢查更嚴格。** 設定檔、連線設定和詞庫都是。自己匯出的檔案照常可以匯入。
+- **使用 API 的人：伺服器回傳的換行不會再貼出來。** 它會變成空格，中文字之間則直接連起來。你自己的取代規則不受影響。
+- **有兩張顯示卡的筆電：程式不會再建議改用 CPU。**
 - **Windows：從 rc.1 到 rc.8 手動安裝時，請先結束 WhisperNib。** 用程式裡的「更新」時不必。
 
 ## 請試試看
@@ -46,6 +51,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 | Linux，用 systemd 啟動的人：執行 `systemctl --user restart whispernib` | 很快結束，然後重新啟動 |
 | 重新啟動以後，口述一句 | 文字照常貼上 |
 | 從系統匣選單選「結束」 | 圖示消失，程式結束 |
+| 使用 API 的人：口述一段長的話 | 文字是一整段，中間沒有換行 |
 
 結果不一樣時，請[告訴我們](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-troubleshooting.md#回報問題)。
 
@@ -54,7 +60,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 
 - **放開按鍵後，文字出現得更快。** 8 秒的錄音，辨識時間從 0.34 秒降到 0.24 秒。這是在 RTX 5060 Ti 上量的。
 - **修正時，可以從清單挑同音的字。** 按兩下錯字，再按數字或用滑鼠點。清單不會自己改你的文字。
-- **清單也能用你教過微軟注音或新酷音的詞。** 在「詞庫」頁打開開關。微軟注音只在 Windows 版，要先[匯出一次檔案](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)。
+- **清單也能用你教過輸入法的詞。** 支援微軟注音、新酷音和華碩智慧輸入法。在「詞庫」頁設定。[微軟注音](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)只在 Windows 版。
 - **還沒轉寫完的口述不會不見。** 結束程式或轉寫失敗後，它會留在「修正」的清單裡。按「轉寫」就會補上文字。
 - **修正比較舊的一筆，會貼回它自己的視窗。** 貼不回去時，文字會放在剪貼簿，程式會通知你。
 - **程式會請 Windows 不要把口述的文字留在剪貼簿記錄（Win+V）。** 你自己複製的內容照常留著。
@@ -74,13 +80,14 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 - **「登入時以最高權限自動啟動」有風險。** 電腦裡的惡意程式可能藉此取得系統管理員權限。需要時才打開。
 - **更新之後，0.4.x 和更舊的版本不能儲存新的設定檔。** 想裝回舊版，請先看[退回舊版的方法](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-limits.md#退回-04x)。
 - **0.3.0-rc.2 以前的版本，要分兩步更新。** 先手動安裝 [0.4.3](https://github.com/iblislin/whisper-nib/releases/tag/v0.4.3)。再從程式裡更新。
+- **用腳本或容器啟動 `whisper-server` 的人，更新後要改設定。** 不改的話，引擎不會啟動。請看[更改的方法](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-api.md#用容器裡的-whisper-server)。
 - **faster-whisper 引擎拿掉了。** 只有從原始碼安裝的 Linux 版用過它。用過的人，請先看[更換的方法](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/whispercpp-backend.md#從-faster-whisper-換過來)。
 - **自己架設帳號服務的人：網頁金鑰最長的期限，從 90 天變成 365 天。** 已經設定 `ACCOUNTS_MAX_KEY_DAYS` 的不受影響。想維持 90 天，選一種做法：
   - 更新前設定 `ACCOUNTS_MAX_KEY_DAYS=90`（Helm 是 `maxKeyDays: 90`）。從 App 登入取得的金鑰，也會變成最長 90 天。
   - 更新後，由管理員在 `/admin` 把上限改成 90 天。這只影響網頁金鑰。
 - **免安裝版不會自動更新。** 解壓縮之前，請先[解除封鎖](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-files.md#免安裝版)。
 - **程式內更新不附即時預覽檔。** 請到「設定 › 錄音」按「下載預覽檔」，大小是 47.2 MB。
-- **保留的錄音比較大。** 每小時約 145 到 190 MB，以前約 115 MB。想省空間，在「設定 › 修正」把「錄音的音質」選成「小檔案」。
+- **從 0.3.x 更新的人：保留的錄音比較大。** 每小時約 145 到 190 MB，以前約 115 MB。想省空間，在「設定 › 修正」把「錄音的音質」選成「小檔案」。
 - **AMD 的顯示卡還沒有測過。** Intel 只確認過一台 Iris Xe 的筆電。其他沒有測過的，見[已知的限制](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-limits.md#還沒有測過的)。
 
 遇到問題，請看[疑難排解](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-troubleshooting.md)。

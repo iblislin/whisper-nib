@@ -19,7 +19,9 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 <p align="center"><sub>2 倍速播放</sub></p>
 
-說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
+有獨立顯示卡時，說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
+
+在 Linux 要先到「設定 › 錄音」按「下載預覽檔」。
 
 - 支援 Windows 與 Linux。
 - 一句話裡可以中英夾雜。
@@ -94,7 +96,7 @@ Debian 和 Fedora 的 GNOME 預設沒有這個圖示，見[怎麼打開和結束
 |---|---|
 | 認識主視窗與系統匣 | [主視窗](docs/guide-window.md) |
 | 換快捷鍵、錄音模式、麥克風 | [錄音](docs/guide-recording.md) |
-| 讓人名和術語不再聽錯 | [詞庫與後處理](docs/guide-dictionary.md) |
+| 讓人名和術語比較少聽錯 | [詞庫與後處理](docs/guide-dictionary.md) |
 | 改掉聽錯的字，重聽錄音 | [修正](docs/guide-correction.md) |
 | 用自己的修正訓練模型 | [個人模型](docs/guide-personal-model.md) |
 | 把錄影或錄音檔轉成字幕 | [逐字稿](docs/guide-transcripts.md) |

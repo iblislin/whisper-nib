@@ -785,10 +785,10 @@ class TypedMethodsSpec(Base):
         self.assertEqual(result, PasteResult(True, 0, None))
         self.assertEqual(self.effects(), [('unsupported', 'input_method dotool cannot be replaced')])
 
-    def test_quirk_dotool_passes_newlines_through(self):
+    def test_dotool_gets_the_text_on_one_line(self):
         sim = self.make('dotool')
         sim.typewrite('one\ntwo')
-        self.assertIn(mock.call.write('type one\ntwo\n'), self.dotool.stdin.mock_calls)
+        self.assertIn(mock.call.write('type one two\n'), self.dotool.stdin.mock_calls)
 
     def test_typed_methods_never_replace_and_say_why(self):
         for method in ('pynput', 'ydotool', 'dotool'):

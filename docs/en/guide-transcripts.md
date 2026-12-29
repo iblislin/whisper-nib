@@ -46,7 +46,9 @@ During the recording, a small label shows the name of the program and the time. 
 |---|---|
 | All sound of the program that you chose | Your microphone |
 | All windows and tabs of a browser | The sound of other programs |
+| The programs that this program opened, for example a browser that was opened from a link in a chat program | |
 
+- Do not choose "Explorer". Most programs are opened by it, and their sound is recorded too.
 - The recording stops when you close the program that you chose. What was recorded is kept.
 - The recording goes on when the program is silent. The page shows for how long.
 - A recording can take 4 hours. You can change this in "Settings › Misc".

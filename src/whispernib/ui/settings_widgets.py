@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from whispernib import config_models
+from whispernib import postprocess
 from whispernib import sound_devices
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.key_capture import (
@@ -119,6 +120,8 @@ def validate_replacement(row):
                          'Missing "=>": enter the replacement in the "Right" column')
     if not wrong:
         return translate('settings_widgets', 'The "Wrong" column cannot be blank')
+    if postprocess.has_control(wrong + right.strip()):
+        return translate('settings_widgets', 'A rule cannot contain a line break or a tab')
     rules, problems = t.parse_replacement_rules([replacement_item((wrong, right.strip(), loose))])
     for _item, reason in problems:
         if reason == t.REPLACEMENT_LOOSE_NON_ASCII:

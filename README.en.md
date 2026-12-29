@@ -21,7 +21,9 @@ Press a hotkey and speak. The text goes into the window that you are using.
 
 <p align="center"><sub>Played at twice the speed</sub></p>
 
-You see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
+With a discrete graphics card, you see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
+
+On Linux, first press "Download the preview file" in Settings, on the tab "Recording".
 
 - It runs on Windows and Linux.
 - You can mix Chinese and English in one sentence.
@@ -100,7 +102,7 @@ Nothing happens, or no text appears? See [Troubleshooting](docs/en/guide-trouble
 | Teach the program names and special words | [Dictionary](docs/en/guide-dictation.md#dictionary) |
 | Correct a wrong word, or train your own model | [Correction](docs/en/guide-correction.md) |
 | Turn a video or a sound file into subtitles | [Transcripts](docs/en/guide-transcripts.md) |
-| Change the model, or use OpenAI or your own server | [Models and API](docs/en/guide-models.md) |
+| Change the model, or use the processor, OpenAI or your own server | [Models and API](docs/en/guide-models.md) |
 | Find your settings, recordings and logs | [Files](docs/en/guide-install.md#files) |
 | Solve or report a problem | [Troubleshooting](docs/en/guide-troubleshooting.md) |
 | Upgrade from WhisperWriter zh-TW, the old name | [The old name](docs/en/guide-install.md#the-old-name) |

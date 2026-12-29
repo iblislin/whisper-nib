@@ -51,12 +51,31 @@ def export_to(manager, path):
         handle.write(export_text(manager))
 
 
+MAX_BYTES = 1_000_000       # an export has a few KB
+MOST_MERGED = 10_000        # keys that `<<` brings in, all together
+
+
+class _Loader(yaml.SafeLoader):
+    """`<<` that names an object before it twice doubles the work at each level: a few lines would stand for hours."""
+    merged = 0
+
+    def flatten_mapping(self, node):
+        super().flatten_mapping(node)
+        self.merged += len(node.value)
+        if self.merged > MOST_MERGED:
+            raise yaml.YAMLError('too many keys')
+
+
 def read_import(path, answers=None):
     """The file at `path` made ready for the review (config_review.Prepared)."""
     try:
-        with open(path, encoding='utf-8-sig') as handle:
-            data = yaml.safe_load(handle)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        with open(path, 'rb') as handle:
+            text = handle.read(MAX_BYTES + 1)
+        if len(text) > MAX_BYTES:
+            raise ImportError_('The file is not a WhisperNib configuration.')
+        data = yaml.load(text.decode('utf-8-sig'), _Loader)
+    # (ValueError: a date that is none, a number that is none, and bytes that are no text)
+    except (OSError, ValueError, RecursionError, yaml.YAMLError) as e:
         raise ImportError_(f'The file could not be read as a configuration: {e}') from e
     if not isinstance(data, dict):
         raise ImportError_('The file is not a WhisperNib configuration.')

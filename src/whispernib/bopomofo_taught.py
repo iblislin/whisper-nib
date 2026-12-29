@@ -44,7 +44,7 @@ import time
 
 from whispernib import bopomofo_export
 from whispernib.bopomofo_export import EMPTY, MOST_ODD, BopomofoWords, State, _File, _stamp, pinyin_of
-from whispernib.input_method_words import LENGTHS, MAX_WORDS, UnknownForm
+from whispernib.input_method_words import LENGTHS, MAX_SOUNDS, MAX_WORDS, UnknownForm
 from whispernib.lock_rests import with_rests
 from whispernib.terms import Term
 from whispernib.word_cutting import is_han
@@ -145,6 +145,8 @@ def read_words(data):
             continue
         sound, known = ' '.join(sounds), words.get(word, ())
         if sound not in known:
+            if len(known) >= MAX_SOUNDS:
+                raise UnknownForm('too many sounds')
             words[word] = (*known, sound)
     if at != end:
         raise UnknownForm('the number of words')

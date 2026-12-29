@@ -223,9 +223,9 @@ The line under the switch says how many words can be offered.
 - A word must have two to four Chinese characters. A word with a shortcut key cannot be used.
 - They are only for the candidate list. The model is not told these words.
 
-It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
+**Microsoft does not provide or endorse this.** The format of the file is not public, so a Windows update can make it unreadable. Then use the export.
 
-When the page says that it does not know the form, or that the words could not be read, use the export.
+It was tried on Windows 11 (26H2) and Windows Server 2022. We have not tried Windows 10.
 
 #### Export them to a file
 

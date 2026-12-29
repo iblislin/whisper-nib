@@ -412,7 +412,8 @@ class TheNoticeClick(unittest.TestCase):
         self.asked = []
         answers = list(answers)
 
-        def ask(parent, title, text, yes=None, no=None):
+        def ask(parent, title, text, yes=None, no=None, *, rich=False):
+            self.assertEqual(rich, '<br>' in text)
             self.asked.append((title, yes))
             return answers.pop(0)
         self.reg = FakeWinreg()

@@ -64,7 +64,8 @@ class OwnServer:
             ConnectionError: our server has ended, or was given up.
         """
         import psutil       # here: the start of the program does not wait for it
-        ports = sock.getpeername()[1], sock.getsockname()[1]
+        ends = sock.getpeername()[:2], sock.getsockname()[:2]
+        port = ends[0][1]
         until = time.monotonic() + wait_s
         pause = LOOK_AGAIN_S
         while True:
@@ -72,21 +73,21 @@ class OwnServer:
                 raise ConnectionError('whisper-server has ended')
             try:
                 holder = self._holder or psutil.Process(self._proc.pid)
-                if any(_is_end(c, ports) for c in holder.net_connections('tcp')):
+                if any(_is_end(c, ends) for c in holder.net_connections('tcp')):
                     self._holder = holder
                     return
             except psutil.Error:
                 self._holder = None
-            pid = _holder_of(psutil, ports)
+            pid = _holder_of(psutil, ends)
             if pid:
                 self._holder = self._ours(psutil, pid)
                 if self._holder is None:
-                    raise NotOurServer(f'another program answers on port {ports[0]}')
+                    raise NotOurServer(f'another program answers on port {port}')
                 return
-            if not self._listens(psutil, ports[0]):
-                raise NotOurServer(f'another program answers on port {ports[0]}')
+            if not self._listens(psutil, port):
+                raise NotOurServer(f'another program answers on port {port}')
             if time.monotonic() >= until:
-                raise OwnerUnknown(f'the system does not say which program answers on port {ports[0]}')
+                raise OwnerUnknown(f'the system does not say which program answers on port {port}')
             time.sleep(pause)
             pause = min(2 * pause, LOOK_AGAIN_MAX_S)
 
@@ -127,15 +128,18 @@ class OwnServer:
         return None
 
 
-def _is_end(connection, ports):
-    """Whether `connection` is the end with the ports `ports`: its own, and the other side's."""
-    return bool(connection.raddr) and (connection.laddr[1], connection.raddr[1]) == ports
+def _is_end(connection, ends):
+    """Whether `connection` is the one between `ends`, (address, port) of its own side and of the other one. The
+    ports alone do not say it: this computer has more than one address."""
+    def plain(end):         # (a server that listens on IPv6 as well has its IPv4 connections in that form)
+        return end[0].removeprefix('::ffff:'), end[1]
+    return bool(connection.raddr) and (plain(connection.laddr), plain(connection.raddr)) == tuple(map(plain, ends))
 
 
-def _holder_of(psutil, ports):
+def _holder_of(psutil, ends):
     """The pid of the process that holds that end, or None when the system does not say."""
     try:
-        return next((c.pid for c in psutil.net_connections('tcp') if c.pid and _is_end(c, ports)), None)
+        return next((c.pid for c in psutil.net_connections('tcp') if c.pid and _is_end(c, ends)), None)
     except (psutil.Error, OSError):
         return None
 

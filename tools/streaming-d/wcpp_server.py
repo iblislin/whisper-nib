@@ -92,6 +92,7 @@ class Server:
 
     def __init__(self, binary, model, log, adapter=None, vad=None, extra=(), env=None, wait_s=600):
         self.port = free_port()
+        self.take = 1       # the number that the last begin or reset gave; 1 is never one
         cmd = [binary, '-m', model, '--host', '127.0.0.1', '--port', str(self.port), '-t', '4']
         if vad:
             cmd += ['-vm', vad]
@@ -132,7 +133,10 @@ class Server:
                 c.close()
 
     def post(self, path, body=b'', **kw):
-        return self.request('POST', path, body=body, **kw)
+        status, answer = self.request('POST', path, body=body, **kw)
+        if status == 200 and path in ('/stream/begin', '/stream/reset'):
+            self.take = answer['take']
+        return status, answer
 
     def infer(self, pcm, fields=FIELDS, **kw):
         body, ctype = multipart(fields, wav_bytes(pcm))
@@ -187,7 +191,7 @@ class Feeder(threading.Thread):
                 if self.halt.is_set():
                     break
                 t0 = time.monotonic()
-                status, reply = self.server.post('/stream/feed', self.pcm[at:at + self.chunk].tobytes(), conn=c)
+                status, reply = self.server.post(f'/stream/feed?take={self.server.take}',self.pcm[at:at + self.chunk].tobytes(), conn=c)
                 if status != 200:
                     self.errors.append(reply)
                     return
@@ -276,7 +280,7 @@ def cmd_stream(a):
             for at in range(0, len(pcm), chunk):
                 body = pcm[at:at + chunk].tobytes()
                 t0 = time.perf_counter()
-                status, r = s.post('/stream/feed', body, conn=c)
+                status, r = s.post(f'/stream/feed?take={s.take}', body, conn=c)
                 wall = 1000 * (time.perf_counter() - t0)
                 if status != 200:
                     sys.exit(f'/stream/feed answered {status}')

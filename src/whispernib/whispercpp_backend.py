@@ -1503,8 +1503,10 @@ class WhisperCppBackend:
 
     @property
     def integrated(self):
-        """Whether it computes on an integrated GPU (#307)."""
-        return self._on_gpu() and self.server is not None and self.server.device_log.integrated()
+        """Whether it computes on an integrated GPU, and the computer has no other one (#307). With a card in it too,
+        the answer to a slow dictation is the card and not the processor."""
+        log = self.server.device_log if self._on_gpu() and self.server is not None else None
+        return log is not None and log.integrated() and 0 not in log.uma.values()
 
     def _note_take(self, seconds, took):
         """#307: a dictation of `seconds` has its text after `took` seconds."""

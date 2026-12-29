@@ -876,7 +876,8 @@ def transcribe_api(audio_data, context=None):
     learned off the dictation path) is sent the content steps' settings and answers with the
     processed `text` and the unprocessed `raw_text`. Without that capability (the OpenAI API, a
     snapshot server, /health not answered yet or at all) nothing is sent and the raw text comes
-    back, exactly as before. A reply without `raw_text` is raw whatever was asked.
+    back, as before. A reply without `raw_text` is raw whatever was asked. The text is one line without control
+    characters, whatever the server writes between its segments (postprocess.one_line).
 
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. The numbers are at
@@ -897,7 +898,10 @@ def transcribe_api(audio_data, context=None):
     common = model_options['common']
     base_url = api.get('base_url')
     extension = _extension_fields(base_url, model_options)
-    ask_server = (extension is not None
+    # With a line break in a rule of the user's the steps run here: nobody can tell the server's line breaks from it
+    own_breaks = any(postprocess.has_control(item) for item in replacement_items(
+        ConfigManager.get_config_section('post_processing').get('replacements')))
+    ask_server = (extension is not None and not own_breaks
                   and 'post_processing' in server_version.capabilities(base_url))
     details, not_taken = None, frozenset()
     if extension is not None:
@@ -988,8 +992,8 @@ def transcribe_api(audio_data, context=None):
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
-        return ServerProcessedText(response.text, raw_text)
-    return response.text
+        return ServerProcessedText(postprocess.one_line(response.text), postprocess.one_line(raw_text))
+    return postprocess.one_line(response.text)
 
 
 # ---------------------------------------------------------------------------------------------

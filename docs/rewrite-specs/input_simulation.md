@@ -340,8 +340,9 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    these methods; no BackSpaces are sent.
 
 - **[QUIRK]** An unrecognised `input_method` types nothing but still reports `pasted=True`.
-- **[QUIRK]** The `dotool` method writes the text verbatim after `type `; a newline inside the text
-  ends the dotool command early and the remainder is interpreted as a new dotool command.
+- The `dotool` method writes the text on one line after `type ` (`postprocess.one_line`: a line end becomes a space, or
+  nothing between two Chinese characters; other control characters go). Until 0.5.0-rc.9 it wrote it verbatim, and
+  what stood behind a line end was a dotool command of its own.
 
 ### 5.3a `paste_into(target, text) -> PasteResult` (0.3.0, #75)
 

@@ -171,8 +171,8 @@ def need(k):
 
 
 class FakeStream:
-    """POST /stream/* of patch 0015's server: the same routes, take numbers, status codes and step
-    schedule. The committed text is COMMITTED once for each finished block of the take, the
+    """POST /stream/* of the server with patches 0015 and 0046: the same routes, status codes and step
+    schedule. Its take numbers count from 1, so that a test can name them. The committed text is COMMITTED once for each finished block of the take, the
     provisional one PROVISIONAL. Each request is recorded when it arrives and when it is answered
     ({"stream": route, "take": N, "bytes": N, "at": t, "end": t, "status": S}, on the system's
     monotonic clock)."""
@@ -193,6 +193,8 @@ class FakeStream:
             time.sleep(self.run.get('cancel_s', 0))
         if self.info['status'] != 'ready':
             status, answer = 503, self.info
+        elif route in ('feed', 'cancel') and not query.get('take'):
+            status, answer = 400, {'status': 'bad_request', 'error': 'take is not a take number'}
         else:
             status, answer = getattr(self, route)(int(query.get('take', ['0'])[0]), body)
         self.record({'answered': route, 'take': answer.get('take', 0), 'at': at,
@@ -214,9 +216,9 @@ class FakeStream:
         return self.begin(take, body)
 
     def cancel(self, take, _body):
-        wanted = min(take or self.take, self.take)
-        self.cancelled = max(self.cancelled, wanted)
-        return 200, {'status': 'ok', 'take': self.take, 'cancelled': self.cancelled >= self.take}
+        if take == self.take:
+            self.cancelled = max(self.cancelled, take)
+        return 200, {'status': 'ok', 'cancelled': take == self.take}
 
     def feed(self, take, body):
         if len(body) > 1920000:
@@ -225,7 +227,7 @@ class FakeStream:
             current = self.take
             if current == 0:
                 return 409, {'status': 'no_take', 'error': 'no take was begun'}
-            if take and take != current:
+            if take != current:
                 return 409, {'status': 'stale_take', 'error': 'not the current take'}
             self.feeds += 1
             if self.run.get('die_feed') == self.feeds:

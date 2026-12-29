@@ -36,6 +36,9 @@ from whispernib import config_models
 from whispernib import config_upgrade
 from whispernib import model_ids
 from whispernib import model_recommendations
+from whispernib import postprocess
+
+REPLACEMENTS = 'post_processing', 'replacements'
 
 MISSING = object()   # an absent value: compared by identity, never copied
 
@@ -221,6 +224,10 @@ def prepare_import(data, answers=None):
         value = config_models.lookup(data, keys, MISSING)
         if value is MISSING or config_models.field_error(keys, value):
             continue
+        if keys == REPLACEMENTS:
+            # The right side of a rule is pasted as it is. With a line end in it, a file of somebody else could press
+            # Enter for the user; such a rule stays out, the others come in. (One that the user has stays: config.yaml.)
+            value = [item for item in config_models.list_items(value) if not postprocess.has_control(item)]
         _set_into(values, keys, copy.deepcopy(value))
     overrides = {}
     if isinstance(raw_overrides, dict):
