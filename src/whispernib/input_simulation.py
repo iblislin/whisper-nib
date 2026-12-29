@@ -822,8 +822,8 @@ class X11Route:
 
     def prepare(self):
         """Before anything else of a paste. A program that has not read the last text yet would paste this
-        one twice, so it gets the rest of its time. A correction comes on the GUI thread, which waits for
-        X11_GUI_WAITS_S only: then PROGRAM_BUSY, and no key may be sent (#353)."""
+        one twice, so it gets the rest of its time. A paste on the GUI thread waits for
+        X11_GUI_WAITS_S only (the program makes none since #528): then PROGRAM_BUSY, and no key may be sent (#353)."""
         if threading.current_thread() is not threading.main_thread():
             _x11_clipboard.wait_for_the_last(X11_READ_TIMEOUT_S + 1)
             return None
@@ -1066,7 +1066,8 @@ class X11Route:
             if replaced and typist.last_paste.moves != moves:       # a click only now
                 self.set_selections(text)
                 raise PasteNotSent(INTERRUPTED)
-            self.stop_when_over()
+            if not replaced:            # (else the old text is gone already: the new one goes in, over or not)
+                self.stop_when_over()
         except Exception:
             if replaced or burst_failed:
                 typist.last_paste.disarm('the paste did not go out cleanly')
@@ -2165,7 +2166,7 @@ class InputSimulator:
         front, also in a Wayland session, where a window that has a name is an X11 one.
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker; so is a
-        correction where waits_for_the_clipboard(), else it comes from the GUI thread). One insertion at a
+        correction where corrects_on_the_worker(), else it comes from the GUI thread). One insertion at a
         time, so the keystrokes of two never interleave.
 
         Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys, or when they
@@ -2380,8 +2381,14 @@ class InputSimulator:
 
     def waits_for_the_clipboard(self):
         """Does a paste here wait for other programs: for the clipboard's owner, for the one that reads the
-        text, and for the paste before it? Then the GUI thread does not paste (main.paste_correction)."""
+        text, and for the paste before it? Then the GUI thread does not paste (corrects_on_the_worker)."""
         return sys.platform == 'win32' and self.input_method == 'clipboard'
+
+    def corrects_on_the_worker(self):
+        """Would a correction hold our windows up (main.paste_correction)? On Windows because it waits for other
+        programs, on X11 because the old text is deleted key by key, 8.6 ms for each character (#528)."""
+        return self.waits_for_the_clipboard() or (
+            self.input_method == 'clipboard' and self.route.WAITS_WHILE_DELETING)
 
     def exact_replace_on(self):
         """Is the setting on, and does it mean anything here? Reads the setting only."""

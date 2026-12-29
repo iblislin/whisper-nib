@@ -827,14 +827,16 @@ offered to the status page as the fact `last_api_timing`.
   page without a second toast or label, `error_log.QUIET_CODES`). A `PasteNotSent` that comes out
   of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142), and so does a
   `TargetWindowGone`.
-  Where `input_simulator.waits_for_the_clipboard()` (Windows with `input_method: clipboard`) it is not called
-  here but submitted to the typing worker: text, target, submission and the trailing
+  Where `input_simulator.corrects_on_the_worker()` (Windows and, since #528, X11, with `input_method: clipboard`)
+  it is not called here but submitted to the typing worker: text, target, submission and the trailing
   space are read before; whether the last paste can be replaced is judged when its turn comes, behind the
   dictations before it; `announce_paste` is called through `_on_gui`; any other exception is reported by the
-  worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner.
+  worker's `on_error`. So the GUI thread waits neither for the paste before nor for the clipboard's owner, nor on
+  X11 for the deletion of the old text (8.6 ms for each character). A `TimeIsOver` is not reported.
   A submission of the whole session that `_session` still is (#321, the same `session_id`) is handed on with
   `missing=True`: more is to come, so the user is told that a part is missing.
-  At the exit a correction that is still queued is dropped; a dictation is not (#496, `_end_typing`).
+  At the exit a correction that is still queued is dropped on Windows; on X11 it is not (#528), and nowhere is a
+  dictation (#496, `_end_typing`).
   **Changed in #289**: `target` is only for the entry on top (no newer text was pasted), and only when the user
   chose `target` for it: `Submission.unrelated` is true when the correction window was opened from the tray, or
   before the entry was there. Any other entry goes into the window it was dictated in, which
@@ -893,6 +895,11 @@ offered to the status page as the fact `last_api_timing`.
   Everything else in the queue is dropped (`OrderedWorker.keep_only`), and without such a dictation nothing is
   waited for. `InputSimulator.until` stops one whose time is over before the clipboard is taken and before each
   key. Then `typist.close()`.
+  **Changed in #528**: `_end_typing(host, seconds, correction_s=None)`. Where the route deletes key by key
+  (`WAITS_WHILE_DELETING`: X11) a correction counts as a dictation does, and with one in the queue or under way the
+  end waits for up to `correction_s` more: `CORRECTION_EXIT_WAIT_S` (10), from outside
+  `CORRECTION_EXIT_WAIT_OUTSIDE_S` (2.5). Otherwise the end would stop the BackSpaces with half of the old text gone.
+  A deletion that has begun is followed by its paste also when `until`'s time is over.
 - After the first engine, the worker that sweeps temporary files also finishes the deletions that an earlier
   run did not get to the end of (#358: `record_delete.finish_open_deletions`, `transcripts.folders.finish`),
   only when `finishes_deletions` is set: by the `__main__` block, not for a guest. A failure is logged.

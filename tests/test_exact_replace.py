@@ -418,7 +418,7 @@ class OnWhichThread(unittest.TestCase):
     def paste(self, on):
         app = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         main.QObject.__init__(app)
-        app.input_simulator = types.SimpleNamespace(waits_for_the_clipboard=lambda: on)
+        app.input_simulator = types.SimpleNamespace(corrects_on_the_worker=lambda: on)
         app.correction_popup = types.SimpleNamespace(submission='SUB')
         app.typist, app._on_gui, app.announce_paste = mock.Mock(), mock.Mock(), mock.Mock()
         with mock.patch.object(main, 'paste_correction') as paste, \

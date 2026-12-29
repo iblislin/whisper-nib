@@ -416,15 +416,16 @@ class TheLimits(unittest.TestCase):
                         sigterm.LIMIT_S - 1)
 
     def test_which_way_has_which(self):
-        for call, seconds in ((main.WhisperWriterApp.begin_cleanup, main.WAITING_PASTE_S),
-                              (main._end_paste, main.WAITING_PASTE_OUTSIDE_S)):
+        for call, *seconds in ((main.WhisperWriterApp.begin_cleanup, main.WAITING_PASTE_S),
+                               (main._end_paste, main.WAITING_PASTE_OUTSIDE_S,
+                                main.CORRECTION_EXIT_WAIT_OUTSIDE_S)):
             host = mock.MagicMock()
             with mock.patch.object(main, '_end_typing') as end, mock.patch.object(main, '_save_open_text'), \
                     mock.patch.object(main, '_end_late_transcription'), \
                     mock.patch.object(main, '_recognitions_are_cut_off'), \
                     mock.patch.object(main, '_end_recording'), mock.patch.object(main, 'error_log'):
                 call(host)
-            end.assert_called_once_with(host, seconds)
+            end.assert_called_once_with(host, *seconds)
 
 
 if __name__ == '__main__':

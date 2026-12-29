@@ -105,7 +105,7 @@ class Case(unittest.TestCase):
             correction_popup=self.popup, input_simulator=self.rig.sim, _session=self.running,
             announce_paste=self.rig.announce, _paste_correction=corrected)
         real = main.ConfigManager.get_config_value
-        with mock.patch.object(self.rig.sim, 'waits_for_the_clipboard', lambda: False), \
+        with mock.patch.object(self.rig.sim, 'corrects_on_the_worker', lambda: False), \
                 mock.patch.object(main.ConfigManager, 'get_config_value',
                                   lambda *keys: keys[-1] == 'add_trailing_space' or real(*keys)):
             main.WhisperWriterApp.paste_correction(host, text, target)
