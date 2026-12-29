@@ -420,6 +420,38 @@ class TheFetch(WithANetwork):
                 self.assertEqual(self.failure(M), cf.WRONG)
                 self.assertEqual(self.own_files(), [])
 
+    def test_the_second_file_is_tried_when_the_reason_is_the_first_ones_own(self):
+        total = len(self.good[D]) + len(self.good[M])
+        for how, kind in (({'status': 404}, cf.REFUSED), ({'body': bytes(len(self.good[D]))}, cf.WRONG)):
+            with self.subTest(kind):
+                self.server.plan, self.server.asked = [how], []
+                seen = []
+                with self.assertRaises(updater.UpdateError) as caught:
+                    self.fetch(D, M, progress=lambda done, size: seen.append((done, size)))
+                self.assertEqual(cf.failure_of(caught.exception, self.own).kind, kind)
+                self.assertEqual(self.server.asked, [hc.LEXICON_FILE, hc.MODEL_FILE])
+                self.assertEqual(self.own_files(), [hc.MODEL_FILE])
+                self.assertEqual({size for _, size in seen}, {total})
+                done = [d for d, _ in seen]
+                self.assertEqual(done, sorted(done))
+                self.assertEqual(done[-1], total)
+                shutil.rmtree(self.own)
+
+    def test_the_first_of_two_errors_is_the_one_that_is_raised(self):
+        self.server.plan = [{'status': 404}, {'body': bytes(len(self.good[M]))}]
+        self.assertEqual(self.failure(D, M), cf.REFUSED)
+        self.assertEqual(self.server.asked, [hc.LEXICON_FILE, hc.MODEL_FILE])
+
+    def test_a_reason_that_holds_for_both_stops_at_once(self):
+        reasons = {cf.OFFLINE: updater.ConnectionFailed('no'), cf.FULL: updater.DiskError('no', full=True),
+                   cf.FOLDER: updater.DiskError('no'), 'cancel': updater.Cancelled('no')}
+        for kind, error in reasons.items():
+            with self.subTest(kind), mock.patch.object(resumable.Download, 'run', side_effect=error) as run:
+                with self.assertRaises(updater.UpdateError) as caught:
+                    self.fetch(D, M)
+                self.assertIs(caught.exception, error)
+                self.assertEqual(run.call_count, 1)
+
     def test_no_network_is_said_after_one_try(self):
         waits = []
         self.patch(resumable, '_wait', lambda seconds, cancel: waits.append(seconds))

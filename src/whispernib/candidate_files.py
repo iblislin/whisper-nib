@@ -143,9 +143,10 @@ def fetch(keys, folder, progress=None, cancel=None, retrying=None):
     """Download the files `keys` into `folder`, one after the other. Each is put in its place only when its SHA-256
     is right. `progress(done, total)` counts the bytes of all of them; `cancel` is a resumable.CancelEvent;
     `retrying()`: the connection broke and is taken up again. Raises updater.Cancelled or updater.UpdateError; the
-    files that were ready before that stay."""
+    files that are ready stay. A file that GitHub does not give, or gives with other bytes, does not hold up the next
+    one: the first such error is raised at the end. Any other reason holds for the next one too, and stops at once."""
     from whispernib import resumable, updater
-    total, before = total_size(keys), 0
+    total, before, first = total_size(keys), 0, None
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError as error:
@@ -157,9 +158,14 @@ def fetch(keys, folder, progress=None, cancel=None, retrying=None):
                 client, {'id': file.sha256, 'name': file.name, 'size': file.size}, {'name': 'the pinned SHA-256'},
                 os.path.join(folder, file.name), SLACK, cancel=cancel, retrying=retrying,
                 progress=progress and (lambda done, _size, before=before: progress(before + done, total))).run()
+        except (updater.HttpStatusError, updater.WrongBytes) as error:
+            print(f'candidates: {file.name}: {error}')
+            first = first or error
         finally:
             client.close()
         before += file.size
+    if first is not None:
+        raise first
 
 
 def failure_of(error, folder):
