@@ -7548,6 +7548,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>開始錄製</translation>
     </message>
     <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
         <source>Stop recording</source>
         <translation>停止錄製</translation>
     </message>

@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest import mock
 
-from i18n_support import zh_tw_module
+from i18n_support import use_language, zh_tw_module
 zh_tw_module(globals())
 
 import shiboken6  # noqa: E402
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 import test_program_recording as tpr  # noqa: E402
 from test_theme import themed  # noqa: E402
+from button_form import is_labeled, wrong_forms  # noqa: E402
 from frame_time import FrameTime, on_screen  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whispernib import app_paths  # noqa: E402
@@ -281,6 +282,33 @@ class WhileItRecords(BlockCase):
         block = self.live(ls.AudioSource('x', '<b>bold</b>', True))
         self.assertEqual(block.name_label.textFormat(), Qt.TextFormat.PlainText)
         self.assertIn('<b>bold</b>', block.name_label.text())
+
+
+class ItsButtons(BlockCase):
+    """#544: `ui labeled icon button` both (#450), and the one that stops says it in one word."""
+
+    def test_their_form_and_what_they_say(self):
+        for language, start, stop, whole in (('en', 'Start recording', 'Stop', 'Stop recording'),
+                                             ('zh_TW', '開始錄製', '停止', '停止錄製')):
+            with self.subTest(language=language):
+                self.addCleanup(use_language, 'zh_TW')
+                use_language(language)
+                block = self.block()
+                for button, text, icon in ((block.start_button, start, 'record'), (block.stop_button, stop, 'stop')):
+                    self.assertEqual((button.text(), button.icon_name(), button.kind), (text, icon, 'primary'))
+                    self.assertTrue(is_labeled(button), 'the darker square is painted')
+                self.assertEqual((block.stop_button.toolTip(), block.stop_button.accessibleName()), (whole, whole))
+                self.assertEqual(wrong_forms(block), [])
+
+    def test_the_wave_takes_the_room_that_the_button_leaves_and_keeps_its_speed(self):
+        block = self.block()
+        block.set_live(MEETING)
+        QApplication.processEvents()
+        width, speed = block.level_bars.width(), block.level_bars.speed()
+        block.stop_button.setText('停止錄製')       # a wider one
+        QApplication.sendPostedEvents()
+        self.assertGreater(width, block.level_bars.width())
+        self.assertEqual(speed, block.level_bars.speed())
 
 
 class TheWave(BlockCase):
@@ -792,7 +820,7 @@ class TheSecondClick(PageCase):
         self.out_of_the_guard()
         with mock.patch.object(self.queue, '_pump'):
             self.press(view.capture_block.stop_button)
-            # how much of it lies under 「停止錄製」 depends on the font and the language: press it itself
+            # how much of it lies under 「停止」 depends on the font and the language: press it itself
             self.press(view.add_button)
 
     def test_stop_does_not_open_the_file_dialog(self):
