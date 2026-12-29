@@ -855,7 +855,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   this text before. Without an own word row 0 is there only for one word of a close sound, when the selected text is no word
   (卡住 for 卡出, #406). **Row 0 stands apart, next to the
   word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29). The highlight begins on row 1 all the
-  same, and one step of the arrow keys towards the word is 0. A digit without a
+  same; only when exactly this text was corrected to the word on row 0 before, it begins there, so that Enter repeats that
+  correction (maintainer, 2026-12-29). From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
+  most 27 beside row 0): PageDown and PageUp, Right and Left (never with Shift, and only with two pages or more; after Esc
+  they move the caret), the wheel over the list and the arrows of 「‹ 1/3 ›」, which stands on a line of its own farthest from
+  the word (`ui/widgets/page_control.py`; its look is provisional). "Next" is always the less likely words, and at the ends
+  nothing happens. Row 0 is the same on each page, the digits begin at 1, the highlight goes to row 1, and the box keeps its
+  place and size. A turn never picks or highlights what the pointer happens to stand on. With little room the pages get
+  shorter; a row 0 that only sounds close goes first, a word of the person stays. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the

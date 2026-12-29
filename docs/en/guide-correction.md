@@ -62,6 +62,7 @@ The places are fixed:
 | 2 and 3 | More of your own words. If you have none, words from the general dictionary |
 | 4 to 9 | More words from the general dictionary |
 
+- **Enter** picks word 1. If "corrected before" is beside word 0, Enter picks word 0.
 - **Your own words** replace the whole name. Example: the dictionary has 沐嵐坊, and the text says 木藍房.
   - Double-click 木 and press 0. All three characters change.
   - After a double click, the name must have two to four Chinese characters. For a longer name, drag over all the characters first.
@@ -73,6 +74,16 @@ The places are fixed:
     [switch](guide-dictation.md#words-from-microsoft-bopomofo) is on the same page.
 - **If none of your own words has the sound**, there is usually no 0. Sometimes 0 is a word with a close sound, as ㄓ and ㄔ are. Example: 卡出 is selected, and 0 is 卡住.
   - It is there only when the selected text is no word and this word fits the sentence clearly better.
+
+If there are many words, the list has pages, with at most 27 words. "1/3" in the corner means page 1 of 3. To turn a page:
+
+- Press PageDown for the next page and PageUp for the page before. The Right and Left arrow keys do the same.
+- Turn the mouse wheel over the list.
+- Click the arrows in the list.
+
+The numbers begin at 1 on each page. 0 is the same word on each page.
+
+While the list has pages, Right and Left do not move the cursor. Press Esc first to close the list.
 
 A number that is not in the list closes the list.
 

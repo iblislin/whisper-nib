@@ -672,6 +672,8 @@ class LearnsFromTheUser(Case):
                       == ('文體', cpn.tr('corrected before')), 'the correction is there')
         self.assertTrue(self.panel.candidate_popup.has_apart())
         self.assertEqual(self.panel.candidate_popup.rows()[0][0], '問題', "row 1 is everybody's best word")
+        self.key(Qt.Key_Return)
+        self.assertEqual(self.edit.toPlainText(), '我覺得文體不好', 'Enter repeats the correction')
 
 
 class TheMouse(Case):
@@ -1413,10 +1415,23 @@ class Room(unittest.TestCase):
                 self.assert_next_to(popup, word, screen, below=True)
                 if popup.has_apart():
                     self.assertEqual(popup.count(), 10, height)
-                self.assertEqual(popup.hint(), 'all keys' if popup.has_apart() else 'keys')
+                if popup.count() > 3:       # below that the hint makes room
+                    self.assertEqual(popup.hint(), 'all keys' if popup.has_apart() else 'keys')
                 seen.add((popup.count(), popup.has_apart()))
             popup.close_list()
-        self.assertTrue({(3, False), (9, False), (10, True)} <= seen, seen)
+        self.assertTrue({(2, False), (3, False), (9, False), (10, True)} <= seen, seen)
+
+    def test_with_too_little_room_a_word_of_the_user_stays(self):
+        _window, popup = self.window()
+        seen = set()
+        for height in range(200, 520, 4):
+            screen = QRect(0, 0, 900, height)
+            if self.open(popup, QRect(40, 40, 34, 24), screen, hint='keys', apart=self.APART, keep_apart=True):
+                self.assert_next_to(popup, QRect(40, 40, 34, 24), screen, below=True)
+                self.assertTrue(popup.has_apart(), height)
+                seen.add(popup.count())
+            popup.close_list()
+        self.assertTrue({3, 10} <= seen, seen)
 
     def test_the_row_apart_alone(self):
         _window, popup = self.window()
@@ -1481,6 +1496,324 @@ class Room(unittest.TestCase):
         other.show()
         other.activateWindow()
         assert_within(self, lambda: not popup.is_open(), 'the list is gone')
+
+
+class Pages(Room):
+    """#537: more rows than one page holds."""
+    WORDS = [(f'字{n}', 'same sound') for n in range(1, 24)]
+    HIGH, LOW = QRect(440, 100, 34, 24), QRect(440, 900, 34, 24)     # the word: the list is below, above
+    BELOW = True
+
+    def setUp(self):
+        _window, self.popup = self.window()
+        self.rows = self.popup.widget()
+
+    def start(self, word=HIGH, rows=WORDS, **more):
+        self.popup.close_list()
+        self.assertTrue(self.open(self.popup, word, self.SCREEN, rows, hint='keys', **more))
+        assert_within(self, lambda: self.popup.phase() == 'shown', 'the list has come in')
+
+    def texts(self):
+        return [text for text, _ in self.popup.rows()]
+
+    def wheel(self, *steps, x=0, at=None):
+        """Turns of the wheel over row 1, or at a place of the list."""
+        at = QPointF(self.rows.row_rect(0).center() if at is None else at)
+        out = []
+        for by in steps:
+            event = QWheelEvent(at, QPointF(self.rows.mapToGlobal(at.toPoint())), QPoint(), QPoint(x, by), Qt.NoButton,
+                                Qt.NoModifier, Qt.NoScrollPhase, False)
+            QApplication.sendEvent(self.rows, event)
+            out.append(event.isAccepted())
+        return out
+
+    def click(self, part):
+        QTest.mouseClick(part, Qt.LeftButton, Qt.NoModifier, part.rect().center())
+
+    def test_they_turn_and_stop_at_the_ends(self):
+        for word in (self.HIGH, self.LOW):
+            self.start(word)
+            self.assertEqual(self.popup.pages(), 3)
+            seen = [self.texts()]
+            for by, page in ((-1, 0), (1, 1), (1, 2), (1, 2), (-1, 1)):
+                self.popup.turn(by)
+                self.assertEqual(self.popup.page(), page)
+                seen.append(self.texts())
+            self.assertEqual(seen[0], [f'字{n}' for n in range(1, 10)])
+            self.assertEqual(seen[2], [f'字{n}' for n in range(10, 19)], 'next is what is less likely')
+            self.assertEqual(seen[3], [f'字{n}' for n in range(19, 24)])
+
+    def test_nothing_moves_and_row_0_and_the_digits_stay(self):
+        wide = [*self.WORDS[:-1], ('一個很長的字', 'a long note about it')]
+        for word in (self.HIGH, self.LOW):
+            for apart in (None, self.APART):
+                self.start(word, wide, apart=apart)
+                boxes, places = [], []
+                for _ in range(3):
+                    boxes.append(self.popup.screen_box())
+                    first = self.popup.row_rect(0)
+                    places.append((first, self.rows._control.geometry()))
+                    self.assertEqual((self.popup.active(), self.rows.number(0)), (0, 1))
+                    self.assertEqual(self.popup.has_apart(), apart is not None)
+                    if apart:
+                        self.assertEqual((self.texts()[-1], self.rows.number(self.popup.count() - 1)), ('住', 0))
+                    self.assert_next_to(self.popup, word, self.SCREEN, below=word == self.HIGH)
+                    self.popup.step(1)
+                    self.popup.turn(1)
+                self.assertEqual((len(set(map(str, boxes))), len(set(map(str, places)))), (1, 1))
+
+    def test_the_control_is_farthest_from_the_word_and_covers_nothing(self):
+        for word in (self.HIGH, self.LOW):
+            self.start(word, apart=self.APART)
+            control = self.rows._control
+            self.assertTrue(control.isVisible())
+            others = [self.rows.row_rect(row) for row in range(self.popup.count())] + [self.rows.hint_rect()]
+            self.assertFalse(any(control.geometry().intersects(rect) for rect in others))
+            self.assertTrue(self.rows.rect().contains(control.geometry()))
+            self.assertEqual(control.y() > max(r.top() for r in others), word == self.HIGH)
+            self.assertEqual(control.geometry().right(), self.rows.width() - 1)
+
+    def test_one_page_has_no_control_and_takes_no_turn(self):
+        self.start(rows=self.ROWS)
+        self.assertEqual((self.popup.pages(), self.rows._control.isVisible()), (1, False))
+        self.assertEqual(self.rows.height(), 10 * self.rows.row_px, 'nine rows and the hint')
+        self.popup.turn(1)
+        self.assertEqual(self.wheel(-120), [True])
+        self.assertEqual(self.popup.page(), 0)
+        self.start()
+        self.assertGreater(self.rows.height(), 10 * self.rows.row_px, 'control')
+
+    def test_a_low_screen_makes_more_pages_of_the_same_words(self):
+        seen = {}
+        for height in range(200, 460, 4):
+            self.popup.close_list()
+            if not self.open(self.popup, QRect(40, 40, 34, 24), QRect(0, 0, 900, height), self.WORDS, hint='keys'):
+                continue
+            words = []
+            for _ in range(self.popup.pages()):
+                words += self.texts()
+                self.popup.turn(1)
+            self.assertEqual(words, [text for text, _ in self.WORDS], height)
+            self.assertTrue(QRect(0, 0, 900, height).contains(self.popup.screen_box()))
+            seen[self.popup.rows_of_a_page()] = bool(self.popup.hint())
+        self.assertEqual(sorted(seen), [2, 3, 4, 5, 6, 7, 8, 9])
+        self.assertEqual((seen[2], seen[4]), (False, True), 'the hint goes first')
+
+    def test_the_wheel_down_is_the_next_page(self):
+        for word in (self.HIGH, self.LOW):
+            self.start(word)
+            pages = []
+            for by in (-120, -120, -120, 120, 120, 120):
+                self.assertEqual(self.wheel(by), [True], 'the text behind does not get it, at the ends neither')
+                pages.append(self.popup.page())
+            self.assertEqual(pages, [1, 2, 2, 1, 0, 0])
+            self.assertTrue(self.popup.is_open())
+
+    def test_the_wheel_over_the_edge_and_over_the_control_too(self):
+        """Through the window, as the platform sends it: only such an event goes on from a part to its parent."""
+        self.start()
+        box = self.popup.box_rect()
+        edge = QPointF(box.left() + 3, box.center().y())
+        for at in (edge, *(QPointF(part.mapTo(self.popup, part.rect().center()))
+                           for part in (*self.rows._control.arrows(), self.rows._control.number(), self.rows))):
+            for by, page in ((-120, 1), (120, 0)):
+                QTest.wheelEvent(self.popup.windowHandle(), at, QPoint(0, by))
+                assert_within(self, lambda: self.popup.page() == page, 'the page turns')
+                self.assertTrue(self.popup.is_open())
+
+    def test_the_small_steps_of_a_touchpad_add_up(self):
+        self.start()
+        self.wheel(*[-15] * 7)
+        self.assertEqual(self.popup.page(), 0)
+        self.wheel(-15)
+        self.assertEqual(self.popup.page(), 1)
+        self.wheel(*[-15] * 7, 15, -15)
+        self.assertEqual(self.popup.page(), 1, 'the other way begins anew')
+        self.wheel(*[-15] * 7)
+        self.assertEqual(self.popup.page(), 2)
+        self.wheel(*[-15] * 30)
+        self.wheel(120)
+        self.assertEqual(self.popup.page(), 1, 'what was turned past the end is not kept')
+        self.wheel(0, 0, x=-240)
+        self.assertEqual(self.popup.page(), 1, 'sideways is nothing')
+
+    def test_the_pointer_that_stands_there_highlights_nothing_until_it_moves(self):
+        self.start()
+        at = QPointF(self.rows.row_rect(4).center())
+
+        def move(to):
+            QApplication.sendEvent(self.rows, QMouseEvent(
+                QEvent.MouseMove, to, QPointF(self.rows.mapToGlobal(to.toPoint())), Qt.NoButton, Qt.NoButton,
+                Qt.NoModifier))
+        move(at)
+        self.assertEqual(self.popup.active(), 4, 'control')
+        for turn in (lambda: self.wheel(-120, at=at.toPoint()), lambda: self.popup.turn(1)):
+            turn()
+            self.assertEqual(self.popup.active(), 0)
+            move(at)
+            self.assertEqual(self.popup.active(), 0, 'Qt says where the pointer is; nobody has moved it')
+        move(at + QPointF(3, 0))
+        self.assertEqual(self.popup.active(), 4)
+
+    def test_the_arrows_turn_and_pick_nothing(self):
+        picked = []
+        self.popup.chosen.connect(picked.append)
+        self.start()
+        back, on = self.rows._control.arrows()
+        self.assertEqual((back.isEnabled(), on.isEnabled()), (False, True))
+        for part, page in ((back, 0), (on, 1), (self.rows._control.number(), 1), (on, 2), (on, 2), (back, 1)):
+            self.click(part)
+            self.assertEqual(self.popup.page(), page)
+        self.assertEqual((picked, self.popup.is_open()), ([], True))
+        for part in (self.rows._control, *self.rows._control.findChildren(QWidget)):
+            self.assertEqual(part.focusPolicy(), Qt.NoFocus)
+        blank = self.rows.row_rect(0).center()
+        self.popup.turn(1)
+        blank.setY(self.rows.row_rect(8).center().y())
+        QTest.mouseClick(self.rows, Qt.LeftButton, Qt.NoModifier, blank)
+        self.assertEqual(picked, [], 'a place without a row on the last page')
+
+    def test_a_press_that_a_turn_came_into_picks_nothing(self):
+        picked = []
+        self.popup.chosen.connect(picked.append)
+        self.start()
+        at = self.rows.row_rect(2).center()
+        QTest.mousePress(self.rows, Qt.LeftButton, Qt.NoModifier, at)
+        self.popup.turn(1)
+        QTest.mouseRelease(self.rows, Qt.LeftButton, Qt.NoModifier, at)
+        self.assertEqual(picked, [])
+
+    def test_what_a_screen_reader_says(self):
+        self.start(apart=self.APART)
+        self.assertTrue(self.popup.accessibleDescription().startswith('Page 1 of 3: 0 住, 1 字1, 2 字2'))
+        self.popup.turn(1)
+        self.assertTrue(self.popup.accessibleDescription().startswith('Page 2 of 3: 0 住, 1 字10'))
+        control = self.rows._control
+        self.assertEqual([part.accessibleName() for part in (control.arrows()[0], control.number(), control.arrows()[1])],
+                         ['Previous page', 'Page 2 of 3', 'Next page'])
+        self.start(rows=self.ROWS)
+        self.assertTrue(self.popup.accessibleDescription().startswith('1 字0'), 'one page: as before')
+
+    def test_no_picture_is_made_while_it_is_painted(self):
+        self.start()
+        with mock.patch('fomantic_qt.icon.render', side_effect=AssertionError('made')), \
+                mock.patch('fomantic_qt.icon.svg_path', side_effect=AssertionError('read')):
+            for _ in range(3):
+                self.assertFalse(self.rows.grab().isNull())
+                self.popup.turn(1)
+
+
+# only the helpers of Room are wanted there
+for _name in [name for name in vars(Room) if name.startswith('test_')]:
+    setattr(Pages, _name, None)
+
+
+class PagesByKey(Case):
+    """The keys that turn, in the correction box."""
+    ROWS = 23
+    apart = False
+
+    def setUp(self):
+        super().setUp()
+        found = [hc.Suggestion(3, 5, f'字{n}', n, 'homophone', '', 1.0, False) for n in range(1, self.ROWS + 1)]
+        self.zero = hc.Suggestion(3, 5, '零', hc.CLOSE_RANK, 'taught', 'same', 0.0, True)
+        patch = mock.patch.object(self.panel.candidates, 'suggest', lambda *_a, **_k: [*found, self.zero])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.again()
+
+    def again(self):
+        self.select(0, 0)
+        self.drag(3, 5)
+        self.popup = self.list_open()
+
+    def test_they_turn_with_two_pages_or_more(self):
+        self.assertEqual(self.popup.pages(), 3)
+        for on, back in ((Qt.Key_PageDown, Qt.Key_PageUp), (Qt.Key_Right, Qt.Key_Left)):
+            pages = []
+            for key in (back, on, on, on, back, back):
+                self.key(key)
+                pages.append(self.popup.page())
+            self.assertEqual(pages, [0, 1, 2, 2, 1, 0])
+            self.assertEqual((self.edit.toPlainText(), self.selected()), (DRAFT, '問提'), 'the caret stays')
+        self.key(Qt.Key_PageDown, Qt.KeypadModifier)
+        self.assertEqual(self.popup.page(), 1)
+
+    def test_a_held_key_goes_on(self):
+        for _ in range(3):
+            QApplication.sendEvent(self.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier, '', True))
+        self.assertEqual((self.popup.page(), self.selected()), (2, '問提'))
+
+    def test_the_digits_and_enter_pick_from_the_page_on_show(self):
+        for turns, key, word, rank in ((1, Qt.Key_1, '字10', 10), (1, Qt.Key_9, '字18', 18), (2, Qt.Key_5, '字23', 23),
+                                       (2, Qt.Key_0, '零', 0), (2, Qt.Key_Return, '字19', 19)):
+            for _ in range(turns):
+                self.key(Qt.Key_PageDown)
+            with mock.patch.object(self.state, 'pick') as pick:
+                self.key(key)
+            self.assertEqual(self.edit.toPlainText(), f'我覺得{word}不好')
+            self.assertEqual(pick.call_args[0][2]['rank'], rank)
+            self.edit.undo()
+            self.again()
+        self.assertEqual(self.popup.page(), 0, 'a new list begins with the first one')
+
+    def test_a_digit_without_a_row_on_the_last_page(self):
+        self.key(Qt.Key_Right)
+        self.key(Qt.Key_Right)
+        self.key(Qt.Key_6)
+        self.assertEqual((self.edit.toPlainText(), self.is_open()), (DRAFT, False))
+
+    def test_a_click_on_a_row_of_the_second_page(self):
+        assert_within(self, lambda: self.popup.phase() == 'shown', 'the list has come in')
+        rows = self.popup.widget()
+        on = rows._control.arrows()[1]
+        QTest.mouseClick(on, Qt.LeftButton, Qt.NoModifier, on.rect().center())
+        self.assertTrue(self.edit.hasFocus())
+        self.assertEqual(self.edit.toPlainText(), DRAFT)
+        QTest.mouseClick(rows, Qt.LeftButton, Qt.NoModifier, rows.row_rect(1).center())
+        self.assertEqual(self.edit.toPlainText(), '我覺得字11不好')
+
+    def test_after_escape_they_move_the_caret(self):
+        self.key(Qt.Key_Escape)
+        self.key(Qt.Key_Right)
+        self.assertEqual((self.selected(), self.edit.textCursor().position()), ('', 5))
+
+    def test_with_shift_and_with_ctrl_they_are_the_boxs(self):
+        for modifiers in (Qt.ShiftModifier, Qt.ControlModifier, Qt.AltModifier):
+            for key in (Qt.Key_Right, Qt.Key_Left, Qt.Key_PageDown, Qt.Key_PageUp):
+                self.assertFalse(self.panel._candidate_key(QKeyEvent(QEvent.KeyPress, key, modifiers)))
+        self.key(Qt.Key_Right, Qt.ShiftModifier)
+        self.assertEqual(self.selected(), '問提不')
+
+    def test_the_highlight_begins_on_row_0_only_for_a_word_corrected_before(self):
+        rows = self.popup.widget()
+        self.assertEqual(self.popup.rows()[-1], ('零', cpn.tr('corrected before')))
+        self.assertEqual(rows.number(self.popup.active()), 0)
+        self.key(Qt.Key_Right)
+        self.key(Qt.Key_Left)
+        self.assertEqual(rows.number(self.popup.active()), 1, 'after a turn on row 1')
+        self.key(Qt.Key_Escape)
+        for changed in ({'learned': False}, {'learned': False, 'sound': 'close'}):
+            self.zero = self.zero._replace(**changed)
+            self.again()
+            self.assertTrue(self.popup.has_apart())
+            self.assertEqual(rows.number(self.popup.active()), 1)
+            self.key(Qt.Key_Escape)
+
+
+class OnePageByKey(PagesByKey):
+    """With one page they do what they did before."""
+    ROWS = 9
+
+    def test_they_are_not_the_lists(self):
+        for key in (Qt.Key_PageDown, Qt.Key_PageUp, Qt.Key_Right, Qt.Key_Left):
+            self.assertFalse(self.panel._candidate_key(QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier)))
+        self.key(Qt.Key_Right)
+        self.assertEqual((self.selected(), self.is_open()), ('', False))
+
+
+for _name in [name for name in vars(PagesByKey) if name.startswith('test_')]:
+    setattr(OnePageByKey, _name, None)
 
 
 class ForEverybody(unittest.TestCase):
