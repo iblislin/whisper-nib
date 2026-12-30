@@ -542,7 +542,8 @@ class InitializeSpec(Base):
         self.model = mock.MagicMock(name='model')
         self.seen_at_listener_birth = {}
 
-        def listener_cls():
+        def listener_cls(on_gui):       # #426: its way back from the thread that imports evdev
+            self.assertEqual(on_gui, host._on_gui)
             self.seen_at_listener_birth.update(
                 result_thread=host.__dict__.get('result_thread', 'ABSENT'),
                 last=host.__dict__.get('_last_activation', 'ABSENT'),

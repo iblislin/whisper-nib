@@ -199,20 +199,76 @@ class KeyListener:
     """
     capture_hook = None
     elsewhere = frozenset()         # see leave_to_desktop()
+    _waiting = False                # for the import of evdev, see __init__
+    _wanted = False                 # start() was called during that wait
 
-    def __init__(self):
+    def __init__(self, on_gui=None):
+        """``on_gui(job)`` runs ``job()`` on the main thread, from any thread. With it, an import of evdev
+        that is needed is left to import_evdev(), and the backend is chosen and started after that (#426:
+        on a slow computer the tray waited for that import). Without it everything happens here."""
         self.callbacks = {'on_activate': [], 'on_deactivate': [], 'on_activity': []}
         self.key_chord = None
         self.active_backend = None
         self.load_activation_keys()
         self.backends = []
         # Module globals are looked up here, at call time, in preference order.
-        for backend_class in (EvdevBackend, PynputBackend):
-            if backend_class.is_available():
-                self.backends.append(backend_class())
-        self.select_backend_from_config()
+        self._classes = (EvdevBackend, PynputBackend)
+        self._settled = threading.Event()
+        self._on_gui = on_gui
+        if on_gui is not None and sys.platform == 'linux' and self._classes[0] in self._candidates():
+            self._waiting = True
+        else:
+            self._choose_backend()
+            self._settled.set()
 
     # -- backends ---------------------------------------------------------------------------
+
+    def _candidates(self):
+        """The backend classes worth asking. Not evdev when the setting names pynput and that is there:
+        its import costs time, and nobody would use it (#426)."""
+        evdev_class, pynput_class = self._classes
+        wanted = ConfigManager.get_config_value('recording_options', 'input_backend')
+        if wanted == 'pynput' and pynput_class.is_available():
+            return (pynput_class,)
+        return (evdev_class, pynput_class)
+
+    def _choose_backend(self):
+        found = []
+        for backend_class in self._candidates():
+            backend = self._instance_of(backend_class)
+            if backend is None and backend_class.is_available():
+                backend = backend_class()
+            if backend is not None:
+                found.append(backend)
+        self.backends = found
+        self.select_backend_from_config()
+
+    def import_evdev(self):
+        """Begin the import that the constructor left out; nothing to do when it left none. Called once, after
+        the tray is there: beside it, the import would take processor time from it."""
+        if self._waiting:
+            threading.Thread(target=self._import, name='evdev-import', daemon=True).start()
+
+    def _import(self):
+        """Its own thread: only the import. start() sets signal handlers, so it needs the main thread."""
+        self._classes[0].is_available()
+        if self._waiting:           # stop() ends the wait
+            self._on_gui(self._evdev_imported)
+
+    def _evdev_imported(self):
+        if not self._waiting:
+            return
+        self._waiting = False
+        try:
+            self._choose_backend()
+            if self._wanted:
+                self.start()
+        finally:
+            self._settled.set()
+
+    def wait_until_settled(self):
+        """Wait until the backend is chosen, or stop() was called. Never on the main thread."""
+        self._settled.wait()
 
     def select_backend_from_config(self):
         """Apply ``recording_options.input_backend``: 'auto', 'evdev' or 'pynput'."""
@@ -259,7 +315,7 @@ class KeyListener:
 
     def update_backend(self):
         """Re-read the backend choice from the config."""
-        self.select_backend_from_config()
+        self._choose_backend()
 
     def _instance_of(self, backend_class):
         for backend in self.backends:
@@ -352,11 +408,17 @@ class KeyListener:
             self.callbacks[event].append(callback)
 
     def start(self):
+        if self._waiting:
+            self._wanted = True
+            return
         if self.active_backend is None:
             raise RuntimeError('No active backend selected')
         self.active_backend.start()
 
     def stop(self):
+        if self._waiting:           # nothing has started, and nothing may start later
+            self._waiting = False
+            self._settled.set()
         if self.active_backend is not None:
             self.active_backend.stop()
 
@@ -439,6 +501,9 @@ class EvdevBackend(InputBackend):
         try:
             import evdev  # noqa: F401
         except ImportError:
+            return False
+        except Exception as error:      # a broken package: the other backend can still listen
+            print(f'evdev cannot be used: {error!r}')
             return False
         return True
 

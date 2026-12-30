@@ -291,23 +291,99 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ## 建置流程（`windows-msi.yml`）
 
-### job 的分工（#240）
+### job 的分工（#240、#539）
 
-`milestone-gate` → `version`、`ffmpeg` → `app-audio` → `msi`（建置）→ `install-tests`（平行）→ `install-gate` → `release`（只在 tag）→ `milestone-close`。
+`milestone-gate` → `reuse` → `version`、`engine`、`ffmpeg` → `app-audio` → `freeze` → `trials`、`msi`、`update-msi`（同時進行）→ `install-tests`（平行）→ `install-gate`。
 
-- **`msi`**：相依套件、bootloader、凍結、所有 MSI 與免安裝版 zip，以及不需要安裝的測試（stage 的煙霧測試、ICE、zip 的煙霧測試）。成品以 artifact 交出（`windows-app-msi-<run>`、`windows-full-msi-<run>`、`windows-portable-zips-<run>`，約 2 GB，保留三天；手動觸發的 run 要拿 `-app.msi` 去實機試，就是第一個）。每個檔案的 SHA-256 寫進 job output。
+- 手動觸發的 run 接著跑 `manifest`。
+- tag 的 run 接著跑 `publish-gate` → `release` → `milestone-close`。
+- tag 可以沿用手動 run 的檔案，見下方「tag 沿用手動 run 的檔案」。
+
+各個 job：
+
+- **`engine`**：建置 whisper.cpp，或從快取取出。
+- **`freeze`**：安裝相依套件，凍結程式，組裝各個 stage。後面三個 job 都用這一份。
+- **`trials`**：試跑 stage 裡的程式，不需要安裝。
+- **`msi`**（顯示的名稱是 `build`）：建置 MSI 與免安裝版 zip。它也跑 ICE 和 zip 的煙霧測試。
+- **`update-msi`**：建置版本高一號的 MSI，給程式內更新的測試用。
+
+這些 job 把檔案的 SHA-256 寫進 job output。用到檔案的 job 先用 `ci.py handoff-check` 核對。
+
+成品是 artifact，保留三天：
+
+| artifact | 內容 |
+|---|---|
+| `windows-app-msi-<run>` | 純程式版的 `-app.msi`。要在實機上試，就拿這個 |
+| `windows-update-msi-<run>` | 版本高一號的 `-app.msi`。要試更新，就拿這個。`busy-installation.msi` 只給測試用 |
+| `windows-full-msi-<run>` | 附模型的 MSI |
+| `windows-portable-zips-<run>` | 兩個免安裝版 zip |
+| `windows-staged-app-<run>`、`windows-staged-q8_0-<run>` | job 之間交接用的 stage |
+| `windows-manifest-<run>` | `manifest.json`，只有手動觸發的 run 有。內容是版本、commit、run、attempt 和每個檔案的 SHA-256 |
+
+`<run>` 是 run 的編號。
+
 - **`install-tests`**：一個 matrix，每組在一台全新的 runner 上跑，下載後先用 `ci.py handoff-check` 核對 SHA-256，不重新建置任何東西。四組：`chain`（有順序：q8_0 安裝與轉寫 → 用錄音小工具錄 1 秒 → 純程式版裝在上面 → 完整版裝回去 → f16 → 解除安裝 → 程式內更新）、`desktop-shortcut`、`first-install`、`previous-upgrade`。每組最後一步要求該組的每個測試步驟都有執行且成功，才回報。
-- **`install-gate`**：永遠執行；建置或任何一組失敗、被取消、被略過，或少了任何一組的回報，就是紅燈。
-- **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
+- **`install-gate`**：手動觸發和 tag 的 run 一定執行。沿用手動 run 的 tag 除外。
+  - `freeze` 到 `install-tests` 有任何一個失敗、被取消或被略過，就是紅燈。
+  - 少了 `trials` 或任何一組的回報，也是紅燈。
+- **`publish-gate`**：決定 tag 能不能發佈。只有兩種情況是綠燈：
+  - 建置和測試的 job 全部成功。
+  - `reuse` 找到可以沿用的 run，而且這些 job 全部被略過。
+- **`release`**：下載同一批檔案、核對 SHA-256 之後才發佈。上傳後，再拿 GitHub 算的 SHA-256 核對一次。在 `ubuntu-24.04` 上用 pwsh；原始碼 zip 以 `core.autocrlf=true` 產生，內容與以前在 Windows 上做的相同。
 - **權限**：整個 workflow 預設 `contents: read`，只有 `release` 的 `contents` 是 `write`。
-- **快取**：tag 的 run 只能讀到預設分支存的快取；要讓發版用得到，先在 `main` 手動跑一次。
+- **快取**：tag 的 run 只讀得到自己和 `main` 的快取。
+  - whisper.cpp 的快取由 `main` 自動填（#539）。push 改到它的 patch、建置腳本、manifest 或 `windows-msi.yml` 時會填。每週一、四也會填。
+  - 這種 run 只建置 whisper.cpp，其他建置和測試的 job 都略過。
+  - tag 的 run 不存 whisper.cpp 的快取。
+  - bootloader 和 WiX 的快取要在 `main` 手動跑一次才有。
+  - GitHub 會丟掉 7 天沒被讀過的快取。
 
-下表的「安裝測試」與「從上一個公開版本升級」在 `install-tests`，「發佈」在 `release`，其餘在 `msi`。
+#### tag 沿用手動 run 的檔案（#539）
+
+想讓 tag 很快發佈，照這個順序做：
+
+1. 在 `main` 手動觸發 `windows-msi`。`version` 填要發佈的版本。
+2. 等它變成綠燈。
+3. 三天內，在同一個 commit 推 tag。
+
+job `reuse` 會找到這個 run。tag 就不再建置，直接發佈它的檔案。run 的摘要用一行寫出結果，發佈頁也會寫出沿用的 run。
+
+**可以沿用的 run**，每一項都要符合：
+
+- 在 `main` 上手動觸發，用的是 `windows-msi.yml`。
+- commit 和版本與 tag 相同。
+- 最後一次 attempt 是綠燈。
+- 比最新的正式版晚開始。
+
+| 情況 | 結果 |
+|---|---|
+| 沒有這樣的 run，artifact 不見或過期，或 GitHub 的 API 出錯 | tag 照常建置和測試全部。摘要會寫出原因 |
+| 檔案在，但 SHA-256 不對，或 `manifest.json` 和 run 對不上 | 紅燈。不建置，也不發佈 |
+
+**要 tag 一律重新建置**：在 repository 的 Settings → Secrets and variables → Actions → Variables 新增 `WINDOWS_BUILD_EVERYTHING`，值填 `true`。刪掉它，或填 `false`，就恢復沿用。
+
+- 遇到紅燈時，也可以設定這個變數，再重跑整個 run。
+- tag 仍然自己做這些事：檢查 milestone 和 Python 版本，做原始碼 zip、發佈頁的文字和 `SHA256SUMS.txt`。
+- 規則寫在 `packaging/windows/reuse_run.py`，由 `tests/test_reuse_run.py` 釘住。
+
+#### 各步驟在哪個 job
+
+下表各步驟所在的 job：
+
+| job | 步驟 |
+|---|---|
+| `engine` | whisper.cpp、Vulkan SDK |
+| `ffmpeg` | FFmpeg |
+| `freeze` | Python、PyInstaller、模型、組裝 |
+| `trials` | 煙霧測試 |
+| `msi` | MSI、免安裝版 zip |
+| `install-tests` | 安裝測試、從上一個公開版本升級 |
+| `release` | 發佈 |
 
 | 步驟 | 內容 |
 |---|---|
-| whisper.cpp | `packaging/windows/build-whispercpp.ps1`：clone v1.9.6 並核對 commit `96ec4d9`；SPIRV-Headers 取與 SDK 相同的 Khronos tag；`-DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON`（同 whisper.cpp 官方 Windows x64 release 的作法）；附上 app-local 的 MSVC runtime 與 OpenMP DLL；用 `mt.exe` 把 `whisper-server.manifest`（`activeCodePage` UTF-8，讓含中文的模型路徑可用，#79）嵌進 `whisper-server.exe`；用 `dumpbin /dependents` 確認每個 import 都有著落。結果以「tag ＋ Vulkan SDK 版本 ＋ 腳本與 manifest 的 hash」快取 |
-| FFmpeg（#14） | 另一個 job `ffmpeg`（`ubuntu-24.04`）：apt 裝 `mingw-w64`、`nasm`（GitHub 的 runner，用它預設的 Ubuntu 套件來源），`packaging/windows/build-ffmpeg.sh` 交叉編譯；以「`FFMPEG_VERSION` ＋ 腳本 hash」快取，結果當 artifact 交給 `msi` job。`ci.py check-ffmpeg --no-run` 在 Linux 先查檔案，`msi` job 的「Check the bundled FFmpeg」再實際執行一次。見下方「FFmpeg（#14）」 |
+| whisper.cpp | `packaging/windows/build-whispercpp.ps1`：clone v1.9.6 並核對 commit `96ec4d9`；SPIRV-Headers 取與 SDK 相同的 Khronos tag；`-DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON`（同 whisper.cpp 官方 Windows x64 release 的作法）；附上 app-local 的 MSVC runtime 與 OpenMP DLL；用 `mt.exe` 把 `whisper-server.manifest`（`activeCodePage` UTF-8，讓含中文的模型路徑可用，#79）嵌進 `whisper-server.exe`；用 `dumpbin /dependents` 確認每個 import 都有著落。結果有快取。key 含 workflow 釘的版本（tag、commit、patch 後的 tree、Vulkan SDK、SPIRV-Headers），腳本、manifest 與 patch 的 hash，以及 runner 的 MSVC、執行階段 DLL、Windows SDK 與 cmake 的版本 |
+| FFmpeg（#14） | 另一個 job `ffmpeg`（`ubuntu-24.04`）：apt 裝 `mingw-w64`、`nasm`（GitHub 的 runner，用它預設的 Ubuntu 套件來源），`packaging/windows/build-ffmpeg.sh` 交叉編譯；以「`FFMPEG_VERSION` ＋ 腳本 hash」快取，結果當 artifact 交給 `freeze` job。`ci.py check-ffmpeg --no-run` 在 Linux 先查檔案，`freeze` job 的「Check the bundled FFmpeg」再實際執行一次。見下方「FFmpeg（#14）」 |
 | Vulkan SDK | `jakoch/install-vulkan-sdk-action` v1.8.1（釘 commit），SDK 1.4.341.1 |
 | Python | 3.14.11（`PYTHON_VERSION`，由 `actions/setup-python` 安裝；`packaging/windows/notices.py` 的 `TARGET_ENVIRONMENT` 要跟著改）；`pip install --require-hashes --no-deps -r packaging/windows/requirements.txt`（由 `poetry.lock` 用 `poetry export --only main,windows,build` 匯出，#17；每一行帶環境 marker，pip 只裝在 Windows 成立的那些） |
 | PyInstaller | 6.22.3，`packaging/windows/whisperwriter.spec`，one-folder、無主控台；自建的 bootloader（#148）以「版本 ＋ patch 的雜湊（`ci.py bootloader-patch-digest`）」快取 |
@@ -337,8 +413,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 - **來源**：`ffmpeg.org/releases/ffmpeg-<FFMPEG_VERSION>.tar.xz`，workflow 釘 `FFMPEG_VERSION` 與 `FFMPEG_SHA256`；`build-ffmpeg.sh` 先核對 SHA-256 才解壓縮。目前是 9.1（`1a4d394a…2433`）。
 - **編法**：mingw-w64 在 Ubuntu 上交叉編譯，`--enable-shared --disable-static`（DLL 放在 `ffmpeg.exe` 旁邊，使用者可以換掉，LGPL 第 6 條）；`--disable-gpl --disable-nonfree --disable-everything --disable-autodetect`，只開常見錄音檔的 demuxer（mov、matroska、mp3、wav、flac、ogg、aac）與音訊 decoder、`aresample`／`aformat`／`anull` filter、`file`／`pipe` protocol，以及 `media.py` 寫出用的 muxer 與 encoder：`pcm_s16le,wav,flac` 與 `pcm_s16le,flac`（轉寫用的原始 s16le，加上 #123 的 WAV 與 FLAC；轉成 16 位元靠上面已有的 `aresample`／`aformat`）。`--disable-autodetect` 也關掉 threads，所以另外 `--enable-w32threads`（`ffmpeg` 程式需要 threads；pthreads 會多帶 `libwinpthread-1.dll`）；`--extra-ldflags=-static-libgcc`。configure 對不認得的元件名稱只會警告，腳本把這個警告當成錯誤（`--enable-muxer=s16le` 曾因此默默少了 muxer）。完整參數寫進 `CONFIGURE.txt`，就是 `THIRD_PARTY_NOTICES.txt` 引用的那一份。
-- **檢查**（`ci.py check-ffmpeg`）：`ffmpeg.exe -buildconf` 必須印出設定，且不含 `--enable-gpl`、`--enable-nonfree`、`--enable-libx264`、`--enable-libx265`；`-L` 必須寫 GNU Lesser General Public License；每個 `.exe`／`.dll` 的 import（含 delay-load）只能是 Windows 系統 DLL（`WINDOWS_SYSTEM_DLLS`）或資料夾裡的 FFmpeg DLL，`libwinpthread-1.dll`、`libgcc_s_*.dll` 之類的 mingw runtime 一律失敗；整個資料夾小於 20 MiB；用程式自己的 `media.decode_to_pcm` 解碼 `tests/fixtures/transcripts/tones.mp4`，樣本數要在 6 秒 ±0.05 秒內。**（#123）也要能寫出音訊片段**：同一個 `media.cut_clip` 從 `tones.mp4`（44.1 kHz 立體聲）、`tones.wav`（8 kHz 單聲道）、`tones.mkv`（48 kHz 立體聲）各切 2 秒成 WAV 與 FLAC（`ci.clip_problems`），讀回檔頭：取樣率與聲道數和來源相同、16 位元、長度 2 秒 ±0.05 秒；少了 muxer、encoder 或 filter 都會在這裡失敗。**這一步只在 Windows runner 上實際執行 `ffmpeg.exe`（`msi` job 的「Check the bundled FFmpeg」），Linux 上的 `--no-run` 只查檔案。**
-- **在真的 Windows 上解碼**（`ci.py decode-fixtures`，步驟「Smoke - the staged FFmpeg decodes every media fixture」，在 Stage q8_0 之後）：staged 的 `ffmpeg\ffmpeg.exe` 經 `media.decode_to_pcm` 解碼 `tests/fixtures/transcripts/` 的每個檔案，外加一份複製到 `會議 錄影\第 3 次.mp4`（中文與空白）的 `tones.mp4`；每個都要是 6 秒，沒有音軌的 `video-no-audio.mp4` 要回報 `no_audio`。
+- **檢查**（`ci.py check-ffmpeg`）：`ffmpeg.exe -buildconf` 必須印出設定，且不含 `--enable-gpl`、`--enable-nonfree`、`--enable-libx264`、`--enable-libx265`；`-L` 必須寫 GNU Lesser General Public License；每個 `.exe`／`.dll` 的 import（含 delay-load）只能是 Windows 系統 DLL（`WINDOWS_SYSTEM_DLLS`）或資料夾裡的 FFmpeg DLL，`libwinpthread-1.dll`、`libgcc_s_*.dll` 之類的 mingw runtime 一律失敗；整個資料夾小於 20 MiB；用程式自己的 `media.decode_to_pcm` 解碼 `tests/fixtures/transcripts/tones.mp4`，樣本數要在 6 秒 ±0.05 秒內。**（#123）也要能寫出音訊片段**：同一個 `media.cut_clip` 從 `tones.mp4`（44.1 kHz 立體聲）、`tones.wav`（8 kHz 單聲道）、`tones.mkv`（48 kHz 立體聲）各切 2 秒成 WAV 與 FLAC（`ci.clip_problems`），讀回檔頭：取樣率與聲道數和來源相同、16 位元、長度 2 秒 ±0.05 秒；少了 muxer、encoder 或 filter 都會在這裡失敗。**這一步只在 Windows runner 上實際執行 `ffmpeg.exe`（`freeze` job 的「Check the bundled FFmpeg」），Linux 上的 `--no-run` 只查檔案。**
+- **在真的 Windows 上解碼**（`ci.py decode-fixtures`，步驟「Smoke - the staged FFmpeg decodes every media fixture」，在 `trials` job）：staged 的 `ffmpeg\ffmpeg.exe` 經 `media.decode_to_pcm` 解碼 `tests/fixtures/transcripts/` 的每個檔案，外加一份複製到 `會議 錄影\第 3 次.mp4`（中文與空白）的 `tones.mp4`；每個都要是 6 秒，沒有音軌的 `video-no-audio.mp4` 要回報 `no_audio`。
 - **授權聲明**：`ci.py notices --ffmpeg-dir` 加上 `FFmpeg (decode-only build: ffmpeg.exe and its libav* DLLs)` 一項：LGPL-2.1-or-later 全文、configure 參數、tarball 網址與 SHA-256；三者缺一建置就失敗（`notices.hand_problems`）。原始碼沒有修改，所以「對應的原始碼」就是那個 tarball 加上 `CONFIGURE.txt`。
 - **編譯器執行階段的授權**（#471）：編譯器會把 MinGW-w64 執行階段和 libgcc 的一部分連結進每個檔案。
   - `build-ffmpeg.sh` 從它用的 Ubuntu 套件取出授權文字，寫成 `MINGW-W64-RUNTIME.txt` 和 `GCC-RUNTIME-EXCEPTION.txt`。套件的版本寫在 `SOURCE.txt`。
@@ -363,7 +439,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 1. job `version` 決定版本。
 2. job `app-audio` 用 `tools/app-audio/build.sh` 建置。exe 帶有程式的版本。
 3. `ci.py check-app-audio` 檢查版本、大小（小於 2 MiB）和用到的 DLL。只能用 Windows 自己的 DLL。它也檢查授權文字是否齊全。
-4. 檔案連同 SHA-256 交給 `msi`。`msi` 先用 `ci.py handoff-check` 核對，再使用。
+4. 檔案連同 SHA-256 交給 `freeze`。`freeze` 先用 `ci.py handoff-check` 核對，再使用。
 5. `ci.py stage --app-audio` 把 exe 放進套件。沒有 exe 就失敗。
 
 - 快取的 key 是版本加上 `tools/app-audio/` 的雜湊。
@@ -488,7 +564,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 
 **已知的界線**：使用者刪掉安裝程式的捷徑、在下一次更新**之前**又自己做了一個同名的 `WhisperNib.lnk`，然後直接解除安裝，那一個會被當成安裝程式的而刪掉（它指向的程式也已經移除）。
 
-CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖在 log artifact 的 `first-install/`。核取方塊的狀態讀的是 MSAA；另外用原生的 UI Automation 對照過，勾選與取消勾選兩邊一致。**CI 看不到的**：繁中 Windows 上的實際樣子、真的 OneDrive 桌面、報讀軟體實際唸出來的樣子。在 Windows 測試機上照下面確認（手動觸發的 run 附有 `-app.msi` 與版本高一號的 MSI）：
+CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖在 log artifact 的 `first-install/`。核取方塊的狀態讀的是 MSAA；另外用原生的 UI Automation 對照過，勾選與取消勾選兩邊一致。**CI 看不到的**：繁中 Windows 上的實際樣子、真的 OneDrive 桌面、報讀軟體實際唸出來的樣子。在 Windows 測試機上照下面確認（手動觸發的 run 附有兩個 artifact：`windows-app-msi-<run>` 是 `-app.msi`，`windows-update-msi-<run>` 是版本高一號的 MSI）：
 
 1. 先解除安裝，按兩下 MSI（SmartScreen → 仍要執行）：第一頁出現在最前面，有圖示、版本、安裝位置、「只為目前的使用者安裝…」、已勾選的「在桌面建立捷徑」；字型是微軟正黑體，沒有字被切掉。150％、200％ 縮放各看一次。
 2. 焦點一開始在「安裝」；Tab 依序到「取消」、核取方塊；空白鍵與 Alt+D 切換勾選；Esc 與右上角的 X 等於取消，什麼都沒裝。
@@ -502,7 +578,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
 
 1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p 'test_*.py'`。靜態檢查有 `GONE` 時，更新 baseline 並 commit：`~/venv/whisper-nib-static/bin/python tools/static_check.py --write`（[`dev-setup.md`](dev-setup.md)）。
 2. 有改 Python 依賴時：改 `pyproject.toml`，`poetry lock`，再 `poetry export --only main,windows,build -o packaging/windows/requirements.txt`（需要 poetry-plugin-export；雜湊預設就會寫入）。忘了匯出的話 `tests/test_poetry_lock.py` 會失敗。細節見 [`dev-setup.md`](dev-setup.md)。
-3. 想先試建：Actions → windows-msi → Run workflow。
+3. 想先試建：Actions → windows-msi → Run workflow。在 `main` 上用要發佈的版本試建，tag 就能沿用它的檔案（見上方「tag 沿用手動 run 的檔案」）。
 4. 不需要任何 secret：更新程式不帶 token（0.2.2 起）。
 5. 發佈：`git tag -a v0.3.0 -m 'WhisperNib 0.3.0' && git push github v0.3.0`（0.3.0 起推 `vX.Y.Z[-rc.N]`，**不要再推 `win-v…`**，見「Release tag」）。版本號取自 tag 去掉 `v`（或手動推的 `win-v`），必須是 `x.y.z`，或 `x.y.z-rc.N`（測試版：只有 `beta` 頻道的使用者會收到；一樣是 prerelease）。**rc 的 MSI `ProductVersion` 只能是數字，所以 `0.2.0-rc.1` 的 MSI 內部版本是 `0.2.0`**（CI 的 `MSI_VERSION`）；完整字串仍在 `build-info.json`、資產檔名（`WhisperWriter-zhTW-0.2.0-rc.1-q8_0.msi`）與 release 標題。`AllowSameVersionUpgrades="yes"` 讓 rc.1 → rc.2 → 正式版 0.2.0 都是同版本升級，直接就地取代。手動觸發的 `version` 也可填 `0.2.0-rc.1`。**推 tag 前先建一個標題等於版本號的 GitHub milestone（例如 `0.3.6`），把這個 release 要有的 issue 都放進去**：workflow 的第一個 job `milestone-gate` 會找這個 milestone，裡面還有未關閉的 issue 就在建置之前失敗並列出它們；找不到 milestone 只警告，rc 版不檢查；整個 workflow 成功後最後一個 job `milestone-close` 會把它關掉。細節見 `docs/server-release.md` 的「The milestone gate」。
 6. 檢查 release 的資產與 notes。文字來自 `packaging/windows/release-notes.md`，檔案最上面的註解寫著測試版和正式版各要改什麼。
@@ -514,7 +590,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
    - workflow 建立的 release 一律是 pre-release，正式版也是。
    - 檢查完第 6 點，執行 `gh release edit vX.Y.Z --prerelease=false --latest`。
    - rc 版不做這一步。
-8. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`，並在 `build-whispercpp.ps1` 任意改一行註解（快取 key 含腳本 hash 與 tag，tag 變了其實就會重建）。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whispernib/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
+8. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`。快取 key 含這兩個值，所以會自動重建。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whispernib/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 9. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
 
 **正式版還要改 README 的下載連結**（#312）。`README.md` 和 `README.en.md` 直接連到安裝檔和 AppImage，連結裡有版本號。

@@ -397,6 +397,27 @@ class GatewayAuthTest(KeysCase):
             reply = client.get('/v1/capabilities', headers=bearer(key))
             self.assertEqual((reply.status_code, reply.json()['transcription_models']), (200, listed))
 
+    def test_a_key_learns_nothing_of_a_model_that_it_may_not_use(self):
+        """#466: neither from the details nor from another name of the model."""
+        store = self.store()
+        client = self.client(backends.FakeBackend(model_ids=('a', 'hidden-model')),
+                             model_aliases={'old-a': 'a', 'hidden-old': 'hidden-model'})
+        full = client.get('/v1/capabilities', headers=bearer(store.issue(OWNER, 'all')))
+        self.assertIn('hidden-old', full.text)      # control
+        key = store.issue(OWNER, 'k', allowed_models=['a'])
+        reply = client.get('/v1/capabilities', headers=bearer(key))
+        self.assertEqual([entry['id'] for entry in reply.json()['model_details']], ['a'])
+        self.assertEqual(reply.json()['model_details'][0]['aliases'], ['old-a'])
+        self.assertNotIn('hidden', reply.text)
+
+        def ask(model):
+            return client.post('/v1/audio/transcriptions', headers=bearer(key), data={'model': model},
+                               files={'file': ('a.wav', b'RIFF', 'audio/wav')})
+        self.assertEqual(ask('old-a').status_code, 200)
+        answers = [ask(name) for name in ('hidden-old', 'hidden-model', 'no-such-model')]
+        self.assertEqual([answer.status_code for answer in answers], [403] * 3)
+        self.assertEqual(len({answer.text for answer in answers}), 1)
+
     def test_a_key_issued_after_start_works_without_a_restart(self):
         self.store()
         client = self.client()

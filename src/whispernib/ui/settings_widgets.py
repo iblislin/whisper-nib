@@ -400,11 +400,7 @@ class WinHotkeyInput(QWidget):
         return config_models.win_hotkey_error(self._value)    # the loader's own check
 
 
-# The registry path is one long "word": a zero-width space after each backslash lets the label
-# wrap it instead of widening the whole settings tab (seen in the offscreen screenshot).
-_REG_PATH = '\\​'.join(
-    ('HKEY_CURRENT_USER', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Explorer',
-     'Advanced'))
+_REG_PATH = r'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 WIN_LETTER_EXPLANATION = QT_TRANSLATE_NOOP(
     'settings_widgets',
     "Windows Explorer holds Win+{letter} by default{purpose}. "
@@ -442,7 +438,7 @@ class WinHotkeyPanel(QWidget):
         self.controller = None
         # The height policy stays Qt's Preferred: with Maximum or Fixed a layout gives a widget whose height
         # follows its width no more than sizeHint(), the height at another width, and cuts it off.
-        self.message = Message(None, '', variant='info')
+        self.message = Message(None, '', variant='info', anywhere=True)
         layout.addWidget(self.message)
         self.free_button = Button('', 'primary')
         self.free_button.clicked.connect(self.free)
@@ -486,7 +482,7 @@ class WinHotkeyPanel(QWidget):
         text = (win_letter_explanation(letter) + '\n\n'
                 + translate('settings_widgets', 'Continue?'))
         if not Modal.confirm(self, title, text, yes=translate('settings_widgets', 'Continue'),
-                             no=translate('settings_widgets', 'Cancel')):
+                             no=translate('settings_widgets', 'Cancel'), anywhere=True):
             return
         try:
             self.controller.free_letter()

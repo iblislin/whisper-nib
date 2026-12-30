@@ -153,6 +153,11 @@ ELEMENTS = [
     element('Textarea', ['widgets.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
+    element('Text with a path', ['widgets.WrappingText'], 'collections/message: the text of a ui message',
+            STYLED, None, S(), 'none',
+            notes='#510: an app widget, a read-only text control for a text that names a path, because the '
+                  'library\'s label breaks between words only. It has no box and looks like that label; '
+                  '`Message` and `Modal` take it with `anywhere=True`'),
     element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'widgets.DiffPlainTextEdit'],
             'collections/form: ui form textarea', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='border, radius and focus colour only (no padding rule, so a window may size the '

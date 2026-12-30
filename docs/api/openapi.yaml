@@ -112,7 +112,7 @@ paths:
         **`model_details` says what each model can do.** Every member has three states: not there
         (the server does not say: a client does what it did before the member existed), `false`
         (the model cannot do it), or a value. So a server without it goes on working as it is.
-        No release fills it in yet.
+        No server before 0.6.0 fills it in.
       responses:
         "200":
           description: What the key can use.
@@ -122,7 +122,7 @@ paths:
                 $ref: "#/components/schemas/Capabilities"
               examples:
                 noPreview:
-                  summary: Every server today
+                  summary: A server before 0.6.0
                   value:
                     version: 0.4.0
                     transcription_models: [example-model]
@@ -138,8 +138,23 @@ paths:
                         - id: example-model
                           languages: [zh]
                       max_streams_per_key: 2
+                cudaBackend:
+                  summary: The server of 0.6.0 with the CUDA backend; one model has another name
+                  value:
+                    version: 0.6.0
+                    transcription_models: [example-model]
+                    parallel_transcriptions: 1
+                    model_details:
+                      - id: example-model
+                        aliases: [example/old-name]
+                        word_list: {limit: 222, unit: whisper_tokens, keeps: start}
+                        prompt: {limit: 222, unit: whisper_tokens}
+                        request_fields: [temperature, vad_filter]
+                        max_audio_s: 819
+                        timestamps: false
+                        corrections: false
                 withDetails:
-                  summary: A later server that says what its model can do
+                  summary: A later server whose model takes all of the request fields
                   value:
                     version: 0.5.0
                     transcription_models: [example-model]

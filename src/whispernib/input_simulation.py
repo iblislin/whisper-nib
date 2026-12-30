@@ -936,6 +936,17 @@ class X11Route:
         """Wait until other programs can see what set_selections() set."""
         time.sleep(CLIPBOARD_SETTLE_DELAY)
 
+    def _send_on(self, target):
+        """The window of another computer may have left our text out (x11_loan.Loan.offer_again, #299). A correction,
+        on the GUI thread, does not wait for that: the window would stand still for up to 1.2 s."""
+        if self._loan is None or not target or threading.current_thread() is threading.main_thread():
+            return
+        try:
+            if self._loan.offer_again(target):
+                X11Route.settle(self)
+        except x11_loan.Busy:           # (_right_before_the_key() sees to it)
+            pass
+
     def restore(self, saved):
         """Take the text off the clipboard once the target has read it, on a thread of its own: neither
         the next dictation nor the GUI waits for other programs. `report` hears when nobody did, or when
@@ -1021,6 +1032,7 @@ class X11Route:
         then the text, would go to another window. Before each BackSpace x11_keys looks for that and for a
         click or a key of the user; either ends the replacement, also when the target is in front again.
         """
+        self._send_on(target)           # (first: it may wait, and nothing is deleted yet)
         replaced = 0
         burst_failed = False
         moves, ended = typist.last_paste.moves, None

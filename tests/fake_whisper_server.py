@@ -36,7 +36,9 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   as ggml prints its device list (e.g. a real "ggml_vulkan: 0 = ..." line)
     using         str: backend named in "whisper_backend_init_gpu: using <X> backend"
                   (e.g. "Vulkan0") when started without -ng; with -ng the fake always
-                  prints "no GPU found", as whisper.cpp does
+                  prints "no GPU found", as whisper.cpp does. Default "GPUOpenCL": whisper.cpp
+                  always names one, and this one has no number, so the app does not know it
+    silent_device bool: print neither line (a server with another log)
     ftype         int: printed as "whisper_model_load: ftype = N"
     slow_load_with_fa_s  float: sleep this long "loading the model" unless -nfa was given
     print_segments  bool: echo each reply to stdout in the --print-realtime segment format
@@ -317,8 +319,8 @@ def main():
         err(f"whisper_model_load: ftype         = {control['ftype']}")
     if not use_gpu or control.get('no_gpu'):
         err('whisper_backend_init_gpu: no GPU found')
-    elif control.get('using'):
-        err(f"whisper_backend_init_gpu: using {control['using']} backend")
+    elif not control.get('silent_device'):
+        err(f"whisper_backend_init_gpu: using {control.get('using', 'GPUOpenCL')} backend")
     if control.get('exit_plain_gpu') and use_gpu and not adapter:
         sys.exit(6)
     if 'exit_on_start' in control:
