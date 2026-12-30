@@ -34,6 +34,7 @@ REQUIRED = (
     'licenses/WhisperNib-LICENSE.txt', 'licenses/WhisperNib-NOTICE.txt', 'licenses/GPL-3.0.txt',
     'licenses/THIRD_PARTY_NOTICES.txt',
     '_internal/whispernib/lexicon-1.bin', '_internal/whispernib/zhwiki-20261201-s2tw-3gram.ngram',
+    '_internal/whispernib/terms-1.bin', '_internal/whispernib/extra-words.txt',
     '_internal/libportaudio.so.2', '_internal/default-config.yaml', '_internal/build-info.json',
     PLUGINS + 'platforms/libqxcb.so', PLUGINS + 'platforms/libqwayland.so',
     PLUGINS + 'platforms/libqoffscreen.so',
