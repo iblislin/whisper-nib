@@ -482,7 +482,8 @@ class PreparedInQuietMoments(RecordingsFromBefore):
         return self.host.transcripts_view
 
     def files(self):
-        """{path: (bytes, time of the last change)} of the folders, whose own times show what came or went."""
+        """{path: (bytes, time of the last change)} of the folders, whose own times show what came or went.
+        It lists and then reads, so nothing else may be changing them meanwhile."""
         found = {}
         for folder, _folders, names in os.walk(self.dir.name):
             found[folder] = os.stat(folder).st_mtime_ns
@@ -507,9 +508,10 @@ class PreparedInQuietMoments(RecordingsFromBefore):
         self.open()                                     # the control: this is what changes them
         store = self.host.transcripts_store
         self.addCleanup(self.host.transcripts_keeper.stop)
-        self.assertNotEqual(self.files(), before)
         self.assertEqual(store.head(killed).status, 'interrupted')
+        # the keeper removes audio.wav on its thread: the files are read when it has ended (#523)
         assert_within(self, lambda: store.head(done).audio == 'audio.flac', 'the FLAC')
+        self.assertNotEqual(self.files(), before)
 
     def test_the_repair_comes_before_the_list_is_read(self):
         self.recorded(tstore.RECORDING)
