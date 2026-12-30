@@ -181,6 +181,21 @@ start the conversion.
   A name in a Simplified text cannot be told from a word: `范先生的余额` becomes `範先生的餘額`.
 - The live preview keeps such a character grey until a character shows the script, for 16
   characters (`taiwan_script.WAIT`) at most.
+- **The words of `s2twp` make no nonsense of a Traditional text** (2026-12-30, #567). OpenCC takes the longest
+  word at each place and knows no border between words, so `在線上` became `線上上` and `的士兵` became
+  `計程車兵`. The table `taiwan_kept` has about 1,500 phrases in which such a word is not meant. They stand among the
+  words of the last step, so the longest phrase wins and stays. `tools/opencc_tables.py` makes them from four lists:
+  - `BORDERS`: what stands before or after a word when it reaches over a border (`在|線上`, `推導|出`);
+  - `WHOLE`: words and names with one of the words in them (`包羅萬象`, `數據機`, `高級中學`);
+  - `MOSTLY_ANOTHER`: `奔馳`, `萬象`, `全局` and `布爾` stay, but for the places that are listed (`開奔馳`, `飛往萬象`);
+  - `LONGER`: longer words of which only a part is exchanged (`用戶名稱`: `使用者名稱`).
+
+  They are not in `opencc_builtin_keep.json`: that list works on Simplified text and on `s2tw` too, by plain
+  replacement, and must not change there. A good word for another good word (`支持`: `支援`) is exchanged as before.
+- Known price: the lists hold what was found. The car `奔馳` and the city `萬象` stay where nothing listed stands
+  beside them (`他有兩部奔馳`). `他現在線上` stays, whichever of the two is meant.
+- A text that OpenCC converts whole, which is Simplified, does not get the table: `边境的士兵` still becomes
+  `邊境計程車兵`.
 
 ### 5.4 Replacements DSL: `parse_replacement_rules(spec)` and `apply_replacements(text, spec)`
 

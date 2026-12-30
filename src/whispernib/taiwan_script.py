@@ -18,6 +18,9 @@ of the text say where that is: OpenCC's own tables know the ones that exist in o
 里, 后, 干, 台, 岳, 游, 丑, 余, 范, 于 are characters of both and never start the conversion by
 themselves. Words do, but only in a text that shows neither script: 鄰里面對 holds 里面 too.
 
+The words of s2twp know no border between words either: 在線上 holds 在線, 士兵 behind 的 makes 的士. The phrases
+where such a word is not meant stay as they are (#567). A text that OpenCC converts whole does not get them.
+
 The tables are opencc_tables.json, which tools/opencc_tables.py makes from the installed OpenCC. The last
 step is done here, not by OpenCC: no stock configuration has the words of s2twp without its step from
 Simplified. Pure functions; postprocess.convert_keeping is the caller, and the gateway image has this
@@ -171,24 +174,31 @@ def _convert_simplified_parts(text, convert):
 
 def _index(*tables):
     """The {entry: form} tables for _replace(): (pattern of the places where an entry may begin,
-    {first character: [(entry, form)]}), first table first and in it the longest entry first."""
+    {the first two characters, or the only one: [(entry, form)]}), first table first and in it the longest
+    entry first. Under two characters stands also the entry that is the first of them alone."""
+    order = [(entry, table[entry]) for table in tables for entry in sorted(table, key=len, reverse=True)]
     entries = {}
-    for table in tables:
-        for entry in sorted(table, key=len, reverse=True):
-            entries.setdefault(entry[0], []).append((entry, table[entry]))
-    singles = {entry for of_one in entries.values() for entry, _ in of_one if len(entry) == 1}
-    seconds = {entry[1] for of_one in entries.values() for entry, _ in of_one if len(entry) > 1}
+    for entry, form in order:       # by two characters: some first ones (不, 在) begin twenty entries
+        entries.setdefault(entry[:2], []).append((entry, form))
+    singles = {start for start in entries if len(start) == 1}
+    firsts = {start[0] for start in entries}
+    seconds = {start[1] for start in entries if len(start) > 1}
+    for start in entries:
+        if len(start) > 1 and start[0] in singles:
+            entries[start] = [(entry, form) for entry, form in order
+                              if entry == start[0] or entry.startswith(start)]
     place = f'(?={_any_of(seconds).pattern})'
     if singles:
         place = f'(?:(?<={_any_of(singles).pattern})|{place})'
-    return re.compile(_any_of(entries).pattern + place), entries
+    return re.compile(_any_of(firsts).pattern + place), entries
 
 
 @functools.lru_cache(maxsize=None)
 def _taiwan_step(opencc_config):
     """The last step of an OpenCC config that writes for Taiwan: words (s2twp only), then names that
-    keep a character, then single characters."""
-    words = dict(_TABLES['taiwan_phrases']) if opencc_config == 's2twp' else {}
+    keep a character, then single characters. Among the words are our own phrases in which one of them
+    is not that word (在線 in 在線上, #567): the longest phrase wins, so they stay."""
+    words = {**_TABLES['taiwan_phrases'], **_TABLES['taiwan_kept']} if opencc_config == 's2twp' else {}
     # 台 may still stand there (TAI_IN_FULL)
     words.update({word.replace('臺', '台'): form for word, form in words.items()})
     return _index(words, _TABLES['taiwan_variant_phrases'], _TABLES['taiwan_variants'])
@@ -209,7 +219,7 @@ def _replace(text, index):
         at = place.start()
         if at < done:
             continue
-        for entry, form in entries[text[at]]:
+        for entry, form in entries.get(text[at:at + 2]) or entries.get(text[at], ()):
             if text.startswith(entry, at):
                 out += (text[done:at], form)
                 done = at + len(entry)

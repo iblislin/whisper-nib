@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import re
+import time
 import unittest
 from unittest import mock
 
@@ -123,6 +124,73 @@ class CommonCharactersOpenccChanges(Case):
     def test_the_others_are_converted(self):
         for ch, form in {**self.VARIANTS, **self.SIMPLIFIED}.items():
             self.assertConverts([(ch, form), (f'說{ch}', f'說{form}')])
+
+
+class WordsOfTaiwanMakeNoNonsense(Case):
+    """#567: text that is Taiwanese already, in which s2twp's words stand across the border of a word, or are a part
+    of another word or name. All sentences are invented."""
+
+    ACROSS_A_BORDER = [
+        '會議在線上舉行', '請站在線外', '屋裡存在線索', '邊境的士兵很冷', '這讓球隊的士氣大振', '電視頻道很多', '部分區域會停電',
+        '他是不分區立委', '這可以推導出結果', '記者報導出來了', '我幫忙搬運行李', '捷運行經這一站', '資料彙集成冊', '一群人聚集成群',
+        '她畫的人像素描很美', '生意更加蓬勃', '警方跟進制裁', '房間內存在風險', '院內核酸檢驗', '數位圖書館開幕', '這是預算法案', '用運算子連起來',
+        '這是真實例子', '到了果實時節', '人類型態很多', '他對象棋著迷', '聲音頻率太低', '業界面臨挑戰', '士兵穿著重裝甲', '由五個數組成',
+        '球隊列為種子', '文字符號看不懂', '社交互動不多', '這臺空調用電不多', '避免提到他', '他相信道理', '這是針對新手的指針對照',
+        '版權限制很多', '看印刷新聞稿', '這是歌詞組成的畫', '他重編程式', '許多任務還沒做', '注意安全角度', '公文檔案不見了', '這會提高致死機率',
+        '這裡嚴禁用火', '向註冊機關申請', '影像素材不夠', '才華洋溢出眾', '他想改進程式', '鐵路總線上有車', '兩隊銜接口號', '寫一封簡短信函',
+        '他帶回調查報告', '這明顯存在問題', '這網關係很大', '他們互相稱呼出現問題', '體積壓縮進去', '他模仿真實的聲音', '工人裝卸載具',
+        '文字段落太長', '寫一支連線程式', '太陽光驅動馬達', '逃脫機會不大', '十字節拍', '把球拋出去', '攻打印度', '他立刻錄取了', '看資料來源文件',
+        '分散列車班次', '用操作數據說話', '編碼率太低', '用秘密鑰匙開門', '強調度假的好處', '這會刺激活動力', '庫存盤點', '用手機上網卡住了',
+        '老師的許多態度', '他踩著詭異步伐', '看全盤片段', '戴眼鏡像老師', '電影精彩超過預期', '這是確保存款安全', '公司來函數份', '她的歌聲明亮',
+        '啟發心智能力', '大家各自行車', '他堅信號召', '他差點擊敗對手', '這會改變量子狀態', '請遵循環保法規', '看不懂這段程序言',
+        '他檢查看看', '墾丁當地居民', '大家增加納稅', '他請她倚賴希望', '請把文件夾在書裡', '他輸出統計數據報告', '這是最高級別',
+        '註冊表單在哪裡', '出租車輛很新', '這是狀態欄位']
+    ONE_WORD = [
+        '國家安全局', '統籌全局', '這家店包羅萬象', '萬象更新', '駿馬在草原上奔馳', '一輛奔馳的賽車', '不含食品添加物', '家裡的數據機壞了',
+        '她讀高級中學', '他去社區大學上課', '依行政程序法辦理', '警方拿到搜索票', '丘比特的箭', '他們去喀布爾', '他住在溫布爾登',
+        '道格拉斯先生', '他腦梗塞住院', '他向博客來買書', '高端疫苗', '這是智能障礙者的權益', '他的態度兼容並蓄', '例子不勝枚舉',
+        '天上有捲積雲', '畫一張透視圖', '趙公元帥', '西歐拉丁文化']
+
+    def test_a_word_across_a_border_stays(self):
+        nonsense = {'用操作數據說話': '用操作資料說話', '他輸出統計數據報告': '他輸出統計資料報告'}    # a word in it is exchanged
+        self.assertConverts([(text, nonsense.get(text, text)) for text in self.ACROSS_A_BORDER], ['s2twp'])
+
+    def test_a_part_of_another_word_or_name_stays(self):
+        self.assertStays(self.ONE_WORD, ['s2twp'])
+
+    def test_where_it_is_that_word_it_is_exchanged_as_before(self):
+        self.assertConverts([
+            ('他一直在線', '他一直線上'), ('叫一輛的士', '叫一輛計程車'), ('把視頻傳給我', '把影片傳給我'), ('磁碟的分區', '磁碟的分割槽'),
+            ('程式的性能', '程式的效能'), ('導出資料', '匯出資料'), ('他開奔馳汽車', '他開賓士汽車'), ('買奔馳', '買賓士'),
+            ('飛往萬象', '飛往永珍'), ('全局變量', '全域性變數'), ('這是布爾代數', '這是布林代數'), ('內存不夠', '記憶體不夠'),
+            ('數據太多', '資料太多'), ('直接連接電腦', '直接連線電腦'), ('用戶名稱', '使用者名稱'), ('在線下載', '線上下載')], ['s2twp'])
+
+    def test_a_good_word_for_another_good_word_is_not_our_matter(self):
+        # way 3 of #567 repairs nonsense only
+        self.assertConverts([('選民的支持', '選民的支援'), ('重要消息', '重要訊息'), ('研究對象', '研究物件')], ['s2twp'])
+
+    def test_other_characters_of_a_kept_phrase_get_their_form_of_taiwan(self):
+        self.assertConverts([('用祕密鑰匙開門', '用秘密鑰匙開門')], ['s2twp'])
+
+    def test_a_simplified_text_is_what_opencc_makes_of_it(self):
+        for text in ('会议在线上举行', '边境的士兵很冷', '请把软件和视频发给我', '他在草原上奔驰', '这个用户的内存不够', '新年万象更新',
+                     '电视频道很多', '打开文件看看数据', '这个项目的对象是学生', '国家安全局说明', '他们支持这个项目', '我们去里面看软件'):
+            for config in BOTH:
+                with self.subTest(text, config=config):
+                    self.assertEqual(self.convert(text, config), postprocess.convert_with_opencc(text, config))
+
+    def test_s2tw_does_not_ask_the_list(self):
+        for word, form in taiwan_script._TABLES['taiwan_kept'].items():
+            self.assertNotIn(word, taiwan_script._taiwan_step('s2tw')[1].get(word[:2], ()), form)
+        self.assertStays(['會議在線上舉行', '他一直在線', '用戶名稱', '全局變量'], ['s2tw'])
+
+    def test_a_long_text_is_quick(self):
+        # 40,000 characters take about 10 ms; a search that goes back over the text would take minutes
+        text = ('不在的電視頻道部分區域內存在線索，' * 2400)[:40000]
+        started = time.monotonic()
+        converted = self.convert(text, 's2twp')
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(converted, text)
 
 
 class SimplifiedTextIsConverted(Case):
@@ -287,10 +355,16 @@ class Tables(Case):
                 self.assertNotIn(ch, taiwan_script.SIMPLIFIED | taiwan_script.TRADITIONAL)
 
     def test_the_last_step_is_opencc_s_own(self):
-        # every entry, alone: Traditional text gets from here what plain OpenCC would give
+        # every entry, alone: Traditional text gets from here what plain OpenCC would give, but for the four
+        # words that are mostly another one in Taiwan (#567)
+        kept = self.tables['taiwan_kept']
+        self.assertEqual({entry for entry in self.tables['taiwan_phrases'] if entry in kept},
+                         {'奔馳', '萬象', '全局', '布爾'})
         for config, names in (('s2twp', ('taiwan_phrases', 'taiwan_variant_phrases', 'taiwan_variants')),):
             for name in names:
                 for entry, form in self.tables[name].items():
+                    if entry in kept:
+                        continue
                     with self.subTest(entry):
                         self.assertEqual(
                             taiwan_script._replace(entry, taiwan_script._taiwan_step(config)), form)

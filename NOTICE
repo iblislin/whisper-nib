@@ -44,7 +44,8 @@ installer's THIRD_PARTY_NOTICES.txt. tools/subset_label_font.py makes it from th
 
 OpenCC tables. src/whispernib/opencc_tables.json is made by tools/opencc_tables.py from the
 dictionaries of OpenCC (Apache-2.0, https://github.com/BYVoid/OpenCC): two sets of characters and
-the entries that write for Taiwan, in another file format.
+the entries that write for Taiwan, in another file format. Changed: a table of phrases of our own is
+added (taiwan_kept).
 
 Pronunciation dictionary. src/whispernib/lexicon-1.bin is made by tools/build_lexicon.py from
 CC-CEDICT of 2026-12-21 ((c) its contributors, published by MDBG, https://cc-cedict.org), with
