@@ -7,6 +7,14 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 尚未發佈
 
+### 更新之後要做或決定的事
+
+- **從原始碼執行、而且用舊指令的人，要改指令**（#540）。
+  - `python -m whisperwriter` 改成 `python -m whispernib`。
+  - `bin/whisperwriter` 改成 `bin/whispernib`。
+  - 指向 `bin/whisperwriter` 的連結，用 `tools/migrate-linux-names.sh --apply` 改好。
+  - 安裝程式和 AppImage 的使用者不受影響。
+
 ### 新增
 
 - **候選清單的檔案不見或損壞時，「修正」頁會說，而且可以只下載那個檔案**（#534）。

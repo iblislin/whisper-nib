@@ -290,17 +290,17 @@ Two alternatives were evaluated and rejected as the default:
 ## Running it
 
 `ConfigManager` resolves the config as the relative path `src/config.yaml`, so the app
-must be started from the repository root. `~/bin/whisperwriter` handles that, and also
+must be started from the repository root. `~/bin/whispernib` handles that, and also
 exports `LD_LIBRARY_PATH` for the CUDA libraries.
 
 Both Linux helper scripts live in this repo under `bin/` and are **symlinked** into
-`~/bin/`, so the systemd unit's `ExecStart=%h/bin/whisperwriter` keeps working and the
+`~/bin/`, so the systemd unit's `ExecStart=%h/bin/whispernib` keeps working and the
 scripts are versioned with the code they launch. On a fresh clone:
 
-    ln -s ~/git/whisper-writer/bin/whisperwriter   ~/bin/whisperwriter
+    ln -s ~/git/whisper-writer/bin/whispernib      ~/bin/whispernib
     ln -s ~/git/whisper-writer/bin/whisper-profile ~/bin/whisper-profile
 
-- `bin/whisperwriter` — the launcher. It also reads the active profile name from
+- `bin/whispernib` — the launcher. It also reads the active profile name from
   `~/.config/whisperwriter/profile` and exports it as `WHISPERWRITER_PROFILE`.
 - `bin/whisper-profile [name|none]` — switch the config profile (`<name>.yaml`, overlaid on
   `src/config.yaml`) and restart the unit; with no argument it lists the profiles it finds.
@@ -338,8 +338,9 @@ as a linked unit. On a fresh clone:
 A machine set up before the 0.2.2 rename (#44) has the old unit linked; after `git pull` that
 link points at a file that no longer exists. `tools/migrate-linux-names.sh` shows what it would
 change (`--apply` does it): the `~/bin` and unit links, the unit's enablement, `daemon-reload`,
-and the `~/.xinitrc` lines to edit by hand (it never edits them). `bin/whisperwriter` stays a
-symlink to `bin/whispernib` until 0.4.0, so a `~/bin/whisperwriter` link keeps working meanwhile.
+and the `~/.xinitrc` lines to edit by hand (it never edits them). `bin/whisperwriter`, a
+symlink to `bin/whispernib`, was removed in 0.6.0 (#540): a `~/bin` link that still points at it
+dangles until the script re-points it.
 
 After editing the tracked file, run `systemctl --user daemon-reload` before restarting;
 systemd caches the unit and will keep running the old definition otherwise.
