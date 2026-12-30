@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#310: whisperwriter.log and stall-traces.log have a size limit (rotating_log.RotatingTextLog).
+#310: whispernib.log and stall-traces.log have a size limit (rotating_log.RotatingTextLog).
+#540: the files of the log's former name become its older files.
 
 Temporary directories only. Windows' refusal to rename an open file is played by os.replace
 raising PermissionError. The stream writes the platform's line ends, as the plain text file
@@ -425,6 +426,207 @@ class ARenameThatIsRefused(Case):
         self.assertEqual(self.names(), ['app.log', 'app.log.1'])
 
 
+class TheFormerName(Case):
+    """#540. A small number in a line is an older line."""
+    def setUp(self):
+        super().setUp()
+        self.former = os.path.join(self.tmp, 'former.log')
+
+    def open(self, **kwargs):
+        return super().open(former=self.former, **kwargs)
+
+    def write(self, files):
+        for name, text in files.items():
+            with open(os.path.join(self.tmp, name), 'w', newline='') as f:
+                f.write(text)
+
+    def lines(self):
+        """All kept lines in the order of age that the names say: a file of the former name is newer
+        than all of the new name, a higher number is older."""
+        def age(name):
+            base, _, number = name.partition('.log')
+            return (base == 'former', -int(number[1:] or 0))
+        return ''.join(self.read(os.path.join(self.tmp, n)).decode()
+                       for n in sorted(self.names(), key=age)).split()
+
+    OLD = {'former.log.2': '1\n', 'former.log.1': '2\n', 'former.log': '3\n'}
+
+    def test_the_old_files_follow_the_new_one_in_the_order_of_age(self):
+        self.write(self.OLD)
+        self.open().write('4\n')
+        self.assertEqual(self.read(), b'4\n')
+        self.assertEqual([self.read(f'{self.path}.{n}') for n in (1, 2, 3)], [b'3\n', b'2\n', b'1\n'])
+        self.assertEqual(self.names(), ['app.log', 'app.log.1', 'app.log.2', 'app.log.3'])
+
+    def test_the_next_rotation_brings_them_within_the_limit(self):
+        self.write(self.OLD)
+        log = self.open(max_bytes=20)
+        log.write('0123456789\n')
+        self.assertIn('app.log.3', self.names())                # not at once
+        log.write('0123456789\n')
+        self.assertEqual(self.names(), ['app.log', 'app.log.1', 'app.log.2'])
+        self.assertEqual(self.read(self.path + '.2'), b'3\n')   # the newest of the old ones
+
+    def test_only_numbers_of_this_log_are_dropped(self):
+        others = ['app.log.20261230', 'app.log.3.txt', 'myapp.log.3', 'app.log.old']
+        self.write(dict.fromkeys(others, 'x\n'))
+        log = self.open(max_bytes=20)
+        for _ in range(9):
+            log.write('0123456789\n')
+        self.assertLess(set(others), set(self.names()))
+
+    def test_a_large_old_file_is_cut_as_before(self):
+        self.write({'former.log.1': 'older\n', 'former.log': 'line 1234\n' * 100})
+        self.open(max_bytes=100)
+        self.assertEqual(self.raw(self.path + '.1'), b'line 1234\n' * 10)
+        self.assertEqual(self.raw(self.path + '.2'), b'older\n')
+        self.assertEqual(self.names(), ['app.log', 'app.log.1', 'app.log.2'])
+
+    def test_no_file_of_the_old_name_is_left_not_even_of_a_broken_rotation(self):
+        """They can hold dictated text, and nothing would ever drop them."""
+        self.write({'former.log.1': '1\n', 'former.log.rotating': '2\n', 'former.log.tail': '2\n',
+                    'former.log': '3\n'})
+        self.open()
+        self.assertEqual(self.names(), ['app.log', 'app.log.1', 'app.log.2', 'app.log.3'])
+        self.assertEqual(self.lines(), ['1', '2', '3'])
+
+    def test_back_to_the_older_version_and_here_again(self):
+        self.write({'app.log.2': '1\n', 'app.log.1': '2\n', 'app.log': '3\n',
+                    'former.log.2': '4\n', 'former.log.1': '5\n', 'former.log': '6\n'})
+        self.open().write('7\n')
+        self.assertEqual(self.lines(), list('1234567'))
+        self.assertEqual(self.read(), b'7\n')
+
+    def test_a_start_broken_off_after_any_rename_is_finished_by_the_next(self):
+        class Crash(BaseException):
+            pass
+        real = rotating_log._move
+        files = {'app.log.1': '1\n', 'app.log': '2\n',
+                 'former.log.2': '3\n', 'former.log.1': '4\n', 'former.log': '5\n'}
+        broken_off = 0
+        for after in range(100):
+            for name in self.names():
+                os.remove(os.path.join(self.tmp, name))
+            self.write(files)
+            left = [after]
+
+            def move(source, target):
+                if not left[0]:
+                    raise Crash
+                left[0] -= 1
+                real(source, target)
+            try:
+                with mock.patch.object(rotating_log, '_move', move):
+                    RotatingTextLog(self.path, former=self.former).close()
+            except Crash:
+                broken_off += 1
+            with self.subTest(renames=after):
+                self.assertEqual(self.lines(), list('12345'))    # as the crash left it
+                log = RotatingTextLog(self.path, former=self.former)
+                log.write('6\n')
+                log.close()
+                self.assertEqual(self.lines(), list('123456'))
+                self.assertFalse([n for n in self.names() if n.startswith('former')])
+            if left[0]:
+                break
+        self.assertGreater(broken_off, 5)
+
+    def held(self, *names):
+        """These files cannot be renamed, as on Windows while another process has them open."""
+        real = os.rename
+
+        def rename(source, target):
+            if os.path.basename(source) in names:
+                raise PermissionError(13, 'held by another process')
+            real(source, target)
+        return mock.patch.object(rotating_log.os, 'rename', rename)
+
+    def test_a_held_file_leaves_the_log_at_the_old_name_until_the_next_start(self):
+        for name in self.OLD:
+            with self.subTest(name):
+                for there in self.names():
+                    os.remove(os.path.join(self.tmp, there))
+                self.write(self.OLD)
+                with self.held(name):
+                    log = self.open()
+                log.write('4\n')
+                log.close()
+                self.assertEqual(self.read(self.former), b'3\n4\n')
+                self.assertEqual(self.lines(), list('1234'))
+                log = self.open()
+                log.write('5\n')
+                log.close()
+                self.assertEqual(self.read(), b'5\n')
+                self.assertEqual(self.lines(), list('12345'))
+
+    def test_a_held_file_of_the_new_name_too(self):
+        self.write({'app.log': '1\n', 'former.log': '2\n'})
+        with self.held('app.log'):
+            self.open().write('3\n')
+        self.assertEqual((self.read(), self.read(self.former)), (b'1\n', b'2\n3\n'))
+
+    def test_a_log_that_stays_at_the_old_name_rotates_there(self):
+        self.write({'former.log': '1\n'})
+        with self.held('former.log'):
+            log = self.open(max_bytes=20)
+        for number in range(2, 5):
+            log.write(f'{number}\n')
+        log.write('0123456789012345\n')
+        log.close()
+        self.assertEqual(self.names(), ['former.log', 'former.log.1'])
+
+    def test_an_old_file_that_cannot_be_opened_does_not_stop_the_start(self):
+        self.write({'former.log': '1\n'})
+        real_open = os.open
+
+        def refuse(path, *args, **kwargs):
+            if path == self.former:
+                raise PermissionError(13, 'held')
+            return real_open(path, *args, **kwargs)
+        with self.held('former.log'), mock.patch.object(rotating_log.os, 'open', refuse):
+            self.open().write('2\n')
+        self.assertEqual((self.read(self.former), self.read()), (b'1\n', b'2\n'))
+
+    @unittest.skipIf(os.name == 'nt' or getattr(os, 'geteuid', lambda: 1)() == 0, 'a folder has no such mode')
+    def test_a_read_only_folder(self):
+        self.write(self.OLD)
+        os.chmod(self.tmp, 0o500)
+        self.addCleanup(os.chmod, self.tmp, 0o700)
+        self.open().write('4\n')
+        self.assertEqual(self.read(self.former), b'3\n4\n')
+        self.assertEqual(self.lines(), list('1234'))
+
+    def test_two_programs_at_once_write_over_nothing(self):
+        """The other one does the same just before each rename of this one."""
+        self.write(self.OLD)
+        real = rotating_log._move
+        inside = []
+
+        def move(source, target):
+            if not inside:
+                inside.append(True)
+                other = RotatingTextLog(self.path, former=self.former)
+                other.write('4\n')
+                other.close()
+            real(source, target)
+        with mock.patch.object(rotating_log, '_move', move):
+            self.open()
+        self.assertTrue(inside)
+        self.assertEqual(sorted(self.lines()), list('1234'))
+
+    def test_a_rename_never_writes_over_a_file(self):
+        self.write({'a': 'a', 'b': 'b'})
+        with self.assertRaises(FileExistsError):
+            rotating_log._move(os.path.join(self.tmp, 'a'), os.path.join(self.tmp, 'b'))
+        self.assertEqual(self.names(), ['a', 'b'])
+
+    def test_without_old_files_nothing_is_renamed(self):
+        self.write({'app.log': '1\n', 'app.log.1': '0\n'})
+        with mock.patch.object(rotating_log, '_move', side_effect=AssertionError):
+            self.open().write('2\n')
+        self.assertEqual(self.read(), b'1\n2\n')
+
+
 class TheFileNumber(Case):
     def test_it_stays_the_same_and_always_means_this_log_or_nothing(self):
         log = self.open(max_bytes=20)
@@ -506,6 +708,24 @@ class WhereItIsUsed(Case):
         self.assertIsInstance(out, RotatingTextLog)
         self.assertIs(out, err)
         self.assertEqual(out.name, os.path.join(self.tmp, app_paths.LOG_FILE))
+
+    def test_the_log_of_an_installation_up_to_0_5_0_is_taken_over(self):
+        """#540: beside the new one, in the user's folder that the diagnostics page names."""
+        with open(os.path.join(self.tmp, 'whisperwriter.log'), 'w') as f:
+            f.write('before the update\n')
+        out, _err = self.prepare(None, None)
+        self.addCleanup(out.close)
+        print('after it', file=out)
+        self.assertEqual(self.names(), ['whispernib.log', 'whispernib.log.1'])
+        self.assertEqual(self.read(os.path.join(self.tmp, 'whispernib.log')), b'after it\n')
+        self.assertEqual(self.read(os.path.join(self.tmp, 'whispernib.log.1')), b'before the update\n')
+
+    def test_a_program_with_a_terminal_leaves_the_old_log_alone(self):
+        """The program from source does not come here at all (test_app_paths)."""
+        with open(os.path.join(self.tmp, 'whisperwriter.log'), 'w') as f:
+            f.write('old\n')
+        self.prepare(io.StringIO(), io.StringIO())
+        self.assertEqual(self.names(), ['whisperwriter.log'])
 
     def test_streams_that_exist_are_left_alone(self):
         mine = (io.StringIO(), io.StringIO())

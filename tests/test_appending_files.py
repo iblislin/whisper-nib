@@ -3,7 +3,7 @@
 """
 #310: every place in the program that opens a file to APPEND is listed here, with the limit of
 that file or the reason why it needs none. A new one that is not listed fails: a file that only
-grows is how whisperwriter.log got as large as it liked.
+grows is how whispernib.log got as large as it liked.
 
 Found by reading the syntax tree of src/whispernib: open() / .open() with a mode holding 'a',
 os.O_APPEND, a FileHandler of logging, RotatingTextLog, and line_files.append.
@@ -27,7 +27,7 @@ USERS_OWN = "the user's own labels and choices, written by hand actions; never t
 
 # (file, how many places) -> limit or reason
 LISTED = {
-    ('app_paths.py', 1): 'whisperwriter.log: 2 MB and two old ones (RotatingTextLog)',
+    ('app_paths.py', 1): 'whispernib.log: 2 MB and two old ones (RotatingTextLog)',
     ('debug_trace.py', 1): 'stall-traces.log: 2 MB and two old ones (RotatingTextLog)',
     ('rotating_log.py', 1): 'the class that limits: O_APPEND behind RotatingTextLog',
     ('whispercpp_backend.py', 1): 'whisper-server.log: 2 MB and five old ones',

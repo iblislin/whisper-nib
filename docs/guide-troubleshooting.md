@@ -132,4 +132,4 @@ Intel 顯示晶片不必手動關閉 Flash attention，程式預設就關閉它�
 2. `logs` 資料夾裡的檔案。在系統匣選「開啟記錄資料夾」就會打開它。
 
 **附上任何檔案之前，先打開看一看。** issue 是公開的，誰都看得到。
-`whisperwriter.log` 可能有你口述的文字，平常不用附上，見[記錄檔](guide-files.md#記錄檔)。
+`whispernib.log` 可能有你口述的文字，平常不用附上，見[記錄檔](guide-files.md#記錄檔)。

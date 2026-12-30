@@ -145,7 +145,7 @@ Right-click a dictation for more:
 A deletion can be cut short, for example when the program is killed or another program holds a file. The program finishes it at its next start.
 A record that you changed or labelled after that stays.
 
-The deletion does not change `whisperwriter.log`. It [can still contain the text](guide-install.md#files).
+The deletion does not change `whispernib.log` and its older files. They [can still contain the text](guide-install.md#files).
 
 Labels stay in the recordings folder on your computer. Enter without a change is weak evidence, so the program stores it apart.
 

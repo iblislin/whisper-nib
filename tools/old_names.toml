@@ -46,10 +46,10 @@ pins = [
 ]
 
 [[stays]]
-name = "whisperwriter.log"
-why = "the log of the installed program: guides, reports of users and the Windows checks name it"
+name = "whisperwriter.log, the former name of whispernib.log (#540)"
+why = "installations up to 0.5.0 have files of this name, with dictated text: the program takes them over when it opens its log"
 match = ['\bwhisperwriter\\?\.log\b']
-pins = [["src/{package}/app_paths.py", "LOG_FILE = 'whisperwriter.log'"]]
+pins = [["src/{package}/app_paths.py", "FORMER_LOG_FILE = 'whisperwriter.log'"]]
 
 [[stays]]
 name = "the socket, the lock, the pipe and the mutex (whisperwriter-...), and other names with a hyphen"

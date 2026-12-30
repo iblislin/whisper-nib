@@ -14,7 +14,7 @@ application is replaced. `main.py` calls those two entry points and nothing else
 
 With the flag on:
 
-- every line written to stdout / stderr (in the installed build that is `whisperwriter.log`)
+- every line written to stdout / stderr (in the installed build that is `whispernib.log`)
   starts with a time stamp in the `logging` format of audio-input.log, `YYYY-MM-DD HH:MM:SS,mmm`;
 - each dictation prints one `timing:` line: audio length, the request build, the server round
   trip, each post-processing step, the typing / pasting and the completion sound, all in

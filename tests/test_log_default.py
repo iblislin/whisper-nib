@@ -5,7 +5,7 @@
 it is. A real recorder (fake microphone) and the real transcribe() with post-processing run; only
 the engine is replaced, and it "hears" a made-up sentence.
 
-"Output" is stdout, stderr (the installed program's whisperwriter.log) and every logging record.
+"Output" is stdout, stderr (the installed program's whispernib.log) and every logging record.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_log_default
 """

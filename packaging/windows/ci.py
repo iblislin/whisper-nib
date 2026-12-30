@@ -1362,12 +1362,14 @@ def cmd_smoke_server(args):
 
 
 def app_log_tail(n=60, environ=None):
-    path = os.path.join(app_paths.user_data_dir(environ), app_paths.LOG_FILE)
-    if os.path.exists(path):
-        with open(path, encoding='utf-8', errors='replace') as f:
-            lines = f.read().splitlines()[-n:]
-        print(f'--- tail of {path} ---')
-        print('\n'.join(lines))
+    # both names (#540): the previous release writes the former one, and so does this one while it is held
+    for name in (app_paths.FORMER_LOG_FILE, app_paths.LOG_FILE):
+        path = os.path.join(app_paths.user_data_dir(environ), name)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                lines = f.read().splitlines()[-n:]
+            print(f'--- tail of {path} ---')
+            print('\n'.join(lines))
 
 
 def read_report(path):

@@ -27,7 +27,7 @@
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.0.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）。下載位址與 SHA-256 釘在 `packaging/linux/pins.env`，和 AppImage 共用；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
 | `%APPDATA%\WhisperNib\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
-| `%APPDATA%\WhisperNib\whisperwriter.log`（＋`.1`、`.2`） | stdout／stderr（視窗程式沒有主控台）。約 2 MB 換檔；舊版留下的大檔只保留最後約 2 MB。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉。關著時仍會記下轉寫過的檔案名稱與路徑 |
+| `%APPDATA%\WhisperNib\whispernib.log`（＋`.1`、`.2`） | stdout／stderr（視窗程式沒有主控台）。約 2 MB 換檔；舊版留下的大檔只保留最後約 2 MB。0.5.0 以前叫 `whisperwriter.log`；打開記錄時，舊名的檔案改名成 `.1` 起的舊檔（#540，`rotating_log.py`），所以下次換檔前編號可能超過 `.2`。改不了名時先繼續寫舊名，下次啟動再試。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉。關著時仍會記下轉寫過的檔案名稱與路徑 |
 | `%APPDATA%\WhisperNib\logs\whisper-server.log`（＋`.1` 到 `.5`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperNib\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
 | `%APPDATA%\WhisperNib\profiles\` | #43：個人 profile 資料夾（不會自動建立；`WHISPERWRITER_PROFILES_DIR` 可改位置）。Windows 沒有 `whisper-profile`，用環境變數 `WHISPERWRITER_PROFILE=<名稱>` 選 profile |
@@ -168,7 +168,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
   通知裡也寫了要怎麼做。要補上這幾種，得有一個在程式結束後還活著的輔助程式。它曾被防毒軟體當成木馬，所以拿掉了（#77）。
 - **版本變低的檔案會在更新時不見**：新版的某個 DLL 或 EXE 的檔案版本比已安裝的低時，Windows Installer 在移除舊版之前就決定保留舊檔，接著舊檔跟著舊版一起被移除，更新卻回報成功（量過，兩種設定都一樣）。`previous-upgrade-test` 會逐檔比對上一個正式版，有檔案的版本變低或不見就失敗。0.2.2 到 0.3.6 更新到 0.4.0-rc.1 都沒有這種檔案。
-- **記錄**：每一步都 `print`（進 `whisperwriter.log`）；從下載的最後一個位元組起，每一步花的時間各記一行 `updater: step: …`（下載已核對、最後檢查、可以安裝、檔案已釋放、沒有其他程式使用檔案、msiexec 已啟動，#250）；token 不會出現在任何記錄、例外訊息或 `repr` 中（`test_token_never_logged` 用一個哨兵 token 跑過成功、401、連不上、未預期的例外各條路徑後檢查輸出）。
+- **記錄**：每一步都 `print`（進 `whispernib.log`）；從下載的最後一個位元組起，每一步花的時間各記一行 `updater: step: …`（下載已核對、最後檢查、可以安裝、檔案已釋放、沒有其他程式使用檔案、msiexec 已啟動，#250）；token 不會出現在任何記錄、例外訊息或 `repr` 中（`test_token_never_logged` 用一個哨兵 token 跑過成功、401、連不上、未預期的例外各條路徑後檢查輸出）。
 - **CI**：`--selftest` 的報告多了 `version` 與 `update_token: present|absent`（不含值），`smoke-selftest` 核對兩者，而且 `update_token` 必須是 `absent`（0.2.2 起 bundle 裡沒有 token 檔）。新步驟「Updater check (dry run, no download)」跑 `WhisperNib.exe --update-check --report …`：用凍結後的程式、不帶 token 查真正的 API，印出會提供的版本或 up to date，並確認 updater 是啟用的。
 
 沒有驗證的部分：「更新」頁的整個流程有單元測試，也在 Linux（Xvfb、本機的假 release 伺服器、AppImage 那條路徑）實際走過一次；在 Windows 上點系統匣通知還沒有試過。安裝那一步（msiexec、順序、重新開啟、結果、沒有 PowerShell）由 CI 的「In-app update from a local MSI」在 runner 上跑（`--update-from-file`，只有 CI 用），但從系統匣按下更新到 msiexec 的整段，**還要在真的 Windows 桌面（最好裝有卡巴斯基）上跑一次**。0.1.2 以前的版本沒有更新程式，要手動裝一次 0.1.3。
@@ -200,7 +200,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 ## 重新開機後打不開：排隊等重新開機的舊檔案（#130）
 
-**症狀**：WhisperNib 一直正常，某次 Windows 重新開機後就打不開。它會跳出標題為「Error」的小視窗，內容是 `Failed to start embedded python interpreter: Failed to import encodings module`（PyInstaller 的 bootloader 顯示的；隨 Windows 自動啟動時可能被其他視窗蓋住）。`whisperwriter.log` 沒有任何新的一行，因為 Python 還沒啟動。
+**症狀**：WhisperNib 一直正常，某次 Windows 重新開機後就打不開。它會跳出標題為「Error」的小視窗，內容是 `Failed to start embedded python interpreter: Failed to import encodings module`（PyInstaller 的 bootloader 顯示的；隨 Windows 自動啟動時可能被其他視窗蓋住）。`whispernib.log` 沒有任何新的一行，因為 Python 還沒啟動。
 
 **修復**：在重新開機**之後**，再執行一次目前版本的 MSI（Releases 頁下載）。設定、模型、錄音都不受影響。重新開機**之前**安裝沒有用，排隊中的動作不會被拿掉。
 
@@ -483,7 +483,7 @@ job `reuse` 會找到這個 run。tag 就不再建置，直接發佈它的檔案
 
 ### `--selftest`
 
-`WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whisperwriter.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。自訂詞彙保留（#49 起 prompt token 數由模型檔的詞彙表在本機算，不再是一次 whisper-server 請求），報告多了 `prompt_tokens` 與 `prompt_source`；`prompt_source` 若是 `server probe`（模型檔讀不出來，退回舊的探測請求）CI 判失敗。
+`WhisperNib.exe --selftest <wav> [--report <json>] [--no-gpu] [--load-only] [--hold <秒>]`：不開任何視窗，載入真正的使用者設定 → 啟動後端 → 轉寫 → 後處理，印出字數，並把細節寫進 JSON（視窗程式不一定有 stdout）。也可以拿來在同事的電腦上診斷，例如 `--report %TEMP%\ww.json` 不加 `--no-gpu`，看 `load_s`、`transcribe_s` 與 `whispernib.log` 裡 whisper-server 的 backend 訊息。`--load-only`（CI 用，#12）啟動引擎就停、不轉寫，報告帶 `load_only: true`、沒有 `transcribe_s`。自訂詞彙保留（#49 起 prompt token 數由模型檔的詞彙表在本機算，不再是一次 whisper-server 請求），報告多了 `prompt_tokens` 與 `prompt_source`；`prompt_source` 若是 `server probe`（模型檔讀不出來，退回舊的探測請求）CI 判失敗。
 
 `--selftest` 也檢查字型和勾選框（#483）。它在 Windows 真正的畫面平台上，另外開一個程序來做（`--font-check`）：
 

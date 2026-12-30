@@ -3,7 +3,7 @@
 """
 A text stream that appends to a log file and keeps it small (#310).
 
-The installed program has no terminal: `whisperwriter.log` is its sys.stdout and sys.stderr
+The installed program has no terminal: `whispernib.log` is its sys.stdout and sys.stderr
 (app_paths.prepare_frozen_environment). `RotatingTextLog` is that stream, and the stall log of
 debug_trace. The file in use stays within `max_bytes`, beside `backups` old ones (`.1` is the
 newest). Rules it keeps:
@@ -30,6 +30,25 @@ newest). Rules it keeps:
 It is made for ONE writing process. On Windows, where appending is not atomic, lines of two
 processes that write one file can overwrite each other, as they do with a plain open(path, 'a').
 
+A log that had another name (`former`, #540: whisperwriter.log until 0.5.0). When the log is opened,
+the files of the old name become the older files of the new one, as if they had been rotated:
+
+- The file of the new name, if there is one, becomes `.1`. Then the old files follow, the OLDEST first:
+  `.2`, `.1`, and the one without a number last. Each becomes `.1`, and the files that are there move up
+  into the first free number. So after every single rename the row is in the right order of age, and a
+  start that is broken off anywhere is finished by the next one. There is no note of how far it got.
+- A move never writes over a file (`_move`). So nothing is lost when two programs start at once.
+- The row may be longer than `backups` afterwards, so that nothing is dropped at the start. The next
+  rotation removes every number above `backups`.
+- What the old name's own rotation left behind is taken in first, and a file over the limit is cut, both
+  as below its own name before.
+- A move that is refused (an older program still runs, another process holds the file, the folder is
+  read-only) ends the attempt at once, without waiting. This run then writes to the OLD name, which is
+  still the newest file, and the next start tries again. Only when the old file cannot be opened either,
+  the new name is used.
+- Who goes back to an older version gets a new file of the old name. It is newer than all files of the
+  new name, so the same steps are right for it.
+
 Only the standard library, and nothing that start-up does not already import.
 """
 import io
@@ -51,6 +70,13 @@ _FLAGS = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, 'O_BINARY', 0)
 _AFTER_LINE_END = re.compile(rb'(?<=\n)|(?<=\r)(?!\n)')
 
 
+def _move(source, target):
+    """Rename, but never over a file: Windows' rename refuses that itself, others are asked first."""
+    if os.path.lexists(target):
+        raise FileExistsError(target)
+    os.rename(source, target)
+
+
 class RotatingTextLog(io.TextIOBase):
     encoding = 'utf-8'
     errors = 'backslashreplace'
@@ -58,7 +84,7 @@ class RotatingTextLog(io.TextIOBase):
     mode = 'a'
 
     def __init__(self, path, max_bytes=MAX_BYTES, backups=BACKUPS, retry_s=RETRY_S,
-                 clock=time.monotonic):
+                 clock=time.monotonic, former=None):
         self._done = True                 # for close() by the finaliser if open() fails
         self.name = path
         self.max_bytes = max_bytes
@@ -72,7 +98,15 @@ class RotatingTextLog(io.TextIOBase):
         self._retry_at = None
         self._lost = False                # the number does not mean the file at the moment
         self._trim = False                # the file was too large already when it was opened
-        self._fd = os.open(path, _FLAGS, 0o666)
+        if former and not self._take_over(former):
+            self.name = former            # for this run; see the module's docstring
+        try:
+            self._fd = os.open(self.name, _FLAGS, 0o666)
+        except OSError:
+            if self.name == path:
+                raise
+            self.name = path
+            self._fd = os.open(path, _FLAGS, 0o666)
         self._done = False
         self._take_in_leftovers()
         if os.fstat(self._fd).st_size > max_bytes:
@@ -249,6 +283,23 @@ class RotatingTextLog(io.TextIOBase):
                 os.remove(source)
             except OSError:
                 pass                      # taken in again at the next chance
+        self._drop_above_the_limit()
+
+    def _drop_above_the_limit(self):
+        """Remove the numbers above `backups`, which only _take_over makes."""
+        folder, name = os.path.split(self.name)
+        numbered = re.compile(re.escape(name) + r'\.([1-9]\d{0,2})')
+        try:
+            others = os.listdir(folder or '.')
+        except OSError:
+            return
+        for other in others:
+            found = numbered.fullmatch(other)
+            if found and int(found[1]) > self.backups:
+                try:
+                    os.remove(os.path.join(folder, other))
+                except OSError:
+                    pass                  # tried again at the next rotation
 
     def _copy_tail(self, source, target):
         """Write to `target` the lines of `source` that start within its last `max_bytes`; True
@@ -266,6 +317,42 @@ class RotatingTextLog(io.TextIOBase):
                     piece, looking = piece[end + 1:], False
                 copied += new.write(piece)
         return copied > 0
+
+    def _take_over(self, former):
+        """The files of the name `former` become older files of this log (see the module's docstring).
+        False when something of them is left."""
+        def there():
+            numbered = [f'{former}.{number}' for number in range(self.backups, 0, -1)]
+            return [name for name in (*numbered, former) if os.path.lexists(name)]
+        if not there() and not any(os.path.lexists(former + end) for end in ('.rotating', '.tail')):
+            return True
+        path = self.name
+        try:
+            self._take_in_leftovers()
+            self.name = former
+            self._take_in_leftovers()
+            if os.path.exists(former) and os.path.getsize(former) > self.max_bytes:
+                _move(former, former + '.rotating')
+                self._take_in_leftovers()             # cuts it
+            if os.path.lexists(former + '.rotating') or os.path.lexists(path + '.rotating'):
+                return False
+            for source in ([path] if os.path.lexists(path) else []) + there():
+                self._put_first(source, path)
+            return True
+        except OSError:
+            return False
+        finally:
+            self.name = path
+
+    @staticmethod
+    def _put_first(source, path):
+        """`source` becomes path.1. The files before the first free number move up."""
+        free = 1
+        while os.path.lexists(f'{path}.{free}'):
+            free += 1
+        for number in range(free, 1, -1):
+            _move(f'{path}.{number - 1}', f'{path}.{number}')
+        _move(source, f'{path}.1')
 
     def _take_in_leftovers(self):
         """What a crash in the middle of a rotation left behind."""

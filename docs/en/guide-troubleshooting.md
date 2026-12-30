@@ -176,4 +176,4 @@ Please add:
 2. The files in the folder `logs`. "Open log folder" in the tray menu opens it.
 
 **Look into each file before you add it.** Everybody can read an issue.
-`whisperwriter.log` can contain what you dictated, so you normally do not add it. See [Files](guide-install.md#files).
+`whispernib.log` can contain what you dictated, so you normally do not add it. See [Files](guide-install.md#files).
