@@ -140,7 +140,9 @@ live preview of WhisperNib 0.4.0 and later; 0.3.x does not use them. They need W
 The adapter is on while recording and off for the final pass, so the pasted text is exactly the base model's (checked: identical on 300
 Common Voice and 50 dictation clips for each round). Preview accuracy (MER of the last streamed text: Chinese characters and
 Latin words count one each) against the base model offline: no measurable difference on dictation, Common Voice and long inputs; on
-formosaspeech (20 clips) both previews are worse, r6 by 2.28 points [0.83, 3.92] and r7.1 by 1.08 [0.21, 2.08]. Until 2026-12-25 this page
+formosaspeech (20 clips) both previews are worse, r6 by 2.28 points [0.83, 3.92] and r7.1 by 1.08 [0.21, 2.08].
+Both sides are converted with OpenCC s2twp before they are compared; punctuation does not count.
+Until 2026-12-25 this page
 gave the character error rate (CER) of the same outputs.
 
 Training: encoder-only LoRA (rank 32, alpha 64), 72,681 rows of real speech (Common Voice 17 and 25 zh-TW, NTUML2021), without the

@@ -430,7 +430,7 @@ The price of the capitals: 0.8 % of ordinary English words get one that they sho
 
 ## Without a word list: about the same
 
-Mixed error rate (MER, %); lower is better. The difference is r8.1 less r7.1.
+Mixed error rate (MER, %); lower is better. The difference is r8.1 less r7.1. Both sides are converted with OpenCC s2twp before they are compared; punctuation does not count.
 
 | Set (clips) | r7.1 | r8.1 | Difference |
 |---|---|---|---|

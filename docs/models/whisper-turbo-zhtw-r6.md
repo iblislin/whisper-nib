@@ -334,6 +334,8 @@ so the weights may reflect it; recordings and transcripts are not distributed.
 
 **Results** (CER %, 95% CI, faster-whisper, beam 5, hotwords on as the app uses it; difference paired by clip):
 
+Both sides are converted with OpenCC s2twp before they are compared; punctuation does not count.
+
 | Set | r4 | r6 | r6 minus r4 |
 |---|---|---|---|
 | Maintainer dictation, 50 clips | 4.48 [3.40, 5.83] | 3.34 [2.28, 4.74] | −1.15 [−1.98, −0.36] |

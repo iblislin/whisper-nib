@@ -18,7 +18,7 @@ derived from it.
   The recordings and their transcripts are not distributed.
 - On the maintainer's own 50-clip evaluation set (never used for training; CER, fillers stripped) r4 scores
   **4.07 %** against r3.2's **5.98 %**. That set is small, private and one speaker, so the gain may not carry
-  over to other voices.
+  over to other voices. Both sides are converted with OpenCC s2twp before they are compared; punctuation does not count.
 - On the public sets it is **not** better than r3.2: formosaspeech CER 27.37 % vs 26.71 % without hotwords,
   and 47.40 % vs 42.96 % with hotwords (long clips plus a long hotwords list is a known weak spot of every
   turbo model, and r4 is 4.4 points worse there); Common Voice zh-TW test is the same (6.75 % vs 6.75 %).

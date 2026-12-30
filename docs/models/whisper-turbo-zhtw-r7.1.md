@@ -350,6 +350,8 @@ them and is the round that is published. Removing them cost nothing that could b
 
 **Results** (MER %, merged fp16 weights, the app's greedy decoder, no hotwords; differences in pp with paired 95 % CIs):
 
+Both sides are converted with OpenCC s2twp before they are compared; punctuation does not count.
+
 | Set | r6 | r7.1 | r7.1 minus r6 |
 |---|---|---|---|
 | Maintainer dictation, 50 clips | 4.88 | 4.92 | +0.04 [−0.54, +0.57] |
