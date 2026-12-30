@@ -635,7 +635,7 @@ def summarize(shard_results):
     traceback), the modules that never reported (a crashed or killed shard) and `ok`."""
     totals = {'run': 0, 'failures': 0, 'errors': 0, 'skipped': 0, 'expected_failures': 0,
               'unexpected_successes': 0}
-    problems, missing, shards, module_skips = [], [], [], []
+    problems, missing, shards, module_skips, test_skips = [], [], [], [], []
     for res in shard_results:
         report = res.get('report') or {}
         done = report.get('modules', {})
@@ -649,6 +649,8 @@ def summarize(shard_results):
             if 'skip_reason' in entry:
                 module_skips.append({'module': module, 'shard': res['index'],
                                      'reason': entry['skip_reason']})
+            else:
+                test_skips += entry.get('skip_details', [])
             totals['expected_failures'] += entry['expected_failures']
             for kind in ('failures', 'errors'):
                 totals[kind] += len(entry[kind])
@@ -668,7 +670,9 @@ def summarize(shard_results):
         p['shard'] == s['index'] for p in problems)]
     ok = not problems and not missing and not bad_exit
     return {'totals': totals, 'problems': problems, 'missing': missing, 'shards': shards,
-            'bad_exit': bad_exit, 'module_skips': module_skips, 'ok': ok}
+            'bad_exit': bad_exit, 'module_skips': module_skips, 'ok': ok,
+            # sorted, whichever shard had them: the logs of two commits can be compared line by line
+            'test_skips': sorted(test_skips, key=lambda skip: (skip['reason'], skip['id']))}
 
 
 def crash_text(log):
@@ -724,6 +728,8 @@ def format_summary(summary, wall):
                      f"shard {p['shard']})")
         if p['traceback']:
             lines.append(p['traceback'].rstrip())
+    if summary['test_skips']:
+        lines += ['', *(f"SKIPPED: {k['id']}: {k['reason']}" for k in summary['test_skips'])]
     for k in summary['module_skips']:
         lines.append('')
         lines.append(f"SKIPPED MODULE: {k['module']}  (shard {k['shard']}): {k['reason']}")

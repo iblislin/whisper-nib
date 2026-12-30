@@ -259,7 +259,7 @@ class SpecFollowsTheWindowsSpec(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    """The rules of the workflow's header: it can neither block nor race the Windows release."""
+    """The rules of the workflow's header. How the page of a release is made: tests/test_release_draft.py."""
 
     def setUp(self):
         self.text = read('.github', 'workflows', 'linux-appimage.yml')
@@ -267,17 +267,14 @@ class Workflow(unittest.TestCase):
         self.runs = '\n'.join(step.get('run', '') for job in self.doc['jobs'].values()
                               for step in job['steps'])
 
-    def test_it_never_makes_or_edits_a_release_nor_the_windows_checksums(self):
-        self.assertIn('gh release upload', self.runs)       # control
-        for forbidden in ('gh release create', 'gh release edit', 'SHA256SUMS.txt'):
+    def test_it_writes_neither_the_text_of_the_page_nor_the_windows_checksums(self):
+        self.assertIn('release_draft.py attach linux "out/$image" out/SHA256SUMS-linux.txt', self.runs)
+        for forbidden in ('--notes', 'gh release', 'SHA256SUMS.txt'):
             self.assertNotIn(forbidden, self.runs)
-        windows = read('.github', 'workflows', 'windows-msi.yml')
-        self.assertNotIn('linux-appimage', windows)
 
-    def test_the_checksums_go_up_last(self):
-        uploads = [line for line in self.runs.splitlines() if 'gh release upload' in line]
-        self.assertEqual(len(uploads), 2)
-        self.assertIn('SHA256SUMS-linux.txt', uploads[-1])
+    def test_it_waits_for_no_other_workflow(self):
+        self.assertNotRegex(self.runs, r'sleep|until ')
+        self.assertLessEqual(self.doc['jobs']['release']['timeout-minutes'], 30)
 
     def test_only_a_v_tag_publishes(self):
         triggers = self.doc[True]       # YAML 1.1 reads the key `on` as a boolean
@@ -371,7 +368,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(run), 1)
         self.assertIn('"$DISTRO"', run[0])
         for job in ('smoke', 'release'):
-            checked = [s for s in jobs[job]['steps'] if '"$SHA256  ' in s.get('run', '')]
+            checked = [s for s in jobs[job]['steps'] if '$SHA256  ' in s.get('run', '')]
             self.assertEqual(len(checked), 1, job)
             self.assertIn('sha256sum -c -', checked[0]['run'])
             self.assertEqual(checked[0]['env']['SHA256'], '${{ needs.build.outputs.sha256 }}')

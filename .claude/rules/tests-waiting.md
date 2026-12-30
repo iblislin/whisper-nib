@@ -44,3 +44,9 @@ in the middle of an animation, can still be red only there.
 command>`** whenever their result is counted ("red in 3 of 60"), above all those of the clipboard: they
 start more X servers, and two runs can meet on one (#380, #386: counts wrong in both directions). A
 display number of its own for each run is not enough. `tools/isolated-x.sh --check` is the control.
+
+**A commit that adds or renames a test module also runs the modules that read ALL of them** (2026-12-30: a new module
+without `import sandboxed` was red on main, because only "its own" tests had been run): `test_user_dirs_bootstrap
+test_user_dirs_guard test_module_names test_licensing test_no_private_paths test_old_names test_item_at_scan
+test_detached_widgets_show_no_window test_ci_lfs`. For a new file in `tools/` or `src/` also `test_reading_count`,
+`test_cache_scan`, `test_worker_scan` and `test_semantic_gap`.

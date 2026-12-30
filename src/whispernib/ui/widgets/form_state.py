@@ -164,6 +164,7 @@ class PromptLabel(QWidget):
 
     def setText(self, text):
         self._text = text
+        self._keep_height()
         self.updateGeometry()
         self.update()
 
@@ -180,6 +181,16 @@ class PromptLabel(QWidget):
         pad_v, pad_h = (tokens.px(v, em) for v in tokens.PROMPT_PADDING_EM)
         arrow = tokens.px(tokens.PROMPT_ARROW_EM, em)
         return font, fm, pad_v, pad_h, arrow
+
+    def _keep_height(self):
+        """The height that the text needs at this width, as the minimum: the layouts above do not all ask
+        for a height by width, and a text of two lines was cut (#563)."""
+        if self.width() > 0:
+            self.setMinimumHeight(self.heightForWidth(self.width()))
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._keep_height()
 
     def hasHeightForWidth(self):
         return True

@@ -84,6 +84,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from whispernib import app_paths
 from whispernib import error_log
 from whispernib import model_delete
 from whispernib import models
@@ -151,6 +152,17 @@ FOLDER = QT_TRANSLATE_NOOP('model_list', 'Download location: {folder}')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
 DASH = '—'
+# #563: what the path field above the list says. Its value is only the choice; which file that leads to is
+# `models.resolve_model`'s answer, the same one as 「使用中」 and the engine's
+FIELD_AUTOMATIC = QT_TRANSLATE_NOOP('model_list', 'Automatic: {file}')
+FIELD_NO_MODEL = QT_TRANSLATE_NOOP('model_list', 'No model. Download one below.')
+FIELD_GONE = QT_TRANSLATE_NOOP('model_list', 'File not found. {file} is used instead.')
+FIELD_GONE_NONE = QT_TRANSLATE_NOOP(
+    'model_list', 'File not found, and there is no other model. Download one from the list below.')
+FIELD_EMPTY = QT_TRANSLATE_NOOP('model_list', 'The file is empty. {file} is used instead.')
+FIELD_EMPTY_NONE = QT_TRANSLATE_NOOP(
+    'model_list', 'The file is empty, and there is no other model. Download one from the list below.')
+FIELD_CLEAR_TIP = QT_TRANSLATE_NOOP('model_list', 'Choose the model automatically again')
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_RECOMMENDED = QT_TRANSLATE_NOOP('model_list', 'Recommended')
 GROUP_BESIDE = QT_TRANSLATE_NOOP('model_list', 'Another choice')     # models.BESIDE (#293)
@@ -202,6 +214,24 @@ def tr(text):
 
 def _base(widget):
     return max(1, widget.fontInfo().pixelSize())
+
+
+def field_reading(configured, choice):
+    """The arguments of `PathField.set_reading` after the value, for the model path `configured` that
+    `models.resolve_model` answered with `choice`."""
+    name = os.path.basename(choice.path) if choice.path else None
+    if not configured or models.is_default_path(configured):
+        # the shipped default is "not set" (#158)
+        text = tr(FIELD_AUTOMATIC).format(file=name) if name else tr(FIELD_NO_MODEL)
+        return {'text': text, 'problem': '', 'tip': f'{text}\n\n{choice.path}' if name else None,
+                'as_unset': True}
+    if choice.source == 'configured':
+        return {}
+    # a path that leads nowhere: the program goes on as if none were set
+    empty = os.path.isfile(app_paths.resolve_install_path(configured))
+    if name:
+        return {'problem': tr(FIELD_EMPTY if empty else FIELD_GONE).format(file=name)}
+    return {'problem': tr(FIELD_EMPTY_NONE if empty else FIELD_GONE_NONE)}
 
 
 def _catalogue_remote(spec):
@@ -320,6 +350,7 @@ class ModelList(QWidget):
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
 
     useRequested = Signal(str)
+    resolved = Signal(object, object)   # the path value and its models.ModelChoice, at each refresh (#563)
 
     def __init__(self, path_value=None, parent=None, at_once=True):
         """at_once False: whoever makes the list runs `building` to its end before anything else asks the
@@ -517,10 +548,12 @@ class ModelList(QWidget):
         return models.local_candidates(_catalogue_remote(spec),
                                        bundled=self._once('bundled', models.bundled_here))
 
+    def _choice(self, path):
+        return self._once(('chosen', path), lambda: models.resolve_model(path))
+
     def _chosen_file(self):
         """The model file that the path in the field stands for, or None."""
-        path = self.path_value()
-        return self._once(('chosen', path), lambda: models.resolve_model(path)).path
+        return self._choice(self.path_value()).path
 
     def can_download_row(self, spec):
         controller = self.controller
@@ -995,6 +1028,8 @@ class ModelList(QWidget):
         folder = self.folder()
         self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
         self.folder_label.setToolTip(folder)
+        path = self.path_value()
+        self.resolved.emit(path, self._choice(path))
 
     def _show_rows(self):
         """Leave out the rows `row_hidden` names, and a group none of whose rows is shown."""
@@ -1154,6 +1189,10 @@ def attach_model_list(setting):
         margins = setting.field.layout().contentsMargins()
         panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
         panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
+        field = setting.widget
+        field.clear_button.setToolTip(tr(FIELD_CLEAR_TIP))
+        field.elide_middle()
+        panel.resolved.connect(lambda path, choice: field.set_reading(path, **field_reading(path, choice)))
         for signal in setting.changed_signals():
             signal.connect(panel.refresh)
         applied = getattr(setting.window, 'settings_applied', None)

@@ -20,7 +20,6 @@
 - 核對檢查碼：在 PowerShell 用 `Get-FileHash .\檔名.msi`，在 Linux 用 `sha256sum -c SHA256SUMS-linux.txt`。
 - 只用桌面程式的人，不需要伺服器的檔案。
 - 要架設伺服器，見 [`server-release.md`](server-release.md)（英文）和 [Compose 的說明](../deploy/compose/README.md)。
-- AppImage 和伺服器的檔案由另外的流程建置。它們可能比 Windows 的檔案晚一點出現。
 
 ## 免安裝版
 

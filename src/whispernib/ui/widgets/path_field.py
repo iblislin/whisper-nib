@@ -15,8 +15,8 @@ is kept -- a hand-edited config value is shown with its problem, not silently re
 """
 import os
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
-from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QEvent, Qt, Signal
+from PySide6.QtWidgets import QFileDialog, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
 
 from whispernib.ui.widgets.form_state import PromptLabel, has_error_state, set_error_state
 from whispernib.ui import tokens
@@ -64,6 +64,25 @@ def start_dir(value, mode, fallback):
         if os.path.isdir(folder):
             return folder
     return os.path.expanduser('~')
+
+
+# the share of a shortened text's room that its beginning gets; the end has the rest
+HEAD_SHARE = 0.3
+
+
+def _keep_end(text, metrics, width):
+    """`text` in `width`: whole, else its beginning, 「…」 and as much of its end as fits. A label in front
+    ('Automatic: ', 「自動：」) is the beginning and stays whole."""
+    if metrics.horizontalAdvance(text) <= width:
+        return text
+    head = next((text.index(mark) + len(mark) for mark in (': ', '：') if mark in text), 0)
+    if not head:
+        while head < len(text) and metrics.horizontalAdvance(text[:head + 1]) <= width * HEAD_SHARE:
+            head += 1
+    start = head + 1
+    while start < len(text) and metrics.horizontalAdvance(f'{text[:head]}…{text[start:]}') > width:
+        start += 1
+    return f'{text[:head]}…{text[start:]}'
 
 
 # The display can get as narrow as this beside its buttons (rem); a longer path scrolls in it.
@@ -115,6 +134,9 @@ class PathField(QWidget):
         self._start_folder = start_folder
         self._value = None
         self._problem = ''
+        self._reading = None
+        self._text = ''                 # what the display says, in full
+        self._elides = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -154,6 +176,41 @@ class PathField(QWidget):
         if changed or user:
             self.changed.emit()
 
+    def set_reading(self, value, text=None, problem=None, tip=None, as_unset=False):
+        """What `value` stands for, known only outside the field (#563: the model that a path, or none, leads
+        to): `text` is shown in its place, `problem` in place of what `validate` says, `tip` is the display's
+        tooltip. `as_unset`: the value counts as not set, so there is nothing to clear. It holds only while the
+        field's value is `value`."""
+        reading = (value, text, problem, tip, as_unset)
+        if reading != self._reading:
+            self._reading = reading
+            self._refresh()
+
+    def elide_middle(self):
+        """A text too long for the display loses its middle, not its end: the end of a model's file name is
+        what tells it from another (#563). The tooltip keeps the whole text."""
+        self._elides = True
+        self.display.field.installEventFilter(self)
+        self._show_text()
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        if watched is self.display.field and event.type() in (QEvent.Resize, QEvent.Show):
+            self._show_text()
+        return super().eventFilter(watched, event)
+
+    def _show_text(self):
+        field, text = self.display.field, self._text
+        if self._elides and field.isVisible():
+            option = QStyleOptionFrame()
+            field.initStyleOption(option)
+            room = field.style().subElementRect(QStyle.SE_LineEditContents, option, field)
+            margins = field.textMargins()
+            # QLineEdit keeps 2 px free on each side of its text
+            width = room.width() - margins.left() - margins.right() - 4
+            text = _keep_end(text, field.fontMetrics(), max(0, width))
+        self.display.setText(text)
+        field.setCursorPosition(0)
+
     def start_dir(self):
         """The absolute folder 「瀏覽」 opens in: `start_dir`, with the declared `start_folder`, or else
         the resolved default, for a value that does not say."""
@@ -183,17 +240,23 @@ class PathField(QWidget):
         self._refresh()
 
     def _refresh(self):
+        value, shown, problem, tip, as_unset = self._reading or (None,) * 5
+        if self._reading is None or value != self._value:
+            shown = problem = tip = as_unset = None
         if self._value is None:
             resolved = self._default_text() if self._default_text else None
             text = (self.translate(self.DEFAULT_TEXT).format(path=resolved) if resolved
                     else self.translate(self.DEFAULT_TEXT_UNKNOWN))
         else:
             text = self._value
-        self.display.setText(text)
-        self.display.field.setCursorPosition(0)
-        self.display.field.setToolTip(text)         # not the buttons'
-        self.clear_button.setEnabled(self._value is not None)
-        self._problem = (self._validate(self._value) or '') if (self._validate and self._value) else ''
+        text = shown or text
+        self._text = text
+        self._show_text()
+        self.display.field.setToolTip(tip or text)  # not the buttons'
+        self.clear_button.setEnabled(self._value is not None and not as_unset)
+        if problem is None:
+            problem = (self._validate(self._value) or '') if (self._validate and self._value) else ''
+        self._problem = problem
         self._show_error()
         self.prompt.setText(self._problem)
         self.prompt.setVisible(bool(self._problem))

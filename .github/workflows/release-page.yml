@@ -1,0 +1,45 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Make the draft release of a tag public by hand, without a platform whose build is red (#561). Usually the
+# last of windows-msi.yml, linux-appimage.yml and server.yml does it, and nobody needs this workflow.
+#
+#   gh workflow run release-page.yml --ref v0.6.0 -f without=linux
+#
+# Start it on the TAG, so that the list of files is the one of that version. Everything that is not named in
+# `without` has to be complete, and is checked as strictly as always (tools/release_draft.py,
+# docs/server-release.md). The missing platform may follow later: its workflow adds its files.
+name: release-page
+
+on:
+  workflow_dispatch:
+    inputs:
+      without:
+        description: The parts that are missing (windows, linux, server; commas between them); empty = none
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  publish:                    # no `if`: started on a branch it is red and says so
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:              # it takes its turn with the publishing jobs of the tag
+      group: release-page-${{ github.ref_name }}
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make the page public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          WITHOUT: ${{ inputs.without }}
+        run: python3 tools/release_draft.py publish --without "$WITHOUT"

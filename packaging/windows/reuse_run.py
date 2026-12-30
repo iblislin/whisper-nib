@@ -10,7 +10,6 @@ A tag publishes the files of a green run by hand instead of building them again 
     find               the job `reuse` of a tag: the run whose files can be taken, or why there is none
     decide             the job `publish-gate`: may this tag publish, and which files ($NEEDS)
     fetch              the job `release`: the files of that run ($REUSE), each checked
-    check-release      after the upload: the release page has these bytes ($HANDOFF)
     add-note NOTES     the release page names the run
 
 What `find` and `fetch` answer:
@@ -259,27 +258,6 @@ def fetch(api, reuse, root='.'):
         ci.fail(f'not in the artifacts: {sorted(wanted - got)}')
 
 
-def check_release(api, tag, version, listing, sleep=time.sleep):
-    """The release page has the bytes that were checked: GitHub's own digest of each asset is the one of `listing`."""
-    sums = ci.parse_sums(listing)
-    wanted = {os.path.basename(p): sums.get(p) for p in published_files(version)
-              + [p for p in sums if p.endswith('-f16.msi')]}
-    for left in reversed(range(6)):
-        try:
-            assets = {a.get('name'): a.get('digest')
-                      for a in items(api.json(f'releases/tags/{tag}'), 'assets')}
-        except ApiError as e:
-            ci.fail(f'the release page cannot be read: {e}')
-        if all(assets.get(name) for name in wanted) or not left:
-            break
-        sleep(10)               # GitHub may still be computing a digest
-    wrong = [f'{name}: the release page has {assets.get(name)}, checked was sha256:{digest}'
-             for name, digest in wanted.items() if not digest or assets.get(name) != f'sha256:{digest}']
-    if wrong:
-        ci.fail('; '.join(wrong))
-    ci.ok(f'the release page has the {len(wanted)} files that were checked')
-
-
 def write_manifest(out, version, commit, run_id, attempt, listing):
     sums = ci.parse_sums(listing)
     missing = [p for p in published_files(version) if p not in sums]
@@ -313,7 +291,7 @@ def output(env, **values):
 
 def main(argv=None, env=os.environ, api=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('command', choices=('manifest', 'find', 'decide', 'fetch', 'check-release', 'add-note'))
+    p.add_argument('command', choices=('manifest', 'find', 'decide', 'fetch', 'add-note'))
     p.add_argument('path', nargs='?')
     args = p.parse_args(argv)
     api = api or Api(env.get('GITHUB_REPOSITORY', ''))
@@ -340,8 +318,6 @@ def main(argv=None, env=os.environ, api=None):
         output(env, mode=mode)
     elif args.command == 'fetch':
         fetch(api, json.loads(env['REUSE']))
-    elif args.command == 'check-release':
-        check_release(api, env['TAG'], env['VERSION'], env['HANDOFF'])
     else:
         add_note(args.path, json.loads(env['REUSE']))
 

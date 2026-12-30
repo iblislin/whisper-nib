@@ -32,7 +32,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sandboxed  # noqa: E402,F401
 import copy
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -644,8 +646,15 @@ class SettingKinds(Case):
         self.assertIs(w.settings[POPUP].field.error_targets[0], w.settings[POPUP].widget.display)
 
     def test_a_path_setting_is_built_with_its_default_unset_text_and_environment_variable(self):
-        from whispernib import app_paths
+        from whispernib import app_paths, models
         os.environ['WHISPER_RECORDINGS_DIR'] = '/some/override'
+        empty = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, empty, True)
+        for name, value in (('model_dirs', lambda environ=None: [empty]),
+                            ('bundled_model_paths', lambda frozen=None, executable=None: [])):
+            patch = mock.patch.object(models, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         w = self.make()
         log, recordings = w.settings['misc.log_dir'], w.settings['misc.recordings_dir']
         self.assertIn(app_paths.default_log_dir(), log.widget.display.text())      # null: its default
@@ -654,7 +663,8 @@ class SettingKinds(Case):
         self.assertTrue(log.widget.note.isHidden())
         # (0.2.1 #59: server_path is kept out of the window; model_path has the same text)
         model = w.settings['model_options.whispercpp.model_path']
-        self.assertEqual(model.widget.display.text(), 'Not set (whispercpp needs this file)')
+        # #563: no path is a choice; here there is no model at all
+        self.assertEqual(model.widget.display.text(), 'No model. Download one below.')
         del os.environ['WHISPER_RECORDINGS_DIR']
         w2 = self.make()
         self.assertTrue(w2.settings['misc.recordings_dir'].widget.note.isHidden())

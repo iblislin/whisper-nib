@@ -609,7 +609,8 @@ class CiTests(unittest.TestCase):
         self.assertLess(ids.index('render'), ids.index('chart'))     # the sums file exists
         self.assertLess(ids.index('chart'), ids.index('upload'))
         (upload,) = [s for s in steps if s.get('id') == 'upload']
-        self.assertIn('/release/*.tgz', upload['run'])
+        # every file of the folder; the chart is there only when helm_package.sh put it there (PackageTests)
+        self.assertIn('attach server "$RUNNER_TEMP"/release/*', upload['run'])
 
     def test_every_downloaded_tool_is_pinned_and_checked(self):
         text = read(os.path.join(REPO, 'tools', 'fetch_k8s_tools.sh'))
