@@ -32,9 +32,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 LOOKS = 3                   # how often the page is looked at before "it is not there" is believed
+UPLOADS = 4                 # files at the same time: one after the other, 2.3 GB need about 16 minutes
 WAIT_S = 10                 # between two looks: GitHub's lists may lag, and a digest may still be computed
 TAG = re.compile(r'(win-)?v(\d+\.\d+\.\d+(?:-rc\.\d+)?)')
 COMMIT_LINE = re.compile(r'^# commit ([0-9a-f]{40})$', re.M)
@@ -79,6 +81,10 @@ def version_of(tag):
     if not found:
         raise Red(f'{tag!r} is not a release tag')
     return found.group(2)
+
+
+def title_of(tag):
+    return f'WhisperNib {version_of(tag)}'
 
 
 def parts_of(tag):
@@ -194,6 +200,11 @@ class GitHub:
         draft only in the list, and lists it only for a token that may write."""
         return sorted((r for r in self._list('releases') if r['tag_name'] == tag), key=lambda r: (r['draft'], r['id']))
 
+    def without_tag(self, tag):
+        """Our drafts of this version that lost their tag, known by the title (see `edit`)."""
+        return [r for r in self._list('releases') if r['draft'] and r['tag_name'].startswith('untagged-')
+                and r['name'] == title_of(tag)]
+
     def release(self, number):
         return self._api(f'releases/{number}')
 
@@ -206,7 +217,7 @@ class GitHub:
     def create(self, tag, body):
         # one try: a second one after a lost answer would make a second draft
         return self._api('releases', '-X', 'POST', '--input', '-', tries=1, body={
-            'tag_name': tag, 'name': f'WhisperNib {version_of(tag)}', 'body': body, 'draft': True,
+            'tag_name': tag, 'name': title_of(tag), 'body': body, 'draft': True,
             'prerelease': True})
 
     def edit(self, number, tag, **fields):
@@ -258,6 +269,10 @@ def find_page(gh, tag):
     """The page of the tag: the public one, else its one draft, else None."""
     for left in reversed(range(LOOKS)):
         found = gh.of_tag(tag)
+        if not found and (lost := gh.without_tag(tag)):
+            raise Red(f'the draft {lost[0]["html_url"]} has the title of {tag} and has lost its tag: it was edited '
+                      f'without it. Give it back, then run this job again: gh api -X PATCH '
+                      f'repos/{gh.repo}/releases/{lost[0]["id"]} -f tag_name={tag}')
         if len(found) < 2 or not found[0]['draft']:
             return found[0] if found else None
         if left:
@@ -343,11 +358,12 @@ def upload(gh, page, paths, digests):
     todo = dict(paths)
     for left in reversed(range(3)):
         error = 'GitHub has other bytes'
-        for path in todo.values():
-            try:
-                gh.upload(page, path)
-            except ApiError as e:
-                error = str(e)
+        with ThreadPoolExecutor(UPLOADS) as pool:
+            for job in [pool.submit(gh.upload, page, path) for path in todo.values()]:
+                try:
+                    job.result()
+                except ApiError as e:
+                    error = str(e)
         there = gh.assets(page['id'])
         todo = {n: p for n, p in todo.items() if not is_there(there.get(n), digests[n])}
         if not todo:

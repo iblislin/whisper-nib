@@ -99,6 +99,11 @@ while a file is missing, unknown, or not the one that its checksum file names. A
 commit, so a file of another commit does not count.
 
 **The text of the page.** Windows writes it. You may edit it in the draft: an edited text stays.
+Edit it with `gh release edit vX.Y.Z --notes-file FILE`. That keeps the draft's tag (tried on GitHub).
+
+A draft loses its tag when it is edited through the API without the field `tag_name`. Its files then no
+longer belong to the version. The jobs stop there and print the command that gives the tag back. (The address
+of every draft says `untagged-...`; that is no sign of it.) GitHub's web page was not tried.
 
 **"Latest"** is never set by a workflow. For a final version the maintainer compares the checksums, then sets it
 by hand (`gh release edit vX.Y.Z --prerelease=false --latest`). A candidate never gets it.

@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -450,6 +451,25 @@ class TheFiles(Case):
         self.quiet(self.attach, WINDOWS, tested='\n'.join(['', *tested, jfk, '']))
         self.assertEqual(len(self.releases[0]['assets']), 6)
 
+    def test_the_files_go_up_at_the_same_time_and_the_sums_alone(self):
+        together = threading.Barrier(4)
+        real, running, seen = self.gh.upload, set(), {}
+        files = self.files(WINDOWS)
+        first = {os.path.basename(f) for f in files[:4]}
+
+        def upload(page, path):
+            name = os.path.basename(path)
+            running.add(name)
+            if name in first:
+                together.wait(30)               # breaks unless four are here at once
+            seen[name] = set(running)
+            real(page, path)
+            running.discard(name)
+        with mock.patch.object(self.gh, 'upload', upload):
+            self.attach(WINDOWS, files=files)
+        self.assertEqual(seen['SHA256SUMS.txt'], {'SHA256SUMS.txt'})
+        self.assertEqual(len(seen), 6)
+
     def test_an_upload_that_breaks_in_the_middle_is_done_again(self):
         self.fake.break_upload['whisper-server-gateway-0.6.0.spdx.json'] = 2
         self.quiet(self.attach, SERVER)
@@ -648,6 +668,23 @@ class ByHand(Case):
 
     def test_there_is_no_draft(self):
         self.red('has no page yet', self.publish)
+
+    def test_a_draft_that_lost_its_tag_is_named_and_no_second_one_is_made(self):
+        self.attach(WINDOWS)
+        number = self.releases[0]['id']
+        self.fake.api('PATCH', f'releases/{number}', {'body': 'by another program'}, [])
+        self.assertEqual(self.releases[0]['tag_name'], f'untagged-{number}')
+        for job in (self.finish, self.publish, lambda: self.attach(LINUX)):
+            self.red(f'gh api -X PATCH repos/o/r/releases/{number} -f tag_name={TAG}', job)
+        self.assertEqual(len(self.releases), 1)
+        # the command that it prints
+        self.fake.api('PATCH', f'releases/{number}', {'tag_name': TAG}, [])
+        self.assertFalse(self.finish())
+
+    def test_a_draft_of_another_version_without_a_tag_is_not_ours(self):
+        self.attach(WINDOWS)
+        self.releases[0].update(tag_name='untagged-1', name='WhisperNib 0.5.9')
+        self.red('has no page yet', self.finish)
 
 
 class TheUpdateButton(Case):
