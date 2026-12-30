@@ -202,12 +202,12 @@ class SummaryTest(unittest.TestCase):
                       rtp.format_summary(s, 1.0))
 
     def test_each_skipped_test_is_named_with_its_reason_in_an_order_that_two_runs_share(self):
-        skips = [{'id': 'm1.T.test_b', 'reason': 'needs Windows'}, {'id': 'm2.T.test_a', 'reason': 'needs a model'}]
+        skips = [{'id': 'm1.T.test_b', 'reason': 'needs a phone'}, {'id': 'm2.T.test_a', 'reason': 'needs a model'}]
         results = [{'index': i, 'modules': [skip['id'][:2]], 'seconds': 1.0, 'returncode': 0, 'log': 'l',
                     'report': {'modules': {skip['id'][:2]: dict(entry(1, skipped=1), skip_details=[skip])}}}
                    for i, skip in enumerate(skips, 1)]
         for order in (results, results[::-1]):
-            self.assertIn('\nSKIPPED: m2.T.test_a: needs a model\nSKIPPED: m1.T.test_b: needs Windows\n',
+            self.assertIn('\nSKIPPED: m2.T.test_a: needs a model\nSKIPPED: m1.T.test_b: needs a phone\n',
                           rtp.format_summary(rtp.summarize(order), 1.0))
 
 
