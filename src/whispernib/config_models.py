@@ -1183,6 +1183,8 @@ class Local(Section):
 
 
 WHISPERCPP_NEEDS_FILE = QT_TRANSLATE_NOOP('config_models', 'Not set (whispercpp needs this file)')
+# #563: no path is a choice for the model (models.resolve_model). The list under the field names the file
+MODEL_AUTOMATIC = QT_TRANSLATE_NOOP('config_models', 'Automatic')
 
 
 class WhisperCpp(Section):
@@ -1197,7 +1199,7 @@ class WhisperCpp(Section):
             'loaded, and stops it on exit.'))
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='file', browse_start='models_dir', unset_text=WHISPERCPP_NEEDS_FILE,
+            path='file', browse_start='models_dir', unset_text=MODEL_AUTOMATIC,
             section=LOCAL_MODEL, panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     # the file every package ships and the build script fetches; only a stored null means no VAD

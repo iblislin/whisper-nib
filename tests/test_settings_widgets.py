@@ -797,7 +797,8 @@ class ModelPath(unittest.TestCase):
         field = window.settings['model_options.whispercpp.model_path'].widget
         with tempfile.TemporaryDirectory() as folder:
             field.set_value(folder)
-            self.assertEqual(field.problem(), '找不到這個檔案')
+            # #563: the model list under the field goes on to say which model is used instead, or that none is
+            self.assertTrue(field.problem().startswith('找不到這個檔案'), field.problem())
             path = os.path.join(folder, 'ggml-x.bin')
             with open(path, 'wb') as f:
                 f.write(b'x')

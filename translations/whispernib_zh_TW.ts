@@ -2315,6 +2315,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>未指定（whispercpp 需要這個檔案）</translation>
     </message>
     <message>
+        <source>Automatic</source>
+        <translation>自動</translation>
+    </message>
+    <message>
         <source>Not set: no VAD</source>
         <translation>未指定：不使用 VAD</translation>
     </message>
@@ -4873,6 +4877,34 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Models cannot be downloaded from here</source>
         <translation>無法從這裡下載模型</translation>
+    </message>
+    <message>
+        <source>Automatic: {file}</source>
+        <translation>自動：{file}</translation>
+    </message>
+    <message>
+        <source>No model. Download one below.</source>
+        <translation>沒有模型，請從下面的清單下載。</translation>
+    </message>
+    <message>
+        <source>File not found. {file} is used instead.</source>
+        <translation>找不到這個檔案，改用 {file}。</translation>
+    </message>
+    <message>
+        <source>File not found, and there is no other model. Download one from the list below.</source>
+        <translation>找不到這個檔案，也沒有其他模型。請從下面的清單下載。</translation>
+    </message>
+    <message>
+        <source>The file is empty. {file} is used instead.</source>
+        <translation>這個檔案是空的，改用 {file}。</translation>
+    </message>
+    <message>
+        <source>The file is empty, and there is no other model. Download one from the list below.</source>
+        <translation>這個檔案是空的，也沒有其他模型。請從下面的清單下載。</translation>
+    </message>
+    <message>
+        <source>Choose the model automatically again</source>
+        <translation>改回自動選擇模型</translation>
     </message>
     <message>
         <source>Recommended</source>
