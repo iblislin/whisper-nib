@@ -165,7 +165,7 @@ The same box finds words:
 
 - While you type, the list shows only the words that match.
 - A word that is there already is marked.
-- A word that you excluded comes back with "Include again".
+- A word that you excluded comes back with "Include again". Until then the model does not get it, also after you change the model or import settings.
 
 - Words that you use often come into the list by themselves.
 - The bar at the top shows how much room the words take. The model takes at most 223 tokens. With the local model, the words and the initial prompt share them, and the words go first.
