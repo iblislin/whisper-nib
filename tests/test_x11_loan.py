@@ -50,6 +50,8 @@ REAL_GUARD_S = x11_loan.GUARD_S         # (Case switches it off)
 # takes the clipboard with the last text when nobody owns it any more, as seven clipboard managers do (#298). With
 # --hang it owns the clipboard and answers nobody. With --again TEXT it owns it, never answers the first who asks,
 # takes it anew 0.5 s later, and answers from then on. With --slow TEXT it owns it and needs 0.2 s for each answer.
+# With --viewer it is the window of a remote computer, as Remmina's VNC (#299): it reads after every change and sends
+# the text over, but not within 1 s after the last one it sent; Ctrl+V prints what has arrived there.
 PROGRAM = r'''
 import select, subprocess, sys, time
 from Xlib import X, XK, Xatom, display
@@ -68,7 +70,8 @@ if sys.argv[1] == '--hang':
 echo, refill, held = sys.argv[1] == '--echo', sys.argv[1] == '--refill', None
 once = echo and sys.argv[3:] == ['once']
 late = float(sys.argv[3]) if echo and not once and len(sys.argv) > 3 else 0
-watch = echo or refill or sys.argv[1] == '--watch'
+viewer, sent_at = sys.argv[1] == '--viewer', time.monotonic() - 9
+watch = echo or refill or viewer or sys.argv[1] == '--watch'
 slow = sys.argv[1] == '--slow'
 if slow or sys.argv[1] == '--again':
     w.set_selection_owner(clipboard, X.CurrentTime)
@@ -132,7 +135,7 @@ if watch:
     d.xfixes_query_version()
     d.xfixes_select_selection_input(w, clipboard, xfixes.XFixesSetSelectionOwnerNotifyMask)
     d.sync()
-else:
+if viewer or not watch:
     w.map()
     while d.next_event().type != X.MapNotify:
         pass
@@ -169,8 +172,12 @@ while True:
                 print(repr('refilled'), flush=True)
             continue
         came = paste()
+        if viewer:
+            if came != 'refused' and time.monotonic() - sent_at >= 1:
+                held, sent_at = came, time.monotonic()
+            continue
         print(repr(came), flush=True)
-        if came == 'refused':       # there is no text to keep or to offer
+        if came == 'refused':      # there is no text to keep or to offer
             continue
         held = came
         if echo:
@@ -183,6 +190,9 @@ while True:
             time.sleep(late)
         answer(event, held.encode())
     elif event.type == X.KeyPress and event.detail == v and event.state & X.ControlMask:
+        if viewer:
+            print(repr(held), flush=True)
+            continue
         delay = delays.pop(0) if len(delays) > 1 else delays[0]
         if twice:
             print(repr(paste()), flush=True)
@@ -472,6 +482,76 @@ class OtherReaders(Case):
         self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
 
 
+class TheWindowOfAnotherComputer(Case):
+    """#299: Remmina's VNC sends each new clipboard over, but not within 1 s after the last one."""
+
+    def setUp(self):
+        super().setUp()
+        self.viewer, self.manager = Program(self, '--viewer'), Program(self, '--watch')
+        asked, settle, reads, settled = x11_loan.Loan.asked, sim_mod.X11Route.settle, [], []
+
+        def note(loan, process, read):
+            asked(loan, process, read)
+            if read and process == self.viewer.process.pid:
+                reads.append(loan)
+
+        def until_it_has_read(route):       # (the pause alone is too short on a busy computer)
+            settle(route)
+            settled.append(route._loan)
+            self.within(lambda: reads.count(route._loan) >= settled.count(route._loan), 'the window to read it')
+        for target, name, value in ((x11_loan.Loan, 'asked', note), (sim_mod.X11Route, 'settle', until_it_has_read)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.copy(OLD)
+        self.within(lambda: OLD in self.manager.pasted, 'the others to have the old text')
+
+    def test_a_dictation_right_after_a_copy(self):
+        self.paste(self.viewer)
+        self.within(lambda: self.viewer.pasted, 'the paste')
+        self.join()
+        self.assertEqual((self.viewer.pasted, self.reported), ([NEW], []))
+        self.assertEqual(self.on_the_clipboard(), OLD)
+        self.assertEqual(self.manager.pasted.count(NEW), 2, 'control: it was offered twice')
+
+    def test_two_dictations_in_a_row(self):
+        for number, text in enumerate((NEW, NEXT), 1):
+            self.paste(self.viewer, text)
+            self.within(lambda number=number: len(self.viewer.pasted) == number, 'the paste')
+        self.join()
+        self.assertEqual((self.viewer.pasted, self.reported), ([NEW, NEXT], []))
+        self.assertEqual(self.on_the_clipboard(), OLD)
+
+    def test_what_the_user_copies_while_it_waits_is_not_lost(self):
+        def copy():
+            self.within(lambda: NEW in self.manager.pasted, 'the first offer')
+            self.copy('newer')
+        with mock.patch.object(x11_loan, 'SENT_ON_S', 3.0):
+            self.typist.target_window_id = self.viewer.window
+            thread = threading.Thread(target=self.typist.typewrite, args=(NEW,))
+            thread.start()
+            copy()
+            thread.join(LONG_S)
+        self.join()
+        self.assertEqual(self.on_the_clipboard(), 'newer')
+
+    def test_no_other_program_waits(self):
+        program = Program(self, '0')
+        self.paste(program)
+        self.within(lambda: program.pasted, 'the paste')
+        self.join()
+        self.assertEqual((program.pasted, self.on_the_clipboard()), ([NEW], OLD))
+        self.within(lambda: self.manager.pasted[-1] == OLD, 'the manager to have the old text again')
+        self.assertEqual(self.manager.pasted.count(NEW), 1)
+
+    def test_nor_does_the_window_when_a_correction_comes(self):
+        # (on the GUI's thread, which stands still meanwhile)
+        self.typist.target_window_id = self.viewer.window
+        self.typist.typewrite(NEW)
+        self.join()
+        self.assertEqual(self.manager.pasted.count(NEW), 1)
+
+
 class MeanwhileSomethingElse(Case):
     def test_the_next_dictation_during_the_wait(self):
         program = Program(self, '1.5', '0')
@@ -690,6 +770,20 @@ class SomebodyEmptiesTheClipboard(Case):
         self.within(lambda: program.pasted, 'the paste')
         self.join()
         self.assertEqual((program.pasted, self.reported), ([NEW], []))
+
+    def test_a_program_that_took_our_text_over_is_not_the_one_that_pasted(self):
+        # as before, but the program in front got nothing: it asked while nobody had the clipboard (#302)
+        clipboard = sim_mod._x11_clipboard
+        manager = Program(self, '--echo', '0.4', '30', 'asked')
+        with mock.patch.object(sim_mod, 'X11_READ_TIMEOUT_S', 2.5):
+            self.paste(Program(self, 'never'))
+            self.within(lambda: 'asked' in manager.pasted, 'the manager to be asked')
+            loan = clipboard.last()
+            self.assertIn(manager.process.pid, [process for process, _when in loan.readers], 'control: after the key')
+            self.clear_and_wait(1)
+            self.join()
+        self.assertEqual([type(error) for error in self.reported], [PasteNotRead])
+        self.assertEqual(self.on_the_clipboard(), NEW)
 
     def test_what_was_deleted_before_a_key_that_failed_is_said(self):
         window = self.typist.target_window_id = Program(self, 'never').window
