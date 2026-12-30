@@ -41,8 +41,8 @@ def backspaces(count, window, may_go_on, sent, pause_s, answer_s):
     """Press BackSpace `count` times while `window` (its number as a text) is in front and the user presses nothing.
 
     `may_go_on()` is asked before each as well (on another thread). `sent(n)` is told after each. Between two keys
-    there is `pause_s`. An X server that takes longer than `answer_s` for one answer gets no further key: Failed.
-    Returns None, or why it ended early: OTHER_WINDOW or USER.
+    there is `pause_s(left)`, with `left` keys still to come. An X server that takes longer than `answer_s` for one
+    answer gets no further key: Failed. Returns None, or why it ended early: OTHER_WINDOW or USER.
     """
     done = 0
     try:
@@ -54,7 +54,7 @@ def backspaces(count, window, may_go_on, sent, pause_s, answer_s):
                     return why
                 done += 1
                 sent(done)
-                time.sleep(pause_s)
+                time.sleep(pause_s(count - done))
             return None
         finally:
             keyboard.close()
