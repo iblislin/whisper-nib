@@ -31,6 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 sys.path.insert(0, SRC)
 
+from whispernib import word_sources  # noqa: E402
 from whispernib.config_upgrade import SHIPPED_INITIAL_PROMPTS  # noqa: E402
 
 # the application package (#18): what is walked and what paths are relative to
@@ -111,7 +112,10 @@ ALLOWED_HAN = {
         'translator; tests/test_early_notice.py checks this copy against the .ts',
     ('early_notice.py', '電腦剛開機時可能要一分多鐘，好了會自動打開視窗。'):
         'same: the zh-TW copy of the notification text, checked against the .ts',
-    ('evalset/metrics.py', '嗯呃欸誒喔哦噢唉啊'): 'filler interjections the eval scorer strips (data)',
+    ('word_sources.py', word_sources.ATTRIBUTION):
+        'the words that the Open Government Data License asks for (#556), in the head of the data file',
+    **{('word_sources.py', name): 'the name of an open data set (#556)' for _, name, _ in word_sources.DATA_SETS},
+    ('evalset/metrics.py', '嗯呃欸誒喔哦噢唉啊'):'filler interjections the eval scorer strips (data)',
     ('evalset/metrics.py', '那個'): 'filler hedge word the eval scorer strips in a filler position (data)',
     ('evalset/metrics.py', '這個'): 'filler hedge word the eval scorer strips in a filler position (data)',
     ('evalset/metrics.py', '就是'): 'filler hedge word the eval scorer strips in a filler position (data)',

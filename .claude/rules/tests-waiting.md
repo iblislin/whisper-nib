@@ -54,4 +54,4 @@ display number of its own for each run is not enough. `tools/isolated-x.sh --che
 without `import sandboxed` was red on main, because only "its own" tests had been run): `test_user_dirs_bootstrap
 test_user_dirs_guard test_module_names test_licensing test_no_private_paths test_old_names test_item_at_scan
 test_detached_widgets_show_no_window test_ci_lfs`. For a new file in `tools/` or `src/` also `test_reading_count`,
-`test_cache_scan`, `test_worker_scan` and `test_semantic_gap`.
+`test_cache_scan`, `test_worker_scan`, `test_semantic_gap` and `test_i18n_coverage`.
