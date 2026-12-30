@@ -779,6 +779,9 @@ def main():
     model = get_peft_model(model, lora_config)
     if IS_MAIN:
         model.print_trainable_parameters()
+    # Recorded in every meta.json, for a later --init-adapter; a resume is not compared on it
+    base_sha256 = init_adapter.base_digest(args.base_model)
+    log(f"base model: {args.base_model} (sha256 of the weights {base_sha256})")
     # What a resume is compared on (resumable_train.COMPAT_KEYS plus these). The architecture is
     # read from the loaded model, so a different checkpoint of the same name is caught too.
     base_cfg = model.config
@@ -825,14 +828,17 @@ def main():
     # checkpoint that began elsewhere.
     if args.init_adapter:
         try:
-            digest, source_base = init_adapter.load_adapter(
+            digest, source_base, warning = init_adapter.load_adapter(
                 model, args.init_adapter, r=args.lora_r, alpha=args.lora_alpha,
-                target_modules=TARGET_MODULES, arch=fingerprint["arch"])
+                target_modules=TARGET_MODULES, arch=fingerprint["arch"],
+                base_model=args.base_model, base_sha256=base_sha256)
         except init_adapter.InitRefused as e:
             refuse_init(e)
         fingerprint["init_adapter"] = {"adapter_sha256": digest, "ctc_head_sha256": None}
         log(f"init adapter: {args.init_adapter} (sha256 {digest[:16]}, trained on {source_base}); "
             f"optimizer, LR curve and data order are new")
+        if warning:
+            log(warning)
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -1224,7 +1230,8 @@ def main():
             forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
             loader=loader, sampler=sampler, grad_accum=args.grad_accum, batch_size=args.batch_size,
             max_steps=args.max_steps, manager=manager, checkpoint_every=args.checkpoint_every,
-            fingerprint=fingerprint, args_for_meta=vars(args), save_adapter=save_adapter, log=log,
+            fingerprint=fingerprint,
+            args_for_meta={**vars(args), init_adapter.BASE_KEY: base_sha256}, save_adapter=save_adapter, log=log,
             deadline_reached=deadline_reached, on_step=on_step, start=start,
             resumed_final=resumed_final, is_main=IS_MAIN,
             extra_state=None if ctc_head is None and count is None else extra_state,

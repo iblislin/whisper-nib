@@ -967,6 +967,56 @@ class MainSmoke(unittest.TestCase):
         self.assert_init_refused("c", "does not fit a base model of this shape",
                                  **self.restart(alone, **{"--base-model": shallow}))
 
+    def edit_metas(self, run, change):
+        """`change(meta)` on every checkpoint of `run`."""
+        for _step, folder, meta in rt.CheckpointManager(self.ckpt_root(run)).list_complete():
+            change(meta)
+            with open(os.path.join(folder, rt.META_FILE), "w", encoding="utf-8") as f:
+                json.dump(meta, f)
+
+    def another_base(self, name="other-base"):
+        """A base model of the same shape with other weights."""
+        torch.manual_seed(8)
+        folder = os.path.join(self.tmp, name)
+        WhisperForConditionalGeneration(WhisperConfig.from_pretrained(self.base)).save_pretrained(folder)
+        self.processor.save_pretrained(folder)
+        return folder
+
+    def test_another_base_model_of_the_same_shape_is_refused_by_its_weights(self):
+        start = self.source_run()
+        other = self.another_base()
+        self.assert_init_refused("o", "was trained on other base weights", **self.restart(start, **{"--base-model": other}))
+        self.assert_init_refused("b", "was trained on other base weights",      # best-dev: the record is beside it
+                                 **self.restart(self.best_dir("src"), **{"--base-model": other}))
+        moved = os.path.join(self.tmp, "moved")             # control: the same weights in another place are the same
+        shutil.copytree(self.base, moved)
+        self.train("m", **self.restart(start, **{"--base-model": moved, "--stop-at-step": "1"}))
+        self.assertNotIn("only the NAME of the base model", self.log_text("m"))
+
+    def test_the_same_name_with_other_weights_is_refused(self):
+        start = self.source_run()
+        other = self.another_base()
+        shutil.rmtree(self.base)
+        os.rename(other, self.base)
+        self.assert_init_refused("o", "was trained on other base weights", **self.restart(start))
+
+    def test_an_older_adapter_without_the_record_is_judged_by_the_name_and_the_log_says_so(self):
+        start = self.source_run()
+        self.edit_metas("src", lambda meta: meta["args"].pop("base_model_sha256"))
+        self.assert_init_refused("o", "was trained on the base model",
+                                 **self.restart(start, **{"--base-model": self.another_base()}))
+        self.train("n", **self.restart(start, **{"--stop-at-step": "1"}))
+        self.assertIn("WARNING: only the NAME of the base model was compared", self.log_text("n"))
+
+    def test_the_digest_of_the_base_is_recorded_and_an_older_checkpoint_still_resumes(self):
+        self.train("r", **{"--stop-at-step": "2"})
+        want = rt.file_sha256(os.path.join(self.base, "model.safetensors"))
+        with open(os.path.join(self.ckpt_root("r"), "ckpt-2", rt.META_FILE), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["args"]["base_model_sha256"], want)
+        self.edit_metas("r", lambda meta: meta["args"].pop("base_model_sha256"))
+        self.train("r")
+        self.assertIn("RESUMED from", self.log_text("r"))
+
     def test_a_missing_ctc_head_is_refused_only_while_the_ctc_loss_is_on(self):
         self.source_run()
         self.assert_init_refused("h", "there is no CTC head", **self.restart(self.final_adapter("src")))

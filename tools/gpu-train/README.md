@@ -259,6 +259,9 @@ it was before, its fingerprint included.
 * **Refused with exit code 3** (`INIT ADAPTER REFUSED: ...`), before anything is trained: another rank, alpha or
   set of target modules; a base model of another shape; no CTC head while the CTC loss is on (`final/` has
   none); a head of another size or of other characters.
+* **The base model must be the same one, not only of the same shape.** Every run writes the sha256 of its base
+  weights into `meta.json` (`args.base_model_sha256`), and an adapter of other weights is refused. For an adapter
+  from before that record, another NAME is refused, and the same name gives a warning in the log.
 * **Which characters a head spells** is not in its file: the rows follow the sorted characters of the training
   texts. The checkpoints beside it hold their sha256 (`fingerprint` in `meta.json`), and that is compared. So
   copy a whole checkpoint, not only the folder with the weights.

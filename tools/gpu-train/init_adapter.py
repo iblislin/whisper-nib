@@ -20,6 +20,11 @@ A row of the head belongs to one character, and which one follows from the train
 (ctc_aux.Charset: sorted, id = place + 1). The head file does not say it. The checkpoints do: the
 fingerprint in meta.json holds the sha256 of the characters in their order. It is compared with that of
 the new run; a head without such a record beside it is refused, because its size alone proves nothing.
+
+An adapter is a difference to ONE base model. Its config holds that model's name only, and another model of
+the same shape would load without a word. So every run writes the sha256 of its base model's weights into
+meta.json (`args`, not the fingerprint: older checkpoints must still resume), and a start from an adapter of
+another base is refused. An adapter that is older than that record is judged by the name, and the log says so.
 """
 import glob
 import hashlib
@@ -28,12 +33,14 @@ import os
 
 import torch
 
+import distill
 import resumable_train as rt
 
 CONFIG_FILE = "adapter_config.json"
 WEIGHTS_FILE = "adapter_model.safetensors"
 HEAD_FILE = "ctc_head.pt"
 HEAD_KEY = "ctc_head"            # in trainer_state.pt
+BASE_KEY = "base_model_sha256"   # in the `args` of meta.json
 
 # What peft can do and this trainer does not: a start from such an adapter would not be the same model.
 _PLAIN = {"use_rslora": False, "use_dora": False, "rank_pattern": {}, "alpha_pattern": {},
@@ -48,27 +55,65 @@ def is_adapter_folder(folder):
     return all(os.path.isfile(os.path.join(folder, name)) for name in (CONFIG_FILE, WEIGHTS_FILE))
 
 
-def source_fingerprint(folder):
-    """The fingerprint of the run that wrote `folder`, or None when no checkpoint is beside it: from
-    ../meta.json (a checkpoint's adapter/), else from the ckpt-*/ next to it, which must agree."""
+def base_digest(name):
+    """One sha256 over the weight files of the base model `name` (a folder, or a name in the Hugging Face
+    cache, where a model of one file gives the name of its blob). None when it has no *.safetensors."""
+    folder = name
+    if not os.path.isdir(name):
+        from transformers.utils import cached_file
+        folder = os.path.dirname(cached_file(name, "config.json", local_files_only=True))
+    try:
+        return distill.teacher_digest(folder)
+    except FileNotFoundError:
+        return None
+
+
+def _source_metas(folder):
+    """The meta.json of the run that wrote `folder`, [] when no checkpoint is beside it: ../meta.json (a
+    checkpoint's adapter/), else those of the ckpt-*/ next to it."""
     parent = os.path.dirname(os.path.abspath(folder))
     paths = [os.path.join(parent, rt.META_FILE)]
     if not os.path.isfile(paths[0]):
         paths = sorted(glob.glob(os.path.join(glob.escape(parent), f"{rt.CKPT_PREFIX}*", rt.META_FILE)))
         paths = [p for p in paths if not os.path.dirname(p).endswith(rt.TMP_SUFFIX)]
-    found = []
+    metas = []
     for path in paths:
         with open(path, encoding="utf-8") as f:
-            found.append(json.load(f).get("fingerprint", {}))
+            metas.append(json.load(f))
+    return metas
+
+
+def source_fingerprint(folder):
+    """The fingerprint of the run that wrote `folder`, or None when no checkpoint is beside it. Several
+    checkpoints must agree."""
+    found = [meta.get("fingerprint", {}) for meta in _source_metas(folder)]
     if any(fp != found[0] for fp in found):
         raise InitRefused(f"the checkpoints beside {folder} are of different runs: which one wrote it is not known")
     return found[0] if found else None
 
 
-def load_adapter(peft_model, folder, *, r, alpha, target_modules, arch):
+def _check_base(folder, source_name, name, digest):
+    """Refuse an adapter that belongs to another base model than `name` with the weights `digest`. Returns
+    a sentence for the log when the weights could not be compared, else None."""
+    recorded = {(meta.get("args") or {}).get(BASE_KEY) for meta in _source_metas(folder)} - {None}
+    if recorded and digest is not None:
+        if recorded != {digest}:
+            raise InitRefused(f"the adapter in {folder} was trained on other base weights: sha256 "
+                              f"{', '.join(sorted(recorded))}, this run {digest} ({name})")
+        return None
+    if source_name != name:
+        raise InitRefused(f"the adapter in {folder} was trained on the base model {source_name!r}, this run has "
+                          f"{name!r}, and no sha256 of the weights says that they are the same")
+    return (f"WARNING: only the NAME of the base model was compared ({name}): no sha256 of its weights is recorded "
+            f"for {folder}. Another model under this name makes the start another model. This run's base: "
+            f"sha256 {digest}")
+
+
+def load_adapter(peft_model, folder, *, r, alpha, target_modules, arch, base_model, base_sha256):
     """Check the adapter in `folder` against this run, then copy it into `peft_model`. `arch`: the
-    base model's shape as in the fingerprint. Returns (sha256 of the weights file, the base model's name
-    in its config). Nothing is changed when it refuses."""
+    base model's shape as in the fingerprint; `base_model`, `base_sha256`: its name and base_digest() of it.
+    Returns (sha256 of the weights file, the base model's name in its config, a warning or None). Nothing
+    is changed when it refuses."""
     from peft import get_peft_model_state_dict
     from safetensors.torch import load_file
     with open(os.path.join(folder, CONFIG_FILE), encoding="utf-8") as f:
@@ -93,8 +138,10 @@ def load_adapter(peft_model, folder, *, r, alpha, target_modules, arch):
         odd = sorted(k for k in set(have) | set(want) if have.get(k) != want.get(k))
         raise InitRefused(f"the adapter in {folder} does not fit a base model of this shape: {len(odd)} tensors "
                           f"differ, first {odd[0]}: adapter={have.get(odd[0])} this run={want.get(odd[0])}")
+    source_base = cfg.get("base_model_name_or_path")
+    warning = _check_base(folder, source_base, base_model, base_sha256)
     rt.load_adapter_weights(peft_model, folder)
-    return rt.file_sha256(weights), cfg.get("base_model_name_or_path")
+    return rt.file_sha256(weights), source_base, warning
 
 
 def head_digest(state):
