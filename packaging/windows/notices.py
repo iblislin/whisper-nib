@@ -428,6 +428,15 @@ DICTIONARY_CHANGES = (
     'of the program.')
 
 
+# The first sentences are the words that the Open Government Data License asks for; word_sources.ATTRIBUTION has the same
+TERMS_CHANGES = (
+    '國家教育研究院 2026 電子計算機學術名詞、資訊名詞-高中含以下資訊學術名詞。此開放資料依政府資料開放授權條款 (Open Government Data License) '
+    '進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：https://data.gov.tw/license\n'
+    'Changed: only terms of 2 to 4 Han characters that CC-CEDICT does not have, without the English, in a binary '
+    'form. Added: their sounds, made from CC-CEDICT ((c) its contributors, published by MDBG, CC BY-SA 4.0, '
+    'https://cc-cedict.org). The file is under CC BY-SA 4.0, not under the licence of the program.')
+
+
 CANDIDATE_MODEL_CHANGES = (
     'Changed: the text was extracted from the dump, parts in parentheses were dropped, it was converted with '
     'OpenCC s2tw and counted as character n-grams; rare units and groups were left out, values were rounded. '
@@ -505,6 +514,11 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               text('LICENSE.txt', os.path.join(LICENCES_DIR, 'CC-BY-SA-4.0.txt'))
               + [('changes', DICTIONARY_CHANGES)],
               'https://cc-cedict.org/'),
+        # #556: the terms are open data that have to be named, their sounds come from CC-CEDICT
+        Entry('Computer terms of the list of candidates (terms-1.bin, National Academy for Educational Research)',
+              '2026-12-30', 'CC-BY-SA-4.0 (the terms: Open Government Data License, version 1.0)',
+              text('LICENSE.txt', os.path.join(LICENCES_DIR, 'CC-BY-SA-4.0.txt')) + [('changes', TERMS_CHANGES)],
+              'https://data.gov.tw/dataset/15416'),
         # #275: the same licence, another file. Not in git: packaging/linux/pins.env has its address.
         Entry('Language model of the list of candidates (zhwiki-20261201-s2tw-3gram.ngram, a character trigram '
               'of Chinese Wikipedia)', '2026-12-01',

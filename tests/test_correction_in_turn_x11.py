@@ -16,6 +16,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import threading
 import time
 import types
@@ -28,6 +30,7 @@ import fake_x11_keys  # noqa: E402
 from test_replace_paste import NEWEST, PASTE, Rig  # noqa: E402
 from whispernib import error_log, input_simulation, main  # noqa: E402
 from whispernib.input_simulation import InputSimulator, WaylandRoute, X11Route  # noqa: E402
+from whispernib.last_paste import MAX_REPLACE_CHARS  # noqa: E402
 from whispernib.typing_worker import OrderedWorker  # noqa: E402
 from whispernib.ui.correction_panel import Submission  # noqa: E402
 
@@ -271,6 +274,81 @@ class TheProgramEnds(Case):
         began = time.monotonic()
         self.end()
         self.assertLess(time.monotonic() - began, WITHIN_S / 4)
+
+
+class ALongText(Case):
+    """The deletion waits as the real one does, and a text of the greatest length needs 8 s (#528)."""
+
+    def setUp(self):
+        super().setUp()
+        self.pauses, self.begun = [], threading.Event()
+        self.key_takes_s = 0
+        patch = mock.patch.object(input_simulation.x11_keys, 'backspaces', self.backspaces)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def backspaces(self, count, _window, may_go_on, sent, pause_s, _answer_s):
+        for number in range(1, count + 1):
+            if not may_go_on():
+                self.rig.events.append(('run', fake_x11_keys.deleted(number - 1)))
+                return input_simulation.x11_keys.USER
+            sent(number)
+            self.pauses.append(pause_s(count - number))
+            self.begun.set()
+            threading.Event().wait(self.key_takes_s + self.pauses[-1])  # (the Rig's time.sleep() does not wait)
+        self.rig.events.append(('run', fake_x11_keys.deleted(count)))
+
+    def correct_one_of(self, count):
+        old = '好' * count
+        self.sim.typewrite(old)
+        self.rig.clock.advance(1.0)
+        self.rig.events.clear()
+        self.correct(original=old)
+        self.assertTrue(self.begun.wait(WITHIN_S))
+        return [fake_x11_keys.deleted(count), PASTE]
+
+    def test_a_sigterm_leaves_no_half_of_it(self):
+        expected = self.correct_one_of(MAX_REPLACE_CHARS)
+        self.end(main.WAITING_PASTE_OUTSIDE_S, correction_s=main.CORRECTION_EXIT_WAIT_OUTSIDE_S)
+        self.assertEqual(self.keys(), expected, 'when the end goes on')
+        self.assertEqual(self.pauses[0], 0.008, 'control: it began at the usual pace')
+
+    def test_on_a_busy_computer_the_new_text_comes_behind_what_is_left(self):
+        """Each key takes 20 ms by itself there: no pause at all would not be enough."""
+        self.key_takes_s = 0.02
+        self.correct_one_of(MAX_REPLACE_CHARS)
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.end(main.WAITING_PASTE_OUTSIDE_S, correction_s=main.CORRECTION_EXIT_WAIT_OUTSIDE_S)
+        deletion, paste = self.keys()
+        self.assertEqual(paste, PASTE)
+        left = MAX_REPLACE_CHARS - int(deletion[4])
+        self.assertGreater(left, 0, 'control')
+        self.assertIn(f'behind {left} characters', log.getvalue())
+        self.assertEqual(self.reported, [])
+
+    def test_a_key_of_the_user_still_ends_it_without_a_paste(self):
+        self.key_takes_s = 0.02
+        self.correct_one_of(MAX_REPLACE_CHARS)
+        self.sim.last_paste.moves += 1
+        self.end(0.1, correction_s=0.2)         # (the time for the deletion is over at once)
+        self.assertTrue(self.typist.drain(WITHIN_S))
+        self.assertNotIn(PASTE, self.keys())
+        self.assertEqual(self.reported, [('PasteNotSent', 'paste')])
+
+    def test_with_time_enough_the_pace_stays(self):
+        expected = self.correct_one_of(60)
+        self.end(LONG)
+        self.assertEqual(self.keys(), expected)
+        self.assertEqual(set(self.pauses), {0.008})
+
+    def test_the_paste_has_its_time_behind_the_deletion(self):
+        route = X11Route()
+        self.assertEqual(route.pause_before_the_next(500), 0.008)
+        route.delete_by = time.monotonic() + 1
+        self.assertLess(route.pause_before_the_next(500), 0.0021)
+        self.assertEqual(route.pause_before_the_next(0), 0.008, 'nothing is left')
+        route.delete_by = time.monotonic() - 1
+        self.assertEqual(route.pause_before_the_next(500), 0)
 
 
 class TheWindowThatTheUserMeant(Case):

@@ -31,6 +31,11 @@ program (a210aeb), so a failed test is never retried automatically.
    (`WW_TEST_LIMIT_S`) and writes every thread's stack into `shard-NN.log` (#194): read that log for
    the wait (a lock, a join, a Qt call that `assert_within` cannot reach) and bound or remove it.
 
+7. **Never `mock.patch.dict(sys.modules)` around code that runs the program.** Its end also takes out what was
+   imported meanwhile, but the package keeps the old module as an attribute. A later test then has two classes of
+   one name, and equal objects are "not equal" (2026-12-30: 41 such modules after the tray's tests, one red test two
+   modules later, only in that order). Take out and put back the one name that is meant.
+
 Check a changed module with `python tests/stall_helper.py --seed N --gap-min 0 --gap-max 0.25 --
 <test command>`: it stops the whole process tree for 150 to 400 ms at random moments, and prints
 how many processes it stopped (zero or one means the run proves nothing).
@@ -44,3 +49,9 @@ in the middle of an animation, can still be red only there.
 command>`** whenever their result is counted ("red in 3 of 60"), above all those of the clipboard: they
 start more X servers, and two runs can meet on one (#380, #386: counts wrong in both directions). A
 display number of its own for each run is not enough. `tools/isolated-x.sh --check` is the control.
+
+**A commit that adds or renames a test module also runs the modules that read ALL of them** (2026-12-30: a new module
+without `import sandboxed` was red on main, because only "its own" tests had been run): `test_user_dirs_bootstrap
+test_user_dirs_guard test_module_names test_licensing test_no_private_paths test_old_names test_item_at_scan
+test_detached_widgets_show_no_window test_ci_lfs`. For a new file in `tools/` or `src/` also `test_reading_count`,
+`test_cache_scan`, `test_worker_scan` and `test_semantic_gap`.

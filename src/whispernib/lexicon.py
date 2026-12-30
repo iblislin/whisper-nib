@@ -158,9 +158,18 @@ OBSOLETE_SENSE = re.compile(
 
 
 class Words:
-    """What a reader of the dictionary asks. The two classes below answer it."""
+    """What a reader of the dictionary asks. The classes below answer it."""
 
     MAX_LENGTH = 4
+
+    @property
+    def base(self):
+        """The dictionary itself, without the words of other sources (`JoinedWords`)."""
+        return self
+
+    def is_new(self, word):
+        """Whether only another source has the word, not the dictionary."""
+        return False
 
     def __contains__(self, word):
         raise NotImplementedError
@@ -525,6 +534,54 @@ class _Sounds:
         return [self._word(2, entry) for entry in self.fused[first:first + count].tolist()]
 
 
+class JoinedWords(Words):
+    """The dictionary `base` and, behind it, the words of `sources` ({name: Words}; word_sources.py). How common a word is
+    and which two syllables run together into one says the dictionary alone: a word that only a source has is as rare as
+    one that nobody has."""
+
+    base = None         # an attribute here, not the property of `Words`
+
+    def __init__(self, base, sources):
+        self.base, self.sources = base, sources
+        self._more = tuple(sources.values())
+
+    # A list asks for some hundred words, most of them the dictionary's: it is asked first, and once.
+
+    def __contains__(self, word):
+        return word in self.base or any(word in words for words in self._more)
+
+    def is_new(self, word):
+        return any(word in words for words in self._more) and word not in self.base
+
+    def lines(self, word):
+        return self.base.lines(word) or next(filter(None, (words.lines(word) for words in self._more)), 0)
+
+    def readings_of(self, word):
+        return self.base.readings_of(word) or next(
+            filter(None, (words.readings_of(word) for words in self._more)), [])
+
+    def is_offered(self, word):
+        return self.base.is_offered(word) or (
+            word not in self.base and any(words.is_offered(word) for words in self._more))
+
+    def words_of(self, key):
+        found = self.base.words_of(key)
+        more = [word for words in self._more for word in words.words_of(key)]
+        return list(dict.fromkeys([*found, *more])) if more else found
+
+    def fused_words(self, key):
+        return self.base.fused_words(key)
+
+    def frequency(self, word):
+        return self.base.frequency(word)
+
+    def close(self):
+        """Let go of the files of all of them (CompactLexicon.close)."""
+        for words in (self.base, *self._more):
+            if isinstance(words, CompactLexicon):
+                words.close()
+
+
 # -- making the file ----------------------------------------------------------------------------
 
 def read_counts(path):
@@ -552,8 +609,8 @@ def _pack(form, numbers):
     return struct.pack(f'<{len(numbers)}{form}', *numbers)
 
 
-def pack(lexicon, source, counts=None, counted=''):
-    """The bytes of the file for a `Lexicon`. `source` is what the head says of the dictionary;
+def pack(lexicon, source, counts=None, counted='', notice=NOTICE):
+    """The bytes of the file for a `Lexicon`. `source` and `notice` are what the head says of the dictionary;
     `counts` ({word: count}) and `counted` (the text's name) give the frequencies. The same arguments
     give the same bytes. Raises ValueError for a dictionary that the format cannot hold."""
     syllables = sorted({pair for readings in lexicon.readings.values() for r in readings
@@ -601,7 +658,7 @@ def pack(lexicon, source, counts=None, counted=''):
         entries += fused[key]
     blocks['fused'] = _pack('I', entries)
     return _with_head({
-        'source': source, 'notice': NOTICE, 'syllables': syllables, 'keys': keys, 'merged': merged,
+        'source': source, 'notice': notice, 'syllables': syllables, 'keys': keys, 'merged': merged,
         'fused': places, 'words': sizes,
         'frequency': {'source': counted, 'top': top, 'total': sum(counts.values())} if counts
         else None}, blocks)

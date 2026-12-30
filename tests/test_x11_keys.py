@@ -92,7 +92,7 @@ class OnAnXServer(unittest.TestCase):
             self.sent.append(number)
             if number == after[0]:
                 after[1]()
-        return x11_keys.backspaces(count, str(self.window.id), may_go_on, sent, 0.002, ANSWER_S)
+        return x11_keys.backspaces(count, str(self.window.id), may_go_on, sent, lambda _left: 0.002, ANSWER_S)
 
     def typed(self):
         """The keysyms that came to the text field."""
@@ -272,7 +272,7 @@ class TheServer(OnAnXServer):
                     stopped.set()
             def delete():
                 try:
-                    x11_keys.backspaces(10, window, lambda: True, sent, 0.002, 0.5)
+                    x11_keys.backspaces(10, window, lambda: True, sent, lambda _left: 0.002, 0.5)
                 except x11_keys.Failed:
                     pass
             threading.Thread(target=delete, daemon=True).start()

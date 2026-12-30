@@ -413,7 +413,8 @@ The observable sequence, in order:
    - If it yields a reason, send nothing; note becomes `'the guard changed before the first
      BackSpace: <reason>'`.
    - Otherwise `x11_keys.backspaces()` presses them one at a time over a connection of its own (XTEST), with
-     `BACKSPACE_DELAY_MS` between (#353). Not xdotool, which nobody can stop: Ctrl + A at a random moment lost the
+     `BACKSPACE_DELAY_MS` between (#353), and less when the program ends and the old text would not be gone in time
+     (`pause_before_the_next()`, #528). Not xdotool, which nobody can stop: Ctrl + A at a random moment lost the
      whole text in 30 of 30 runs, now in 1 of 500. Before each it asks the X server, and the presses of the
      user are here with the answer (raw events of XInput2). It ends when the window in front is not `target`
      (`'another-window'`); when the user pressed a key or a button of the mouse (not the wheel), a

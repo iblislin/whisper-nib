@@ -150,8 +150,8 @@ RUN set -eu; \
     rm /tmp/helm.tar.gz; \
     helm version
 
-# No PYTHONUNBUFFERED: tests/test_run_tests_parallel.py reads a nested run's log for lines that
-# start with what a test printed, and unbuffered output puts them after the test's name instead.
+# No PYTHONUNBUFFERED: tests/test_run_tests_parallel_end_to_end.py reads a nested run's log for
+# lines that start with what a test printed; unbuffered output puts them after the test's name.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     QT_QPA_PLATFORM=offscreen
 WORKDIR /work

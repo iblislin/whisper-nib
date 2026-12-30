@@ -1635,7 +1635,7 @@ jobs:
     needs: [version, reuse, msi, publish-gate]
     if: ${{ !cancelled() && needs.publish-gate.result == 'success' && needs.version.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60       # 2.3 GB down, checked, and up again
     concurrency:              # the publishing jobs of one tag take turns; `max`: a third one waits too
       group: release-page-${{ github.ref_name }}
       queue: max

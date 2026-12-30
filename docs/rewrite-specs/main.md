@@ -901,6 +901,9 @@ offered to the status page as the fact `last_api_timing`.
   (`WAITS_WHILE_DELETING`: X11) a correction counts as a dictation does, and with one in the queue or under way the
   end waits for up to `correction_s` more: `CORRECTION_EXIT_WAIT_S` (10), from outside
   `CORRECTION_EXIT_WAIT_OUTSIDE_S` (2.5). Otherwise the end would stop the BackSpaces with half of the old text gone.
+  The deletion has to be over `PASTE_AFTER_DELETION_S` (1) before that limit (`X11Route.delete_by`): a long one goes
+  faster from here on, one that fits keeps its pace. What is still there at that moment stays (a busy computer), and
+  the new text is pasted behind it, with a line in the log. A key of the user ends it without a paste, as ever.
   A deletion that has begun is followed by its paste also when `until`'s time is over. One that has not begun when
   `seconds` are over does not begin at all, whether it waits in the queue or for the paste before it. At SIGTERM the
   function runs twice (`_typing_ends`); the second time no correction is waited for. What the worker puts on the

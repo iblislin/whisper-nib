@@ -732,6 +732,24 @@ each word stands in public Taiwan text (Legislative Yuan speeches). (3) For word
 many as "Taiwan pr."; the reader of today ignores that mark. (4) A sample of 200 missing words, sorted by hand: name, old word, real gap.
 **Target:** at least 97 % by (2). Real gaps go to CC-CEDICT as proposals; a small list of our own, written by us, is the second way.
 
+**Two sources beside it (#553, #556, 2026-12-30).** `word_sources.py` puts them behind the dictionary.
+
+| | Computer terms | List by hand |
+|---|---|---|
+| From | two open data sets of the National Academy for Educational Research | us, 40 words at most |
+| New words | 53,364 | 40 |
+| Sounds | made from CC-CEDICT, at most 4 forms; right in 100 of 100 drawn terms | Zhuyin by hand, a test compares it with CC-CEDICT |
+| Right words that left the first page, both together (public dev set) | 1 of 11,688, and 15 came | the same run |
+| Right words that left the list | 3 of 12,969, and 17 came | the same run |
+| New words found on the first page, in invented sentences | 58 of 60 | 37 of 40 |
+
+- The new words have no frequency. The trigram orders them like all others.
+- One with the sound of the whole selection that stands behind the first page takes the place of a fused row there, before a close word.
+  Without that 「贅字」 for 「罪字」 was in none of 10 lists; with it, on row 7 in 10 of 10.
+- What a double click selects is cut with CC-CEDICT alone. The better replacement can still widen it: another piece in 61 of 19,307 clicks.
+- The limits were written before the count. One of them counted right rows as wrong and was corrected after the figures were seen.
+- The invented sentences are easy ones. They show that the words are found, not how often somebody needs them.
+
 The 「Taiwan pr.」 readings should be read by `tools/build_lexicon.py` too. That changes the results, so it is a step of its own after the
 equality test of (a).
 

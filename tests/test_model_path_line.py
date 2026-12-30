@@ -16,6 +16,8 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtGui import QAccessible  # noqa: E402
+
 from whispernib import models  # noqa: E402
 from test_model_list import ListCase, pump  # noqa: E402
 
@@ -103,6 +105,10 @@ class NeverTwoModels(LineCase):
         self.assertEqual(self.problem(), '')
         self.assert_one_model()
         clear = self.setting.widget.clear_button
+        self.assertEqual(clear.text(), '自動')
+        self.assertEqual(QAccessible.queryAccessibleInterface(clear).text(QAccessible.Name), '自動')
+        other = self.window.settings['misc.log_dir'].widget.clear_button
+        self.assertEqual(other.text(), '清除', 'only the model path: a folder field keeps its word')
         self.assertTrue(clear.isEnabled())
         self.assertEqual(clear.toolTip(), '改回自動選擇模型')
         clear.click()
@@ -158,7 +164,7 @@ class Narrow(LineCase):
         self.setting.widget.setFixedWidth(360)
         self.assertTrue(pump(lambda: '…' in self.setting.widget.display.text()))
         shown = self.setting.widget.display.text()
-        self.assertTrue(shown.startswith('自動'), shown)
+        self.assertTrue(shown.startswith('自動：…'), shown)    # the label in front is never cut
         self.assertTrue(shown.endswith('r7.1-q8_0.bin'), shown)
         self.assertIn(R71.file, self.setting.widget.display.field.toolTip())
 

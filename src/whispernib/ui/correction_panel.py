@@ -3758,7 +3758,8 @@ class CorrectionPanel(QWidget):
         from whispernib.homophone_candidates import dictionary_word
         text = self.edit.toPlainText()
         at = text_index(text, position)
-        start, end = dictionary_word(self.candidates.lexicon, text, at) or (
+        lexicon = self.candidates.lexicon           # None while it is read; `base`: the engine cuts with it too
+        start, end = dictionary_word(lexicon and lexicon.base, text, at) or (
             at, at + (text[at:at + 1] not in ('', '\n')))
         return cursor_position(text, start), cursor_position(text, end)
 

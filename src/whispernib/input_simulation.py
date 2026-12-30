@@ -62,6 +62,9 @@ MODIFIER_RELEASE_TIMEOUT_S = 1.5
 MODIFIER_POLL_S = 0.02
 # Gap (ms) between the BackSpaces of a replace burst.
 BACKSPACE_DELAY_MS = 8
+# When the program ends, the pause is chosen to be through so long (s) before the last moment for a deletion: a key
+# takes time beside its pause (0.6 ms, several on a busy computer).
+DELETE_AHEAD_S = 0.5
 # Pause (s) between writing the clipboard and sending the paste shortcut.
 CLIPBOARD_SETTLE_DELAY = 0.15
 # Pause (s) between the paste shortcut and putting the old clipboard back (on X11: and looking whether the
@@ -790,6 +793,21 @@ class X11Route:
     ending = None           # the Ending of the paste under way
     over_at = None          # the paste under way has waited until the program ended (#496): no key after this moment
     _end_began = None       # when the end of the program began to wait for such ones
+    delete_by = None        # the program ends: the old text of a correction has to be deleted by this moment (#528)
+
+    def pause_before_the_next(self, left):
+        """Between two BackSpaces, with `left` still to come: BACKSPACE_DELAY_MS, and less only when the end of the
+        program would come before the last one. Half of an old text helps nobody, and no program that was tried lost
+        a BackSpace without any pause (#528)."""
+        pause = BACKSPACE_DELAY_MS / 1000
+        if self.delete_by is None or not left:
+            return pause
+        return min(pause, max(0, self.delete_by - DELETE_AHEAD_S - time.monotonic()) / left)
+
+    def has_to_paste_now(self):
+        """The program ends, and the rest of the time is for the paste: on a busy computer a BackSpace takes several
+        ms by itself."""
+        return self.delete_by is not None and time.monotonic() >= self.delete_by
 
     def begin_the_end(self):
         """The program ends and waits for the texts that still wait for their paste; leave() comes afterwards."""
@@ -1056,10 +1074,16 @@ class X11Route:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
                 else:
+                    late = []       # the end of the program stopped it, and not the user (#528)
+
+                    def may_go_on():
+                        if typist.last_paste.moves == moves and self.deleted and self.has_to_paste_now():
+                            late.append(True)
+                        return typist.last_paste.moves == moves and not late
                     try:
                         why = x11_keys.backspaces(
-                            erase, target, lambda: typist.last_paste.moves == moves,
-                            lambda sent: setattr(self, 'deleted', sent), BACKSPACE_DELAY_MS / 1000, X11_LOOK_S)
+                            erase, target, may_go_on,
+                            lambda sent: setattr(self, 'deleted', sent), self.pause_before_the_next, X11_LOOK_S)
                     except x11_keys.Failed as error:
                         why, burst_failed = None, True
                         note = 'the BackSpaces could not be sent'
@@ -1067,6 +1091,9 @@ class X11Route:
                     replaced = self.deleted
                     if burst_failed and replaced:       # half of the old text and the new one behind it: no
                         ended = NO_PASTE_KEY
+                    elif late:                  # the same, but nobody could paste it later
+                        print(f'Exit: the new text stands behind {erase - replaced} characters of the old one; there '
+                              'was no time to delete them.')
                     elif why is not None and replaced:
                         ended = ANOTHER_WINDOW if why == x11_keys.OTHER_WINDOW else INTERRUPTED
                     elif why is not None:       # nothing is gone: a plain paste, as after a refusal

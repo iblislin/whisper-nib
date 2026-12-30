@@ -285,9 +285,15 @@ class WithTheRealModel(unittest.TestCase):
             if e in cs.ALWAYS:
                 self.assertGreaterEqual(word.offered / word.cases, 0.5, e)
 
-    def test_the_word_of_the_issue(self):
-        found = why.reasons(why.new_installation(MODEL), '持作', '實作', '我們先討論持作的細節')
-        self.assertEqual([r.kind for r in found], ['not a word'])
+    def test_the_words_of_the_issues(self):
+        """#543, #553: no source had 實作 and 贅字 until #556."""
+        for heard, meant, text in (('持作', '實作', '我們先討論持作的細節'), ('罪字', '贅字', '這篇稿子的罪字太多了')):
+            found = why.reasons(why.new_installation(MODEL), heard, meant, text)
+            self.assertEqual([r.kind for r in found], ['offered'], found)
+            self.assertIn('page 1', found[0].text)
+            with mock.patch.object(why.word_sources, 'with_sources', None):
+                without = why.reasons(why.new_installation(MODEL), heard, meant, text)
+            self.assertEqual(without[0].kind, 'not a word', 'control: the dictionary alone')
 
 
 class NothingOfThePerson(unittest.TestCase):
@@ -297,9 +303,10 @@ class NothingOfThePerson(unittest.TestCase):
         with mock.patch.object(app_paths, 'user_data_dir', refuse), mock.patch.object(app_paths, 'recordings_dir', refuse), \
                 mock.patch.object(hc, 'default_engine', refuse), mock.patch.object(hc, 'load_ranker', return_value=Likes()), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            code = why.main(['持作', '實作', '--model', __file__])
+            code = why.main(['持作', '實龘', '--model', __file__])
         self.assertEqual(code, 1)
-        self.assertIn('「實作」 is in no source of words: the built-in word list (CC-CEDICT)\n', out.getvalue())
+        self.assertIn('「實龘」 is in no source of words: the built-in word list (CC-CEDICT), terms of the National Academy '
+                      'for Educational Research, extra words\n', out.getvalue())
 
     def test_only_the_option_asks_the_installation(self):
         with mock.patch.object(hc, 'default_engine', return_value=engine()) as made, \

@@ -38,6 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import learned_corrections, simulate  # noqa: E402
 from whispernib.audio_player import AudioPlayer  # noqa: E402
+from whispernib.lexicon import JoinedWords  # noqa: E402
 from whispernib.terms import Term, TermSource  # noqa: E402
 from whispernib.ui import correction_panel as cpn  # noqa: E402
 from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
@@ -207,6 +208,16 @@ class Opening(Case):
                              'the list replaces 問提, the selection does not jump')
             self.assertTrue(self.edit.hasFocus(), 'the box keeps the keyboard')
             self.key(Qt.Key_Escape)
+
+    def test_a_double_click_selects_no_word_that_only_another_source_has(self):
+        """#556: the window cuts with the dictionary alone, as the engine does."""
+        more = hc.Lexicon([('問提', ['wen4', 'ti2']), ('覺得問提', ['jue2', 'de5', 'wen4', 'ti2'])])
+        engine_ = self.panel.candidates
+        with mock.patch.object(engine_, 'lexicon', JoinedWords(engine_.lexicon, {'more': more})):
+            self.assertIn('問提', engine_.lexicon, 'control')
+            self.double_click(4)
+            self.settle()
+            self.assertEqual(self.selected(), '提')
 
     def test_a_dragged_selection_opens_its_list(self):
         self.drag(3, 5)

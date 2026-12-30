@@ -17,6 +17,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 
 MAIN = 'f' * 40
 
@@ -26,6 +28,7 @@ class FakeGitHub:
         self.state = state or {'tags': {}, 'releases': [], 'next': 100, 'calls': []}
         self.break_upload = {}      # file name -> how many of its uploads break
         self.before = lambda call: None
+        self.lock = threading.RLock()       # files go up several at a time
 
     # --- what a test looks at
 
@@ -46,7 +49,8 @@ class FakeGitHub:
         call = ' '.join(argv[1:])
         self.before(call)
         self.state['calls'].append(call)
-        code, out = self.answer(argv[1:], input)
+        with self.lock:
+            code, out = self.answer(argv[1:], input)
         if code == 200:
             return subprocess.CompletedProcess(argv, 0, out, b'')
         return subprocess.CompletedProcess(argv, 1, b'', f'gh: {out} (HTTP {code})'.encode())
@@ -112,6 +116,9 @@ class FakeGitHub:
                     releases.remove(r)
                     return 200, None
                 if method == 'PATCH':
+                    # GitHub (tried 2026-12-30): a draft that is edited without its tag's name loses it
+                    if r['draft'] and 'tag_name' not in body:
+                        r['tag_name'] = f"untagged-{r['id']}"
                     r.update(body)
                     if not r['draft']:
                         self.state['tags'].setdefault(r['tag_name'], MAIN)
@@ -139,11 +146,21 @@ class FakeGitHub:
 
 def main():
     path, args = sys.argv[1], sys.argv[2:]
-    with open(path, encoding='utf-8') as f:
-        fake = FakeGitHub(json.load(f))
-    done = fake.run(['gh', *args], sys.stdin.buffer.read() if '-' in args else None)
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(fake.state, f)
+    data = sys.stdin.buffer.read() if '-' in args else None
+    while True:                             # one at a time: files go up several at a time
+        try:
+            os.mkdir(path + '.lock')
+            break
+        except FileExistsError:
+            time.sleep(0.01)
+    try:
+        with open(path, encoding='utf-8') as f:
+            fake = FakeGitHub(json.load(f))
+        done = fake.run(['gh', *args], data)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(fake.state, f)
+    finally:
+        os.rmdir(path + '.lock')
     sys.stdout.buffer.write(done.stdout)
     sys.stderr.buffer.write(done.stderr)
     sys.exit(done.returncode)

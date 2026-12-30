@@ -169,6 +169,8 @@ WAITING_PASTE_OUTSIDE_S = 1.0
 # character): an end in the middle would leave half of the old text and nothing of the new one.
 CORRECTION_EXIT_WAIT_S = 10.0
 CORRECTION_EXIT_WAIT_OUTSIDE_S = 2.5
+# So much of all that time is for the paste behind the deletion. A deletion that would take longer goes faster.
+PASTE_AFTER_DELETION_S = 1.0
 # #296: as DICTATION_EXIT_WAIT_S, for an old recording that is being transcribed. It has been told already, and
 # is listed again at the next start: only as long as a text that is there needs to be written.
 LATE_EXIT_WAIT_S = 0.3
@@ -1259,6 +1261,8 @@ def _end_typing(host, seconds, correction_s=None):
         limit = deadline - begun if not corrections else seconds + correction_s
         if waits or corrections:
             route = simulator.route
+            if corrections:
+                route.delete_by = begun + limit - PASTE_AFTER_DELETION_S
             route.begin_the_end()
             route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), limit)
             if not typist.drain(0):
