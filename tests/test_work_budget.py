@@ -10,6 +10,8 @@ A repaint or layout storm looks right and passes every other test; until now a p
 - A count may be above its budget by a tenth, or by SLACK where a tenth is less: about one more repaint
   of the window. Another font changed no count by more, but for resize_model_page (see there). What is
   above is measured three times more, and the least counts (least_of_four).
+- A timer that goes on by the real clock makes a count hang on the load, so the probe holds those it knows
+  (the typing sample on 「錄音」, 2026-12-30). When a count has two values, each exact, look for one first.
 - With many rows an interaction costs what it costs with few, or it is in GROWS.
 - FINDINGS: a budget that is a known fault, at today's count. When the fault is gone the test fails
   too: write the lower count into BUDGETS and take the entry out.
