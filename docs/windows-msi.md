@@ -27,7 +27,7 @@
 | `…\models\ggml-breeze-turbo-r32.bin` | **rc.5 的完整版**才把模型放在安裝資料夾（rc.6 起的 MSI 不再有這個檔案，但程式仍會讀到它，直到那個安裝被取代）。CI 的 staged 資料夾用不分變體的 `models\ggml-whisper-turbo-zhtw.bin`（#42 以前是上面的舊名），MSI 從那裡取檔、換成上面的名稱裝進模型資料夾。檔名不帶 q8_0／f16，換版本時設定檔不用改 |
 | `…\models\ggml-silero-v6.0.0.bin`、`variant.txt` | VAD 模型（兩種 MSI 都有）。下載位址與 SHA-256 釘在 `packaging/linux/pins.env`，和 AppImage 共用；`variant.txt` 寫 `q8_0`、`f16`（低於 0.2.1 的版本才有 f16 MSI）或 `app`；免安裝版 zip 裡寫 `portable`（見「免安裝版 zip」） |
 | `%APPDATA%\WhisperNib\config.yaml` | 使用者設定；第一次啟動時從 `default-config.yaml` 複製，之後不再覆蓋 |
-| `%APPDATA%\WhisperNib\logs\whispernib.log`（＋`.1`、`.2`） | stdout／stderr（視窗程式沒有主控台）。約 2 MB 換檔；舊版留下的大檔只保留最後約 2 MB。0.5.0 以前叫 `whisperwriter.log`，在 `config.yaml` 旁邊。位置由 `app_paths.APP_LOG_FOLDER` 決定，不跟著 `misc.log_dir`，因為打開它時還沒讀設定。打開記錄時，舊名的檔案改名成 `.1` 起的舊檔（#540，`rotating_log.py`），所以下次換檔前編號可能超過 `.2`。改不了名時先繼續寫舊名，下次啟動再試。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉。關著時仍會記下轉寫過的檔案名稱與路徑 |
+| `%APPDATA%\WhisperNib\whispernib.log`（＋`.1`、`.2`） | stdout／stderr（視窗程式沒有主控台）。約 2 MB 換檔；舊版留下的大檔只保留最後約 2 MB。0.5.0 以前叫 `whisperwriter.log`；打開記錄時，舊名的檔案改名成 `.1` 起的舊檔（#540，`rotating_log.py`），所以下次換檔前編號可能超過 `.2`。改不了名時先繼續寫舊名，下次啟動再試。「輸出到終端機」開著時含轉寫文字；新安裝預設關閉。關著時仍會記下轉寫過的檔案名稱與路徑 |
 | `%APPDATA%\WhisperNib\logs\whisper-server.log`（＋`.1` 到 `.5`） | 0.1.2 起：whisper-server 的輸出與 backend 事件（裝置、flash attention、重啟、每次聽寫的字數），**不含轉寫文字**；約 2 MB 換檔。系統匣「開啟記錄資料夾」開這裡。見 `docs/whispercpp-backend.md`「記錄檔」 |
 | `%APPDATA%\WhisperNib\recordings\` | 最近 500 段錄音與 `index.tsv`（修正視窗要用） |
 | `%APPDATA%\WhisperNib\profiles\` | #43：個人 profile 資料夾（不會自動建立；`WHISPERWRITER_PROFILES_DIR` 可改位置）。Windows 沒有 `whisper-profile`，用環境變數 `WHISPERWRITER_PROFILE=<名稱>` 選 profile |

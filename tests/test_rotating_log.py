@@ -429,25 +429,13 @@ class ARenameThatIsRefused(Case):
 
 
 class TheFormerName(Case):
-    """#540. A small number in a line is an older line. Here the two names lie in one folder; the class
-    below runs the same tests with the new name in a folder of its own."""
-    folder = ''
-
+    """#540. A small number in a line is an older line."""
     def setUp(self):
         super().setUp()
-        self.former = os.path.join(self.tmp, 'former.log')
-        self.path = self.at('app.log')
+        self.former = self.at('former.log')
 
     def at(self, name):
-        return os.path.join(self.tmp, '' if name.startswith('former') else self.folder, name)
-
-    def names(self):
-        """The files of both folders."""
-        places = {self.tmp, os.path.dirname(self.path)}
-        found = [os.path.join(place, n) for place in places if os.path.isdir(place) for n in os.listdir(place)]
-        files = [f for f in found if os.path.isfile(f)]
-        self.assertEqual(sorted(files), sorted(self.at(os.path.basename(f)) for f in files), 'in the wrong folder')
-        return sorted(os.path.basename(f) for f in files)
+        return os.path.join(self.tmp, name)
 
     def clear(self):
         for name in self.names():
@@ -458,7 +446,6 @@ class TheFormerName(Case):
 
     def write(self, files):
         for name, text in files.items():
-            os.makedirs(os.path.dirname(self.at(name)), exist_ok=True)
             with open(self.at(name), 'w', newline='') as f:
                 f.write(text)
 
@@ -489,10 +476,7 @@ class TheFormerName(Case):
         self.assertEqual(self.read(self.path + '.2'), b'3\n')   # the newest of the old ones
 
     def test_only_numbers_of_this_log_are_dropped(self):
-        others = ['app.log.20261230', 'app.log.3.txt', 'myapp.log.3', 'app.log.old',
-                  # what lies in `logs`
-                  'whisper-server.log', 'whisper-server.log.1', 'whisper-server.log.5', 'updater.log',
-                  'msiexec-update-2.log', 'audio-input.log.2', 'stall-traces.log.2', 'cursor-trace.log.1']
+        others = ['app.log.20261230', 'app.log.3.txt', 'myapp.log.3', 'app.log.old', 'config.yaml.v5.bak', 'other.log.5']
         self.write({**self.OLD, **dict.fromkeys(others, 'x\n')})
         log = self.open(max_bytes=20)
         for _ in range(9):
@@ -754,35 +738,6 @@ class TheFormerName(Case):
         self.assertEqual(self.read(), b'1\n2\n')
 
 
-class TheFormerNameAndAFolder(TheFormerName):
-    """The new name lies in a folder that nobody has made yet."""
-    folder = 'logs'
-
-    def test_the_folder_is_made(self):
-        self.assertFalse(os.path.exists(os.path.dirname(self.path)))
-        self.open().write('1\n')
-        self.assertEqual(self.read(), b'1\n')
-
-    def test_a_folder_that_cannot_be_made_does_not_stop_the_start(self):
-        in_its_place = os.path.join(self.tmp, 'logs')
-        for files, expected in (({}, b'2\n'), ({'former.log': '1\n'}, b'1\n2\n')):
-            with self.subTest(files):
-                with open(in_its_place, 'w'):
-                    pass
-                for name, text in files.items():
-                    with open(self.at(name), 'w', newline='') as f:
-                        f.write(text)
-                log = self.open()
-                log.write('2\n')
-                log.close()
-                self.assertEqual(self.read(self.former), expected)
-                os.remove(in_its_place)
-                self.open().close()
-                self.assertEqual(self.read(self.path + '.1'), expected)
-                self.assertFalse(os.path.exists(self.former))
-                shutil.rmtree(in_its_place)
-
-
 class TheFileNumber(Case):
     def test_it_stays_the_same_and_always_means_this_log_or_nothing(self):
         log = self.open(max_bytes=20)
@@ -863,22 +818,18 @@ class WhereItIsUsed(Case):
         self.addCleanup(out.close)
         self.assertIsInstance(out, RotatingTextLog)
         self.assertIs(out, err)
-        self.assertEqual(out.name, os.path.join(self.tmp, app_paths.APP_LOG_FOLDER, 'whispernib.log'))
+        self.assertEqual(out.name, os.path.join(self.tmp, 'whispernib.log'))
 
     def test_the_log_of_an_installation_up_to_0_5_0_is_taken_over(self):
-        """#540, for both places where the log can lie."""
-        for folder in ('', 'logs'):
-            with self.subTest(folder), mock.patch.object(app_paths, 'APP_LOG_FOLDER', folder):
-                with open(os.path.join(self.tmp, 'whisperwriter.log'), 'w') as f:
-                    f.write('before the update\n')
-                out, _err = self.prepare(None, None)
-                print('after it', file=out)
-                out.close()
-                log = os.path.join(self.tmp, folder, 'whispernib.log')
-                self.assertEqual((self.read(log), self.read(log + '.1')), (b'after it\n', b'before the update\n'))
-                self.assertFalse(os.path.exists(os.path.join(self.tmp, 'whisperwriter.log')))
-                os.remove(log)
-                os.remove(log + '.1')
+        """#540"""
+        with open(os.path.join(self.tmp, 'whisperwriter.log'), 'w') as f:
+            f.write('before the update\n')
+        out, _err = self.prepare(None, None)
+        self.addCleanup(out.close)
+        print('after it', file=out)
+        log = os.path.join(self.tmp, 'whispernib.log')
+        self.assertEqual(self.names(), ['whispernib.log', 'whispernib.log.1'])
+        self.assertEqual((self.read(log), self.read(log + '.1')), (b'after it\n', b'before the update\n'))
 
     def test_a_program_with_a_terminal_leaves_the_old_log_alone(self):
         """The program from source does not come here at all (test_app_paths)."""

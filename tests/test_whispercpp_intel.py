@@ -341,7 +341,7 @@ class CpuFallback(FakeServerCase):
         with mock.patch.object(wcpp.sys, 'platform', 'win32'), \
                 mock.patch.dict(os.environ, {'APPDATA': 'C:\\Users\\x\\AppData\\Roaming'}):
             self.assertEqual(wcpp.cpu_fallback_message('C:\\Users\\x\\AppData\\Roaming\\WhisperNib\\logs'),
-                             'GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\\WhisperNib\\logs\\whisper-server.log 傳給開發者')
+                             'GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\\WhisperNib\\logs 傳給開發者')
         with mock.patch.object(wcpp.sys, 'platform', 'linux'):
             self.assertIn('/home/x/.config/WhisperWriter/logs', wcpp.cpu_fallback_message('/home/x/.config/WhisperWriter/logs'))
 
@@ -380,12 +380,11 @@ class ShownLogDir(unittest.TestCase):
         with tempfile.TemporaryDirectory() as appdata:
             self.assertEqual(wcpp._shown_log_dir('D:\\logs', 'win32', {'APPDATA': appdata}), 'D:\\logs')
 
-    def test_the_messages_name_the_server_log_in_the_same_folder_and_not_the_whole_folder(self):
-        """#540: whispernib.log lies there too and can hold dictated text."""
+    def test_the_messages_name_the_same_folder(self):
         with mock.patch.object(wcpp.app_paths, 'log_dir', return_value='/elsewhere/logs'), \
                 mock.patch.object(wcpp.sys, 'platform', 'linux'):
-            self.assertIn('/elsewhere/logs/whisper-server.log ', wcpp.cpu_fallback_message())
-            self.assertIn('/elsewhere/logs/whisper-server.log ', wcpp.failed_message())
+            self.assertIn('/elsewhere/logs', wcpp.cpu_fallback_message())
+            self.assertIn('/elsewhere/logs', wcpp.failed_message())
 
 
 class NoQuantRecommendation(FakeServerCase):

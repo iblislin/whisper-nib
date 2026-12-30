@@ -25,10 +25,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ### 改變
 
 - **安裝版不再自己下載讀音字典**（#534）。字典不見時，請用上面的按鈕。
-- **Windows 的記錄檔 `whisperwriter.log` 改叫 `whispernib.log`，移到 `logs` 資料夾**（#540）。你不必做任何事。
-  - 系統匣的「開啟記錄資料夾」會打開這個資料夾。
+- **Windows 的記錄檔 `whisperwriter.log` 改叫 `whispernib.log`**（#540）。你不必做任何事。
   - 以前的內容在同一個資料夾的 `whispernib.log.1`、`.2` 等檔案。數字越大，內容越舊。
-  - 這些檔案可能有你口述的文字。請不要把整個 `logs` 交給別人。
 
 ## 0.5.0-rc.10
 ## 0.5.0
