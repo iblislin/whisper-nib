@@ -136,7 +136,7 @@ class RunAsAdminBlock(InkRoom):
             layout.addWidget(DividingHeader(tr(HEADER)))
         self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE,
                                       badge=translate('settings_window', RESTART_BADGE))
-        self.leftover_message = Message(None, '', variant='warning')
+        self.leftover_message = Message(None, '', variant='warning', anywhere=True)      # it names paths (#510)
         self.leftover_message.setObjectName('run_as_admin_leftover')
         self.leftover_button = self.leftover_message.add_action(Button(tr(LEFTOVER_REMOVE), 'red'))
         self.leftover_button.clicked.connect(self._remove_leftover)
@@ -197,9 +197,8 @@ class RunAsAdminBlock(InkRoom):
         self.portable_message.setVisible(portable)
         self.risk_message.setVisible(task or not portable)
         stale = state['stale'] if state and 'stale' in state else []
-        if stale:       # a place to break a long path after each folder
-            paths = '\n'.join(path.replace('\\', '\\\u200b') for path in stale)
-            self.leftover_message.setText(tr(LEFTOVER).format(paths=paths))
+        if stale:
+            self.leftover_message.setText(tr(LEFTOVER).format(paths='\n'.join(stale)))
         self.leftover_message.setVisible(bool(stale))
         self.leftover_button.setEnabled(known)
         if self.exe is None:

@@ -270,7 +270,7 @@ class SettingsOfAnotherFolder(BlockCase):
     def test_it_is_said_with_the_path_and_can_be_removed(self):
         block = self.moved()
         self.assertFalse(block.leftover_message.isHidden())
-        self.assertIn(OLD_EXE, block.leftover_message.text().replace('\u200b', ''))
+        self.assertIn(OLD_EXE, block.leftover_message.text())
         self.assertFalse(block.layer_toggle.isChecked(), 'the switch speaks for this program')
         self.assertEqual(self.reg.writes, [])
         self.assertEqual((block.leftover_button.text(), block.leftover_button.variant), ('移除', 'red'))
