@@ -19,13 +19,13 @@
 
 | 檔案（安裝版） | 內容 |
 |---|---|
-| `%APPDATA%\WhisperNib\whisperwriter.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
+| `%APPDATA%\WhisperNib\whispernib.log` | 開啟追蹤後每一行前面都有 `YYYY-MM-DD HH:MM:SS,mmm` 時間（和 `audio-input.log` 同格式）；每次聽寫一行 `timing:`；重播時另有 `replay:` 行 |
 | `%APPDATA%\WhisperNib\logs\stall-traces.log` | GUI 執行緒每次超過 100 ms 沒有回應的記錄（起點與長度），以及停頓超過門檻時所有執行緒的 Python 堆疊。約 2 MB 換檔，留兩個舊檔 |
 | `%APPDATA%\WhisperNib\logs\audio-input.log` | 原本就有：每一次 input overflow（重播時也一樣會記） |
 
 （若在「設定」改過「記錄資料夾」，`logs\` 那兩個檔在你指定的資料夾。）
 
-`timing:` 行只有毫秒數，**不含任何轉寫文字**。但 `whisperwriter.log` 可能有轉寫文字（見 `docs/windows-msi.md`）。原因是 `print_to_terminal` 開過；新安裝預設關閉。分享這個檔之前先確認。
+`timing:` 行只有毫秒數，**不含任何轉寫文字**。但 `whispernib.log` 可能有轉寫文字（見 `docs/windows-msi.md`）。原因是 `print_to_terminal` 開過；新安裝預設關閉。分享這個檔之前先確認。
 
 ### `timing:` 每個欄位
 
@@ -93,7 +93,7 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 - 程式啟動後約 1 秒開始錄音；錄音流程、語音偵測與分段就是設定裡 `recording_mode` 選的那一種（要重現連續模式的問題，先把錄音模式設成「連續」）。WAV 播完就結束錄音，等最後一段轉寫完後（加了 `--replay-exit`）程式自己離開；沒加 `--replay-exit` 則留在系統匣，自己結束。
 - 音訊以真實時間、每 30 ms 一塊從獨立執行緒送進 callback，並模擬 PortAudio 的裝置緩衝區：callback 晚於 `--replay-ring-ms`（預設 100）就丟掉舊的區塊並在下一塊標 `input_overflow`，和 `tools/stall_probe.py` 是同一個模型。要看更敏感或更寬鬆的情況：`'--replay-ring-ms','50'`。
 - **重播不會打字也不會貼上**：每個結果只記成 `replay: result N not typed (M characters)`，所以不會打進你正在用的視窗（連續模式說完才貼，整段只有一次貼上，記成一筆 `replay: result 1 not typed (M characters, the whole session)`，#75）；活化快捷鍵在重播期間關閉。
-- 重播不會寫進你自己的錄音資料夾：重播產生的錄音存到記錄資料夾下的 `replay-recordings\`。
+- 重播不會寫進你自己的錄音資料夾。重播產生的聲音和文字存到 `%APPDATA%\WhisperNib\replay-recordings\`，和 `recordings` 並列。Linux 是 `~/.config/WhisperNib/replay-recordings/`。
 - 結束時印出一行 `replay: finished; …`：已送出的區塊數、被緩衝區丟掉的數量、送出的 overflow 旗標數與錄音程式實際數到的數量。
 
 驗收方式：同時開兩個旗標，連續模式播一個錄好的檔案，`stall-traces.log` 的每一筆 GUI 停頓和 `audio-input.log` 的每一次 overflow 都能對到當時各執行緒在做什麼。
@@ -104,12 +104,12 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 PYTHONPATH=src ~/venv/whisper-nib-314/bin/python -m whispernib --replay path/to/speech.wav --replay-exit
 ```
 
-預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whispernib/replay_input.py` 的送音訊模型。
+預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whispernib.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whispernib/replay_input.py` 的送音訊模型。
 
 ## 視窗停頓的記錄（一直開著）
 
 不開 `--debug-trace` 時，程式也會記下視窗的停頓（#332）。
-視窗停住超過 200 毫秒，`whisperwriter.log` 就多一行：
+視窗停住超過 200 毫秒，`whispernib.log` 就多一行：
 
 ```
 ui: the window stood still for at least 640 ms at 21:52:01 (page '模型', computing 610 ms)

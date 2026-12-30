@@ -51,7 +51,7 @@ ELSEWHERE = frozenset('''
 
 # `whispernib.x` that is not the package: files and a label of the test image; and in the files of the server its
 # loggers and measurements. (Everywhere, `audio` or `model` would hide a wrong name of a module.)
-TAKEN = frozenset('service desktop png spec yaml exe suite'.split())
+TAKEN = frozenset('service desktop png spec yaml exe log suite'.split())
 TAKEN_BY_THE_SERVER = frozenset('''
     accounts gateway outcome request audio model backend device tokens queue decode status bytes seconds post_process
     post_processing'''.split())

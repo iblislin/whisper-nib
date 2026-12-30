@@ -34,7 +34,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 | `recordings` | 最近的錄音、你說的話的文字和標註 |
 | `transcripts` | 你的[逐字稿](guide-transcripts.md)。裡面有錄影和錄音裡說的話 |
 | `personal-dictionary.json` | 你在「詞庫」頁手動加入或不收錄的詞。和 `config.yaml` 一樣是私人資料 |
-| `whisperwriter.log` | 程式的記錄，見下面 |
+| `whispernib.log` | 程式的記錄，見下面 |
 | `logs` | 辨識引擎和更新的記錄 |
 
 設定檔可以用記事本修改。請存成 UTF-8，再重新啟動程式。
@@ -60,20 +60,27 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 
 | 檔案 | 內容 | 有沒有你說的話 |
 |---|---|---|
-| `whisperwriter.log` | 程式做了什麼 | **可能有**，見下面 |
+| `whispernib.log` | 程式做了什麼，也有更新的步驟 | **可能有**，見下面 |
 | `logs\whisper-server.log` | 辨識引擎：顯示卡、設定、字數與時間 | 沒有 |
-| `logs\updater.log` | 更新的步驟 | 沒有 |
 | `logs\msiexec-update.log` | Windows 安裝程式的細節 | 沒有 |
 | `logs\msiexec-update-2.log` | 同上，前一個被其他程式開著時 | 沒有 |
 
-打開「設定 › 其他」的「輸出到終端機」時，`whisperwriter.log` 會寫入你口述的文字。
+打開「設定 › 其他」的「輸出到終端機」時，`whispernib.log` 會寫入你口述的文字。
 新安裝的版本預設關閉它。以前安裝的可能還開著，舊的文字也會留在檔案裡。
 
-Linux 的 AppImage 沒有 `whisperwriter.log`。這些內容寫到終端機，或桌面的工作階段記錄（`journalctl --user`）。
+Linux 的 AppImage 沒有 `whispernib.log`。這些內容寫到終端機，或桌面的工作階段記錄（`journalctl --user`）。
+
+`whispernib.log` 和它的舊檔在 `config.yaml` 旁邊，不在 `logs` 裡。它們可能有你口述的文字。
 
 **把記錄交給別人之前，請先打開檔案看一看。**
 
-記錄檔約 2 MB 換一個檔。`whisperwriter.log` 最多保留三個，`whisper-server.log` 最多保留六個。
+記錄檔約 2 MB 換一個檔。`whispernib.log` 最多保留三個，`whisper-server.log` 最多保留六個。
+
+`whispernib.log` 以前叫 `whisperwriter.log`。更新後第一次啟動，程式會把舊檔案改名：
+
+- 以前的內容在 `whispernib.log.1`、`.2` 等檔案。數字越大，內容越舊。
+- 剛更新時，檔案可能多於三個。下次換檔時，程式會刪掉多的。
+- 舊檔案被其他程式打開時，不能改名。程式會先繼續寫 `whisperwriter.log`，下次啟動再試。
 
 ## 換資料夾
 

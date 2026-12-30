@@ -880,8 +880,8 @@ While this is on, WhisperNib reads Chewing&apos;s dictionary on this computer. I
         <translation>輸出到終端機</translation>
     </message>
     <message>
-        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whisperwriter.log instead.</source>
-        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whisperwriter.log。</translation>
+        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whispernib.log instead.</source>
+        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whispernib.log。</translation>
     </message>
 </context>
 <context>

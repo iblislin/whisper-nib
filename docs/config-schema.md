@@ -40,7 +40,8 @@ engine and has one of the five):
 A profile that names no engine moves nothing (`without_engine`): which engine ran is in the settings below it.
 
 The model is not taken over, because a CTranslate2 folder cannot run in whisper.cpp. Without a model path
-the program takes the newest ggml file on the computer, or offers the download. Somebody who lost the
+the program chooses a ggml file on the computer and remembers it (`models.md`, "Resolution order"), or
+offers the download. Somebody who lost the
 engine this way is told once (`engine_notice.py`). With whisper.cpp selected already only the left-over
 settings go. An older program opens a version-9 file read-only.
 

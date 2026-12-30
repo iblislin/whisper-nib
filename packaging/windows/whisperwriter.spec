@@ -295,7 +295,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name=APP_NAME,
-    console=False,              # tray app; output goes to whisperwriter.log in the user data folder
+    console=False,              # tray app; output goes to whispernib.log in the user data folder
     icon=os.path.join(ASSETS, 'whispernib-logo.ico'),
     version=_version_file,
     upx=False,

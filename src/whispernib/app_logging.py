@@ -5,7 +5,7 @@ Routing of the application's log records to stdout, which is the application log
 
 Until #88 nothing configured the `logging` module, so an INFO record was dropped: Python's
 last-resort handler prints only WARNING and above. The installed build's stdout is
-`whisperwriter.log` (app_paths.prepare_frozen_environment), so configure() sends the app's own
+`whispernib.log` (app_paths.prepare_frozen_environment), so configure() sends the app's own
 INFO records there, and leaves the root logger at WARNING so that libraries such as httpx do
 not flood the log.
 """

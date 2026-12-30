@@ -1596,7 +1596,7 @@ class Misc(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE),
         description=(
             'Write what the program does and every transcription to the terminal. An installed '
-            'program on Windows has no terminal: it writes to whisperwriter.log instead.'))
+            'program on Windows has no terminal: it writes to whispernib.log instead.'))
     status_indicator: bool = Field(
         True, title='Show status window',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

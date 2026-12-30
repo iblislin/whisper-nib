@@ -189,6 +189,22 @@ class TheApp(OwnState, Temp):
         self.apply(host, None)
         self.assertEqual(self.remembered(), Q6, '「自動」 chooses anew')
 
+    def test_the_copy_made_before_an_update_is_the_model_that_stays(self):
+        install = os.path.join(self.root, 'install')
+        bundled = self.put(models.BUNDLED_FILE, b'm', os.path.join(install, 'models'))
+        with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
+            f.write('q8_0\n')
+        with mock.patch.object(app_paths, 'install_dir', lambda frozen=None, executable=None: install):
+            main._settle_model()
+            self.assertEqual(self.remembered(), models.BUNDLED_FILE)
+            main.WhisperWriterApp.preserve_model(mock.Mock())
+            copy = self.remembered()
+            self.assertNotEqual(copy, models.BUNDLED_FILE)
+            self.assertIn(copy, self.files())
+            os.remove(bundled)              # what the update does
+            self.put_at(OTHER)
+            self.assertEqual(self.used(), copy)
+
 
 class TheList(OwnState, ListCase):
     def setUp(self):

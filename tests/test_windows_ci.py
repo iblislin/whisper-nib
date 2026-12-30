@@ -45,6 +45,26 @@ def write(path, data=b'x'):
         f.write(data)
 
 
+class TheLogTail(unittest.TestCase):
+    """#540: the log had another name up to 0.5.0."""
+    def test_the_log_of_the_previous_release_is_shown_too(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(ci.app_paths, 'user_data_dir', lambda _environ=None: folder), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            write(os.path.join(folder, 'whisperwriter.log'), b'by the previous release\n')
+            write(os.path.join(folder, 'whispernib.log'), b'by this one\n')
+            ci.app_log_tail()
+            self.assertEqual(ci.app_log_since(8), ('one\n', 12))
+        self.assertRegex(said.getvalue(), '(?s)by the previous release.*by this one')
+
+    def test_the_uninstaller_deletes_no_log_of_either_name(self):
+        """The user's folder stays whole (the guide says so); its only RemoveFile is the desktop shortcut."""
+        with open(os.path.join(REPO, 'packaging', 'windows', 'WhisperWriter.wxs'), encoding='utf-8') as f:
+            wxs = re.sub(r'(?s)<!--.*?-->', '', f.read())
+        self.assertEqual(re.findall(r'<RemoveFile\b[^>]*\bName="([^"]*)"', wxs), ['WhisperNib.lnk'])
+        self.assertNotIn('[AppDataFolder]', wxs)
+
+
 class Checksums(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

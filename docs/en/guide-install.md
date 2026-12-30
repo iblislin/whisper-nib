@@ -213,16 +213,18 @@ The page "Diagnostics" shows the folders in use. "Open log folder" in the tray m
 | `recordings` | The newest recordings, their text, and your labels | **Yes** |
 | `transcripts` | The text of your [transcripts](guide-transcripts.md) | **Yes** |
 | `personal-dictionary.json` | The words that you added or excluded by hand | **Yes**. It is private, like `config.yaml` |
-| `whisperwriter.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
+| `whispernib.log` | What the program did, also the steps of an update (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
 | `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps six files of about 2 MB | No |
-| `logs\updater.log`, `logs\msiexec-update.log` | The steps of an update | No |
+| `logs\msiexec-update.log` | The steps of Windows Installer in an update | No |
 
 You can edit `config.yaml` in Notepad. Save it as UTF-8 and start the program again.
 
-If Settings › Misc › "Print to terminal" is on, `whisperwriter.log` contains the text that you dictate.
+If Settings › Misc › "Print to terminal" is on, `whispernib.log` contains the text that you dictate.
 It is off in a new installation. In an older one it can be on, and old text can still be in the file.
 
 The AppImage writes the same lines to the terminal or to the log of the session (`journalctl --user`).
+
+`whispernib.log` and its older files are beside `config.yaml`, not in `logs`. They can contain what you dictated.
 
 **Look into a file before you give it to somebody.**
 
@@ -253,6 +255,10 @@ Before version 0.2.2, WhisperNib was called WhisperWriter zh-TW. **You do not ha
 - Your data stays in the old folders `%APPDATA%\WhisperWriter` and `%LOCALAPPDATA%\WhisperWriter`. Read these names where this page says `WhisperNib`.
 - Old shortcuts still work. A small program, `WhisperWriter.exe`, stays in the old folder `Programs\WhisperWriter-zhTW` for them.
 - Internal names did not change: the configuration keys and `WHISPERWRITER_*`.
+- The log `whisperwriter.log` is now `whispernib.log`. The program renames the old files at its first start.
+  - The older lines are in `whispernib.log.1`, `.2` and so on. A higher number is older.
+  - There can be more than three files at first. The program deletes the extra ones when the log is next full.
+  - If another program has the old file open, the log keeps its old name until the next start.
 - If you run from source: 0.6.0 removed the two commands of the old name. Write `python -m whispernib` or `bin/whispernib`.
 
 You may want to do two things:
