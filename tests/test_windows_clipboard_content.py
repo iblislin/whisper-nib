@@ -416,6 +416,12 @@ class AnOwnerThatIsSlowWhileTheUserSpeaks(RouteCase):
         self.windows.copy_all({DIB: self.windows.slow(b'another', second)})
         self.assertIsNone(self.type()[1])
         self.assertEqual((self.pasted, self.reported, self.clipboard._stuck), (['NEW'], [ClipboardNotKept], 2))
+        # The paste interrupts again and again. One that is still on its way would do the job below at once, while the
+        # second owner hangs: right for the program, and not what is asked here (red on GitHub, 2026-12-30).
+        assert_within(self, lambda: not self.windows.sent, 'the last interrupt to arrive')
+        over = threading.Event()
+        self.windows.send(over.set)
+        assert_within(self, over.is_set, 'the last interrupt to be over')
         self.clipboard._tell(lambda given_up: seen.append((self.clipboard._stuck, self.clipboard._inside)))
         second.set()
         assert_within(self, lambda: seen, 'the job behind the second owner')
