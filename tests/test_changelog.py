@@ -7,6 +7,9 @@ than that brings them back without a conflict, as it happened on 2026-12-30 with
 Run:  python -m unittest tests.test_changelog
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import re
 import subprocess
 import unittest
