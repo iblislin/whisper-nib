@@ -108,6 +108,8 @@ ALLOWED_HAN = {
         'a number or pronoun with its measure word, one word for a double click (#242), data',
     ('transcripts/subtitles.py', '[〇零一二兩三四五六七八九十百千萬億點]{2,}'):
         'a number written in Chinese, kept with its unit when a subtitle is cut (#492), data',
+    ('transcripts/subtitles.py', '的了嗎呢吧'):
+        'particles that no subtitle begins with (#492), data',
     ('label_rules.py', '隻'):'the measure-word spelling the keep-list repair looks for, data not UI text',
     ('early_notice.py', 'WhisperNib 正在啟動'):
         'the second launch\'s notification (#138) runs before Qt exists and cannot load a '
