@@ -50,12 +50,24 @@ later version announces a live preview over a WebSocket; no version has one yet
 
 | Setting | Default | Effect |
 |---|---|---|
-| `MAX_CONCURRENT` | `1` | decodes running at once (one per GPU) |
+| `MAX_CONCURRENT` | what the backend says, else `1` | decodes running at once (one per GPU). A number set here wins. Neither backend says one today; the Compose project and the Helm chart set `1` |
 | `QUEUE_MAX` | `8` | requests allowed to wait for a slot; the next one gets `503` + `Retry-After` at once |
 | `QUEUE_TIMEOUT_S` | `60` | longest a request waits for a slot; then `503` + `Retry-After` |
 | `MAX_UPLOAD_BYTES` | 25 MiB | upload cap; a body past it (plus 1 MiB for the other form parts) is cut off while it streams in, `413` |
 | `RATE_LIMIT_PER_MINUTE` | `0` (off) | per key: a burst of this many requests, refilled evenly over the minute; then `429` + `Retry-After` |
 | `DAILY_AUDIO_SECONDS` | `0` (off) | per key: audio seconds per UTC day; then `429` + `Retry-After` until 00:00 UTC |
+
+**What each model can do (#466).** `GET /v1/capabilities` also has `model_details`, one entry for each
+model that the key may use: how long the word list and the prompt may be, which request fields have an
+effect, and the longest recording (from `MAX_UPLOAD_BYTES`). The app reads it. There is nothing to set,
+except when a model gets a new name. Then name the old one, and apps that still send it go on working:
+
+```
+WHISPERNIB_MODEL_ALIASES='{"example/old-name": "example/new-name"}'
+```
+
+A key limited with `--models` needs the model's own name in its list, not the other one. The Compose
+project and the Helm chart do not pass this setting on yet.
 
 **When a client hangs up (#357).** A request that waits leaves the queue at once and is never
 decoded. For a request that is being decoded, it depends on the backend:

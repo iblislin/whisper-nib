@@ -31,6 +31,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from app_timer_support import stop_timers  # noqa: E402
 from idle_queue_support import no_waiting  # noqa: E402
+from test_window_lifecycle import drop_error_toaster  # noqa: E402
 from whispernib import main, single_instance  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
@@ -109,6 +110,7 @@ class Base(unittest.TestCase):
         self.host = host
         # a deferred build still queued when the test ends must not run in the next test
         self.addCleanup(setattr, host, '_shutting_down', True)
+        self.addCleanup(drop_error_toaster, host)       # left shown, it paints in the next module
         self.addCleanup(stop_timers, host)
         if settle:
             self.assertTrue(pump(lambda: not host._engine_loading), 'the engine never arrived')

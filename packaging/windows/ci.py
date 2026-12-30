@@ -25,6 +25,8 @@ Subcommands:
     handoff-list FILE...             `sha256  path` of the files the build job hands on (#240)
     handoff-check                    the files of $HANDOFF (those lines) are here, unchanged, and
                                      no other MSI or zip is beside them (#240)
+    pack-folders OUT PATH...         one tar file of folders and files, for another job (#539)
+    unpack-folders TAR...            ... and back to the same places
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model);
                                      --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14);
@@ -113,6 +115,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -277,6 +280,36 @@ def cmd_handoff_list(args):
 
 def cmd_handoff_check(args):
     handoff_check(os.environ.get('HANDOFF', ''))
+
+
+def pack_folders(out, paths):
+    """One uncompressed tar file of `paths` (relative: they come back to the same places), so that a
+    staged package of thousands of files has one digest on its way to another job (#539)."""
+    for path in paths:
+        if os.path.isabs(path) or '..' in path.replace('\\', '/').split('/'):
+            fail(f'{path} is not below the current folder')
+        if not os.path.exists(path):
+            fail(f'{path} is missing: nothing to pack')
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with tarfile.open(out, 'w', format=tarfile.PAX_FORMAT) as tar:
+        for path in paths:
+            tar.add(path)
+    ok(f'{out}: {", ".join(paths)}, {os.path.getsize(out) / GIB:.2f} GiB')
+
+
+def unpack_folders(tars):
+    for name in tars:
+        with tarfile.open(name) as tar:
+            tar.extractall('.', filter='data')
+        ok(f'{name}: unpacked')
+
+
+def cmd_pack_folders(args):
+    pack_folders(args.out, args.paths)
+
+
+def cmd_unpack_folders(args):
+    unpack_folders(args.tars)
 
 
 def cmd_verify_sha256(args):
@@ -4369,6 +4402,15 @@ def main(argv=None):
 
     p = sub.add_parser('handoff-check')
     p.set_defaults(func=cmd_handoff_check)
+
+    p = sub.add_parser('pack-folders')
+    p.add_argument('out')
+    p.add_argument('paths', nargs='+')
+    p.set_defaults(func=cmd_pack_folders)
+
+    p = sub.add_parser('unpack-folders')
+    p.add_argument('tars', nargs='+')
+    p.set_defaults(func=cmd_unpack_folders)
 
     p = sub.add_parser('check-ffmpeg')
     p.add_argument('folder')

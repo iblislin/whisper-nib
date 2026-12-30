@@ -4,7 +4,7 @@
 Where the app's files live: the development checkout, or a frozen (PyInstaller) install.
 
 The development layout is unchanged: the user config is the relative path src/config.yaml
-and the process runs from the repository root, as bin/whisperwriter and the Windows
+and the process runs from the repository root, as bin/whispernib and the Windows
 launchers arrange. In the frozen Windows build (docs/windows-msi.md):
 
     <install dir>\\WhisperWriter.exe        sys.executable; read-only by convention

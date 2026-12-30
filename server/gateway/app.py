@@ -6,8 +6,8 @@ The gateway's HTTP application: docs/api/openapi.yaml in front of a decoding ups
     GET  /health                    public: status, our version, capabilities, ready (and, when
                                     WHISPERNIB_ACCOUNTS_URL is set, where to sign in, #48)
     GET  /v1/models                 the upstream's models (key required)
-    GET  /v1/capabilities           version, models and the optional interfaces (key required,
-                                    #181)
+    GET  /v1/capabilities           version, models, what each can do, and the optional interfaces
+                                    (key required, #181, #466)
     POST /v1/audio/transcriptions   validate, drop what the upstream cannot honour, decode
                                     upstream, post-process when asked (#19)
 
@@ -64,6 +64,9 @@ CLIENT_GONE = 499
 # stream is cut off. The file's own size is still checked against max_upload_bytes exactly.
 BODY_ALLOWANCE_BYTES = 1024 * 1024
 EXTENSIONS = ('hotwords', 'vad_filter', 'condition_on_previous_text', 'temperature_fallback')
+# The members of a `model_details` entry that a backend fills in; anything else it says stays here (#466)
+BACKEND_DETAILS = ('languages', 'punctuation', 'word_list', 'prompt', 'request_fields', 'window_s')
+WAV_HEADER_BYTES = 44
 RESPONSE_FORMATS = ('json', 'text', 'verbose_json')
 # The model name OpenAI's own clients (and the app's API mode) send by default. It is not a model
 # of ours: it means "this server's default model" (#109).
@@ -289,7 +292,9 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                 'address without a path (http only for a loopback host), for example '
                 'https://whisper.example.com')
         capabilities = sorted(set(capabilities) | {'accounts'})
-    queue = limits.DecodeQueue(settings.max_concurrent, settings.queue_max,
+    # The administrator's number wins over the backend's; None: nobody said one
+    parallel = settings.max_concurrent or getattr(backend, 'parallel_transcriptions', None)
+    queue = limits.DecodeQueue(parallel or 1, settings.queue_max,
                                settings.queue_timeout_s, retry_after_s=RETRY_AFTER_S)
     limiter = (limits.RateLimiter(settings.rate_limit_per_minute, clock=clock or time.monotonic)
                if settings.rate_limit_per_minute else None)
@@ -327,6 +332,26 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             return await backend.models()
         except backends_mod.BackendError:
             return None
+
+    # Whole seconds of the app's WAV, rounded down: one that long is taken, one a second longer is not
+    longest_s = (settings.max_upload_bytes - WAV_HEADER_BYTES) // limits.WAV_BYTES_PER_SECOND
+
+    def details_of(model, served):
+        """The `model_details` entry of `model` (#466): what the backend says about it, and what the
+        gateway knows by itself."""
+        entry = {'id': model}
+        aliases = [name for name, target in settings.model_aliases.items()
+                   if target == model and name not in served]
+        if aliases:
+            entry['aliases'] = aliases
+        describe = getattr(backend, 'model_details', None)
+        said = describe(model) if describe else {}
+        entry.update((name, said[name]) for name in BACKEND_DETAILS if name in said)
+        if longest_s >= 1:
+            entry['max_audio_s'] = longest_s
+        # Whatever the backend can: this gateway answers with the text alone, and takes no corrections
+        entry.update(timestamps=False, corrections=False)
+        return entry
 
     def unknown_model(ids):
         # Names the models that can be asked for, never the one that was: an error body does not
@@ -388,8 +413,12 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             ids = await backend.models()
         except backends_mod.BackendError:
             return unavailable()
-        return {'version': VERSION,
-                'transcription_models': [i for i in ids if principal.allows_model(i)]}
+        allowed = [i for i in ids if principal.allows_model(i)]
+        body = {'version': VERSION, 'transcription_models': allowed,
+                'model_details': [details_of(i, ids) for i in allowed]}
+        if parallel:
+            body['parallel_transcriptions'] = parallel
+        return body
 
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
@@ -468,6 +497,12 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                 except FieldError as err:
                     return field_error(err.name)
                 served = None       # the upstream's model ids, fetched at most once, lazily
+                if fields.get('model') in settings.model_aliases:
+                    # Another name of a model (#466): from here on the request carries the model's
+                    # own, for the key's check too. A model that really has the name goes first.
+                    served = await served_models()
+                    if served is None or fields['model'] not in served:
+                        fields['model'] = settings.model_aliases[fields['model']]
                 if fields.get('model') == OPENAI_DEFAULT_MODEL:
                     # The name every OpenAI client sends: it means this server's default, and
                     # from here on (the key's model check, the upstream, the accounting) the

@@ -288,7 +288,7 @@ def text_findings(tree, path, text):
             if not tree.there(place if place.startswith('src/') else f'src/{place}'):
                 yield Finding(path, number, where, 'there is no such file or folder')
         for m in _MINUS_M.finditer(line):
-            if (tree.package, m[1]) != (NEW, OLD) and (why := tree.lookup(m[1].rstrip('.'))):
+            if why := tree.lookup(m[1].rstrip('.')):
                 yield Finding(path, number, f'-m {m[1]}', why)
         for m in _SCRIPT.finditer(line):
             if not tree.there(m[1]):

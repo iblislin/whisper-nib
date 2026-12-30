@@ -252,7 +252,8 @@ Before version 0.2.2, WhisperNib was called WhisperWriter zh-TW. **You do not ha
 - The new version replaces the old one.
 - Your data stays in the old folders `%APPDATA%\WhisperWriter` and `%LOCALAPPDATA%\WhisperWriter`. Read these names where this page says `WhisperNib`.
 - Old shortcuts still work. A small program, `WhisperWriter.exe`, stays in the old folder `Programs\WhisperWriter-zhTW` for them.
-- Internal names did not change: the command `bin/whisperwriter`, the configuration keys, and `WHISPERWRITER_*`.
+- Internal names did not change: the configuration keys and `WHISPERWRITER_*`.
+- If you run from source: 0.6.0 removed the two commands of the old name. Write `python -m whispernib` or `bin/whispernib`.
 
 You may want to do two things:
 

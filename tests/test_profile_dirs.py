@@ -161,7 +161,7 @@ class WhisperProfileCommand(Shell):
 
 
 class LauncherExportsNothing(Shell):
-    """bin/whisperwriter execs $HOME/venv/whisper-nib-314/bin/python (#35); a fake one prints the
+    """bin/whispernib execs $HOME/venv/whisper-nib-314/bin/python (#35); a fake one prints the
     variable. The default folder comes from app_paths, so the launcher leaves the variable alone."""
 
     def setUp(self):
@@ -173,7 +173,7 @@ class LauncherExportsNothing(Shell):
                         'printf "dir=[%s]\\n" "${WHISPERWRITER_PROFILES_DIR-UNSET}"\n')
 
     def launch(self, **env):
-        r = subprocess.run([os.path.join(REPO, 'bin', 'whisperwriter')], env={**self.env, **env},
+        r = subprocess.run([os.path.join(REPO, 'bin', 'whispernib')], env={**self.env, **env},
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()

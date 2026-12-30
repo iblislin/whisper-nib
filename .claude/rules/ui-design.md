@@ -256,8 +256,8 @@ extend this section rather than styling a page by hand.
 all, the dash (`ui indeterminate checkbox`) for some, empty for none; a click on the dash ticks all. Enter and Esc
 belong to the window, Space ticks. The library's box tells a screen reader that the dash is not checked, so its
 accessible description says how many are ticked (「檢視變更」: `2 / 3`). A list with a box in each row uses
-`RowCheck` of the same module (pictures of the library's box: 2,000 of the library's own take 0.3 s to build),
-with the name of the row as its accessible name.
+`RowCheck` of the same module (it paints with the library's `paint_checkbox()`: 2,000 of the library's own
+widgets take 0.3 s to build), with the name of the row as its accessible name.
 
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
@@ -943,6 +943,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **A long list is an item view, not a widget per row** (#110): more than a few dozen rows of
   widgets cost ~0.2 s to build and again on every change. The recent errors are a `QListView` with a
   delegate painting the Fomantic table look from the tokens (`ui/error_list.py`).
+  Where the rows hold real controls (tick boxes, buttons, the keyboard), a `LongTable` does it too
+  (`ui/widgets/long_table.py`, #438): real rows in parts of 20, and a part is made when it is seen.
 
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 

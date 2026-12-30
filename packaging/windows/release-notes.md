@@ -25,7 +25,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 | [Windows 安裝檔，只有程式](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-app.msi) | 想自己選模型，或只用 API 的人 | @SIZE_app@ |
 | [Windows 免安裝版，附模型](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-q8_0-portable.zip) | 不能安裝程式的電腦 | @SIZE_portable_q8_0@ |
 | [Windows 免安裝版，只有程式](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-portable.zip) | 不能安裝程式，而且想自己選模型 | @SIZE_portable@ |
-| [**Linux 的 AppImage**](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-x86_64.AppImage) | Linux 的使用者。模型在程式裡下載 | 約 144 MB |
+| [**Linux 的 AppImage**](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-x86_64.AppImage) | Linux 的使用者。模型在程式裡下載 | 約 145 MB |
 
 - 第一次安裝：請看[安裝步驟](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/README.md#安裝)。
 - 已經在用：在「設定 › 更新」按「檢查更新」。
@@ -58,9 +58,12 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 <!-- rc:end -->
 ## 0.5.0 的新功能
 
-- **放開按鍵後，文字出現得更快。** 8 秒的錄音，辨識時間從 0.34 秒降到 0.24 秒。這是在 RTX 5060 Ti 上量的。
 - **修正時，可以從清單挑同音的字。** 按兩下錯字，再按數字或用滑鼠點。清單不會自己改你的文字。
-- **清單也能用你教過輸入法的詞。** 支援微軟注音和新酷音。在「詞庫」頁設定。[微軟注音](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)只在 Windows 版。
+  - 清單也能用你教過輸入法的詞。支援微軟注音和新酷音。在「詞庫」頁設定。[微軟注音](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)只在 Windows 版。
+- **Windows：可以錄下一個程式的聲音，再轉成逐字稿。** 在「逐字稿」頁選擇程式，按「[開始錄製](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-transcripts.md#錄製視窗的聲音windows)」。
+  - 這是新功能，試過的程式還不多。
+  - 錄到別人說話之前，請先告訴對方。
+- **放開按鍵後，文字出現得更快。** 8 秒的錄音，辨識時間從 0.34 秒降到 0.24 秒。這是在 RTX 5060 Ti 上量的。
 - **還沒轉寫完的口述不會不見。** 結束程式或轉寫失敗後，它會留在「修正」的清單裡。按「轉寫」就會補上文字。
 - **修正比較舊的一筆，會貼回它自己的視窗。** 貼不回去時，文字會放在剪貼簿，程式會通知你。
 - **程式會請 Windows 不要把口述的文字留在剪貼簿記錄（Win+V）。** 你自己複製的內容照常留著。

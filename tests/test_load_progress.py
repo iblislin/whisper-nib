@@ -232,11 +232,11 @@ class BackendStagesSpec(twb.FakeServerCase):
 
     def test_cpu_run_skips_the_gpu_stage(self):
         seen = self.run_backend(prompt_tokens=3, **{})
-        # use_gpu defaults on, so ask for the CPU explicitly
+        # the GPU is the default, so ask for the CPU explicitly
         seen = []
         reporter = lp.LoadProgress(lambda stage, percent: seen.append(stage))
         with lp.reporting(reporter):
-            self.backend(whispercpp={'use_gpu': False}, prompt_tokens=3)
+            self.backend(whispercpp={'device': 'cpu'}, prompt_tokens=3)
         self.assertEqual(seen, [lp.STAGE_START, lp.STAGE_WARMUP])
 
     def test_a_local_prompt_count_has_no_warmup_stage(self):

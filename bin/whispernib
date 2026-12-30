@@ -2,8 +2,6 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # Launch WhisperNib (formerly WhisperWriter) with its zh-TW configuration.
-# bin/whisperwriter is a symlink to this file, kept for existing ~/bin links and scripts until
-# 0.4.0 (#44, docs/project-rename-design.md Q7).
 set -eu
 
 # The checkout this script lives in, through any ~/bin symlink, so the clone may sit anywhere.

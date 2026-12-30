@@ -51,6 +51,7 @@ LONG_NAME = 'recording_2026-01-01_' + 'x' * 70 + '.mp4'     # one word, no place
 LONG_CJK = '這是一段很長而且沒有空白的錄音檔名' * 4 + '.m4a'
 QWIDGETSIZE_MAX = 16777215      # Qt's "no limit"
 SMALL_SCREEN = (853, 480)      # 1280 x 720 at 150 %, in logical pixels
+LARGE_SCREEN = (1600, 1100)    # room for every smallest size
 
 
 class Screen(QObject):
@@ -83,14 +84,21 @@ class EveryPageEnglish(unittest.TestCase):
 
         import semantic_gap as gap
         from whispernib import error_log, i18n
+        from whispernib.ui import app_window, settings_window
         cls.app = QApplication.instance() or QApplication(sys.argv)
         i18n.install(cls.language, cls.app, [os.path.join(REPO, 'translations')])
         apply_theme_fresh(cls.app, cls.addClassCleanup)
         cls.scenes = gap.Scenes()
         errors_path = os.path.join(cls.root, 'errors.json')
         probe.place_errors('synthetic', errors_path)
+        # The smallest size depends on the screen, and a module that ran before this one may have made the
+        # QApplication with another (Qt's offscreen default is 800 px wide): so the window gets a stand-in
+        screen = Screen(*LARGE_SCREEN)
         cls.patches = [*cls.scenes.patches(), mock.patch.object(
-            error_log, '_default', error_log.ErrorLog(errors_path))]
+            error_log, '_default', error_log.ErrorLog(errors_path)),
+            mock.patch.object(settings_window, 'QGuiApplication', mock.Mock(
+                wraps=settings_window.QGuiApplication, primaryScreen=lambda: screen)),
+            mock.patch.object(app_window.AppWindow, 'screen', lambda _self: screen)]
         for patch in cls.patches:
             patch.start()
         cls.window = probe.build_window(cls.app, cls.scenes)

@@ -2031,7 +2031,8 @@ class WhisperWriterApp(QObject):
         self._last_activation = float('-inf')
         self.local_model = None
 
-        self.key_listener = KeyListener()
+        # #426: where evdev must be imported, it listens only after import_evdev() below
+        self.key_listener = KeyListener(on_gui=self._on_gui)
         self.key_listener.add_callback('on_activate', self.on_activation)
         self.key_listener.add_callback('on_deactivate', self.on_deactivation)
         last_paste = self.input_simulator.last_paste
@@ -2060,6 +2061,7 @@ class WhisperWriterApp(QObject):
         _tray_status_if_any(self, 'loading')
         steps.mark('tray icon')
         log_startup_phase('tray shown', steps.detail())
+        self.key_listener.import_evdev()
         # #250: the first start after an update says so now, not when the model is loaded
         self._say_ready = False
         _run_logged('the outcome of the update', lambda: _announce_update(self))
@@ -3388,7 +3390,7 @@ class WhisperWriterApp(QObject):
         QApplication.quit()
         # A frozen executable is its own interpreter; from source the package is started again
         # with `-m whispernib` (#18), src/ still on the path through the inherited
-        # PYTHONPATH that bin/whisperwriter sets. sys.argv[0] is main.py's own path there, and
+        # PYTHONPATH that bin/whispernib sets. sys.argv[0] is main.py's own path there, and
         # running that file as a script would not find the whispernib package.
         if getattr(sys, 'frozen', False):
             args = sys.argv[1:]
@@ -3526,6 +3528,11 @@ class WhisperWriterApp(QObject):
         from whispernib.key_listener import EvdevBackend
         from whispernib.wayland import remote_keys, shortcut
         listener = self.key_listener
+
+        def direct():           # on the portal's thread, which can wait for the import of evdev (#426)
+            listener.wait_until_settled()
+            backend = listener.active_backend
+            return isinstance(backend, EvdevBackend) and bool(backend.devices)
         # Presses run on a worker, in their order: starting a recording takes a moment, and the
         # portal's thread must see a repeating key when it repeats.
         worker = self._shortcut_worker = OrderedWorker('global-shortcut')
@@ -3534,8 +3541,7 @@ class WhisperWriterApp(QObject):
             on_press=lambda chord: worker.submit(self.on_shortcut_pressed, chord),
             on_release=lambda: worker.submit(self.on_deactivation),
             on_held=listener.leave_to_desktop,
-            direct=lambda: (isinstance(listener.active_backend, EvdevBackend)
-                            and bool(listener.active_backend.devices)),
+            direct=direct,
             description=translate('main', 'Start or stop dictation'),
             on_new_name=lambda: remote_keys.shared().ask_by_name())
 
@@ -3858,8 +3864,6 @@ if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
-    if '_COMMAND_NOTE' in globals():        # #377: set by the old name of the command, before this module runs
-        print(globals()['_COMMAND_NOTE'], flush=True)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

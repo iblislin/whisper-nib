@@ -247,6 +247,22 @@ def _atomic_write_json(path, obj):
     os.replace(tmp, path)
 
 
+def write_folder(path, save):
+    """`save(dir)` writes a folder that appears at `path` only when it is whole. One that is there
+    already is replaced: a run that was stopped and goes on writes the same step again."""
+    tmp = path + TMP_SUFFIX
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        save(tmp)
+        _fsync_tree(tmp)
+        shutil.rmtree(path, ignore_errors=True)
+        os.rename(tmp, path)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)          # free the space the failed write used
+        raise
+    _fsync_path(os.path.dirname(path))
+
+
 def write_progress(path, **fields):
     """Atomically replace the small JSON file a notebook (or a person) reads to see progress."""
     fields["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
