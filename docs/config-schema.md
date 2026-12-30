@@ -15,6 +15,14 @@ version is `config_models.SCHEMA_VERSION`; the steps between versions are `confi
 | 6 → 7 | `upgrade_6_to_7` | #272: a stored `model_options.whispercpp.threads: 4` is dropped, so the new default (empty: automatic) holds |
 | 7 → 8 | `upgrade_7_to_8` | #315: a stored `model_options.common.initial_prompt` that is exactly a text we shipped is cleared |
 | 8 → 9 | `upgrade_8_to_9` | #272: the settings of the faster-whisper engine go; whisper.cpp is the only engine |
+| 9 → 10 | `upgrade_9_to_10` | #439, #521: `misc.bopomofo_words` and `misc.bopomofo_export` go; words from an exported file are not read any more |
+
+### Version 10: no exported words
+
+Only 0.5.0-rc.1 to rc.10 had the two settings: a file that Microsoft Bopomofo or ASUS Smart Input exported,
+and a switch for it. The step drops both and changes nothing else. `misc.bopomofo_direct` keeps its value: it
+reads another file, so nobody is switched over to it. The exported file is not touched. An older program opens
+a version-10 file read-only.
 
 ### Version 9: one engine
 

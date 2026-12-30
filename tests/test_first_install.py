@@ -523,34 +523,65 @@ class Checks(unittest.TestCase):
             msi_ui.watch(Proc(), lambda w, buttons: answered.append(buttons), 'shots', 'x')
         self.assertEqual(answered, [['Done']])
 
-    def test_the_running_program_is_one_that_started_its_engine(self):
-        # #240: with only its libraries loaded it is still starting, and msiexec cannot close it
-        answers = iter([{}, {7: 'WhisperNib'}, {7: 'WhisperNib', 8: 'whisper-server'}])
-        program = mock.Mock(poll=mock.Mock(return_value=None))
+    def start(self, servers, boxes=(), ended=None):
+        """start_program() with these answers, one a look: (its result or the text of its failure, what was
+        done in which order)."""
+        servers, boxes, done = iter(servers), iter(boxes), []
+        program = mock.Mock(poll=mock.Mock(return_value=ended), returncode=ended, pid=7)
 
         def wait_for(what, predicate, timeout):
-            while not predicate():
-                pass
-
+            for _ in range(5):
+                if predicate():
+                    return
+            print(f'timed out waiting for {what}')
+            raise SystemExit(1)
+        box = [msi_ui.Window(5, 7, '#32770', 'Unhandled exception in script'), msi_ui.Window(6, 7, 'QWindow', 'x')]
+        text = [msi_ui.Control(8, 'Static', 'DLL load failed', True), msi_ui.Control(9, 'Button', '', True)]
+        out = io.StringIO()
         with mock.patch.object(fi.ci, 'install_dir', return_value='nowhere'), \
-                mock.patch.object(fi.ci, 'installed_exe', return_value='WhisperNib.exe'), \
+                mock.patch.object(fi.ci, 'installed_exe', return_value=os.path.join('x', 'WhisperNib.exe')), \
                 mock.patch.object(fi.ci, 'wait_for', wait_for), \
-                mock.patch.object(fi.subprocess, 'Popen', return_value=program), \
-                mock.patch.object(fi.install_files, 'programs_using', lambda files: next(answers)):
-            self.assertIs(fi.start_program(), program)
-        self.assertEqual(list(answers), [], 'it went on before the engine was among the holders')
+                mock.patch.object(fi.ci, 'servers_running', lambda: next(servers, 0)), \
+                mock.patch.object(fi.ci, 'app_log_tail', lambda: done.append('log')), \
+                mock.patch.object(fi.msi_ui, 'windows', lambda exe: box if next(boxes, exe != 'whispernib.exe') else []), \
+                mock.patch.object(fi.msi_ui, 'controls', lambda hwnd: text), \
+                mock.patch.object(fi.install_files, 'files_in', return_value=['a.dll']), \
+                mock.patch.object(fi.install_files, 'programs_using', lambda files: done.append('asked') or {}), \
+                mock.patch.object(fi.time, 'sleep', lambda s: done.append(s)), \
+                mock.patch.object(fi.subprocess, 'run', lambda cmd: done.append(cmd[0])), \
+                mock.patch.object(fi.subprocess, 'Popen', return_value=program), contextlib.redirect_stdout(out):
+            try:
+                result = fi.start_program() is program
+            except SystemExit as e:
+                result = f'{out.getvalue()}{e}'
+        return result, done
+
+    def test_the_running_program_is_one_that_started_its_engine(self):
+        # #240: with only its libraries loaded it is still starting, and msiexec cannot close it
+        self.assertEqual(self.start([0, 0, 0, 1]), (True, [fi.SETTLE_S]))
+
+    def test_an_engine_that_ran_before_does_not_count(self):
+        self.assertIn('timed out', self.start([1, 1, 1, 1, 1, 1])[0])
+
+    def test_nobody_asks_for_the_files_while_the_program_starts(self):
+        # #557: the question itself made its start fail, in 2 of 10 starts on a Windows 11
+        result, done = self.start([0, 0, 0, 1])
+        self.assertTrue(result)
+        self.assertNotIn('asked', done)
+
+    def test_a_program_at_a_message_box_fails_at_once_with_its_text(self):
+        result, done = self.start([0, 0, 0, 0, 0], boxes=[False, True, True])
+        self.assertIn('Unhandled exception in script | DLL load failed', result)
+        self.assertNotIn('timed out', result)
+        self.assertEqual(done, ['asked', 'tasklist', 'log'], 'the question comes when the start is over')
 
     def test_without_an_engine_the_log_says_where_the_program_stood(self):
-        told = []
-        with mock.patch.object(fi.ci, 'install_dir', return_value='nowhere'), \
-                mock.patch.object(fi.ci, 'installed_exe', return_value='WhisperNib.exe'), \
-                mock.patch.object(fi.ci, 'wait_for', mock.Mock(side_effect=SystemExit(1))), \
-                mock.patch.object(fi.ci, 'app_log_tail', lambda: told.append('log')), \
-                mock.patch.object(fi, 'print_holders', lambda when, program: told.append('holders')), \
-                mock.patch.object(fi.subprocess, 'run', lambda cmd: told.append(cmd[0])), \
-                mock.patch.object(fi.subprocess, 'Popen'):
-            self.assertRaises(SystemExit, fi.start_program)
-        self.assertEqual(told, ['holders', 'tasklist', 'log'])
+        result, done = self.start([])
+        self.assertIn('timed out', result)
+        self.assertEqual(done, ['asked', 'tasklist', 'log'])
+
+    def test_a_program_that_ended_by_itself_is_no_running_program(self):
+        self.assertIn('ended by itself with 3', self.start([0, 0], ended=3)[0])
 
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'
