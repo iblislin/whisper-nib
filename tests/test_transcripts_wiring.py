@@ -23,6 +23,7 @@ import tempfile
 import textwrap
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,7 +46,8 @@ from test_theme import themed  # noqa: E402
 from test_transcript_unsaved import REAL_OPEN, FullDisk  # noqa: E402
 from whispernib import main  # noqa: E402
 from whispernib import models  # noqa: E402
-from whispernib.transcripts import folders, live_session, recording_files, session_audio  # noqa: E402
+from whispernib.transcripts import (context_window, folders, live_session, recording_files,  # noqa: E402
+                                     session_audio)
 from whispernib.transcripts import store as tstore  # noqa: E402
 from wait_support import assert_within, picture_at_rest  # noqa: E402
 
@@ -621,6 +623,9 @@ class WhileItRecords(HostCase):
         limit = mock.patch.object(main, '_longest_capture_s', return_value=None)
         limit.start()
         self.addCleanup(limit.stop)
+        live = mock.patch.object(main, '_live_text', return_value=False)
+        live.start()
+        self.addCleanup(live.stop)
         self.host._ensure_transcripts_view()
         self.recording, self.label =self.host.program_recording, self.host.capture_label
         self.addCleanup(self.away)
@@ -646,6 +651,37 @@ class WhileItRecords(HostCase):
             with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=hours) as get:
                 self.assertEqual(main._longest_capture_s(), seconds)
             get.assert_called_once_with('misc', 'capture_max_hours')
+
+    def test_live_text_gets_what_the_queue_has(self):       # #218
+        self.assertIs(self.recording._live_text, main._live_text)
+        live, queue = self.recording._live, self.host.transcripts_queue
+        self.assertIs(live.engine(), self.host.local_model)
+        self.assertEqual(live.unavailable, queue._unavailable)
+        self.assertIs(live.keeper, self.host.transcripts_keeper)
+        self.assertIs(live.low_priority, main._transcripts_low_priority)
+        self.assertIsNone(live.gate, 'the one gate, as for the queue')
+        self.host.local_model = None
+        self.assertIsNone(live.engine())
+        mock.patch.stopall()
+        for value in (True, False):
+            with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=value) as get:
+                self.assertIs(main._live_text(), value)
+            get.assert_called_once_with('misc', 'capture_live_text')
+
+    def test_the_window_is_that_of_the_model_in_use(self):  # #218
+        """The file that runs, else the one that the engine was asked for, else the one of the settings."""
+        window = self.recording._live.context_window
+        asked = []
+        with mock.patch.object(context_window, '_from_ggml', side_effect=lambda path: asked.append(path) or 30.0), \
+                mock.patch.object(models, 'resolve_model', return_value=models.ModelChoice('set.bin', 'configured')):
+            for engine in (SimpleNamespace(running_model='runs.bin', opts={'model_path': 'wanted.bin'}),
+                           SimpleNamespace(running_model=None, opts={'model_path': 'wanted.bin'}), None):
+                self.host.local_model = engine
+                self.assertEqual(window(), 30.0)
+        self.assertEqual(asked, ['runs.bin', 'wanted.bin', 'set.bin'])
+        with mock.patch.object(models, 'resolve_model', return_value=models.NO_MODEL):
+            with self.assertRaises(context_window.ContextWindowError):
+                window()
 
     def test_an_end_that_nobody_asked_for_is_a_notice_that_opens_the_page(self):
         self.recording.start(live_session.AudioSource('m', 'Islet Meeting', True))

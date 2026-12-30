@@ -803,6 +803,25 @@ WhisperNib 只讀取微軟注音存放這些詞的檔案，不會改動它，詞
     </message>
 </context>
 <context>
+    <name>config:misc.capture_live_text</name>
+    <message>
+        <source>Make the text while a window&apos;s sound is recorded</source>
+        <translation>錄製視窗的聲音時同時轉寫</translation>
+    </message>
+    <message>
+        <source>On: the transcript of a window&apos;s sound (the Transcripts page) is made while it is recorded. Off: it is made after the recording has ended.
+
+Dictation goes first: the text waits meanwhile. On a slow computer the text can fall behind. The sound is recorded in full either way, and the rest of the text is made after the end.
+
+The next recording uses the new choice.</source>
+        <translation>打開後，在「逐字稿」頁錄製視窗的聲音時，會一邊錄一邊轉成逐字稿。關閉時，錄完才轉寫。
+
+聽寫優先，逐字稿的文字會先等。電腦比較慢時，文字可能落後。不管開或關，聲音都會完整錄下。還沒轉寫的部分，錄完後會繼續。
+
+改了之後，從下一次錄製開始生效。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.capture_max_hours</name>
     <message>
         <source>No limit</source>

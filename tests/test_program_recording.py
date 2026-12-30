@@ -25,10 +25,12 @@ from unittest import mock
 import shiboken6
 
 import test_live_session as tls
+import test_transcript_queue as tq
+import transcript_job_support as support
 from wait_support import assert_within, wait_out_timers
 from whispernib.transcripts import live_session as ls
 from whispernib.transcripts import recording_files, session_audio, store
-from whispernib.transcripts.program_recording import ProgramRecording
+from whispernib.transcripts.program_recording import LiveText, ProgramRecording
 
 E = ls.CaptureEvents
 SOURCE = ls.AudioSource('key', 'Finch Player', True)
@@ -124,6 +126,144 @@ class OneRecording(RecordingCase):
         recording.stop()
         self.until(lambda: self.store.head(tid).status == 'done', 'the text')
         assert_within(self, lambda: not recording.findChildren(ls.LiveSession), 'the end of the session')
+
+
+class TextWhileItRecords(RecordingCase):
+    """#218: live text, from the setting to the store. The engine is invented, the job is the real one.
+    No window of a model here: each sentence goes alone, so the lines can be counted."""
+
+    def make(self, *, on=True, **live):
+        self.on = on
+        self.transcribe = support.FakeTranscribe()
+        given = dict(engine=lambda: 'model-a', unavailable=lambda: None, keeper=self.keeper, gate=self.gate,
+                     transcribe=self.transcribe, low_priority=lambda: False)
+        given.update(live)
+        recording = super().make(live_text=lambda: self.on, live=LiveText(**given))
+        self.sessions = []
+        make_session = recording._make_session
+
+        def noted(*args, **kwargs):
+            session = make_session(*args, **kwargs)
+            self.sessions.append((session, kwargs))
+            self.addCleanup(self.end_threads, session)
+            return session
+        recording._make_session = noted
+        self.addCleanup(recording.interrupt)        # before the threads are waited for
+        return recording
+
+    def end_threads(self, session):
+        if shiboken6.isValid(session):
+            session.interrupt()
+            super().end_threads(session)
+
+    def record_speech(self, recording, seconds=9.0):
+        self.began = self.clock.now
+        tid = recording.start(SOURCE)
+        self.capture.event(E.STARTED, tls.MONO)
+        self.until(lambda: recording.state().phase == ls.RECORDING, 'the start')
+        self.play(tls.speech(tls.BURSTS, seconds), 16000)
+        return tid
+
+    def lines(self, tid):
+        return len(self.store.load(tid).cues)
+
+    def wait_done(self, tid):
+        self.until(lambda: self.status(tid) == 'done', 'the end of the text')
+        self.assertEqual(self.lines(tid), len(tls.BURSTS))
+
+    def test_the_first_line_is_in_the_store_before_the_recording_ends(self):
+        recording = self.make()
+        tid = self.record_speech(recording, 3.5)            # one sentence and the pause after it
+        self.until(lambda: self.lines(tid) == 1, 'the first line')
+        self.assertTrue(recording.recording())
+        self.assertEqual((self.status(tid), self.ends), ('recording', []))
+        recording.stop()
+        self.until(lambda: self.status(tid) == 'done', 'the end')
+        self.assertEqual(self.lines(tid), 1)
+        self.assertEqual(self.keeper.kept, [(tid, 'done')])
+        self.assertEqual(self.finished, [], 'the queue had nothing to do')
+        assert_within(self, lambda: not recording.findChildren(ls.LiveSession), 'the end of the session')
+        self.assertEqual(recording._live_sessions, [])
+        self.assertNoViolations()
+
+    def test_the_engine_goes_away_and_comes_back(self):
+        back = threading.Event()
+        self.addCleanup(back.set)
+        recording = self.make(engine=lambda: 'model-a' if back.is_set() else None,
+                              unavailable=lambda: None if back.is_set() else 'reloading')
+        tid = self.record_speech(recording)
+        self.until(lambda: recording.state().engine_notice == 'reloading', 'the notice')
+        self.assertEqual((recording.state().elapsed_s, self.lines(tid)), (9.0, 0), 'the sound goes on')
+        back.set()
+        self.until(lambda: self.lines(tid) >= 2, 'the lines that waited')
+        self.assertTrue(recording.recording())
+        self.assertEqual(recording.state().engine_notice, '')
+        recording.stop()
+        self.wait_done(tid)
+
+    def test_the_end_while_sentences_wait_loses_no_text(self):
+        blocker = tq.Blocker(at=0)
+        self.addCleanup(blocker.release.set)
+        recording = self.make(transcribe=support.FakeTranscribe(blocker))
+        first = self.record_speech(recording)
+        self.until(blocker.reached.is_set, 'the request')
+        recording.stop()
+        self.assertEqual((self.ends, self.status(first), self.lines(first)),
+                         ([(first, ls.STOP_USER)], 'running', 0))
+        self.on = False
+        second = self.record(recording)                     # the next one need not wait for that text
+        self.assertEqual(recording.tid(), second)
+        blocker.release.set()
+        self.wait_done(first)
+        self.assertTrue(recording.recording())
+
+    def test_off_there_is_no_live_job(self):
+        with mock.patch.object(ls, 'run_text') as run:
+            recording = self.make(on=False)
+            tid = self.record_speech(recording)
+            (_session, given), = self.sessions
+            self.assertEqual(set(given), {'source', 'name', 'queue', 'max_s', 'engine_info', 'parent'},
+                             'what a session got before there was live text')
+            self.assertEqual((self.lines(tid), self.transcribe.calls), (0, []))
+            self.assertFalse(self.store.load(tid).live_text)
+            recording.stop()
+            self.until(lambda: self.finished == [(tid, 'done')], 'the text of the queue')
+        run.assert_not_called()
+        self.assertGreater(self.lines(tid), 0)
+        self.assertEqual(recording._live_sessions, [])
+
+    def test_the_setting_is_asked_at_each_start(self):
+        recording = self.make(on=False)
+        for on in (False, True, False):
+            self.on = on
+            tid = self.record_speech(recording, 0.5)
+            self.assertEqual(self.store.load(tid).live_text, on)
+            self.on = not on                                # not for the one that runs
+            recording.stop()
+            self.until(lambda: self.status(tid) == 'done', 'the end')
+        self.assertEqual([given.get('live_text', False) for _session, given in self.sessions],
+                         [False, True, False])
+
+    def test_the_program_ends_while_the_text_of_an_ended_recording_waits(self):
+        recording = self.make(engine=lambda: None, unavailable=lambda: 'reloading')
+        tid = self.record_speech(recording)
+        recording.stop()
+        self.assertEqual(self.status(tid), 'running')
+        recording.interrupt()
+        self.until(lambda: self.status(tid) == 'interrupted', 'the end of the job')
+        self.assertFalse(self.queue.active(), 'nothing begins while the program ends')
+        self.assertTrue(self.queue.resume(tid))             # 「繼續」 in the next program
+        self.wait_done(tid)
+
+    def test_a_deleted_transcript_waits_for_no_engine(self):
+        recording = self.make(engine=lambda: None, unavailable=lambda: 'api')
+        tid = self.record_speech(recording)
+        session = self.sessions[0][0]
+        self.until(lambda: session.state().engine_notice == 'api', 'the job that waits')    # (it has its sound)
+        recording.stop()
+        self.assertTrue(session._text_running)
+        self.assertEqual(self.store.delete([tid]), [])
+        self.until(lambda: not recording._live_sessions, 'the end of the job')
 
 
 class NoRecording(RecordingCase):

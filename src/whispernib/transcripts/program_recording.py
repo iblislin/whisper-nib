@@ -6,7 +6,7 @@ about it: the 「逐字稿」 page, the end of the program, an update that waits
 
 `ProgramRecording` makes a `live_session.LiveSession` for each recording and lets go of it when its text
 is there. A recording that has stopped is no longer "the recording": the next one can begin while the
-queue still makes the text of the last.
+text of the last is still made, by the queue or, with live text (#218), by the session itself.
 
 It also knows the programs that play (`sources`), for whoever wants to choose one: `watch(True)`. They are
 asked for on a thread of its own, once a second, and not while something is recorded: on Windows a program
@@ -19,7 +19,7 @@ import math
 import os
 import shutil
 import threading
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -98,18 +98,32 @@ class Room(NamedTuple):
         return max(0, math.ceil((seconds - self.seconds) * self.bytes_per_s))
 
 
+class LiveText(NamedTuple):
+    """What a session needs to make the text while it records (#218), as live_session.LiveSession takes it.
+    `gate` and `transcribe` None: those of live_job.run_live_job."""
+    engine: Callable
+    unavailable: Callable
+    keeper: object = None
+    context_window: Callable = None
+    low_priority: Callable = None
+    gate: object = None
+    transcribe: Callable = None
+
+
 class ProgramRecording(QObject):
     """`engine_info` returns the (model, backend) labels of a new transcript, `limit` the longest time of
-    the next recording in seconds, None for no limit. `now`, `session`, `look_every_s` and `disk_usage` are
-    for the tests: the local time, what makes a session, LOOK_EVERY_S, and shutil's."""
+    the next recording in seconds, None for no limit. `live_text` says whether the next one gets its text
+    while it runs, with what `live`, a LiveText, gives; without `live` none does. `now`, `session`,
+    `look_every_s` and `disk_usage` are for the tests: the local time, what makes a session, LOOK_EVERY_S, and
+    shutil's."""
 
     changed = Signal()              # state() has something new, or a recording began or ended
     ended = Signal(str, str)        # transcript id, why (live_session.STOP_*)
     sourcesChanged = Signal()       # sources() has something new
 
     def __init__(self, store, queue, capture=None, *, engine_info=None,
-                 limit=lambda: live_session.MAX_SESSION_S, now=datetime.datetime.now,
-                 session=live_session.LiveSession, look_every_s=LOOK_EVERY_S,
+                 limit=lambda: live_session.MAX_SESSION_S, live_text=lambda: False, live=None,
+                 now=datetime.datetime.now, session=live_session.LiveSession, look_every_s=LOOK_EVERY_S,
                  disk_usage=shutil.disk_usage, parent=None):
         super().__init__(parent)
         self._sources = self._why_unknown = None
@@ -121,9 +135,12 @@ class ProgramRecording(QObject):
             self.destroyed.connect(self._watch.close)
         self._store, self._queue, self._capture = store, queue, capture
         self._engine_info, self.limit_s, self._disk_usage = engine_info, limit, disk_usage
+        self._live_text, self._live = live_text, live
         self._now, self._make_session = now, session
         self._session = None            # the one that records
         self._source = None             # and the AudioSource it records
+        self._live_sessions = []        # those with live text, until it is there: also after their end
+        store.listChanged.connect(self._drop_deleted)
 
     def available(self):
         """Whether this computer can record a program's sound."""
@@ -200,16 +217,20 @@ class ProgramRecording(QObject):
             raise RuntimeError('one recording at a time')
         if self._capture is None:
             raise RuntimeError('there is nothing that captures sound')
+        live = self._live is not None and bool(self._live_text())
         session = self._make_session(
             self._store, self._capture, source=source.key,
             name=f'{source.name} {self._now():%Y-%m-%d %H:%M}', queue=self._queue, max_s=self.limit_s(),
-            engine_info=self._engine_info, parent=self)
+            engine_info=self._engine_info, parent=self,
+            **(dict(self._live._asdict(), live_text=True) if live else {}))
         try:
             tid = session.start()
         except OSError:
             session.deleteLater()
             raise
         self._session, self._source = session, source
+        if live:
+            self._live_sessions.append(session)
         session.changed.connect(self._look)
         session.finished.connect(self._finished)
         self._sync_watch()
@@ -217,17 +238,21 @@ class ProgramRecording(QObject):
         return tid
 
     def stop(self):
-        """End the recording; the queue makes its text. No effect when nothing is recorded."""
+        """End the recording; the queue makes its text, or what live text has not made yet. No effect when
+        nothing is recorded."""
         gui_thread.assert_gui_thread('ProgramRecording.stop')
         if self._session is not None:
             self._session.stop()
 
     def interrupt(self):
         """The program ends: close the sound file and begin no text. The transcript is interrupted, and
-        「繼續」 makes its text. Does nothing slow."""
+        「繼續」 makes its text. The same for live text that is still made after its recording. Does nothing
+        slow."""
         gui_thread.assert_gui_thread('ProgramRecording.interrupt')
         if self._session is not None:
             self._session.interrupt()
+        for session in list(self._live_sessions):       # (a second interrupt does nothing)
+            session.interrupt()
 
     @Slot()
     def _look(self):
@@ -242,4 +267,24 @@ class ProgramRecording(QObject):
     @Slot(str, str)
     def _finished(self, _tid, _status):
         """The text is there, or there will be none: nobody needs the session any more."""
-        self.sender().deleteLater()
+        session = self.sender()
+        if session in self._live_sessions:
+            self._live_sessions.remove(session)
+        session.deleteLater()
+
+    @Slot()
+    def _drop_deleted(self):
+        """The list of the store changed. Live text of a deleted transcript stops, as in the queue: a job
+        that waits for the engine would wait on. A session that still records sees it by itself."""
+        for session in list(self._live_sessions):
+            if not session.recording() and self._is_gone(session.tid):
+                session.interrupt()
+
+    def _is_gone(self, tid):
+        try:
+            self._store.head(tid)
+        except KeyError:
+            return True
+        except (OSError, ValueError):       # it is there, and cannot be read
+            pass
+        return False

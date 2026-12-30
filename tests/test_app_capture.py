@@ -45,13 +45,13 @@ class WhichOne(unittest.TestCase):
                 self.assertEqual(app_capture.available([], {}), wanted)
                 self.assertEqual(isinstance(app_capture.backend([], {}), windows.WindowsCapture), wanted)
 
-    def test_its_setting_is_not_shown_where_no_program_can_be_recorded(self):
-        path = ('misc', 'capture_max_hours')
-        for platform in ('linux', 'win32'):
-            for there in (False, True):
-                environment = config_models.Environment(platform, frozenset({'app_capture'} if there else ()))
-                verdict = config_models.applicability(path, lambda _path: None, environment)
-                self.assertEqual((verdict.applies, verdict.hidden), (there, not there), platform)
+    def test_its_settings_are_not_shown_where_no_program_can_be_recorded(self):
+        for key in ('capture_max_hours', 'capture_live_text'):
+            for platform in ('linux', 'win32'):
+                for there in (False, True):
+                    environment = config_models.Environment(platform, frozenset({'app_capture'} if there else ()))
+                    verdict = config_models.applicability(('misc', key), lambda _path: None, environment)
+                    self.assertEqual((verdict.applies, verdict.hidden), (there, not there), (key, platform))
         for there in (False, True):
             with mock.patch.object(app_capture, 'available', return_value=there):
                 self.assertEqual('app_capture' in config_models.detect_capabilities(), there)

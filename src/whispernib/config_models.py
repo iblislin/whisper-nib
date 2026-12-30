@@ -1958,6 +1958,16 @@ class Misc(Section):
             'One hour takes about 0.7 GB while it is recorded, and about half of that afterwards.\n\n'
             'Unlimited (0 in the configuration file): it runs until you stop it or the disk is nearly '
             'full. The next recording uses the new choice.'))
+    # #218. A file without it gets the default (no schema step: the default is valid). Off until it was tried.
+    capture_live_text: bool = Field(
+        False, title="Make the text while a window's sound is recorded",
+        json_schema_extra=ui(apply='live', portability=PORTABLE, requires=['app_capture']),
+        description=(
+            "On: the transcript of a window's sound (the Transcripts page) is made while it is recorded. "
+            'Off: it is made after the recording has ended.\n\n'
+            'Dictation goes first: the text waits meanwhile. On a slow computer the text can fall behind. The '
+            'sound is recorded in full either way, and the rest of the text is made after the end.\n\n'
+            'The next recording uses the new choice.'))
     # #439. Shown on the page 「詞庫」 and not in the form (`hidden`). MACHINE: an imported configuration must
     # not switch the reading on here. A file without it gets the default (no schema step).
     input_method_words: bool = Field(

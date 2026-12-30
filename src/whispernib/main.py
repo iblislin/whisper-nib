@@ -361,6 +361,11 @@ def _longest_capture_s():
     return hours * 3600.0 if hours else None
 
 
+def _live_text():
+    """Whether the text of a window's sound is made while it is recorded (#218)."""
+    return bool(ConfigManager.get_config_value('misc', 'capture_live_text'))
+
+
 def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
 
@@ -3065,7 +3070,7 @@ class WhisperWriterApp(QObject):
         yield
         from whispernib.transcripts import queue as transcript_queue
         yield
-        from whispernib.transcripts.program_recording import ProgramRecording
+        from whispernib.transcripts.program_recording import LiveText, ProgramRecording
         yield
         from whispernib.ui.transcripts_view import TranscriptsView
         yield
@@ -3080,7 +3085,10 @@ class WhisperWriterApp(QObject):
         queue.jobFinished.connect(self._on_transcript_finished)
         recording = parts['recording'] = ProgramRecording(
             store, queue, app_capture.backend(), engine_info=self._transcripts_engine_info,
-            limit=_longest_capture_s, parent=self)
+            limit=_longest_capture_s, live_text=_live_text, live=LiveText(
+                engine=lambda: self.local_model, unavailable=self._transcripts_unavailable, keeper=keeper,
+                context_window=self._transcripts_window_s, low_priority=_transcripts_low_priority),
+            parent=self)
         view = parts['view'] = TranscriptsView(
             queue, store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
@@ -3175,6 +3183,17 @@ class WhisperWriterApp(QObject):
     def _transcripts_engine_info(self):
         """(model, backend) labels a new transcript records."""
         return (self.status_facts().get('model') or '', 'whisper.cpp')
+
+    def _transcripts_window_s(self):
+        """The time window of the model in use, in seconds, read from its file (#218): the one that the engine
+        runs, or will run while none is loaded. context_window.ContextWindowError when nothing says it."""
+        from whispernib.transcripts import context_window
+        engine = getattr(self, 'local_model', None)
+        opts = getattr(engine, 'opts', None)
+        path = (getattr(engine, 'running_model', None)
+                or (opts.get('model_path') if isinstance(opts, Mapping) else None)
+                or models.resolve_model(models.configured_model_path(_model_options())).path)
+        return context_window.context_window_s(path, context_window.BACKEND_WHISPERCPP)
 
     def _switch_transcripts_to_local(self):
         """「切換到本機模式」: the Model tab has the 「本機模型｜API」 switch; applying it there
