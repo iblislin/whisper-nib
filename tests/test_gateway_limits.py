@@ -776,6 +776,14 @@ class QueueEndpointTest(LimitsCase):
         second.join(WAIT)
         self.assertEqual((outcome['first'].status_code, outcome['second'].status_code), (200, 200))
 
+    def test_the_queue_is_as_wide_as_the_backend_says_unless_a_number_is_set(self):
+        """#466. What a width means for the requests: the test above."""
+        for said, number, width in ((None, None, 1), (3, None, 3), (3, 1, 1), (None, 2, 2)):
+            backend = backends.FakeBackend()
+            backend.parallel_transcriptions = said
+            client = self.client(backend, **({} if number is None else {'max_concurrent': number}))
+            self.assertEqual(client.app.state.decode_queue.max_concurrent, width, (said, number))
+
     def test_health_answers_while_the_queue_is_full(self):
         gate, started = threading.Event(), threading.Event()
         backend = backends.FakeBackend(gate=gate, started=started)

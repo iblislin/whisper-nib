@@ -719,8 +719,9 @@ class CapabilitiesTest(GatewayCase):
         reply = client.get('/v1/capabilities', headers=auth())
         self.assertEqual(reply.status_code, 200)
         # exactly these: `streaming_preview` would send clients to a worker that does not exist
-        self.assertEqual(reply.json(), {'version': version.VERSION,
-                                        'transcription_models': ['a', 'b']})
+        body = reply.json()
+        self.assertEqual(set(body), {'version', 'transcription_models', 'model_details'})
+        self.assertEqual((body['version'], body['transcription_models']), (version.VERSION, ['a', 'b']))
 
     def test_a_stranger_learns_nothing(self):
         client = self.client(backends.FakeBackend(model_ids=('secret-model',)))
@@ -749,6 +750,173 @@ class CapabilitiesTest(GatewayCase):
             refusal = yaml.safe_load(f)['channels']['preview']['x-refusals'][0]
         reply = self.client(backends.FakeBackend()).get('/v1/capabilities')
         self.assertEqual((reply.status_code, reply.json()), (refusal['status'], refusal['body']))
+
+
+# ---- what each model can do: `model_details` (#466) ---------------------------------------------
+
+class SilentBackend:
+    """A backend from before #466: it says nothing about its models."""
+    name, capabilities, stops_on_hang_up = 'silent', frozenset({'hotwords'}), False
+
+    async def models(self):
+        return ['m']
+
+    async def ready(self):
+        return True
+
+    async def transcribe(self, audio, filename, fields):
+        return JFK
+
+
+class ModelDetailsTest(GatewayCase):
+    LIMIT = {'limit': 222, 'unit': 'whisper_tokens'}
+
+    def said(self, backend, **settings):
+        reply = self.client(backend, **settings).get('/v1/capabilities', headers=auth())
+        self.assertEqual(reply.status_code, 200)
+        from tests.contract import openapi_contract
+        self.assertEqual(openapi_contract.validate_response(
+            openapi_contract.load_spec(), 'GET', '/v1/capabilities', 200,
+            reply.headers['content-type'], reply.content), [])
+        return reply.json()
+
+    def test_the_cuda_backend(self):
+        _, backend = self.speaches()
+        self.assertEqual(self.said(backend)['model_details'], [{
+            'id': SPEACHES_MODEL,
+            'word_list': {**self.LIMIT, 'keeps': 'start'}, 'prompt': self.LIMIT,
+            'request_fields': ['temperature', 'vad_filter'],
+            'max_audio_s': 819, 'timestamps': False, 'corrections': False}])
+
+    def test_an_english_only_model_is_counted_with_another_tokenizer(self):
+        _, backend = self.speaches()
+        for name in ('Systran/faster-whisper-tiny.en', 'x/distil-small.en-int8'):
+            self.assertEqual(backend.model_details(name),
+                             {'request_fields': ['temperature', 'vad_filter']}, name)
+        self.assertIn('word_list', backend.model_details('x/whisper.encoder'))
+
+    def test_the_vulkan_backend(self):
+        _, backend = self.localai()
+        self.assertEqual(self.said(backend)['model_details'], [{
+            'id': LOCALAI_MODEL, 'word_list': False, 'request_fields': [],
+            'max_audio_s': 819, 'timestamps': False, 'corrections': False}])
+
+    def test_a_field_is_said_to_work_only_where_it_reaches_the_upstream(self):
+        sent = {'temperature': '0.4', 'vad_filter': 'true', 'condition_on_previous_text': 'false',
+                'temperature_fallback': '0.0,0.2', 'hotwords': 'JFK'}
+        upstream, backend = self.speaches()
+        self.assertEqual(post(self.client(backend), sent).status_code, 200)
+        entry = backend.model_details(SPEACHES_MODEL)
+        reached = {name for name in sent if name in upstream.forms[-1]}
+        self.assertEqual(reached, {*entry['request_fields'], 'hotwords'})
+        upstream, backend = self.localai()
+        self.assertEqual(post(self.client(backend), sent).status_code, 200)
+        # `temperature` is sent and has no effect in LocalAI (docs/server-spike-report.md)
+        self.assertEqual({name for name in sent if name in upstream.forms[-1]}, {'temperature'})
+
+    def test_a_backend_that_says_nothing(self):
+        body = self.said(SilentBackend())
+        self.assertNotIn('parallel_transcriptions', body)
+        # what the gateway itself knows is still said
+        self.assertEqual(body['model_details'], [{'id': 'm', 'max_audio_s': 819, 'timestamps': False,
+                                                  'corrections': False}])
+        self.assertEqual(post(self.client(SilentBackend())).status_code, 200)
+
+    def test_only_members_of_the_contract_are_passed_on(self):
+        class Talkative(backends.FakeBackend):
+            def model_details(self, model):
+                return {'id': 'other', 'path': '/srv/ZZ-SENTINEL', 'aliases': ['ZZ-SENTINEL'],
+                        'max_audio_s': 9999, 'timestamps': 'segment', 'window_s': 30}
+        self.assertEqual(self.said(Talkative())['model_details'], [{
+            'id': 'fake-whisper', 'window_s': 30, 'max_audio_s': 819, 'timestamps': False,
+            'corrections': False}])
+
+    def test_the_longest_recording_is_the_upload_limit(self):
+        for limit, longest in ((200000, 6), (32044, 1), (64043, 1), (64044, 2), (32043, None)):
+            entry = self.said(backends.FakeBackend(), max_upload_bytes=limit)['model_details'][0]
+            self.assertEqual(entry.get('max_audio_s'), longest, limit)
+        client = self.client(backends.FakeBackend(), max_upload_bytes=64044)
+        self.assertEqual([post(client, audio=tiny_wav(s)).status_code for s in (2, 3)], [200, 413])
+
+    def test_parallel_transcriptions(self):
+        backend = backends.FakeBackend()
+        self.assertNotIn('parallel_transcriptions', self.said(backend))
+        self.assertEqual(self.said(backend, max_concurrent=3)['parallel_transcriptions'], 3)
+        backend.parallel_transcriptions = 2
+        self.assertEqual(self.said(backend)['parallel_transcriptions'], 2)
+        self.assertEqual(self.said(backend, max_concurrent=1)['parallel_transcriptions'], 1)
+
+    def test_the_program_reads_the_answer(self):
+        from whispernib import model_details as md
+        _, backend = self.speaches()
+        body = self.said(backend, default_model=SPEACHES_MODEL, model_aliases={'old': SPEACHES_MODEL})
+        want = md.ModelDetails(
+            SPEACHES_MODEL, aliases=('old',), word_list=md.WordList(222, 'whisper_tokens', 'start'),
+            prompt=md.Prompt(222, 'whisper_tokens'), max_audio_s=819, timestamps=False,
+            request_fields=frozenset({'temperature', 'vad_filter'}), corrections=False)
+        for name, default in ((SPEACHES_MODEL, None), ('old', None), ('whisper-1', SPEACHES_MODEL)):
+            self.assertEqual(md.from_answer(body, name, default), want, name)
+        # an older server: the same answer without the new members
+        old = {name: body[name] for name in ('version', 'transcription_models')}
+        self.assertEqual(md.from_answer(old, SPEACHES_MODEL), md.unknown(SPEACHES_MODEL))
+
+    def test_an_older_program_gets_what_it_got(self):
+        """The requests of 0.4.1 (tests/fixtures/backend_requests.json), and /health and /v1/models, which
+        are all that it asks: the new members are in none of the answers."""
+        with open(os.path.join(REPO, 'tests', 'fixtures', 'backend_requests.json'), encoding='utf-8') as f:
+            rows = json.load(f)
+        rows = {name: row for name, row in rows.items() if name.startswith('our server')}
+        self.assertGreaterEqual(len(rows), 8, 'control: the recorded requests were not found')
+        _, backend = self.speaches()
+        client = self.client(backend, model_aliases={'old': SPEACHES_MODEL})
+        for name, row in rows.items():
+            fields = {part[0]: part[3] for part in row['parts'] if not part[2]}
+            fields['model'] = 'whisper-1'
+            pp = fields.pop('post_processing', None)
+            reply = post(client, {**fields, **({'post_processing': json.loads(pp)} if pp else {})})
+            self.assertEqual(reply.status_code, 200, name)
+            if fields.get('response_format') != 'text':
+                self.assertLessEqual(set(reply.json()), {'text', 'raw_text'}, name)
+        self.assertEqual(set(client.get('/health').json()),
+                         {'status', 'version', 'ready', 'capabilities', 'quick'})
+        self.assertEqual(client.get('/v1/models', headers=auth()).json(), {'object': 'list', 'data': [
+            {'id': SPEACHES_MODEL, 'object': 'model', 'owned_by': 'whispernib'}]})
+
+
+class ModelAliasTest(GatewayCase):
+    """Other names of a model (WHISPERNIB_MODEL_ALIASES, #466)."""
+
+    def fake(self, aliases, **settings):
+        backend = backends.FakeBackend(model_ids=('new', 'other'))
+        return backend, self.client(backend, model_aliases=aliases, **settings)
+
+    def aliases(self, client):
+        entries = client.get('/v1/capabilities', headers=auth()).json()['model_details']
+        return {entry['id']: entry.get('aliases') for entry in entries}
+
+    def test_a_request_with_an_old_name_reaches_the_model(self):
+        backend, client = self.fake({'old': 'new', 'older': 'new'}, default_model='other')
+        self.assertEqual(self.aliases(client), {'new': ['old', 'older'], 'other': None})
+        self.assertEqual(post(client, {'model': 'old'}).status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'new')
+        self.assertEqual(post(client, {'model': 'oldest'}).status_code, 422)     # control
+
+    def test_a_model_of_that_name_goes_before_an_alias(self):
+        backend, client = self.fake({'other': 'new'})
+        self.assertEqual(self.aliases(client), {'new': None, 'other': None})
+        self.assertEqual(post(client, {'model': 'other'}).status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'other')
+
+    def test_an_alias_of_a_model_that_is_not_served(self):
+        backend, client = self.fake({'old': 'gone'})
+        self.assertEqual(self.aliases(client), {'new': None, 'other': None})
+        reply = post(client, {'model': 'old'})
+        self.assertEqual((reply.status_code, backend.calls), (422, []))
+        self.assertNotIn('gone', reply.text)
+
+    def test_the_setting_is_json_in_the_environment(self):
+        with mock.patch.dict(os.environ, {'WHISPERNIB_MODEL_ALIASES': '{"a/old": "a/new"}'}):
+            self.assertEqual(config.Settings(_env_file=None).model_aliases, {'a/old': 'a/new'})
 
 
 # ---- model names: the OpenAI default alias and the gateway's own unknown-model answer (#109) --
@@ -884,6 +1052,10 @@ class SentinelTest(GatewayCase):
 # ---- the black-box contract suite against the gateway --------------------------------------
 
 class ContractSuiteTest(GatewayCase):
+    # the cases for what every model of the gateway says about itself (#466)
+    CLAIMS = ('test_model_details_are_of_listed_models', 'test_the_listed_request_fields',
+              'test_time_stamps', 'test_a_recording_longer_than_the_longest_413')
+
     def serve(self, backend, **settings):
         app = gateway_app.create_app(make_settings(self.tmp, **settings), backend)
         sock = socket.socket()
@@ -940,14 +1112,18 @@ class ContractSuiteTest(GatewayCase):
         _, backend = self.speaches()
         url = self.serve(backend, max_upload_bytes=200000)
         run = self.contract_check(url, '--expect-capability', 'vad_filter')
-        self.assert_passes(run, 12)
+        self.assert_passes(run, 17)
         self.assertIn('PASS test_extension_fields_accepted', run.stdout)
+        for case in self.CLAIMS + ('test_a_word_list_up_to_its_limit_and_beyond',):
+            self.assertIn('PASS ' + case, run.stdout)
 
     def test_contract_suite_passes_against_gateway_with_localai(self):
         _, backend = self.localai()
         url = self.serve(backend, max_upload_bytes=200000)
         run = self.contract_check(url)
-        self.assert_passes(run, 11)   # extension_fields_accepted skips: LocalAI lists none
+        self.assert_passes(run, 16)   # extension_fields_accepted skips: LocalAI lists none
+        for case in self.CLAIMS + ('test_a_field_the_model_does_not_take_changes_nothing',):
+            self.assertIn('PASS ' + case, run.stdout)
 
 
 if __name__ == '__main__':

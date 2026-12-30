@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # The model a request without `model` gets; speaches requires one, so without this setting
     # the first model the upstream lists is used.
     default_model: str | None = None
+    # Other names of a model, as a JSON object {"other name": "model id"}: a request with the other name
+    # gets the model, and GET /v1/capabilities says it to the keys that may use the model (#466).
+    model_aliases: dict[str, str] = {}
 
     # Clients' API keys. key_db: the SQLite key store (gateway/keys.py; manage it with
     # `python -m gateway.keyctl`); it must already exist. key_file: static keys, one per line
@@ -55,8 +58,8 @@ class Settings(BaseSettings):
 
     # Decoding limits (gateway/limits.py). At most max_concurrent decodes run at once (one per
     # GPU); queue_max more requests wait, each for at most queue_timeout_s; the rest get
-    # 503 + Retry-After at once.
-    max_concurrent: int = Field(1, ge=1)
+    # 503 + Retry-After at once. max_concurrent unset: what the backend says it can do, else 1 (#466).
+    max_concurrent: int | None = Field(None, ge=1)
     queue_max: int = Field(8, ge=0)
     queue_timeout_s: float = Field(60.0, ge=0)
     request_timeout_s: float = 300.0
