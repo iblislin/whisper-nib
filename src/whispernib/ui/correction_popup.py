@@ -52,7 +52,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QCursor, QFontInfo, QGuiApplication, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
-from whispernib import app_paths
+from whispernib import app_paths, window_here
 from whispernib.i18n import QT_TRANSLATE_NOOP
 from whispernib.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, NO_WINDOW, active_window_id
 from whispernib.ui import theme
@@ -117,6 +117,10 @@ PASTE_DELAY_MS = 150
 # how often it looks.
 FOCUS_LEAVES_MS = 500
 POLL_MS = 20
+# The longest the popup waits for the system to say that it can come to another virtual desktop, and
+# when it looks whether it has come (#564; under awesome on a busy computer: up to 0.18 s).
+BRING_MS = 200
+ARRIVED_MS = 500
 # Offset of the popup's top-left from the pointer: far enough in that the pointer is
 # unambiguously inside the window, near enough that it starts at the pointer.
 POINTER_INSET = 24
@@ -201,6 +205,23 @@ def fit_saved_position(point, size, title_height, screens):
     return None
 
 
+def same_spot(frame, old, new, size):
+    """Where a window of `size` stands on the screen area `new` as `frame` stands on `old` (QRects): the
+    same share of the free room at its left and above it. Whole on `new` where it fits."""
+    def along(at, room, start, new_start, new_room):
+        share = min(max((at - start) / room, 0), 1) if room > 0 else 0
+        return new_start + round(share * max(new_room, 0))
+    return QPoint(
+        along(frame.x(), old.width() - frame.width(), old.x(), new.x(), new.width() - size.width()),
+        along(frame.y(), old.height() - frame.height(), old.y(), new.y(), new.height() - size.height()))
+
+
+def _in_pixels(screen):
+    """(x, y, width, height) of a QScreen as the window system counts them: Qt scales the size only."""
+    place, scale = screen.geometry(), screen.devicePixelRatio()
+    return place.x(), place.y(), round(place.width() * scale), round(place.height() * scale)
+
+
 # Whether the user can size the window, and where and how large it was is remembered (#258).
 FREE_SIZE = sys.platform == 'win32'
 
@@ -270,6 +291,8 @@ class CorrectionPopup(QWidget):
         # What to note for the window that has the focus: main.py gives the simulator's target_for,
         # which knows the windows that no text may go to (#254).
         self.target_for = lambda window: window
+        # Where a window is, asked of the window system (#564).
+        self.desktops = window_here.this_system(QGuiApplication.platformName())
         # Set for the duration of a paste_requested emission (None otherwise); a slot reads
         # it to learn whether this was Shift+Enter and which row. The signal itself keeps
         # its two arguments so existing connections are unaffected.
@@ -536,14 +559,18 @@ class CorrectionPopup(QWidget):
         `from_tray`: `prev` is not the window the user is in, but that of the newest dictation; see _target().
         """
         if self.isVisible():
-            # A second request while open must not re-read prev: it would now be us.
-            self._take_focus()
+            front = active_window_id()
+            away, screen = self._where(front, at_pointer=from_tray)     # the tray is where the pointer is
+            if not away:
+                # A second request while open must not re-read prev: it would now be us.
+                self._take_focus()
+                return
+            if prev or front not in (None, str(int(self.winId()))):
+                self._aim(prev, front, from_tray)
+                self._newest_then = self._newest_wav()
+            self._summon(front, screen)
             return
-        if prev:
-            self._prev, self._not_meant = prev, False
-        else:
-            self._note_front(active_window_id())
-        self._not_meant |= from_tray
+        self._aim(prev, None if prev else active_window_id(), from_tray)
 
         self.shortcuts.set_hotkey(popup_hotkey_keys())  # it may have changed in Settings
         # Read fresh on every open, so a new label shows; both views follow the state.
@@ -564,7 +591,9 @@ class CorrectionPopup(QWidget):
     def toggle(self):
         """Mod4+q: open if closed; pull the focus back if open but unfocused; close if it
         already has the focus. Since the popup stays open after a paste (2026-10-23), a
-        plain open/close toggle would close it exactly when the user wants to return."""
+        plain open/close toggle would close it exactly when the user wants to return.
+        Open on another virtual desktop or another monitor it comes to the user (#564): it is
+        closed only where they can see it."""
         if not self.isVisible():
             self.open_popup()
             return
@@ -572,14 +601,114 @@ class CorrectionPopup(QWidget):
         # Chinese input on in the edit box, the window manager's grab of Mod4+q made Qt report
         # the popup inactive for that moment, so the first press only re-focused it.
         prev = active_window_id()
-        if self.isActiveWindow() or prev == str(int(self.winId())):
+        away, screen = self._where(prev)
+        if not away and self._holds_keyboard(prev, known=away is not None):
             self.close()  # same as Esc: records and pastes nothing
+            return
+        # The window the user is in right now is where the next paste should go.
+        if prev:
+            self._note_front(prev)
+            self._newest_then = self._newest_wav()
+        if away:
+            self._summon(prev, screen)
         else:
-            # The window the user is in right now is where the next paste should go.
-            if prev:
-                self._note_front(prev)
-                self._newest_then = self._newest_wav()
             self._take_focus()
+
+    def _aim(self, prev, front, from_tray):
+        """Where the next paste goes: into `prev`, else into `front`, the window that the user is in."""
+        if prev:
+            self._prev, self._not_meant = prev, False
+        else:
+            self._note_front(front)
+        self._not_meant |= from_tray
+
+    # -- coming to the user (#564) ---------------------------------------------
+
+    def _holds_keyboard(self, front, known):
+        """`front`: the window system's active window; `known`: whether this system can be asked where a window
+        is. Its word is the last one there: after a request that a window manager refused, Qt goes on taking the
+        popup for the active window, and the next key closed it unseen."""
+        if front == str(int(self.winId())):
+            return True
+        return self.isActiveWindow() and not (known and front)
+
+    def _where(self, front, at_pointer=False):
+        """(whether the popup is away from the user, their screen). Away is None when nobody can tell. The user
+        is on the monitor of the window in front, else (or with `at_pointer`) on that of the pointer."""
+        own = str(int(self.winId()))
+        found = self.desktops.look(own, front)
+        if found is None:
+            return None, None
+        if found == window_here.HERE and front == own and not at_pointer:
+            return False, self._own_screen()    # the user is in it, also when it lies across two monitors
+        screens = QApplication.screens()
+        number = None if at_pointer else window_here.monitor_of(
+            self.desktops.place_of(front), [_in_pixels(screen) for screen in screens])
+        users = (screens[number] if number is not None
+                 else QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen())
+        return found == window_here.AWAY or users.geometry() != self._own_screen().geometry(), users
+
+    def _own_screen(self):
+        return QApplication.screenAt(self.frameGeometry().center()) or self.screen()
+
+    def _summon(self, front, screen):
+        """Bring the open popup to the desktop that is shown and to `screen`, with the work in it as it is."""
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self._save_position()       # what the user did just before is theirs
+        self._user_moved = False        # these moves are ours: not remembered
+        start = self.pos()
+        if front or self._free:
+            self._go_to(screen)
+        else:
+            # awesome counts the desktops of each monitor apart. With no window in front it names the first
+            # monitor's as the current one, and the popup goes there: so its place has to be asked for AFTER
+            # the desktop, and Qt asks only for a place that differs from the last one.
+            self.move(start + QPoint(0, 1))
+        brought = self.desktops.bring(int(self.winId()), front)
+
+        def arrive():
+            if not self.isVisible():        # closed meanwhile
+                return
+            if brought() is False:          # this system cannot be asked, or not now
+                self._show_anew(screen)
+                return
+            if not (front or self._free):
+                self.move(start)
+                self._go_to(screen)
+            QTimer.singleShot(ARRIVED_MS, self, lambda: self._look_again(screen))
+            self._take_focus(keep=True)
+        self._when(lambda: brought() is not None, BRING_MS, arrive)
+
+    def _look_again(self, screen):
+        """A window manager may take no notice of the request: then the way that always works."""
+        if self.isVisible() and self.desktops.look(int(self.winId()), active_window_id()) == window_here.AWAY:
+            self._show_anew(screen)
+
+    def _show_anew(self, screen):
+        """As at every open: a new window comes up where the user is. close() and not hide(): the old window
+        keeps its desktop (openbox), and Qt would go on taking it for the one with the keyboard."""
+        self.close()
+        self._go_to(screen)
+        self.show()
+        self._take_focus(keep=True)
+
+    def _go_to(self, screen):
+        """To its place on `screen`, the user's. On the monitor where it is it stays, unless the focus follows
+        the pointer and the pointer is outside. Where the user's own place is remembered: that place when it is
+        on `screen`, else the same spot as on the monitor it comes from."""
+        there, here = self._own_screen().availableGeometry(), screen.availableGeometry()
+        other = there != here
+        if other:
+            self.fit_to_screen(here)
+        if not self._free:
+            if other or not self.geometry().contains(QCursor.pos()):
+                self._place_at_pointer(screen)
+        elif other:
+            margins, saved = self.frame_margins(), load_position()
+            size = self.size().grownBy(margins)
+            spot = saved and fit_saved_position(saved, size, margins.top(), [here])
+            self._change(lambda: self._put(spot or same_spot(self.frameGeometry(), there, here, size)))
 
     def _note_front(self, front):
         """The next paste goes into `front`, the window that the user is in, unless that is one of ours: they
@@ -594,12 +723,15 @@ class CorrectionPopup(QWidget):
     def _newest_wav(self):
         return self._entries[0][0] if self._entries else ''
 
-    def _take_focus(self):
+    def _take_focus(self, keep=False):
+        """`keep`: the cursor, the selection and the part that has the focus stay as they are."""
         if self.isMinimized():      # "show desktop" can do that although there is no button for it
             self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
         self.raise_()
         self.activateWindow()
-        if self._empty:
+        if keep and self.focusWidget() is not None:
+            self.focusWidget().setFocus()
+        elif self._empty:
             self.setFocus()
         elif self.edit.isHidden():      # a recording without a text is shown (#296)
             self.list.setFocus()
@@ -608,9 +740,9 @@ class CorrectionPopup(QWidget):
             self.edit.moveCursor(QTextCursor.End)
 
     def _put(self, spot):
-        """Put the frame's top-left at `spot`, before the window is shown."""
+        """Put the frame's top-left at `spot`."""
         self.move(spot)
-        if QGuiApplication.platformName() == 'xcb':
+        if QGuiApplication.platformName() == 'xcb' and not self.isVisible():
             # From the second show on QWidget.move asks X11 for a place of the content, next to
             # the frame it remembers (gravity Static); i3, and awesome at times, take that for the
             # place of the frame, and the window came back lower by its title bar. This asks for
@@ -641,11 +773,14 @@ class CorrectionPopup(QWidget):
             QCursor.setPos(self.geometry().center())
         return True
 
-    def _place_at_pointer(self):
+    def _place_at_pointer(self, on=None):
         """Top-left near the pointer, clamped to the screen under it, pointer inside (below the
-        title bar)."""
+        title bar). `on`: the screen (QScreen) it has to be on, in whose middle it opens when the
+        pointer is on another one."""
         pos = QCursor.pos()
-        screen = (QApplication.screenAt(pos) or QApplication.primaryScreen()).availableGeometry()
+        if on is not None and not on.geometry().contains(pos):
+            pos = on.availableGeometry().center() - self.rect().center()
+        screen = (on or QApplication.screenAt(pos) or QApplication.primaryScreen()).availableGeometry()
         margins = self.frame_margins()
         size = self.size().grownBy(margins)
         x = min(max(pos.x() - margins.left() - POINTER_INSET, screen.left()),
@@ -655,7 +790,7 @@ class CorrectionPopup(QWidget):
         self._put(QPoint(x, y))
         # Clamping can in principle leave the pointer outside (a window larger than
         # the screen); focus-follows-mouse would then defeat the whole popup.
-        if not self.geometry().contains(pos):
+        if not self.geometry().contains(QCursor.pos()):
             QCursor.setPos(self.geometry().center())
 
     # -- selection / playback --------------------------------------------------

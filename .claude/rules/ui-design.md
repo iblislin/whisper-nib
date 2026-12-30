@@ -558,6 +558,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   in whole rows, and half to the two equal text boxes. After a change to its flags, size or
   placement run `tools/wm-test/run.sh` (awesome, i3, openbox in a container): offscreen tests have
   no window manager. Guarded by `tests/test_correction_window.py`.
+  **Win+Q brings it to the user** (#564): from another virtual desktop or another monitor it comes with the
+  work in it, and it is closed only where the user can see it and it has the keyboard. "Is it here?" has one
+  place, `window_here.py`; Qt's `isVisible()` and `isActiveWindow()` do not answer it. After a change to it run
+  `tools/wm-test/run.sh --summon`. Guarded by `tests/test_correction_summon.py`.
 - Size windows against `QScreen.availableGeometry()` so they fit at 125–150 % Windows scaling; put
   long content in a `QScrollArea` so the bottom buttons stay visible.
 - Keyboard: Esc closes dialogs; a dialog with unsaved changes asks before discarding, a clean one
