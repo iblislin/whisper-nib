@@ -651,7 +651,9 @@ class CorrectionPopup(QWidget):
             self.desktops.place_of(front), [_in_pixels(screen) for screen in screens])
         users = (screens[number] if number is not None
                  else QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen())
-        return found == window_here.AWAY or users.geometry() != self._own_screen().geometry(), users
+        # In sight on the other monitor it comes too (#564). To leave a window there that somebody parked: False.
+        on_another_monitor = users.geometry() != self._own_screen().geometry()
+        return found == window_here.AWAY or on_another_monitor, users
 
     def _own_screen(self):
         return QApplication.screenAt(self.frameGeometry().center()) or self.screen()
