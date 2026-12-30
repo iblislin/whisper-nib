@@ -950,12 +950,10 @@ class F16Transition(unittest.TestCase):
         # built (#44: ci.release_assets, RenameRelease below)
         self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', run)
         self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', run)
-        self.assertIn('--clobber @msis', run)
         self.assertIn('out/WhisperWriter-zhTW-X-f16.msi', ci.release_assets('X', True))
         self.assertNotIn('out/WhisperWriter-zhTW-X-f16.msi', ci.release_assets('X', False))
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', run)
-        uploads = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', run)
-        self.assertTrue(uploads[-1].endswith('out/SHA256SUMS.txt'), uploads)       # the sums go last
+        self.assertIn('attach windows --notes build/notes.md @assets out/SHA256SUMS.txt', run)
 
     def test_no_f16_input_or_hand_switch_is_left(self):
         self.assertNotIn('build_f16', self.text)

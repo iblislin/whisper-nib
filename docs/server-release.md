@@ -21,7 +21,7 @@ image tags. The `win-v…` twin that CI made of every 0.3.x release ended with 0
 | Account service image `ghcr.io/<owner>/whisper-server-accounts:X.Y.Z` (web sign-in and self-service keys, `deploy/compose/compose.accounts.yaml`) | GHCR | `server.yml` job `publish` |
 | CUDA backend image `ghcr.io/<owner>/whisper-server:X.Y.Z-cuda` | GHCR | `server.yml` job `publish` |
 | `whisper-server-compose-X.Y.Z.tar.gz`: every file the compose overlays mount (`tools/server_bundle.py`, #107; `compose.cpu-ci.yaml` builds from a checkout and is left out), with `.env.example` already carrying `WHISPERNIB_VERSION=X.Y.Z` and `IMAGE_PREFIX=ghcr.io/<owner>/` | the same GitHub release | `server.yml` job `release-assets` |
-| `SHA256SUMS-server.txt`: the digests of the server workflow's own assets. A file of its own because `windows-msi.yml` replaces `SHA256SUMS.txt` with `--clobber` and the two workflows run concurrently (#107) | the same GitHub release | `server.yml` job `release-assets` |
+| `SHA256SUMS-server.txt`: the digests of the server workflow's own assets. A file of its own because `windows-msi.yml` writes `SHA256SUMS.txt` from its own list and the workflows run at the same time (#107) | the same GitHub release | `server.yml` job `release-assets` |
 | One SPDX SBOM per image, `whisper-server-gateway-X.Y.Z.spdx.json`, `whisper-server-accounts-X.Y.Z.spdx.json` and `whisper-server-X.Y.Z-cuda.spdx.json` (also attached to the image in the registry as an attestation) | the same GitHub release | `server.yml` jobs `publish` and `release-assets` |
 
 `<owner>` is the lower-cased owner of the repository the workflow runs in; it is never written
@@ -72,23 +72,54 @@ never be offered an app newer than the server they use:
 3. **Try the app** of the rc against that server: one dictation; 「關於」 shows no version
    warning.
 4. **Cut the final tag**, `vX.Y.Z`, only once steps 2 and 3 are good; then repeat step 2 with
-   the final version. Stable-channel users are offered the MSI only when `windows-msi.yml` has
-   finished the release (`SHA256SUMS.txt` is uploaded last), which takes far longer than the image
-   job; check `gh run list -w server -L 3` that `publish` is green before the Windows run is.
+   the final version. Stable-channel users are offered it when the page is public. That is never
+   before the images are pushed, unless you publish without the server by hand (see below).
 
-The two workflows start together on a tag; nothing makes the final MSI wait for the images. The rc
+The page does not wait for your servers to be upgraded. The rc
 cycle above is what makes "server first" true, so do not skip it for a release that changes the
 server.
 
-## One run, two workflows, one release
+## Three workflows, one page
 
-Both workflows attach assets to the GitHub release named after the tag. `release-assets` looks the
-release up first and creates it (as a prerelease, with `--verify-tag`, titled `WhisperNib X.Y.Z`)
-only if it does not exist yet; if the other workflow creates it in between, the create fails, the
-job sees the release exists and carries on. Uploads use `--clobber`, so a re-run replaces its own
-assets. `windows-msi.yml` creates the release only if absent too, and edits only the notes, so
-either order works. Consequences to know about: whichever workflow creates the release names it,
-and `windows-msi.yml` rewrites the release notes when it finishes.
+All platforms of a version appear together (#561). The files wait in a **draft** release. Only people who
+may write to the repository see it. The update button offers nothing from it.
+
+| Part | Workflow | Its checksum file |
+|---|---|---|
+| `windows` | `windows-msi.yml` | `SHA256SUMS.txt` |
+| `linux` | `linux-appimage.yml` | `SHA256SUMS-linux.txt` |
+| `server` | `server.yml` | `SHA256SUMS-server.txt` |
+
+1. The first workflow that is ready makes the draft, as a pre-release.
+2. Each workflow puts its files there, and its checksum file last.
+3. The last one sees that everything is there, and makes the page public.
+
+`tools/release_draft.py` does this. Its list `PARTS` names every file of a release. The page stays a draft
+while a file is missing, unknown, or not the one that its checksum file names. A checksum file also names the
+commit, so a file of another commit does not count.
+
+**The text of the page.** Windows writes it. You may edit it in the draft: an edited text stays.
+
+**The images** are not part of this. They are in the registry as soon as the job `publish` is green. The
+Compose archive, which names their version, waits in the draft.
+
+### When one workflow is red
+
+The page stays a draft. The summary of the other runs says what it waits for.
+
+- **Usually:** repair the cause and run the failed jobs again. The last workflow publishes.
+- **Without that platform**, for an urgent repair:
+  1. Take the missing files out of the text of the draft.
+  2. Run `gh workflow run release-page.yml --ref vX.Y.Z -f without=linux`. Several parts have commas between
+     them.
+  3. Later, run the red workflow again. It adds its files to the public page.
+
+A public file is never replaced. If one is wrong, make a new version.
+
+### When the tag is deleted or moved
+
+A run of the old commit is red and changes nothing. The runs of the new commit use the same draft and replace
+the files. If no new tag follows, delete the draft by hand.
 
 ## The milestone gate
 
@@ -114,10 +145,10 @@ To fix a failed gate, close each open issue or move it to another milestone. The
 failed workflows on GitHub (Actions, *Re-run all jobs*). A re-run uses the same tag.
 
 `milestone-close` runs on a tag push only, when the publishing job of its workflow succeeded (`release`,
-`release`, `release-assets`) and no job failed or was cancelled. It does nothing for a pre-release,
-and nothing if the milestone is closed already or does not exist. The three workflows run
-independently, so the first one that finishes closes the milestone. The others find it closed. This
-means a closed milestone does not prove that the other two workflows succeeded: check each of them.
+`release`, `release-assets`), the page is public, and no job failed or was cancelled. It does nothing for a
+pre-release, and nothing if the milestone is closed already or does not exist. So the workflow that finishes
+last closes it. After `release-page.yml` the milestone stays open until the missing platform has followed, or
+until you close it by hand.
 
 Only `milestone-close` has `issues: write`; `milestone-gate` has `issues: read`. The script uses
 the standard library and the `gh` CLI. To try it on your own computer:

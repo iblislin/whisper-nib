@@ -71,7 +71,6 @@ class GitHub:
         self.add('windows-full-msi-212', {FULL: b'full', 'wcpp-out/samples/jfk.wav': b'sound'})
         self.add('windows-portable-zips-212', {ZIP[4:]: CONTENT[ZIP], ZIP_FULL[4:]: CONTENT[ZIP_FULL]})
         self.add('windows-manifest-212', {})
-        self.page = {os.path.basename(n): 'sha256:' + hashlib.sha256(c).hexdigest() for n, c in CONTENT.items()}
         self.down, self.asked = (), []
 
     def add(self, name, members):
@@ -97,8 +96,6 @@ class GitHub:
             return {'workflow_runs': copy.deepcopy(self.runs)}
         if path.startswith('actions/runs/'):
             return {'artifacts': copy.deepcopy(self.artifacts) if path.startswith('actions/runs/9/') else []}
-        if path.startswith('releases/tags/'):
-            return {'assets': [{'name': n, 'digest': d} for n, d in self.page.items()]}
         return copy.deepcopy(self.releases)
 
     def download(self, path, target):
@@ -343,36 +340,10 @@ class Decide(unittest.TestCase):
         self.assertIsNone(self.decide('false', ()))
 
 
-class ReleasePage(Case):
-    LISTING = '\n'.join(f'{hashlib.sha256(c).hexdigest()}  {n}' for n, c in CONTENT.items()) + '\n' + 'a' * 64 + '  wcpp-out/samples/jfk.wav'
-
-    def check(self, listing=LISTING):
-        self.waits = []
-        reuse_run.check_release(self.github, f'v{VERSION}', VERSION, listing, sleep=self.waits.append)
-
-    def test_the_same_bytes(self):
-        quiet(self.check)
-        self.assertEqual(self.waits, [])
-
-    def test_another_byte_a_missing_file_and_no_digest(self):
-        name = os.path.basename(FULL)
-        for value in ('sha256:' + 'b' * 64, None):
-            self.github.page[name] = value
-            self.red(f'{name}: the release page has', self.check)
-        self.assertEqual(self.waits, [10] * 5, 'GitHub may still be computing it')
-        del self.github.page[name]
-        self.red(f'{name}: the release page has None', self.check)
-
-    def test_a_list_without_a_file_that_is_published(self):
-        self.red(os.path.basename(ZIP), self.check, '\n'.join(self.LISTING.splitlines()[:2]))
-
-    def test_no_answer(self):
-        self.github.down = ('releases/tags',)
-        self.red('cannot be read', self.check)
-
-
 class Commands(Case):
     """What the workflow's steps run, with files for GitHub's outputs and summary."""
+
+    LISTING = '\n'.join(f'{hashlib.sha256(c).hexdigest()}  {n}' for n, c in CONTENT.items()) + '\n' + 'a' * 64 + '  wcpp-out/samples/jfk.wav'
 
     def setUp(self):
         super().setUp()
@@ -382,7 +353,7 @@ class Commands(Case):
         os.chdir(tmp.name)
         self.env = {'GITHUB_OUTPUT': 'output', 'GITHUB_STEP_SUMMARY': 'summary', 'TAG': f'v{VERSION}', 'COMMIT': COMMIT,
                     'REPOSITORY_ID': str(REPOSITORY), 'VERSION': VERSION, 'GITHUB_RUN_ID': '9', 'GITHUB_RUN_ATTEMPT': '1',
-                    'HANDOFF': ReleasePage.LISTING}
+                    'HANDOFF': self.LISTING}
 
     def read(self, name):
         with open(name, encoding='utf-8') as f:

@@ -926,12 +926,8 @@ class Workflow(unittest.TestCase):
         self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', publish)
         self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', publish)
         self.assertNotIn('legacy-app-copy', publish)                    # #470
-        self.assertIn("$msis = @($assets | Where-Object { $_ -like '*.msi' })", publish)
-        assets = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', publish)
-        uploaded = ' '.join(assets)
-        for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
-            self.assertIn(var, uploaded)
-        self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
+        # one command takes them all; that the sums go up last is in tests/test_release_draft.py
+        self.assertIn('release_draft.py attach windows --notes build/notes.md @assets out/SHA256SUMS.txt', publish)
         self.assertIn("needs.version.outputs.release == 'true'", self.doc['jobs']['release']['if'])
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 

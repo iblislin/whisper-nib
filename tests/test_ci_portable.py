@@ -457,13 +457,11 @@ class Workflow(unittest.TestCase):
             ci.main(['smoke-portable', '--help'])
         self.assertIn(ci.PORTABLE_DIR, out.getvalue().replace('\n', ' '))
 
-    def test_the_publish_step_uploads_the_zips_before_the_sums_and_lists_them_in_the_notes(self):
+    def test_the_publish_step_uploads_the_zips_and_lists_them_in_the_notes(self):
         publish = self.step('Publish the MSIs')['run']
         self.assertIn("$zips = @($assets | Where-Object { $_ -like '*-portable.zip' })", publish)
         self.assertIn('if ($zips.Count -ne 2)', publish)
-        uploads = re.findall(r'gh release upload \$env:TAG -R \$env:GITHUB_REPOSITORY --clobber ([^\n]+)', publish)
-        self.assertIn('@msis @zips', uploads[0])
-        self.assertTrue(uploads[-1].endswith('out/SHA256SUMS.txt'), 'the sums stay last')
+        self.assertIn('attach windows --notes build/notes.md @assets out/SHA256SUMS.txt', publish)
         self.assertIn('--size portable=$zip --size portable_q8_0=$zipQ8', publish)
         self.assertIn('ci.py sums out/SHA256SUMS.txt @assets', publish, 'the sums cover the zips: they are in @assets')
 

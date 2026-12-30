@@ -179,12 +179,10 @@ class Publishing(unittest.TestCase):
         self.wf = load()
         self.jobs = self.wf['jobs']
 
-    def test_the_release_tags_and_the_version_and_title_they_give(self):
-        # #32: v* is the release tag, win-v* the old name; the title names no system
+    def test_the_release_tags_and_the_version_they_give(self):
+        # #32: v* is the release tag, win-v* the old name
         triggers = self.wf['on'] if 'on' in self.wf else self.wf[True]   # YAML reads `on` as True
         self.assertEqual(triggers['push']['tags'], ['v*', 'win-v*'])
-        publish = step(self.jobs['release'], 'Publish the MSIs, source zip, checksums and notes')['run']
-        self.assertIn('--title "WhisperNib $env:VERSION"', publish)
         found = [m for s in self.jobs['version']['steps']
                  for m in re.findall(r"\$version = \$env:REF_NAME -replace '([^']+)', ''", s.get('run', ''))]
         self.assertEqual(len(found), 1)
@@ -201,7 +199,7 @@ class Publishing(unittest.TestCase):
         for name, job in self.jobs.items():
             if name not in writers:
                 self.assertNotRegex('\n'.join(s.get('run', '') for s in job['steps']),
-                                    r'gh release (create|upload|edit|delete)|git (push|tag)\b', name)
+                                    r'gh release (create|upload|edit|delete)|release_draft\.py|git (push|tag)\b', name)
 
     def test_the_release_waits_for_the_gate_and_publishes_the_checked_files(self):
         release = self.jobs['release']
@@ -213,21 +211,20 @@ class Publishing(unittest.TestCase):
         self.assertEqual(check['env']['HANDOFF'].splitlines(), wanted)
         self.assertNotIn('if', check)
         # what is uploaded are these files on this job's disk, and the page is compared with the same list
-        publish = release['steps'][-1]
-        self.assertEqual(publish['env']['HANDOFF'].splitlines(), wanted)
-        order = [publish['run'].index(part) for part in (
-            '--clobber @msis @zips', 'reuse_run.py check-release', '--clobber $src out/SHA256SUMS.txt')]
+        publish = release['steps'][-2]
+        self.assertEqual(publish['env']['TESTED'].splitlines(), wanted)
+        order = [publish['run'].index(part) for part in ('archive --format=zip', 'ci.py sums', 'release_draft.py attach')]
         self.assertEqual(order, sorted(order))
         downloads = [(s['name'], s.get('if')) for s in release['steps'] if 'ownload' in s['name']]
         self.assertEqual([c for _, c in downloads], ["needs.publish-gate.outputs.mode == 'reuse'"]
                          + ["needs.publish-gate.outputs.mode == 'build'"] * 3, downloads)
         names = [s.get('name') for s in release['steps']]
-        self.assertEqual(names[-1], 'Publish the MSIs, source zip, checksums and notes')
-        self.assertEqual(names[-2], check['name'])
+        self.assertEqual(names[-3:], [check['name'], 'Publish the MSIs, source zip, checksums and notes',
+                                      'Make the page public when every platform is there'])
         self.assertEqual(sum(str(s.get('uses', '')).startswith('actions/download-artifact@')
                              for s in release['steps']), 3)
         # made on Ubuntu now, the source zip keeps the CRLF text of the Windows-made ones
-        self.assertIn('git -c core.autocrlf=true archive --format=zip', release['steps'][-1]['run'])
+        self.assertIn('git -c core.autocrlf=true archive --format=zip', publish['run'])
 
     def test_every_file_the_others_get_has_its_digest_taken_after_the_last_build_step(self):
         for job, digests, parts in (
@@ -300,9 +297,10 @@ class Runs(unittest.TestCase):
         self.assertRegex(text, r"^(?:[()\s]|==|!=|'[\w-]*'|True|False|and|or|not)+$", name)
         return eval(' '.join(text.split()))
 
-    def run_it(self, github, reuse='', ends=None, cancelled=False):
-        """{job: result}. `reuse` is that job's answer; `ends` says which jobs do not succeed when they run."""
-        results, outputs = {}, {('reuse', 'reuse'): reuse,
+    def run_it(self, github, reuse='', ends=None, cancelled=False, public='true'):
+        """{job: result}. `reuse` is that job's answer; `ends` says which jobs do not succeed when they run;
+        `public` is what `release` says of the page (#561)."""
+        results, outputs = {}, {('reuse', 'reuse'): reuse, ('release', 'public'): public,
                                 ('version', 'release'): 'true' if github['ref_type'] == 'tag' else 'false'}
         ends = ends or {}
         todo = list(self.jobs)
@@ -364,6 +362,12 @@ class Runs(unittest.TestCase):
         for answer in ('true', 'false'):
             for end in ('failure', 'cancelled'):
                 self.assertEqual(self.run_it(TAG, answer, {'release': end})['milestone-close'], 'skipped')
+
+    def test_a_page_that_waits_for_another_platform_leaves_the_milestone_open(self):
+        for answer in ('true', 'false'):
+            for public in ('false', ''):
+                results = self.run_it(TAG, answer, public=public)
+                self.assertEqual((results['release'], results['milestone-close']), ('success', 'skipped'))
 
     def test_a_run_by_hand_writes_the_manifest_last_and_only_when_all_is_green(self):
         results = self.run_it(BY_HAND)

@@ -229,6 +229,8 @@ class WorkflowWiring(unittest.TestCase):
             self.assertIn("github.event_name == 'push'", condition)
             self.assertIn("github.ref_type == 'tag'", condition)
             self.assertIn(f"needs.{published}.result == 'success'", condition)
+            # #561: green, but the page still waits for another platform: the milestone stays open
+            self.assertIn(f"needs.{published}.outputs.public == 'true'", condition)
             self.assertIn("!contains(needs.*.result, 'failure')", condition)
             self.assertIn("!contains(needs.*.result, 'cancelled')", condition)
             # success() is false when a needed job was skipped.

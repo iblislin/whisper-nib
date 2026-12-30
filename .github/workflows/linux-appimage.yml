@@ -11,18 +11,16 @@
 #   it runs on). A tag's run can read the
 #   caches of its own tag and of main, nothing else, so tag runs save none and main has to have
 #   them (#241). GitHub drops a cache that nothing read for 7 days.
-# - tag vX.Y.Z (or vX.Y.Z-rc.N): as workflow_dispatch, then attaches WhisperNib-<version>-x86_64.AppImage and
-#   SHA256SUMS-linux.txt to the release of the tag. Not for win-v tags, the old name:
+# - tag vX.Y.Z (or vX.Y.Z-rc.N): as workflow_dispatch, then puts WhisperNib-<version>-x86_64.AppImage and
+#   SHA256SUMS-linux.txt into the draft release of the tag. Not for win-v tags, the old name:
 #   no AppImage ever looked at them.
 #
-# Independent of the Windows release (windows-msi.yml), in both directions:
-#   - no job there waits for this workflow, and a failure here leaves the MSIs published;
-#   - this workflow never CREATES the release and never edits its title or notes. windows-msi.yml
-#     lists the releases and then creates a missing one, so a release created here between those two
-#     steps would fail it. The `release` job waits until one of the other workflows has made it;
-#   - SHA256SUMS.txt belongs to the Windows job, which writes it from its own asset list and uploads
-#     it with --clobber, and whose updater reads it as "this release is complete". The AppImage's
-#     line is in SHA256SUMS-linux.txt instead (as SHA256SUMS-server.txt), uploaded last.
+# With windows-msi.yml and server.yml (#561, tools/release_draft.py, docs/server-release.md):
+#   - no workflow waits for another. The first makes the draft; the last makes the page public. A failure
+#     here keeps the page back until this workflow has run again, or somebody publishes without it by hand;
+#   - this workflow never writes the text of the page: Windows does;
+#   - SHA256SUMS.txt belongs to the Windows job, and its updater reads it as "this release is complete".
+#     The AppImage's line is in SHA256SUMS-linux.txt instead (as SHA256SUMS-server.txt), uploaded last.
 name: linux-appimage
 
 on:
@@ -61,8 +59,7 @@ permissions:
 jobs:
   # The milestone gate (see windows-msi.yml): a tag whose milestone has an open issue fails here,
   # before the build. It is a job of its own in each release workflow, so the build of this one
-  # does not start when the gate fails, and no `release` job waits four hours for a release that
-  # the other workflows never create. A manual run checks nothing.
+  # does not start when the gate fails. A manual run checks nothing.
   milestone-gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -421,17 +418,26 @@ jobs:
           done
           exit "$failed"
 
-  # Attach the file to the release the Windows or the server workflow makes (see the header). The
-  # wait is long because the first of them may take that long; when it runs out, or that release
-  # never appears, re-run this job alone.
+  # The file goes into the draft release of the tag, and the page becomes public when the files of the
+  # other two workflows are there too (see the header).
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, smoke, smoke-gate]
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 30
+    concurrency:              # the publishing jobs of one tag take turns; `max`: a third one waits too
+      group: release-page-${{ github.ref_name }}
+      queue: max
     permissions:
       contents: write
+    outputs:
+      public: ${{ steps.page.outputs.public }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download the AppImage
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -442,31 +448,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
           VERSION: ${{ needs.build.outputs.version }}
           SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
-          cd out
           image="WhisperNib-$VERSION-x86_64.AppImage"
-          echo "$SHA256  $image" | sha256sum -c -        # the file the smoke test ran
-          sha256sum -c SHA256SUMS-linux.txt
-          until gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; do
-            if [ "$SECONDS" -gt 16200 ]; then
-              echo "no release $TAG after 4.5 hours; re-run this job once it exists" >&2; exit 1
-            fi
-            sleep 60
-          done
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$image"
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS-linux.txt
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+          export TESTED="$SHA256  $image"        # the file the smoke test ran
+          (cd out && echo "$TESTED" | sha256sum -c -)
+          python3 tools/release_draft.py attach linux "out/$image" out/SHA256SUMS-linux.txt
 
-  # The last job: close the milestone of the version once the AppImage is attached. Closing is a
-  # no-op for a closed or missing milestone, so the other release workflows may do it too.
+      - name: Make the page public when every platform is there
+        id: page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: python3 tools/release_draft.py finish
+
+  # The last job: close the milestone of the version once the page is public, so only the workflow that
+  # finishes last does it. Closing is a no-op for a closed or missing milestone.
   milestone-close:
     needs: [milestone-gate, build, smoke, smoke-gate, release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
-      && needs.release.result == 'success'
+      && needs.release.result == 'success' && needs.release.outputs.public == 'true'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

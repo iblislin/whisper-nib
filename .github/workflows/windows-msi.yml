@@ -23,10 +23,11 @@
 #
 # - workflow_dispatch: a test build. Builds and smoke-tests every MSI of its version. Nothing
 #   is published.
-# - tag vX.Y.Z (or vX.Y.Z-rc.N): the same, then publishes the MSIs to a prerelease titled
+# - tag vX.Y.Z (or vX.Y.Z-rc.N): the same, then puts the MSIs into a draft of a prerelease titled
 #   "WhisperNib X.Y.Z" (#32: a release covers Windows, Linux and the server, so the title
 #   no longer says Windows), with a source zip of the tagged commit and SHA256SUMS.txt over every asset
-#   (uploaded last, so the updater never sees a half-published release). Only the beta update
+#   (uploaded last). The draft becomes public when the files of linux-appimage.yml and server.yml are in
+#   it too (#561, docs/server-release.md). Only the beta update
 #   channel sees an -rc release. A hand-pushed win-vX.Y.Z tag still does exactly the same.
 # - push to main that changes an input of whisper.cpp's build, and twice a week: only fills the cache
 #   of that build (#539; the job `engine`, nothing after it runs). A tag's run can read the caches of
@@ -1625,17 +1626,24 @@ jobs:
         run: python3 packaging/windows/reuse_run.py decide
 
   # One publishing job, after `publish-gate`: it downloads the files the tests ran on, of this run or of
-  # the reused one, checks them against the digests that were written before the tests, and publishes
-  # these same files from its disk. The only job here that may write to the repository. `!cancelled()`
+  # the reused one, checks them against the digests that were written before the tests, and puts
+  # these same files from its disk into the draft of the tag. The page becomes public when the files of
+  # linux-appimage.yml and server.yml are there too (#561, tools/release_draft.py, docs/server-release.md).
+  # The only job here that may write to the repository. `!cancelled()`
   # and not success(): with a reused run the jobs before it are skipped, and success() would be false.
   release:
     needs: [version, reuse, msi, publish-gate]
     if: ${{ !cancelled() && needs.publish-gate.result == 'success' && needs.version.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:              # the publishing jobs of one tag take turns; `max`: a third one waits too
+      group: release-page-${{ github.ref_name }}
+      queue: max
     permissions:
       contents: write
       actions: read           # the artifacts of the reused run
+    outputs:
+      public: ${{ steps.page.outputs.public }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1682,10 +1690,10 @@ jobs:
           python packaging/windows/ci.py handoff-check
           New-Item -ItemType Directory -Force build | Out-Null
 
-      # One publishing step, after every test: the release, every MSI (app-only, full q8_0 and,
-      # below 0.2.1, full f16), the two portable zips (#2), the source zip, then SHA256SUMS.txt over ALL of them LAST (the
-      # updaters need their MSI and the sums; a release without the sums is never offered),
-      # then the notes.
+      # Into the draft of the tag (#561): the MSIs, the two portable zips (#2), the source zip, the notes,
+      # then SHA256SUMS.txt over ALL of them LAST (the updaters need their MSI and the sums; a release
+      # without the sums is never offered). release_draft.py compares GitHub's digest of each file with
+      # TESTED before the sums go up (#539).
       - name: Publish the MSIs, source zip, checksums and notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1695,20 +1703,19 @@ jobs:
           COMMIT: ${{ needs.version.outputs.commit }}
           MODE: ${{ needs.publish-gate.outputs.mode }}
           REUSE: ${{ needs.reuse.outputs.run }}
-          HANDOFF: |
+          TESTED: |
             ${{ needs.msi.outputs.installers }}
             ${{ needs.msi.outputs.zips }}
             ${{ needs.reuse.outputs.files }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $q8 = "out/WhisperNib-$env:VERSION-q8_0.msi"
+          $q8= "out/WhisperNib-$env:VERSION-q8_0.msi"
           $app = "out/WhisperNib-$env:VERSION-app.msi"
           $f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"
           $src = "out/whisper-nib-$env:VERSION-src.zip"
           # ci.py names every asset; SHA256SUMS.txt lists all of them.
           $assets = @(python packaging/windows/ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out)
           if ($assets -notcontains $src) { throw "release-assets does not list $src" }
-          $msis = @($assets | Where-Object { $_ -like '*.msi' })
           # #2: the two portable zips (built and smoke-tested above) go up with the MSIs
           $zips = @($assets | Where-Object { $_ -like '*-portable.zip' })
           if ($zips.Count -ne 2) { throw "release-assets lists $($zips.Count) portable zips, expected 2" }
@@ -1716,32 +1723,30 @@ jobs:
           $zipQ8 = $zips | Where-Object { $_ -like '*-q8_0-portable.zip' }
           python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version $env:VERSION --commit $env:COMMIT --size q8_0=$q8 --size app=$app --size f16=$f16 --size portable=$zip --size portable_q8_0=$zipQ8 --out build/notes.md
           if ($env:MODE -eq 'reuse') { python packaging/windows/reuse_run.py add-note build/notes.md }
-          # A re-run finds the release already there; only then is a failing `view` expected.
-          $existing = gh release list -R $env:GITHUB_REPOSITORY --json tagName --jq '.[].tagName'
-          if ($existing -notcontains $env:TAG) {
-            gh release create $env:TAG -R $env:GITHUB_REPOSITORY --prerelease --verify-tag --title "WhisperNib $env:VERSION" --notes-file build/notes.md
-          }
-          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber @msis @zips
-          # #539: GitHub's digests of what is on the page now; before the sums, so that an updater is
-          # never offered a release with another file
-          python packaging/windows/reuse_run.py check-release
           # CRLF text as the releases made on a Windows runner had (.gitattributes eol=lf files stay LF)
           git -c core.autocrlf=true archive --format=zip --prefix="whisper-nib-$env:VERSION/" -o $src $env:COMMIT
           python packaging/windows/ci.py sums out/SHA256SUMS.txt @assets
-          gh release upload $env:TAG -R $env:GITHUB_REPOSITORY --clobber $src out/SHA256SUMS.txt
-          gh release edit $env:TAG -R $env:GITHUB_REPOSITORY --notes-file build/notes.md
-          gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
+          python tools/release_draft.py attach windows --notes build/notes.md @assets out/SHA256SUMS.txt
 
-  # The last job: close the milestone of the version once everything this workflow does for the
-  # tag succeeded. The condition names no `success()` (it is false when a needed job is skipped)
+      # The last of the three workflows that comes here publishes the page (#561)
+      - name: Make the page public when every platform is there
+        id: page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ needs.version.outputs.commit }}
+        run: python tools/release_draft.py finish
+
+  # The last job: close the milestone of the version once the page is public (#561), so only the
+  # workflow that finishes last does it. The condition names no `success()` (it is false when a needed job is skipped)
   # but refuses a failed or cancelled job. A skipped one is judged by `publish-gate`: `release`
   # succeeds only after it, and it accepts skipped jobs only with a reused run (#539). Closing is a
-  # no-op for a closed or missing milestone, so the other release workflows may do it too.
+  # no-op for a closed or missing milestone.
   milestone-close:
     needs: [milestone-gate, reuse, version, engine, ffmpeg, app-audio, freeze, trials, msi, update-msi, install-tests, install-gate, manifest, publish-gate, release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
-      && needs.release.result == 'success'
+      && needs.release.result == 'success' && needs.release.outputs.public == 'true'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
