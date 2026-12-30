@@ -19,9 +19,10 @@ only for the comparison of step 6: WhisperNib cannot run it.
 A folder of its own, for example `Documents/WhisperNib personal models/<run>/` (Windows) or
 `~/.local/share/whispernib-personal/<run>/` (Linux).
 
-**Not** in the app's `models` folder: the app uses the newest `ggml-*.bin` in it by itself
-(Windows `%LOCALAPPDATA%\WhisperNib\models\`, AppImage `~/.config/WhisperNib-AppImage/models/`; docs/models.md, "Resolution order"), so a file put
-there is switched on at the next start.
+**Not** in the app's `models` folder (Windows `%LOCALAPPDATA%\WhisperNib\models\`, AppImage
+`~/.config/WhisperNib-AppImage/models/`): with an empty Model path the app chooses a file there by itself
+(docs/models.md, "Resolution order"). Version 0.5.0 and older take the newest one, so a file put there is
+switched on at the next start.
 
 From a remote host, copy the files back with `rsync -a` or `scp` over ssh.
 

@@ -13,6 +13,8 @@
 | Windows | `%APPDATA%\WhisperNib` | `%LOCALAPPDATA%\WhisperNib\models` | `%LOCALAPPDATA%\WhisperNib\transcripts` |
 | Linux 的 AppImage | `~/.config/WhisperNib-AppImage` | 同一個資料夾的 `models` | 同一個資料夾的 `transcripts` |
 
+自己放進 `models` 的模型不會自動使用。請[選它](guide-models.md#用自己的模型)。
+
 「診斷」頁列出實際使用的路徑。
 在系統匣選「開啟記錄資料夾」，可以打開 `logs`。
 

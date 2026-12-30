@@ -301,8 +301,8 @@ of no loss.
 ## 7. Install it as a choice, not switched on
 
 `references/install.md`. The new model goes into a folder of its own, **outside** the app's
-`models` folder (the app automatically uses the newest `ggml-*.bin` in it, on Windows
-`%LOCALAPPDATA%\WhisperNib\models\`, which would switch it on). The user switches to it in
+`models` folder (with an empty Model path the app chooses a file there by itself, on Windows
+`%LOCALAPPDATA%\WhisperNib\models\`, which can switch it on). The user switches to it in
 **Settings > Model > Model path** (browse to the file); write down the current model path
 first, so switching back is choosing that path again (or 「自動」 for the automatic choice). A Linux source
 install can use a profile instead (`whisper-profile <name>`, back with `whisper-profile none`).

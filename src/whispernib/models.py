@@ -421,11 +421,13 @@ def _round_rank(path):
 
 
 def _preferred_download(downloaded):
-    """The model of the models directories that is used when no path is set (#158): the newest
+    """The model of the models directories that is CHOSEN when no path is set (#158): the newest
     FILE, unless it is one of our rounds -- then the newest ROUND among our files, the newest
     file within that round. A full MSI installed over an older one leaves its model with the
     build's file time, so an older round downloaded afterwards must not win by its date. A model
-    of another source that is the newest file was put there on purpose and keeps winning."""
+    of another source that is the newest file was put there on purpose and wins here. But the
+    choice is made only when there is none yet (#545): once one is remembered, a file that somebody
+    puts into the folder changes nothing, and the guides say to choose it with 「瀏覽」."""
     newest = downloaded[0][0]
     if _round_rank(newest) is None:
         return newest

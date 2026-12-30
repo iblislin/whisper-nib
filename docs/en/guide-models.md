@@ -61,8 +61,9 @@ It also counts unfinished downloads that are 30 days old.
 
 The program never deletes a model by itself.
 
-To use a ggml model of your own, choose the file in "Model path".
-The "Automatic" button goes back to an empty path.
+To use a ggml model of your own, press "Browse" at "Model path", choose the file, and press "Apply".
+It is not enough to put the file in the models folder: the program goes on with the model that it has.
+The "Automatic" button goes back to the program's own choice.
 
 ### Stock models of OpenAI
 
