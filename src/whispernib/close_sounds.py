@@ -17,8 +17,8 @@ PARTS = ('initial', 'medial', 'rime')
 # much rarer the exchange is than an error of the same sound. Counted on 2026-12-26: 72,646 syllables of
 # Common Voice zh-TW, FormosaSpeech and NTUML2021. The initials are the merged ones: c is also ch, s also sh.
 # NOT in it, because the count did not find it: z / c (卡住 written 卡出), 1 case in 6,723 for either model.
-# **The program does not offer words by this table** (the maintainer's lead, 2026-12-26): judged once on 200 new
-# recordings it put no wrong word right. It stays for measurements, and `NARROW` takes its price from it.
+# Judged once for row 0 on 200 new recordings (2026-12-26) they put no wrong word right. So for a selection that is a
+# word they stand behind everybody's words only: `ALWAYS`.
 PRICES = {
     ('initial', 'q', 'x'): -1.36,
     ('rime', 'ong', 'ou'): -1.40,
@@ -28,7 +28,11 @@ PRICES = {
     ('initial', 's', 'c'): -2.65,
 }
 
-# The NARROW case (the maintainer, 2026-12-26), the only one that the program offers: what is selected is no word (卡出), and a word that differs only in
+# What the program offers for each selection (#543): the counted exchanges, both ways. 實例 written 持例 is said s, written
+# c. A direction that was not counted has the lowest price.
+ALWAYS = {(part, written, said): min(PRICES.values()) for part, said, written in PRICES} | PRICES
+
+# The NARROW case (the maintainer, 2026-12-26): what is selected is no word (卡出), and a word that differs only in
 # aspiration is one (卡住). Its reason is a report from daily use, NOT the count, which found these pairs no more
 # often than chance or too seldom. So they count only there (`CandidateEngine._no_word`), both ways, at the
 # highest price of the counted ones. z and c are also zh and ch.
