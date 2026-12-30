@@ -3379,6 +3379,14 @@ This cannot be undone.</source>
         <translation>「{word}」現在會提示模型，「{old}」不再提示。</translation>
     </message>
     <message>
+        <source>“{word}” sounds the same as the common “{twin}”, so the wrong one may be written.</source>
+        <translation>「{word}」和常用的「{twin}」同音，可能會寫錯。</translation>
+    </message>
+    <message>
+        <source>{first} {second}</source>
+        <translation>{first}{second}</translation>
+    </message>
+    <message>
         <source>Undone.</source>
         <translation>已復原。</translation>
     </message>

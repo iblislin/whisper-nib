@@ -479,6 +479,8 @@ class EveryPageEnglish(unittest.TestCase):
         area, panel = self.correction_at_the_minimum()
         page, window = self.window.correction_page, self.window
         group = page.actions.group
+        # the page's own read of the skill's folder: a late answer would take the state below away
+        assert_within(self, lambda: not group.busy(), 'the skill is read')
 
         def skill(state):
             seen = mock.Mock(state=state, edited=False, installed=True, app_version='0.5.0-rc.6',

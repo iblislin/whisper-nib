@@ -171,6 +171,7 @@ The same box finds words:
 - The bar at the top shows how much room the words take. The model takes at most 223 tokens. With the local model, the words and the initial prompt share them, and the words go first.
 - One Chinese character needs 1 to 2 tokens. One English word needs 1 to 4.
 - If there is no more room, turn off words that you seldom use.
+- If a word sounds the same as a very common one, like 友人 and 有人, the page says that the wrong one may be written. The word is added all the same, with a small sign while its "Model" switch is on.
 
 These words are also in the [candidate list](guide-correction.md#pick-a-chinese-word-from-a-list), with the numbers 0, 2 and 3, and sometimes 1.
 The "Model" switch does not have to be on for this.

@@ -21,6 +21,9 @@ does the configuration first and puts it back when the dictionary's file could n
 No button is grey: with nothing to act on, or for a list a profile sets, it says why. The one exception
 is the 「加入」 of the box that searches and adds (#481): off with nothing to add, its tooltip and the strip
 say why. The long explanations are tooltips; a switch carries its column's text for the keyboard and a screen reader.
+
+A word that sounds like a very common one (#570, same_sound.py) is told to the model all the same: the strip
+says so once, and the word's row keeps a small sign while the model is told it.
 """
 import functools
 import logging
@@ -29,8 +32,8 @@ import time
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAction, QContextMenuEvent
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAction, QContextMenuEvent, QPainter
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMenu, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -42,15 +45,17 @@ from whispernib import icons
 from whispernib import input_method_words
 from whispernib import personal_dictionary as pd
 from whispernib import prompt_budget
+from whispernib import same_sound
 from whispernib import server_details
 from whispernib import word_lists
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.lock_rests import beside_a_window
-from whispernib.ui import motion, theme
+from whispernib.ui import motion, theme, tokens
 from whispernib.ui import bopomofo_block
 from whispernib.ui.settings_widgets import make_list_editor, validate_comma_item
 from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button, ButtonGroup, app_icon
+from whispernib.ui.widgets.colour import qcolor
 from whispernib.ui.widgets.field_row import FieldRow
 from whispernib.ui.widgets.flow_layout import FlowLayout
 from whispernib.ui.widgets.inputs import TextInput
@@ -217,6 +222,9 @@ SPELLED_ONLY_MODEL = QT_TRANSLATE_NOOP(
 NOW_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now.')
 NOT_TOLD = QT_TRANSLATE_NOOP('dictionary_page', 'The model is no longer told “{word}”.')
 SWAPPED = QT_TRANSLATE_NOOP('dictionary_page', 'The model is told “{word}” now, and no longer “{old}”.')
+TWIN = QT_TRANSLATE_NOOP(
+    'dictionary_page', '“{word}” sounds the same as the common “{twin}”, so the wrong one may be written.')
+THEN = QT_TRANSLATE_NOOP('dictionary_page', '{first} {second}')     # two sentences in one line
 UNDONE = QT_TRANSLATE_NOOP('dictionary_page', 'Undone.')
 TYPE_FIRST = QT_TRANSLATE_NOOP('dictionary_page', 'Type the word to add first.')
 NO_ROOM = QT_TRANSLATE_NOOP('dictionary_page', 'No room for “{word}”. Switch off a word you seldom use:')
@@ -263,12 +271,13 @@ def tr(text):
 
 WHISPER_ROOM = prompt_budget.Room(prompt_budget.PROMPT_CAP, 'end')
 
-Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space room taught',
-                    defaults=(True, WHISPER_ROOM, None))
+Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done failed leading_space room taught twins',
+                    defaults=(True, WHISPER_ROOM, None, None))
 # One pass of the worker. tokenizer: what counts the hotwords, or None with `uncounted`, the source
 # text of the reason. done: the Change it made, with the earlier Hand; failed: (the Change, why).
 # leading_space: how the engine counts. room: the prompt_budget.Room of the words, or None when the
 # model takes none. taught: the input_method_words.State, or None on a page without that switch.
+# twins: {word: the very common word that it sounds like} (same_sound.py), or None.
 
 Change = namedtuple('Change', 'what word before taken stored', defaults=(False,))
 # what: 'add', 'keep' (a word that is no longer told stays), 'respell' (add, after the hotword got the new
@@ -368,16 +377,51 @@ class Strip(QWidget):
         self._wrap()
 
 
+class SignedWord(QWidget):
+    """The cell of a word with a small quiet sign behind it. The mouse goes through it to the table, which has
+    the tooltip and chooses the row; a screen reader gets `says` with the word."""
+
+    def __init__(self, word, says):
+        super().__init__()
+        self.setObjectName('dictionary_signed_word')
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAccessibleName(word)
+        self.setAccessibleDescription(says)
+        self.word = word
+
+    def _sizes(self):
+        """(the side of the sign, its place from the left)."""
+        base = max(1, self.fontInfo().pixelSize())
+        return base, self.fontMetrics().horizontalAdvance(self.word) + theme.px(theme.LABELS_GAP_EM, base)
+
+    def sizeHint(self):  # noqa: N802
+        side, left = self._sizes()
+        return QSize(left + side, max(side, self.fontMetrics().height()))
+
+    def paintEvent(self, event):  # noqa: N802
+        side, left = self._sizes()
+        metrics = self.fontMetrics()
+        painter = QPainter(self)
+        painter.setPen(qcolor(tokens.TEXT))
+        # The line of the table's own texts. A QLabel puts Chinese 2 px lower: it centres the fallback font
+        painter.drawText(0, (self.height() - metrics.height()) // 2 + metrics.ascent(), self.word)
+        sign = icons.pixmap('info', side, qcolor(tokens.HINT_TEXT), self.devicePixelRatioF())
+        painter.drawPixmap(left, (self.height() - side) // 2, sign)
+        painter.end()
+
+
 class DictionaryPage(QWidget):
     """`dictionary`: a personal_dictionary.PersonalDictionary, or a callable that gives it (called on
     the first show). `context()`: prompt_budget.context() of the settings as they are saved. `taught`: the
     input_method_words.ChewingWords, or None: then there is no switch for them (no candidate list).
-    `direct`: the bopomofo_taught.TaughtDirectly, or None: then there is no switch for Microsoft Bopomofo."""
+    `direct`: the bopomofo_taught.TaughtDirectly, or None: then there is no switch for Microsoft Bopomofo.
+    `sounds`: the same_sound.SameSound; None: with the dictionary that comes with the program."""
     listsChanged = Signal()         # the hotwords or the replacements are different now
 
-    def __init__(self, dictionary, context, parent=None, taught=None, direct=None):
+    def __init__(self, dictionary, context, parent=None, taught=None, direct=None, sounds=None):
         super().__init__(parent)
         self._dictionary, self._context, self._taught = dictionary, context, taught
+        self._sounds = same_sound.SameSound() if sounds is None else sounds
         self.bopomofo_direct = None if direct is None else bopomofo_block.BopomofoDirectBlock(direct)
         if self.bopomofo_direct is not None:
             self.bopomofo_direct.switched.connect(self._bopomofo_direct_switched)
@@ -725,12 +769,12 @@ class DictionaryPage(QWidget):
             self._changes[self._asked] = change.what, pd.key_of(change.word), self._mark(change.word)
         try:
             self._executor.submit(self._work, self._asked, self._dictionary, change,
-                                  self._context(), self._relay, self._taught)
+                                  self._context(), self._relay, self._taught, self._sounds)
         except RuntimeError:        # shut down with the page
             pass
 
     @staticmethod
-    def _work(number, dictionary, change, context, relay, taught=None):
+    def _work(number, dictionary, change, context, relay, taught=None, sounds=None):
         """On the worker thread; static, so that it holds no widget (#131)."""
         done = failed = None
         try:
@@ -747,6 +791,7 @@ class DictionaryPage(QWidget):
             with beside_a_window():         # Python on a worker makes the window wait (#373)
                 entries = dictionary.entries()
                 of_input_method = taught.state() if taught is not None else None
+                twins = sounds.twins([e.text for e in entries]) if sounds is not None else None
             room = prompt_budget.room_for('word_list', prompt_budget.details_for(**context['model']),
                                           context['model']['use_api'])
             tokenizer, uncounted = None, ''
@@ -756,7 +801,7 @@ class DictionaryPage(QWidget):
                 except prompt_budget.TokenizerUnavailable as problem:
                     uncounted = problem.reason
             relay.deliver(Answer(number, entries, dictionary.problem, tokenizer, uncounted, done,
-                                 failed, context['leading_space'], room, of_input_method))
+                                 failed, context['leading_space'], room, of_input_method, twins))
         except Exception as error:
             # The type only: the text of an error could hold a word of the user
             log.error('the dictionary could not be read: %s', type(error).__name__)
@@ -799,14 +844,18 @@ class DictionaryPage(QWidget):
             done = answer.done
             self._undo = functools.partial(self._undo_change, done)
             swapped = done.taken is not None and done.taken.items
-            self._say(tr(SWAPPED).format(word=done.word, old=done.taken.items[0][1]) if swapped
-                      else tr(NOW_TOLD).format(word=done.word), 'undo')
+            self._say_told(tr(SWAPPED).format(word=done.word, old=done.taken.items[0][1]) if swapped
+                           else tr(NOW_TOLD).format(word=done.word), done.word)
         elif answer.done is not None and answer.done.what in DONE_TEXTS:
             self._reveal(answer.done.word, answer.done.what)
             self._undo = functools.partial(self._undo_change, answer.done)
             quiet, told = DONE_TEXTS[answer.done.what]
             took = answer.done.taken is not None and answer.done.taken.items
-            self._say(tr(told if took else quiet).format(word=answer.done.word), 'undo')
+            text = tr(told if took else quiet).format(word=answer.done.word)
+            if answer.done.what in ('add', 'restore'):
+                self._say_told(text, answer.done.word)
+            else:
+                self._say(text, 'undo')
             if not took:
                 self._undo_list = None      # the dictionary's own change: the same for every model
         elif answer.problem:
@@ -844,6 +893,17 @@ class DictionaryPage(QWidget):
         if 'undo' in shown:
             self._undo_list = self._list_in_use()
         self.strip.say(text, *shown)
+
+    def _twin_says(self, word):
+        """The sentence about the very common word that `word` sounds like, '' for none."""
+        twin = ((self.answer.twins if self.answer is not None else None) or {}).get(word)
+        return tr(TWIN).format(word=word, twin=twin) if twin else ''
+
+    def _say_told(self, text, word):
+        """`text` with 「復原」, and behind it what is to be known of `word` (#570). Every word of the last answer
+        is looked up already, so this waits for nothing."""
+        twin = self._twin_says(word)
+        self._say(tr(THEN).format(first=text, second=twin) if twin else text, 'undo')
 
     @staticmethod
     def _list_in_use():
@@ -1139,7 +1199,8 @@ class DictionaryPage(QWidget):
             (i for i, e in enumerate(self._rows) if pd.key_of(e.text) == self._key), None))
 
     def _fill_table(self, told):
-        cells = [self._cells(e) for e in self._rows]
+        signs = [self._twin_says(e.text) if pd.key_of(e.text) in told else '' for e in self._rows]
+        cells = [(*self._cells(e), sign) for e, sign in zip(self._rows, signs)]
         if cells != self._cells_shown:      # a visit that brings nothing new lays out nothing
             self._cells_shown = cells
             # a word that stays keeps its switch, and with it the keyboard focus
@@ -1149,8 +1210,11 @@ class DictionaryPage(QWidget):
             whole = self.table.natural_width()
             self._widths = whole, whole - self.table.column_max_content(len(HEADERS) - 1)
             self._fit_table()
-        for switch, entry in zip(self.switches, self._rows):
+        for switch, entry, sign in zip(self.switches, self._rows, signs):
             self._set_switch(switch, pd.key_of(entry.text) in told)
+            says = tr(THEN).format(first=sign, second=tr(MODEL_TIP)) if sign else tr(MODEL_TIP)
+            if switch.accessibleDescription() != says:
+                switch.setAccessibleDescription(says)
 
     def _fit_table(self):
         """Every row on one line (maintainer, 2026-12-23): in a narrow page the last column goes
@@ -1209,11 +1273,14 @@ class DictionaryPage(QWidget):
         self._laid = columns, origins
         self.table.set_headers([tr(h) for h in HEADERS[:columns]],
                                [c for c in COLLAPSING if c < columns],
-                               rows=[(switch, word, shown, *rest)[:columns] for switch, (word, _whole, *rest), shown
+                               rows=[(switch, SignedWord(word, sign) if sign else word, shown, *rest)[:columns]
+                                     for switch, (word, _whole, *rest, sign), shown
                                      in zip(self.switches, cells, origins)])
         for row, entry in enumerate(self._rows):
             if entry.text != cells[row][0]:
                 self.table.set_tooltip(row, 1, entry.text)
+            if cells[row][-1]:
+                self.table.set_tooltip(row, 1, cells[row][-1])
             if origins[row] != cells[row][1]:
                 self.table.set_tooltip(row, 2, cells[row][1])
 
@@ -1302,7 +1369,7 @@ class DictionaryPage(QWidget):
                     else:       # the answer may be old: the file is asked (#447)
                         took = self._include_if_excluded(word)
                         self._undo = functools.partial(self._undo_told, word, added[0], took)
-                        self._say(tr(NOW_TOLD).format(word=word), 'undo')
+                        self._say_told(tr(NOW_TOLD).format(word=word), word)
             except word_lists.NoRoomError:
                 self._no_room(word)
         self._show_words()
@@ -1503,7 +1570,7 @@ class DictionaryPage(QWidget):
             else:
                 took = self._include_if_excluded(word, taken)
                 self._undo = functools.partial(self._undo_swap, word, taken, took)
-                self._say(tr(SWAPPED).format(word=word, old=old), 'undo')
+                self._say_told(tr(SWAPPED).format(word=word, old=old), word)
             self._keep(old, taken=taken, new=word)
         else:
             self._undo_quiet(taken)

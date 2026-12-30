@@ -288,6 +288,7 @@ class TheSetIsClosed(Set):
         without = {'reading_count': 'the one that may read it',
                    'readme_screenshots': 'shows the list for four sentences of its own, reads no recordings',
                    'why_not_offered': 'the words of its command line and of the dictionary, reads no recordings',
+                   'same_sound_count': 'words of the dictionary and invented names, reads no recordings',
                    'build_terms': 'makes a word list from two pinned open data files, reads no recordings'}
         for name in sorted(os.listdir(os.path.join(REPO, 'tools'))):
             if name.endswith('.py') and name[:-3] not in without:

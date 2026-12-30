@@ -2625,6 +2625,140 @@ class Glow(Case):
         self.assertEqual(self.glowing(page), [])
 
 
+class ACommonWordThatSoundsTheSame(HeldWorker):
+    """#570: 「友人」 sounds like 「有人」. With the dictionary that comes with the program."""
+    TWIN = '「友人」和常用的「有人」同音，可能會寫錯。'
+
+    def words(self, page):
+        cells = [page.table.cell(row, 1) for row in range(page.table.row_count())]
+        return [getattr(cell, 'word', cell) for cell in cells]
+
+    def sign(self, page, word='友人'):
+        """The words of the sign in the row of `word`, for the mouse; '' without a sign."""
+        row = self.words(page).index(word)
+        signed = isinstance(page.table.cell(row, 1), dp.SignedWord)
+        self.assertEqual(page.table.tooltip(row, 1), self.TWIN if signed else word)
+        self.assertEqual(self.TWIN in self.switch(page, word).accessibleDescription(), signed)
+        if signed:
+            self.assertEqual(page.table.cell(row, 1).accessibleDescription(), self.TWIN)
+        return page.table.tooltip(row, 1) if signed else ''
+
+    def test_a_word_that_is_added_is_added_and_the_strip_names_the_common_one(self):
+        page = self.page()
+        page.word_box.setText('友人')
+        page.add()
+        self.answered(page)
+        self.assertEqual(self.said(page), '已加入「友人」。要提示模型，打開它的開關。' + self.TWIN)
+        self.assertFalse(page.undo_button.isHidden())
+        self.assertEqual(self.sign(page), '', 'the model is not told it')
+        self.switch(page, '友人').click()
+        self.assertEqual(self.said(page), '「友人」現在會提示模型。' + self.TWIN, 'at once, not after the worker')
+        self.assertFalse(page.undo_button.isHidden())
+        self.assertEqual(self.told(), ['Kafka', '友人'])
+        self.assertEqual(self.sign(page), self.TWIN)
+        self.assertEqual(self.sign(page, 'Kafka'), '')
+
+    def test_the_sign_stays_with_the_word_as_long_as_the_model_is_told(self):
+        self.HOTWORDS = ('Kafka', '友人')
+        page = self.page()
+        self.assertEqual(self.sign(page), self.TWIN)
+        self.assertNotIn(self.TWIN, self.said(page))
+        row = self.words(page).index('友人')
+        height = page.table.cell_rect(row, 1).height()
+        switch = self.switch(page, '友人')
+        switch.click()
+        self.assertEqual(self.sign(page), '')
+        self.assertEqual(page.table.cell_rect(row, 1).height(), height, 'the sign makes no row higher')
+        self.assertEqual(self.said(page), '「友人」不再提示模型。')
+        self.assertIs(self.switch(page, '友人'), switch, 'the row keeps its switch, and with it the focus')
+        self.answered(page)
+        page.undo_button.click()
+        self.assertEqual(self.sign(page), self.TWIN)
+
+    def test_a_click_on_the_signed_word_chooses_its_row(self):
+        self.HOTWORDS = ('Kafka', '友人')
+        page = self.page()
+        row = self.words(page).index('友人')
+        cell = page.table.cell(row, 1)
+        middle = cell.mapTo(page, cell.rect().center())
+        self.assertIs(page.childAt(middle), page.table, 'the mouse goes through it, also for the tooltip')
+        self.choose(page, '友人')
+
+    def test_switched_on_and_off_quickly_the_notice_is_that_of_the_last_click(self):
+        self.dictionary.add('友人')
+        page = self.page()
+        release = self.held(page)
+        switch = self.switch(page, '友人')
+        switch.click()
+        switch.click()
+        self.assertEqual((self.said(page), self.sign(page)), ('「友人」不再提示模型。', ''))
+        self.done(page, release)
+        self.assertEqual((self.said(page), self.sign(page)), ('「友人」不再提示模型。', ''))
+        release = self.held(page)
+        for _ in range(3):
+            switch.click()
+        self.done(page, release)
+        self.assertEqual((self.said(page), self.sign(page)), ('「友人」現在會提示模型。' + self.TWIN, self.TWIN))
+
+    def test_a_suggestion_that_is_accepted(self):
+        self.corrections(('youren來訪', '友人來訪'), times=2)
+        page = self.page()
+        button = next(b for b in page.suggestion_buttons if b.text() == '友人')
+        self.click(page, button)
+        self.assertEqual(self.said(page), '「友人」現在會提示模型。' + self.TWIN)
+        self.assertEqual(self.sign(page), self.TWIN)
+
+    def test_an_excluded_word_that_is_brought_back(self):
+        self.dictionary.block('友人')
+        page = self.page()
+        page.word_box.setText('友人')
+        self.click(page, page.include_button)
+        self.assertEqual(self.said(page), '詞庫重新收錄「友人」。' + self.TWIN)
+        self.assertEqual(self.sign(page), '')
+        self.dictionary.block('友人')
+        page.visit()
+        self.answered(page)
+        page.view.buttons[2].click()
+        self.switch(page, '友人').click()       # told and included in one click: the answer says it
+        self.answered(page)
+        self.assertEqual(self.said(page), '「友人」現在會提示模型。' + self.TWIN)
+
+    def test_a_swap(self):
+        self.HOTWORDS = ('x' * 222,)
+        self.dictionary.add('友人')
+        page = self.page()
+        self.switch(page, '友人').click()
+        self.click(page, page.swap_buttons[0])
+        self.assertEqual(self.said(page), f'「友人」現在會提示模型，「{"x" * 222}」不再提示。' + self.TWIN)
+
+    def test_without_the_dictionary_there_is_no_notice_and_no_error(self):
+        def damaged():
+            raise dp.same_sound.LexiconError('damaged')
+        for lexicon in (lambda: None, damaged):
+            self.dictionary.hands.change('友人', None)
+            page = self.page(sounds=dp.same_sound.SameSound(lexicon))
+            page.word_box.setText('友人')
+            page.add()
+            self.answered(page)
+            self.assertEqual(self.said(page), '已加入「友人」。要提示模型，打開它的開關。')
+            self.switch(page, '友人').click()
+            self.assertEqual((self.said(page), self.sign(page)), ('「友人」現在會提示模型。', ''))
+
+    def test_the_look_up_runs_on_the_worker(self):
+        threads = set()
+
+        class Sounds:
+            def twins(self, words):
+                threads.add(threading.current_thread())
+                return {}
+        page = self.page(sounds=Sounds())
+        page.word_box.setText('友人')
+        page.add()
+        self.answered(page)
+        self.switch(page, '友人').click()
+        self.assertEqual(threads, set(page._executor._threads))
+
+
 class TheWorker(Case):
     def test_the_page_dropped_during_a_read_dies_at_once(self):
         self.start()
