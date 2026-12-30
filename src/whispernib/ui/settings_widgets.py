@@ -593,7 +593,7 @@ class SettingPathField(PathField):
     """
 
     def __init__(self, mode, default_text=None, unset_text=None, env=None, environ=None,
-                 start_folder=None, parent=None):
+                 start_folder=None, clear_text=None, parent=None):
         from whispernib import app_paths
         # `mode` is the setting's `path` metadata: what its picker chooses and how the value
         # is checked.
@@ -602,7 +602,8 @@ class SettingPathField(PathField):
         # 'config_models'), translated here where it is shown.
         shown_unset = translate('config_models', unset_text) if unset_text else unset_text
         super().__init__(mode=mode, default_text=default_text or (lambda: shown_unset),
-                         validate=check, start_folder=start_folder, parent=parent)
+                         validate=check, start_folder=start_folder, parent=parent,
+                         clear_text=translate('config_models', clear_text) if clear_text else None)
         if unset_text and default_text is None:
             self.DEFAULT_TEXT = '{path}'
             self._refresh()

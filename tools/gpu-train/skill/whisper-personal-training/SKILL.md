@@ -304,7 +304,7 @@ of no loss.
 `models` folder (the app automatically uses the newest `ggml-*.bin` in it, on Windows
 `%LOCALAPPDATA%\WhisperNib\models\`, which would switch it on). The user switches to it in
 **Settings > Model > Model path** (browse to the file); write down the current model path
-first, so switching back is choosing that path again (or 「清除」 for the default). A Linux source
+first, so switching back is choosing that path again (or 「自動」 for the automatic choice). A Linux source
 install can use a profile instead (`whisper-profile <name>`, back with `whisper-profile none`).
 
 ## 8. Clean up

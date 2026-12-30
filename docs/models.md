@@ -72,7 +72,7 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
 `update_ui.ModelController`; the 「狀態」 page's 「下載模型」 button and its dialogs are gone.
 
 ```
-模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽]
+模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽][自動]
 可用的模型
  r3.2 q8_0  874.2 MB  使用中
  r3.2 f16  1.6 GB  已下載    [使用]

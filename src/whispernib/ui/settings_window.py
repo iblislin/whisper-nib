@@ -984,7 +984,7 @@ class Setting:
             editor = SettingPathField(
                 meta['path'], default_text=path_default(meta),
                 unset_text=meta.get('unset_text') or None, env=meta.get('env') or None,
-                start_folder=browse_start(meta))
+                start_folder=browse_start(meta), clear_text=meta.get('clear_text'))
             editor.set_value(stored)
             return editor
         edit = TextInput('' if stored is None else str(stored))
