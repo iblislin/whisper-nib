@@ -359,7 +359,7 @@ class Scene:
                      if each[1] == 2
                      and not any(abs(each[2][0] + x) + abs(each[2][1] + y) <= 1 for x, y in known)]
         # At `by_way_of_the_first` awesome names the first monitor's desktop as the current one: the popup is there
-        # for a moment (0 to 42 ms measured), where the user is not looking.
+        # for a moment (0 to 57 ms measured), where the user is not looking.
         limit = 200 if by_way_of_the_first else 16      # else not for one picture of the screen
         check(f'{name}: it is not seen on the way for {limit} ms',
               sum(lasted for _each, lasted in elsewhere) < limit, elsewhere or '')
