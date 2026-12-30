@@ -612,7 +612,7 @@ class CorrectionPopup(QWidget):
         if away:
             self._summon(prev, screen)
         else:
-            self._take_focus()
+            self._take_focus(keep=True)     # they see it: what they selected there stays
 
     def _aim(self, prev, front, from_tray):
         """Where the next paste goes: into `prev`, else into `front`, the window that the user is in."""

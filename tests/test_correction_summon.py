@@ -282,6 +282,23 @@ class WhatItKeeps(Case):
                 self.popup.toggle()
                 self.assertEqual(work(), before)
 
+    def test_the_key_on_a_window_that_is_here_keeps_the_selection(self):
+        edit = self.popup.edit
+        edit.setPlainText('改到一半的句子')
+        cursor = edit.textCursor()
+        cursor.setPosition(1)
+        cursor.setPosition(3, QTextCursor.KeepAnchor)
+        edit.setTextCursor(cursor)
+        for part in (edit, self.popup.list):
+            with self.subTest(part=type(part).__name__):
+                part.setFocus()
+                self.assertIs(self.popup.focusWidget(), part)       # control
+                with mock.patch.object(self.popup, 'activateWindow') as activate:
+                    self.popup.toggle()
+                activate.assert_called_once_with()      # control: it asked for the keyboard, it was not closed
+                self.assertEqual((edit.textCursor().anchor(), edit.textCursor().position(), self.popup.focusWidget()),
+                                 (1, 3, part))
+
     def test_what_it_plays_goes_on(self):
         for how, answer in (('it is brought', True), ('it is shown anew', False)):
             with self.subTest(how), mock.patch.object(self.popup.player, 'stop') as stop:
