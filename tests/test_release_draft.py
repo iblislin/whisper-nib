@@ -247,6 +247,7 @@ class Races(Case):
             self.assertGreater(pause, self.calls_of_first, 'control: the last pause is behind the last call')
 
     def test_three_that_start_at_the_same_moment_in_any_order(self):
+        """As if the queue of the workflows did nothing at all."""
         drafts = set()
         for seed in range(150):
             with self.subTest(seed=seed):
@@ -258,6 +259,62 @@ class Races(Case):
                 self.assert_whole_and_public()
                 drafts.add(sum(c.startswith('api repos/o/r/releases -X POST') for c in self.fake.state['calls']))
         self.assertIn(3, drafts, 'control: three drafts were made in some of the runs')
+
+
+class Cancelled(Case):
+    """GitHub ends a job: while it waits for its turn (without `queue: max` it does that to the second of two that
+    wait), or in the middle. Nothing half-made is public, and the job run again finishes the page."""
+
+    class Stopped(BaseException):
+        pass
+
+    def stopped_at(self, number, name):
+        """Run the job of `name` until its call `number`. True when it was stopped, False when it ended before."""
+        calls = itertools.count()
+
+        def stop(_call):
+            if next(calls) == number:
+                raise self.Stopped
+        self.fake.before = stop
+        try:
+            self.quiet(self.job, name)
+            return False
+        except self.Stopped:
+            return True
+        finally:
+            self.fake.before = lambda call: None
+
+    def test_a_job_that_never_got_its_turn(self):
+        for name in (WINDOWS, LINUX, SERVER):
+            with self.subTest(name):
+                self.fake.state['releases'] = []
+                for other in {WINDOWS, LINUX, SERVER} - {name}:
+                    self.assertFalse(self.quiet(self.job, other))
+                self.assertEqual((len(self.releases), self.fake.public()), (1, []))
+                self.assertTrue(self.quiet(self.job, name))
+                self.assert_whole_and_public()
+
+    def test_a_job_that_is_stopped_at_any_call(self):
+        for name in (WINDOWS, LINUX, SERVER):
+            others = [n for n in (WINDOWS, LINUX, SERVER) if n != name]
+            for first in (True, False):
+                stopped = True
+                for number in range(60):
+                    with self.subTest(name=name, first=first, number=number):
+                        self.fake.state['releases'] = []
+                        for other in others if not first else ():
+                            self.quiet(self.job, other)
+                        stopped = self.stopped_at(number, name)
+                        if self.fake.public():
+                            self.assert_whole_and_public()
+                        for again in [name, *(others if first else ())]:
+                            answer = self.quiet(self.job, again)
+                        self.assertTrue(answer)
+                        self.assert_whole_and_public()
+                    if not stopped:
+                        break
+                self.assertFalse(stopped, 'control: the last round is behind the last call')
+                self.assertGreater(number, 10, 'control: it was stopped in the middle')
 
 
 class SecondDraft(Case):

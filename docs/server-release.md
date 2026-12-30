@@ -100,6 +100,9 @@ commit, so a file of another commit does not count.
 
 **The text of the page.** Windows writes it. You may edit it in the draft: an edited text stays.
 
+**"Latest"** is never set by a workflow. For a final version the maintainer compares the checksums, then sets it
+by hand (`gh release edit vX.Y.Z --prerelease=false --latest`). A candidate never gets it.
+
 **The images** are not part of this. They are in the registry as soon as the job `publish` is green. The
 Compose archive, which names their version, waits in the draft.
 

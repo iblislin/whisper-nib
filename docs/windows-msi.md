@@ -588,7 +588,7 @@ CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖
    - 發佈步驟建好所有檔案才執行它，所以推 tag 前先執行 `tests/test_release_page.py`，並試 `python packaging/windows/ci.py notes --template packaging/windows/release-notes.md --version X.Y.Z --commit abc --out /tmp/notes.md`。
 7. 正式版：把 release 設成最新版。
    - workflow 建立的 release 一律是 pre-release，正式版也是。
-   - 檢查完第 6 點，執行 `gh release edit vX.Y.Z --prerelease=false --latest`。
+   - 檢查完第 6 點，也核對過檢查碼，才執行 `gh release edit vX.Y.Z --prerelease=false --latest`。
    - rc 版不做這一步。
 8. 換 whisper.cpp 版本：改 workflow 的 `WHISPER_CPP_TAG`／`WHISPER_CPP_SHA`。快取 key 含這兩個值，所以會自動重建。MSI 內附的 `whisper-server.exe` 是 fork（v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，#168）：`build-whispercpp.ps1` 用 `git am` 套用並要求 tree hash 等於 workflow 的 `WHISPER_CPP_PATCHED_TREE`（與 `packaging/linux/pins.env` 同值）；快取 key 也含 patch 檔，換 patch 會自動重建；`ci.py stage` 讀輸出資料夾的 `whisper.cpp-fork.txt`，patch 清單與 checkout 不符（例如還在用舊的快取）就失敗，也不會把測試程式 `whisper-stream-*.exe` 放進 MSI。更新 patch 系列的步驟在 `packaging/whisper.cpp/README.md`。MSVC 建置只能在 Windows runner 上驗證，本機沒有 MSVC。換模型：建新的 `models-*` release，在 `src/whispernib/models.py` 的 `ROUNDS` 最前面加一筆、`MODEL_ASSETS` 加一組（`MODELS_TAG` 就是最前面那一輪的 release；CI 與程式都讀它，新的一輪就是 MSI 內附的模型，程式裡的清單把舊的一輪標為「舊版」，見 `docs/models.md` 的「Rounds of the model」，#78）。舊的 release 不要刪也不要改：已安裝的舊版只認得它（#42 的 `models-r32` 就是這樣保留下來的，CI 的「Check the legacy models release is untouched」每次都檢查）。
 9. 換 Python 版本：改 workflow 的 `PYTHON_VERSION`。發版前要確認它是**該 minor 在 python.org 上最新、而且有 Windows 安裝檔的 patch**，而且該 minor 還在 bugfix 階段（見下節）。
