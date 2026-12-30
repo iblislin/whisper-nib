@@ -199,7 +199,11 @@ class Loan:
     def verdict(self):
         """READ: the target has the text. LOOKED: it has only had its first look (BROWSERS). UNSURE:
         somebody has it who may work for the target, or the target took it before the key already.
-        UNREAD: neither."""
+        UNREAD: neither.
+
+        Programs behind one ssh are one process here, so there a manager that took our text over hides the paste of
+        a Vim beside it, and the user is told "not pasted" (the text stays). A manager that reads with one process
+        and offers with another (a script around xclip or xsel) is not found, and the text can go without a word."""
         readers = [process for process, _when in list(self.readers)]
         if self._clipboard.anybody:
             return READ if any(not self._is_manager(process) for process in readers) else UNREAD
@@ -438,7 +442,11 @@ class Clipboard:
                     if time.monotonic() < end:
                         continue        # the next owner may be an echo as well
                     return None
-            return moment if _same_text(found, loan.dictated) else None
+            if _same_text(found, loan.dictated):
+                return moment
+            if found is not LOST:       # it offers something else: it did not take our text over (#302)
+                loan._took.discard(owner)
+            return None
         return None
 
     def text_to_leave(self, read=False):
