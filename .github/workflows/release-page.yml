@@ -36,10 +36,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: The commit of the tag
+        id: commit                      # not github.sha: for an annotated tag it may be the tag's own id
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Make the page public
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
           WITHOUT: ${{ inputs.without }}
         run: python3 tools/release_draft.py publish --without "$WITHOUT"

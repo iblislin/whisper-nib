@@ -996,13 +996,17 @@ jobs:
           tools/fetch_k8s_tools.sh "$RUNNER_TEMP/tools" helm
           PATH="$RUNNER_TEMP/tools:$PATH" tools/helm_package.sh "$RUNNER_TEMP/release"
 
+      - name: The commit of the tag
+        id: commit                      # not github.sha: for an annotated tag it may be the tag's own id
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Attach to the release
         id: upload
         if: needs.publish.outputs.push == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
           sums="$RUNNER_TEMP/release/SHA256SUMS-server.txt"
@@ -1017,7 +1021,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ steps.commit.outputs.sha }}
         run: python3 tools/release_draft.py finish
 
   # The last job: close the milestone of the version once the page is public (a tag push only: a dry

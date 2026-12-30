@@ -781,7 +781,16 @@ class TheWorkflows(Case):
                                  {'group': 'release-page-${{ github.ref_name }}', 'queue': 'max'})
                 for step in self.steps(name):
                     self.assertEqual(step['env']['TAG'], '${{ github.ref_name }}')
-                    self.assertIn(step['env']['COMMIT'], ('${{ github.sha }}', '${{ needs.version.outputs.commit }}'))
+                    # never github.sha, which may be the id of an annotated tag and not of its commit
+                    self.assertEqual(step['env']['COMMIT'], '${{ needs.version.outputs.commit }}' if name == 'windows-msi.yml'
+                                     else '${{ steps.commit.outputs.sha }}')
+                if name != 'windows-msi.yml':
+                    steps = doc['jobs'][publishing]['steps']
+                    at = next(i for i, s in enumerate(steps) if s.get('id') == 'commit')
+                    self.assertEqual(steps[at]['run'], 'echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"')
+                    self.assertNotIn('if', steps[at])
+                    self.assertTrue(any(s.get('uses', '').startswith('actions/checkout@') for s in steps[:at]))
+                    self.assertLess(at, steps.index(self.steps(name)[0]))
 
     def test_each_job_attaches_and_then_finishes_and_says_whether_the_page_is_public(self):
         for name in list(JOBS)[:3]:
