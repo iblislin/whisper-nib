@@ -156,8 +156,11 @@ On Intel graphics, the program turns "Flash attention" off by itself.
 ### The update fails
 
 The installed version stays. The page "Updates" shows the reason.
-The steps of the program are in [`whispernib.log`](guide-install.md#files), in the lines with `updater:`.
-The steps of Windows Installer are in `logs\msiexec-update.log`.
+
+These two files have the steps:
+
+- [`whispernib.log`](guide-install.md#files): the steps of the program, in the lines with `updater:`.
+- `logs\msiexec-update.log`: the steps of Windows Installer.
 
 ### "Check for updates" is grey
 
