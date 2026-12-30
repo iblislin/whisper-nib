@@ -987,6 +987,86 @@ class AnIncludeOnAnOldRow(HeldWorker):
         self.assertIn(('Redis', pd.ADDED), [(h.text, h.state) for h in self.dictionary.hands.read()])
 
 
+class UndoWithAnswersOnTheirWay(HeldWorker):
+    """#447: 「復原」 of quick clicks. Kafka is only among the hotwords, Redis only in the dictionary's file."""
+
+    def states(self):
+        return {h.text: h.state for h in self.dictionary.hands.read()}
+
+    def excluded_page(self):
+        """The excluded words, Redis among them."""
+        self.dictionary.block('Redis')
+        page = self.page()
+        page.view.buttons[2].click()
+        return page
+
+    def include(self, page):
+        self.choose(page, 'Redis')
+        page.include_button.click()
+
+    def test_a_word_included_and_told_at_once_is_not_lost(self):
+        page = self.excluded_page()
+        release = self.held(page)
+        self.include(page)
+        self.switch(page, 'Redis').click()
+        self.done(page, release)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+        self.click(page, page.undo_button)
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], [])
+        self.assertEqual(self.states().get('Redis'), pd.ADDED)
+
+    def test_the_undo_of_an_older_click_does_not_come_back(self):
+        page = self.excluded_page()
+        first = self.held(page)
+        self.include(page)
+        asked = page._asked
+        second = self.held(page)
+        self.switch(page, 'Redis').click()
+        first.set()
+        assert_within(self, lambda: page.answer.number == asked, 'the answer to the first click')
+        self.assertTrue(page.undo_button.isHidden(), 'it would not know of the second click')
+        self.assertEqual(self.said(page), '「Redis」現在會提示模型。')
+        self.done(page, second)
+        self.assertNotBoth(['Kafka', 'Redis'], [])
+        self.click(page, page.undo_button)
+        self.done(page, second)
+        self.assertNotBoth(['Kafka'], [])
+
+    def test_a_second_click_on_the_same_action_does_not_empty_the_undo(self):
+        page = self.page()
+        release = self.held(page)
+        self.choose(page, 'Kafka')
+        page.exclude_button.click()
+        page._exclude()                 # the same row again, before the answer
+        self.done(page, release)
+        self.assertNotBoth([], ['Kafka'])
+        self.click(page, page.undo_button)
+        self.done(page, release)
+        self.assertNotBoth(['Kafka'], [])
+
+    def test_an_undo_that_the_file_does_not_take_leaves_the_word_excluded(self):
+        page = self.page()
+        self.choose(page, 'Kafka')
+        self.click(page, page.exclude_button)
+        with mock.patch.object(self.dictionary.hands, 'change', side_effect=pd.HandFileError('io')):
+            page.undo_button.click()
+            self.done(page, threading.Event())
+        self.assertNotBoth([], ['Kafka'])
+        self.assertIn('詞庫檔案，這次沒有儲存', self.said(page))
+
+    def test_a_word_switched_off_before_the_undo_was_answered_is_not_lost(self):
+        page = self.page()
+        self.choose(page, 'Kafka')
+        self.click(page, page.exclude_button)
+        release = self.held(page)
+        page.undo_button.click()
+        page._quiet('Kafka')            # what the switch of an old row calls
+        self.done(page, release)
+        self.assertNotBoth([], [])
+        self.assertEqual(self.states().get('Kafka'), pd.ADDED)
+
+
 class TheBar(Case):
     def test_the_colour_and_the_words(self):
         cap = prompt_budget.PROMPT_CAP

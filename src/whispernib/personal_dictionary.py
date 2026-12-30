@@ -577,9 +577,25 @@ class PersonalDictionary(TermSource):
             return hand             # `undo` of this writes it as it is
         return self.restore(text)
 
-    def undo(self, text, before):
+    def _named(self, text):
+        """Whether anything but the user's own line and the hotwords names the word."""
+        entry = next((e for e in self.entries() if key_of(e.text) == key_of(text)), None)
+        return entry is not None and bool(set(entry.origins) - {USER, SETTINGS})
+
+    def keep(self, text):
+        """For a word that the model is no longer told: one that only the hotwords named would be gone, so
+        it becomes one that the user added. Decided by what is stored NOW (#447): an exclusion stays."""
+        hand = next((h for h in self.hands.read() if key_of(h.text) == key_of(text)), None)
+        if hand is not None and hand.state != REMOVED or hand is None and self._named(text):
+            return hand
+        return self.add(text)       # a `removed` line would exclude the word, now that it is not told
+
+    def undo(self, text, before, keep=False):
         """Put back what a change of `text` returned. A `removed` line of 0.4.0-rc.1 is not written
-        again: the word goes back as what that line meant."""
+        again: the word goes back as what that line meant. `keep`: the word was in the list before the
+        change, so without an earlier line and without a source its line stays, or it would be lost."""
+        if before is None and keep and not self._named(text):
+            return self.keep(text)
         if before is None:
             return self.hands.change(text, None)
         state = before.state

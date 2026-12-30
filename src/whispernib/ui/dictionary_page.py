@@ -271,11 +271,11 @@ Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done f
 # model takes none. taught: the input_method_words.State, or None on a page without that switch.
 
 Change = namedtuple('Change', 'what word before taken stored', defaults=(False,))
-# what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
-# spelling), 'tell' (add an excluded word, after the model was told it), 'block', 'restore' or 'undo'
-# (before: the Hand to put back). taken: what word_lists.take_out or respell took from the hotwords
-# for it (for 'tell': the word it was swapped for), or None. stored: a 'tell' of a word that the list named
-# already (#507), so taking it back leaves the list
+# what: 'add', 'keep' (a word that is no longer told stays), 'respell' (add, after the hotword got the new
+# spelling), 'tell' (add an excluded word, after the model was told it), 'block', 'restore', 'undo'
+# (before: the Hand to put back) or 'untell' (the undo of a 'tell'). taken: what word_lists.take_out or respell
+# took from the hotwords for it (for 'tell': the word it was swapped for; for 'undo': what is told again),
+# or None. stored: a 'tell' of a word that the list named already (#507), so taking it back leaves the list
 
 Keep = namedtuple('Keep', 'word taken new scope mark new_mark')
 # How to take back the switching off behind a 'keep' request that fails. word: no longer told; taken:
@@ -417,6 +417,7 @@ class DictionaryPage(QWidget):
         self._swap = ''             # the word that found no room
         self._keeps = {}            # number of a 'keep' request -> Keep
         self._pending = {}          # number of a 'respell' or 'tell' request -> `_mark` then
+        self._changes = {}          # number of a request with a Change -> (what, key, `_mark` then)
         self._touched = Counter()   # key -> how often the user changed what the model is told of it
         self._scoped = 0            # the same for the whole list: the switch for one model
         self._lost = []             # the words named by NOT_KEPT since the user's last change
@@ -720,6 +721,8 @@ class DictionaryPage(QWidget):
         if callable(self._dictionary):
             self._dictionary = self._dictionary()
         self._asked += 1
+        if change is not None:
+            self._changes[self._asked] = change.what, pd.key_of(change.word), self._mark(change.word)
         try:
             self._executor.submit(self._work, self._asked, self._dictionary, change,
                                   self._context(), self._relay, self._taught)
@@ -733,10 +736,10 @@ class DictionaryPage(QWidget):
         try:
             if change is not None:
                 try:
-                    if change.what == 'undo':
-                        dictionary.undo(change.word, change.before)
+                    if change.what in ('undo', 'untell'):
+                        dictionary.undo(change.word, change.before, keep=change.what == 'untell')
                     else:
-                        what = {'keep': 'add', 'respell': 'add', 'tell': 'add',
+                        what = {'respell': 'add', 'tell': 'add',
                                 'restore': 'include'}.get(change.what, change.what)
                         done = change._replace(before=getattr(dictionary, what)(change.word))
                 except pd.HandFileError as error:
@@ -767,6 +770,7 @@ class DictionaryPage(QWidget):
             return
         keep = self._keeps.pop(answer.number, None)
         pending = self._pending.pop(answer.number, None)
+        _what, _key, mark = self._changes.pop(answer.number, (None, None, None))
         order = list(self._order)
         self.answer = answer
         self._including = {k: n for k, n in self._including.items() if n is None or n > answer.number}
@@ -782,10 +786,15 @@ class DictionaryPage(QWidget):
             change, reason = answer.failed
             if change.taken is not None and change.taken.items:
                 # the configuration goes back to what it was, and the entries follow it
-                self._store(functools.partial(word_lists.put_back, change.taken))
+                if change.what != 'undo':
+                    self._store(functools.partial(word_lists.put_back, change.taken))
+                elif self._mark(change.word) == mark:       # the word stays excluded: it is not told again
+                    self._take_out(change.word)
                 self.refresh()
             self._show_words()
             self._say(tr(PROBLEMS[reason]))
+        elif answer.done is not None and self._mark(answer.done.word) != mark:
+            pass            # a later click on this word has its own sentence and 「復原」 (#447)
         elif answer.done is not None and answer.done.what == 'tell':
             done = answer.done
             self._undo = functools.partial(self._undo_change, done)
@@ -1405,9 +1414,11 @@ class DictionaryPage(QWidget):
         named would be gone with the next look at the sources. The rest says how to take the switching
         off back when that cannot be stored (see `Keep`)."""
         entry = next((e for e in self.answer.entries if pd.key_of(e.text) == pd.key_of(word)), None)
-        if entry is not None and (entry.origins == (pd.SETTINGS,) or entry.outlived):
-            self.refresh(Change('keep', entry.text, None, None))
-            self._keeps[self._asked] = Keep(entry.text, taken, new, scope, self._mark(entry.text),
+        old = self.answer.number != self._asked     # then only the worker knows (#447)
+        if old or entry is not None and (entry.origins == (pd.SETTINGS,) or entry.outlived):
+            word = entry.text if entry is not None else word
+            self.refresh(Change('keep', word, None, None))
+            self._keeps[self._asked] = Keep(word, taken, new, scope, self._mark(word),
                                             new and self._mark(new))
 
     def _keep_failed(self, keep, reason):
@@ -1590,6 +1601,8 @@ class DictionaryPage(QWidget):
         if entry is None:
             self._idle()
             return
+        if (what, pd.key_of(entry.text), self._mark(entry.text)) in self._changes.values():
+            return                  # it is on its way: a second one would have nothing to take back
         taken = None
         if what != 'restore' and word_lists.told(entry.text):
             if self._locked(entry.text):    # the model would go on being told
@@ -1651,7 +1664,11 @@ class DictionaryPage(QWidget):
                 return False
         elif change.taken is not None and not self._undo_quiet(change.taken):
             return False
-        self.refresh(Change('undo', change.word, change.before, None))
+        if change.what == 'tell':
+            self.refresh(Change('untell', change.word, change.before, None))
+        else:
+            self.refresh(Change('undo', change.word, change.before,
+                                change.taken if change.what == 'block' else None))
         return True
 
     def add(self):
