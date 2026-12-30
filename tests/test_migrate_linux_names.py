@@ -60,15 +60,6 @@ def tree(root):
 
 
 class Names(unittest.TestCase):
-    def test_bin_whisperwriter_is_a_git_symlink_to_the_real_script(self):
-        out = subprocess.run(['git', '-C', REPO, 'ls-files', '-s', 'bin/whisperwriter', 'bin/whispernib'],
-                             capture_output=True, text=True, check=True).stdout.splitlines()
-        modes = {line.split('\t')[1]: line.split()[0] for line in out}
-        self.assertEqual(modes, {'bin/whisperwriter': '120000', 'bin/whispernib': '100755'})
-        self.assertEqual(os.readlink(os.path.join(REPO, 'bin', 'whisperwriter')), 'whispernib')
-        self.assertTrue(os.path.samefile(os.path.join(REPO, 'bin', 'whisperwriter'),
-                                         os.path.join(REPO, 'bin', 'whispernib')))
-
     def test_the_unit_is_renamed_and_tags_its_journal_lines(self):
         self.assertFalse(os.path.exists(os.path.join(REPO, 'systemd', 'whisperwriter.service')))
         with open(os.path.join(REPO, 'systemd', 'whispernib.service'), encoding='utf-8') as f:

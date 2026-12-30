@@ -10,7 +10,7 @@
 #
 # What it looks at, and what --apply does:
 #   ~/bin/whisperwriter   a symlink into this repository -> re-pointed at bin/whispernib
-#                         (bin/whisperwriter is itself a symlink to it until 0.4.0)
+#                         (bin/whisperwriter was itself a symlink to it until 0.6.0 removed it)
 #   ~/bin/whispernib      added, pointing at bin/whispernib, when ~/bin/whisperwriter was a link
 #                         into this repository
 #   systemd user units    whisperwriter.service linked from this repository (`systemctl --user
@@ -64,8 +64,8 @@ note() {
 }
 
 # Whether symlink $1 names $REPO/$2. The link may dangle. Only the directories are
-# canonicalised, never the last name: bin/whisperwriter is itself a symlink to bin/whispernib,
-# and following it would make a link to either look like a link to both.
+# canonicalised, never the last name: in a checkout from before 0.6.0 bin/whisperwriter is a
+# symlink to bin/whispernib, and following it would make a link to either look like a link to both.
 points_at() {
     [ -L "$1" ] || return 1
     target=$(readlink -- "$1")

@@ -242,6 +242,36 @@ class Keys(Case):
         self.assertEqual([place.get(cell) for cell in seen],
                          [(row, column) for row in range(100) for column in (0, 3) if column == 0 or row % 5 == 1])
 
+    def test_the_tab_order_is_still_that_of_the_rows_after_the_rows_changed(self):
+        # a row that moves into another part gets a new tick box there (#497)
+        all_rows = rows_of(101)
+        before = all_rows[1:]
+        changes = {'one more at the front': all_rows,
+                   'one less': before[1:],
+                   'both': all_rows[:31] + all_rows[32:]}
+        for what, after in changes.items():
+            with self.subTest(what):
+                table, _area = self.list_of(100)
+                table.set_rows(before)
+                table.place_of(25)
+                table.place_of(45)
+                self.assertGreaterEqual(len(self.made(table)), 3, 'control')
+                held = before[40][0]
+                table.cell_widget(40, 0).setFocus()
+                table.set_rows(after)
+                self.counted(table)
+                row = next(n for n, (key, _cells) in enumerate(after) if key == held)
+                self.assertIs(QApplication.focusWidget(), table.cell_widget(row, 0), 'the focus stays on its row')
+                widget = table.cell_widget(0, 0)
+                widget.setFocus()
+                expected = [(n, column) for n, (_key, cells) in enumerate(after) for column in (0, 3) if cells[column]]
+                seen = [widget]
+                while len(seen) < len(expected):
+                    seen.append(self.tab())
+                place = {cell: (n, column) for n in range(len(after)) for column in (0, 3)
+                         if (cell := table.cell_widget(n, column)) is not None}
+                self.assertEqual([place.get(cell) for cell in seen], expected)
+
     def test_the_list_is_one_tab_stop_and_its_parts_are_none(self):
         table, _area = self.list_of(100)
         self.assertTrue(table.focusPolicy() & Qt.TabFocus)

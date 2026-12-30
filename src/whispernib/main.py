@@ -119,7 +119,7 @@ from whispernib.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTING
 from whispernib.typing_worker import OrderedWorker  # noqa: E402
 from whispernib.ui import theme  # noqa: E402
 from whispernib.ui.app_window import AppWindow  # noqa: E402
-from whispernib.ui import correction_panel  # noqa: E402
+from whispernib.ui import candidate_files_message, correction_panel  # noqa: E402
 from whispernib.ui.correction_panel import CorrectionState  # noqa: E402
 from whispernib.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whispernib.ui.error_toast import ErrorToaster  # noqa: E402
@@ -165,6 +165,10 @@ DICTATION_EXIT_WAIT_S = 2.0
 # with SIGTERM everything here has to fit into sigterm.LIMIT_S.
 WAITING_PASTE_S = 2.0
 WAITING_PASTE_OUTSIDE_S = 1.0
+# #528: what a correction on X11 gets on top of that, while its old text is being deleted (8.6 ms for each
+# character): an end in the middle would leave half of the old text and nothing of the new one.
+CORRECTION_EXIT_WAIT_S = 10.0
+CORRECTION_EXIT_WAIT_OUTSIDE_S = 2.5
 # #296: as DICTATION_EXIT_WAIT_S, for an old recording that is being transcribed. It has been told already, and
 # is listed again at the next start: only as long as a text that is there needs to be written.
 LATE_EXIT_WAIT_S = 0.3
@@ -1202,15 +1206,25 @@ def _report_paste(error):
         error_log.report(error, stage='paste')
 
 
-def _end_typing(host, seconds):
+def _end_typing(host, seconds, correction_s=None):
     """The program ends: close the typing worker. The dictations that are finished and still wait for their
     paste get `seconds` first, all together (#496), also the one that the worker has just taken and that is not
-    on the clipboard yet (#511); without one there is no wait. A correction, the end of a take and the like are
-    dropped as ever. After the time no key goes out and no clipboard is taken
-    (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s."""
+    on the clipboard yet (#511); without one there is no wait. So does a correction on X11, and one that is being
+    pasted there gets `correction_s` more (CORRECTION_EXIT_WAIT_S), because the end would stop the deletion of its
+    old text half way (#528). Elsewhere a correction is dropped, as the end of a take and the like are everywhere.
+    After the time no key goes out and no clipboard is taken
+    (InputSimulator.until); a paste under way is InputSimulator.cleanup()'s.
+
+    A correction that has not begun when `seconds` are over does not begin at all: its old text is whole then, and
+    one that begins later could not be waited for to its end. At SIGTERM this comes twice; the second time no
+    correction is waited for again."""
     typist, simulator = getattr(host, 'typist', None), getattr(host, 'input_simulator', None)
     if typist is None:
         return
+    if correction_s is None:
+        correction_s = CORRECTION_EXIT_WAIT_S
+    again = getattr(host, '_typing_ends', False) is True
+    host._typing_ends = True
 
     def is_a_dictation(work, args):
         work = getattr(work, '__wrapped__', work)       # (debug_trace)
@@ -1218,18 +1232,37 @@ def _end_typing(host, seconds):
                 args[1] if work == getattr(host, '_deliver_session', None) else None)
         return bool(text and text.strip())
 
+    def deletes_key_by_key(work, _args):
+        return (not again and getattr(work, '__name__', None) == WhisperWriterApp._paste_correction.__name__
+                and simulator.route.WAITS_WHILE_DELETING)
+
     def paste_them():
-        deadline = time.monotonic() + seconds
-        waits = typist.keep_only(is_a_dictation, functools.partial(simulator.until, deadline)) > 0
+        corrections = []
+
+        def wanted(*job):
+            if deletes_key_by_key(*job):
+                corrections.append(job)
+            return is_a_dictation(*job) or deletes_key_by_key(*job)
+        running, begun = typist.running(), time.monotonic()     # (before: what waits behind it gets its time too)
+        deadline = begun + seconds + (correction_s if running and deletes_key_by_key(*running) else 0)
+
+        def in_time(work, *args, **kwargs):
+            simulator.until(begun + seconds if deletes_key_by_key(work, args) else deadline, work, *args, **kwargs)
+        waits = typist.keep_only(wanted, in_time) > 0
         running = typist.running()          # (after keep_only: none is missed between the two)
         if running is not None and is_a_dictation(*running):
             waits = simulator.limit_what_has_not_begun(deadline) or waits
-        if waits:
+        elif running is not None and deletes_key_by_key(*running):
+            corrections.append(running)
+            simulator.limit_what_has_not_begun(begun + seconds)     # (it may wait for the paste before it, for 4 s)
+        # (the deadline is for the beginning: a deletion that begins right before it gets its time as well)
+        limit = deadline - begun if not corrections else seconds + correction_s
+        if waits or corrections:
             route = simulator.route
             route.begin_the_end()
-            route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), seconds)
+            route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), limit)
             if not typist.drain(0):
-                print(f'Exit: not every dictation that waited was pasted within {seconds:g} s')
+                print(f'Exit: not every text that waited was pasted within {limit:g} s')
     try:
         if simulator is not None:
             _run_logged('the dictations that wait for their paste', paste_them)
@@ -1243,7 +1276,7 @@ def _end_paste(host):
     already, finds neither the dictated text nor the user's own on the clipboard (#285). It takes as long
     as the paste's route says (InputSimulator.cleanup): on Windows up to 4 s, on Linux no time. A dictation that
     waits behind it gets WAITING_PASTE_OUTSIDE_S, which is part of those 4 s."""
-    _end_typing(host, WAITING_PASTE_OUTSIDE_S)
+    _end_typing(host, WAITING_PASTE_OUTSIDE_S, CORRECTION_EXIT_WAIT_OUTSIDE_S)
     simulator = getattr(host, 'input_simulator', None)
     if simulator is not None:
         _run_logged('the paste', simulator.cleanup)
@@ -2815,10 +2848,15 @@ class WhisperWriterApp(QObject):
             # #321: it is still being recorded or recognised, so there is more to come
             submission = submission._replace(missing=True)
         trailing_space = ConfigManager.get_config_value('post_processing', 'add_trailing_space')
-        if self.input_simulator.waits_for_the_clipboard() is True:
+        if self.input_simulator.corrects_on_the_worker() is True:
             # Windows: other programs may take seconds to give the clipboard, to read it, or to tell their
-            # text (#85), and this waits behind a dictation that is still being pasted: our windows would
-            # stand still. The typing worker has the time, and the order stays.
+            # text (#85), and this waits behind a dictation that is still being pasted. X11: the old text is
+            # deleted key by key, seconds for a long one (#528). Our windows would stand still. The typing
+            # worker has the time, and the order stays. Which window is meant is a matter of now: a newer text may
+            # be pasted before the turn of this one comes.
+            if getattr(submission, 'wav', None) is not None:
+                submission = submission._replace(
+                    on_top=self.input_simulator.entry_windows.is_on_top(submission.wav))
             self.typist.submit(
                 self._paste_correction, text, target, submission, trailing_space,
                 lambda kind, message: self._on_gui(lambda: self.announce_paste(kind, message)))
@@ -2829,10 +2867,12 @@ class WhisperWriterApp(QObject):
                 lambda kind, message: _run_on_gui(self, lambda: self.announce_paste(kind, message)))
 
     def _paste_correction(self, text, target, submission, trailing_space, announce):
-        """On the typing worker on Windows: nothing of Qt is touched here."""
+        """On the typing worker on Windows and X11: nothing of Qt is touched here."""
         try:
             paste_correction(self.input_simulator, text, target, submission, trailing_space,
                              announce, lambda error: error_log.report(error, stage='replace'))
+        except TimeIsOver:          # the program ended before its turn came: no failure to tell (_report_paste)
+            ConfigManager.console_print('Exit: a correction that waited was not pasted in time.')
         # #141, #142: told like a dictation that was not pasted
         except (PasteNotSent, TargetWindowGone) as error:
             error_log.report(error, stage='paste')
@@ -3316,6 +3356,7 @@ class WhisperWriterApp(QObject):
         queue = getattr(self, 'download_queue', None)
         if queue is not None:
             queue.close()
+        _run_logged('the download of a missing file', candidate_files_message.end_download)     # #534
         engine = getattr(self, 'local_model', None)
 
         def finish():
@@ -3349,7 +3390,7 @@ class WhisperWriterApp(QObject):
         QApplication.quit()
         # A frozen executable is its own interpreter; from source the package is started again
         # with `-m whispernib` (#18), src/ still on the path through the inherited
-        # PYTHONPATH that bin/whisperwriter sets. sys.argv[0] is main.py's own path there, and
+        # PYTHONPATH that bin/whispernib sets. sys.argv[0] is main.py's own path there, and
         # running that file as a script would not find the whispernib package.
         if getattr(sys, 'frozen', False):
             args = sys.argv[1:]
@@ -3823,8 +3864,6 @@ if __name__ == '__main__':
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
-    if '_COMMAND_NOTE' in globals():        # #377: set by the old name of the command, before this module runs
-        print(globals()['_COMMAND_NOTE'], flush=True)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

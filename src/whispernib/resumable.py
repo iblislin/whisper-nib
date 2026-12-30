@@ -26,6 +26,7 @@ There are two ways to the same file: `_Plain` fetches the asset itself, `_Packed
 begun, never the other. A fault of the packed file itself ends in the plain asset, from zero, once.
 """
 import contextlib
+import errno
 import hashlib
 import http.client
 import json
@@ -106,7 +107,7 @@ def connection():
     except updater.ConnectionFailed as e:
         raise Broken(e) from None
     except (OSError, http.client.HTTPException) as e:
-        raise Broken(_failed(e)) from None
+        raise Broken(updater.ConnectionFailed(_failed_text(e))) from None
 
 
 def keep_trying(attempt, received, pause):
@@ -134,9 +135,8 @@ def _wait(seconds, cancel):
         cancel.wait(seconds)
 
 
-def _failed(error):
-    return updater.UpdateError(translate('updater', 'Download failed ({reason})').format(
-        reason=updater._safe_reason(error)))
+def _failed_text(error):
+    return translate('updater', 'Download failed ({reason})').format(reason=updater._safe_reason(error))
 
 
 def _cancelled():
@@ -431,8 +431,10 @@ class Download:
             raise
         except updater.UpdateError:
             raise
-        except Exception as e:          # a full disk, a file in use, ...
-            raise _failed(e) from None
+        except OSError as e:            # a full disk, a file in use, ... (the network's are Broken)
+            raise updater.DiskError(_failed_text(e), full=e.errno in (errno.ENOSPC, errno.EDQUOT)) from None
+        except Exception as e:
+            raise updater.UpdateError(_failed_text(e)) from None
         finally:
             self.part.close()
         self.client.log(f'updater: {self.name} downloaded and verified against '
@@ -578,7 +580,7 @@ class Download:
         self.report.finish()
         if way.at < total:
             from fomantic_qt.contrib.download import format_progress    # as in fetch_verified
-            raise Broken(updater.UpdateError(translate(
+            raise Broken(updater.ConnectionFailed(translate(
                 'updater', 'Incomplete download: {progress}').format(
                     progress=format_progress(way.at, total))))
         way.end()
@@ -599,7 +601,7 @@ class Download:
             raise _Misfit(self.last_break or self._mismatch())
 
     def _mismatch(self):
-        return updater.UpdateError(translate(
+        return updater.WrongBytes(translate(
             'updater', 'The SHA-256 of {name} does not match (the download may be damaged)')
             .format(name=self.name))
 

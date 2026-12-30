@@ -137,7 +137,7 @@ class Case(unittest.TestCase):
 
 class ModuleSurfaceSpec(Case):
     def test_the_two_fixed_names(self):
-        self.assertEqual(utils.PROFILE_ENV, 'WHISPERWRITER_PROFILE')   # ~/bin/whisperwriter, score.py
+        self.assertEqual(utils.PROFILE_ENV, 'WHISPERWRITER_PROFILE')   # ~/bin/whispernib, score.py
         self.assertEqual(os.environ.get(utils.PROFILE_ENV), '')        # (blanked by setUp)
         # the shipped default, checked on a fresh import so the setUp patch is not what we see
         out = subprocess.run(

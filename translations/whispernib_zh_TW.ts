@@ -695,6 +695,65 @@ Download it here and put it in the place of {path}. Your settings and recordings
     </message>
 </context>
 <context>
+    <name>candidate_files</name>
+    <message>
+        <source>The suggested words are in a less accurate order. A file is missing or damaged.</source>
+        <translation>候選字的排序會比較不準。有一個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words cannot open. A file is missing or damaged.</source>
+        <translation>候選清單打不開。有一個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>The list of suggested words cannot open. Two files are missing or damaged.</source>
+        <translation>候選清單打不開。有兩個檔案不見了或已損壞。</translation>
+    </message>
+    <message>
+        <source>Download the missing file ({size})</source>
+        <translation>下載缺少的檔案（{size}）</translation>
+    </message>
+    <message>
+        <source>Download the missing files ({size})</source>
+        <translation>下載缺少的檔案（{size}）</translation>
+    </message>
+    <message>
+        <source>Download failed: cannot connect to GitHub.</source>
+        <translation>下載失敗：無法連線到 GitHub。</translation>
+    </message>
+    <message>
+        <source>Download failed: GitHub did not give the file.</source>
+        <translation>下載失敗：GitHub 沒有提供這個檔案。</translation>
+    </message>
+    <message>
+        <source>Download failed: it was not the right file.</source>
+        <translation>下載失敗：收到的檔案不對。</translation>
+    </message>
+    <message>
+        <source>Download failed: not enough disk space.</source>
+        <translation>下載失敗：磁碟空間不足。</translation>
+    </message>
+    <message>
+        <source>Download failed: cannot write the file.</source>
+        <translation>下載失敗：無法寫入檔案。</translation>
+    </message>
+    <message>
+        <source>The folder for the file: {folder}</source>
+        <translation>檔案的資料夾：{folder}</translation>
+    </message>
+    <message>
+        <source>Download failed.</source>
+        <translation>下載失敗。</translation>
+    </message>
+    <message>
+        <source>You can also uninstall WhisperNib and install the same version again. Your settings stay.</source>
+        <translation>也可以先移除 WhisperNib，再安裝同一版。設定會保留。</translation>
+    </message>
+    <message>
+        <source>You can also download the same version of WhisperNib again.</source>
+        <translation>重新下載同一版 WhisperNib 也可以。</translation>
+    </message>
+</context>
+<context>
     <name>config:correction_popup.history_length</name>
     <message>
         <source>Entries in the list</source>
@@ -2499,6 +2558,14 @@ This cannot be undone.</source>
     <message>
         <source>Loading the pronunciation dictionary</source>
         <translation>正在載入讀音字典</translation>
+    </message>
+    <message>
+        <source>The list cannot open. See the Correction page.</source>
+        <translation>清單打不開。請看「修正」頁。</translation>
+    </message>
+    <message>
+        <source>The list cannot open. Try again in one minute.</source>
+        <translation>清單打不開。請過一分鐘再試。</translation>
     </message>
     <message>
         <source>No suggestions; just type</source>
@@ -8362,6 +8429,18 @@ Reason: {error}</source>
     <message>
         <source>{text}, tab {number} of {count}</source>
         <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
+    </message>
+    <message>
+        <source>Previous page</source>
+        <translation>上一頁</translation>
+    </message>
+    <message>
+        <source>Next page</source>
+        <translation>下一頁</translation>
+    </message>
+    <message>
+        <source>Page {page} of {pages}</source>
+        <translation>第 {page} 頁，共 {pages} 頁</translation>
     </message>
 </context>
 <context>

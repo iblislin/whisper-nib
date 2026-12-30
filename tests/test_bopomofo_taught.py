@@ -850,7 +850,8 @@ class BothInputMethods(unittest.TestCase):
         self.assertIs(both.terms(), second.now)
 
     def test_the_engine_asks_both_for_the_row(self):
-        self.assertEqual(hc.default_engine()._taught_source.sources, (imw.default_words(), bt.default_words()))
+        _corrections, _dictionary, by_hand, _by_itself = hc.default_engine()._federation.sources
+        self.assertEqual(by_hand.source.sources, (imw.default_words(), bt.default_words()))
 
 
 class TheSetting(unittest.TestCase):

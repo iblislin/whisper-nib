@@ -403,6 +403,37 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             return state
         self.assertTrue(self.dropped_during_work(build))
 
+    def test_the_download_of_a_missing_file_dropped_while_it_runs_is_destroyed_at_once(self):     # #534
+        from whispernib.ui import candidate_files_message
+
+        def build(work):
+            patcher = mock.patch.object(candidate_files_message.candidate_files, 'fetch', work)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            download = candidate_files_message.FilesDownload()
+            download.start({'model'}, mock.Mock(faults=frozenset()))
+            return download
+        self.assertTrue(self.dropped_during_work(build))
+
+    def test_the_message_about_missing_files_dies_while_the_download_goes_on(self):     # #534
+        from whispernib.ui import candidate_files_message as cfm
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        engine = mock.Mock(faults=frozenset({'model'}))
+        download = cfm.FilesDownload()
+        self.addCleanup(download.deleteLater)
+        with mock.patch.object(cfm.candidate_files, 'fetch', lambda *_: started.set() or release.wait(10)):
+            message = cfm.FilesMessage(lambda: engine, download)
+            message.act()
+            self.assertTrue(started.wait(5))
+            gone = []
+            message.destroyed.connect(lambda *_: gone.append(1))
+            dispose(message)
+            self.assertEqual((gone, download.keys), ([1], {'model'}))
+            release.set()
+            self.assertTrue(pump(lambda: not download.keys), 'the end of the download')
+        engine.reload.assert_called_once_with()
+
     def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134
         self.assertTrue(self.dropped_during_work(
             lambda work: audio_export_job.AudioExportJob(work, low_priority=False).start()))
@@ -483,7 +514,9 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
             panel._warm_candidates()
         (function, *args), _kwargs = pool.submit.call_args
         self.assertIsInstance(function, type(lambda: None), 'a plain function, not a bound method')
-        self.assertFalse([a for a in args if isinstance(a, QObject)])
+        qobjects = [a for a in args if isinstance(a, QObject)]
+        self.assertEqual([type(a) for a in qobjects], [WorkerRelay])
+        self.assertIsNone(qobjects[0].parent())
 
 
 class TheRecorderOutlivesItsCount(unittest.TestCase):

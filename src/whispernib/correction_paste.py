@@ -96,7 +96,7 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
         paste; main.py hands it to error_log.
 
-    On Windows this runs on the typing worker, behind the dictations before it. Whether the last paste can be
+    On Windows and X11 this runs on the typing worker, behind the dictations before it. Whether the last paste can be
     replaced is judged here, when the pastes before it are done: a correction of a dictation that was still
     being pasted finds it.
 
@@ -214,7 +214,8 @@ def _window_for(simulator, text, submission, target):
     if own is None:                     # from before the start of the program
         return NO_WINDOW, None
     named = own.identity is not None
-    if windows.is_on_top(submission.wav) and not submission.unrelated and (not named or own.window != target):
+    on_top = submission.on_top if submission.on_top is not None else windows.is_on_top(submission.wav)
+    if on_top and not submission.unrelated and (not named or own.window != target):
         return target, None
     if named:
         return own.window, own

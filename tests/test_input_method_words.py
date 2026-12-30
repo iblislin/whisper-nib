@@ -338,10 +338,11 @@ class NoFaultGetsOut(Folder):
 
 
 class InTheProgram(unittest.TestCase):
-    def test_the_engine_asks_it_for_the_row_and_for_nothing_else(self):
-        engine = hc.default_engine()
-        self.assertIn(imw.default_words(), engine._taught_source.sources)
-        self.assertIsNot(engine._source, imw.default_words())
+    def test_the_engine_has_it_among_the_words_taught_by_hand_and_nowhere_else(self):
+        _corrections, dictionary, by_hand, by_itself = hc.default_engine()._federation.sources
+        self.assertIn(imw.default_words(), by_hand.source.sources)
+        self.assertIsNot(dictionary.source, imw.default_words())
+        self.assertTrue(by_itself.idle, '#527: nothing gives it words yet')
 
     def test_the_setting(self):
         from whispernib import config_models

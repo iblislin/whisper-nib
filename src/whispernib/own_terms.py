@@ -21,8 +21,24 @@ from whispernib.word_cutting import is_han
 MOST_CHARACTERS = 12        # a longer term is not looked for; a selection is no longer either
 SYLLABLE = re.compile(r'[a-zü:]{1,7}[1-5]?$', re.I)
 
-Own = namedtuple('Own', 'text same_sound same_tones')
-# text: a term with the sound of the span; same_sound: without the accent mergers too
+Own = namedtuple('Own', 'text same_sound same_tones fit')
+# text: a term with the sound of the span; same_sound: without the accent mergers too; fit: the best one of a
+# pair of readings, one of:
+SAME_TONES, SAME_SOUND, MERGED = range(3)       # sound and tones, the sound, only with the accent mergers
+
+
+def _fit(one, other):
+    """How well two readings with the same merged sound fit."""
+    if word_key(one.syllables, False) != word_key(other.syllables, False):
+        return MERGED
+    return SAME_TONES if one.tones == other.tones else SAME_SOUND
+
+
+def fit_of(lexicon, span, word):
+    """How well the sound of `word` fits that of `span`, two rows of Han characters; None: it does not."""
+    readings = lexicon.span_readings(span)
+    return min((_fit(one, other) for other in lexicon.span_readings(word) for one in readings
+                if word_key(one.syllables) == word_key(other.syllables)), default=None)
 
 
 def typed_reading(reading):
@@ -75,8 +91,8 @@ class OwnTerms:
             for text, own in self._index.get(word_key(reading.syllables), ()):
                 if text == span:
                     continue
-                exact = word_key(own.syllables, False) == word_key(reading.syllables, False)
-                before = out.get(text, Own(text, False, False))
-                out[text] = Own(text, before.same_sound or exact,
-                                before.same_tones or own.tones == reading.tones)
+                fit = _fit(own, reading)
+                before = out.get(text, Own(text, False, False, MERGED))
+                out[text] = Own(text, before.same_sound or fit != MERGED,
+                                before.same_tones or own.tones == reading.tones, min(before.fit, fit))
         return list(out.values())

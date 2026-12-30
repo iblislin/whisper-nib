@@ -75,6 +75,7 @@ from whispernib import (
     error_log, late_transcription, line_files, pace_watch, record_delete, simulate, training_exclusion, unfinished,
 )
 from whispernib.audio_player import AudioPlayer
+from whispernib.candidate_files import DICTIONARY
 from whispernib.continuous_session import stitch
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.lock_rests import beside_a_window, with_rests
@@ -178,9 +179,15 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 # and while the list has the row apart, a close sound (#406) or a word of the user (#440)
 CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
 CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
+PAGE_KEYS = {Qt.Key_PageUp: -1, Qt.Key_Left: -1, Qt.Key_PageDown: 1, Qt.Key_Right: 1}
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
-# The dictionary comes with the program. When it is missing or damaged it is downloaded, and asked for again
-# after a minute (CandidateEngine.RETRY_S).
+# The dictionary comes with the program. It is asked for again after a minute (CandidateEngine.RETRY_S). In an
+# installed program a missing or damaged one is downloaded on the 修正 page, after a click (#534); from source it is
+# downloaded by itself.
+CANDIDATES_NO_FILE = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The list cannot open. See the Correction page.')
+CANDIDATES_LATER = QT_TRANSLATE_NOOP(
+    'correction_popup', 'The list cannot open. Try again in one minute.')
 CANDIDATES_NO_DOWNLOAD = QT_TRANSLATE_NOOP(
     'correction_popup', 'The dictionary cannot be downloaded. Check the network. Try again in one minute.')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
@@ -240,9 +247,11 @@ PCM_RATE = 16000
 # segment, `original` the text as it was pasted, spaces included, `segments` how many there are and
 # `missing` whether a part of it is known not to be among them. `wav`: the file name of the entry in
 # `row`, by which its window is known (#289, entry_windows.py); `unrelated`: the window that the popup was
-# opened for was not chosen for this entry (only the popup says so).
-Submission = namedtuple('Submission', 'verified row original session_id segments missing wav unrelated',
-                        defaults=(None, 1, False, None, False))
+# opened for was not chosen for this entry (only the popup says so). `on_top`: whether no newer text had been
+# pasted when the user pressed the key, for a correction that waits for its turn (main.paste_correction; None: not
+# noted, so it is asked when it is pasted).
+Submission = namedtuple('Submission', 'verified row original session_id segments missing wav unrelated on_top',
+                        defaults=(None, 1, False, None, False, None))
 
 
 def panel_font():
@@ -2118,6 +2127,7 @@ class CorrectionPanel(QWidget):
     closeRequested = Signal()
     # the list was filled again or a label changed (the 「修正」 page shows unlabelled_count, #322)
     listed = Signal()
+    faultsFound = Signal()      # noqa: N815  see candidate_faults(); after the reading and after each list
 
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
                  parent=None, stretch_list=False, candidates=None):
@@ -3473,9 +3483,12 @@ class CorrectionPanel(QWidget):
     # included, goes on editing the text, where the selection is replaced as in any editor.
     #
     #   1-9           pick that row (Alt+1-9 too: a Zhuyin input method takes the plain digits)
-    #   0             pick the row of a close sound (Alt+0 too)
+    #   0             pick row 0, a word of the user or one of a close sound (Alt+0 too)
     #   a digit without a row   close the list and type nothing; the next digit is typed
-    #   Enter         pick the highlighted row, the first one unless Up / Down moved it
+    #   Enter         pick the highlighted row: row 1, or row 0 when this text was corrected to that word before,
+    #                 unless Up / Down moved it
+    #   PageDown / PageUp, Right / Left     the next page and the one before (#537); only while the list has pages.
+    #                 At the ends nothing happens. After Esc they move the caret again
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
     #
@@ -3494,17 +3507,21 @@ class CorrectionPanel(QWidget):
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
         self._asked_at = None           # and the position of its double click
-        self._suggestions = []          # what the open list shows; [] while a new one is made
+        self._found = (), ()            # (the Suggestions of all pages, the one of row 0 in a list) of the open list
+        self._suggestions = []          # what its page shows; [] while a new one is made
         self._suggested_by = ''
         self._selecting = False         # the selection is being set by code
         self._drag = None               # (kind, text position, its piece) while the button is held
         self._clicked_word = None       # the text position of a double click that was let go
         self._clicked_twice = None      # (when, where) of a double click: a third press is near it
         self._warmed = False
+        self._faults_said = frozenset()
         if self.candidates is None:
             return
         self._candidate_relay = WorkerRelay()
         self._candidate_relay.ready.connect(self._candidates_ready)
+        self._warm_relay = WorkerRelay()
+        self._warm_relay.ready.connect(self._say_faults)
         self._mouse_timer = QTimer(self)
         self._mouse_timer.setSingleShot(True)
         self._mouse_timer.setInterval(0)
@@ -3518,17 +3535,42 @@ class CorrectionPanel(QWidget):
         not wait for them."""
         if self.candidates is not None and not self._warmed:
             self._warmed = True
-            _candidate_pool().submit(CorrectionPanel._warm_work, self.candidates)
+            _candidate_pool().submit(CorrectionPanel._warm_work, self.candidates, self._warm_relay)
+
+    def candidate_faults(self):
+        """The files of the list that are missing or damaged, as far as the worker has met them (#534). Nothing is
+        looked up here."""
+        return getattr(self.candidates, 'faults', frozenset())
+
+    def _say_faults(self, _answer=None):
+        faults = self.candidate_faults()
+        if faults != self._faults_said:
+            self._faults_said = faults
+            self.faultsFound.emit()
 
     @staticmethod
-    def _warm_work(engine):
+    def _warm_work(engine, relay=None):
         """Worker thread. A failure is met again, and said, when a list is asked for. It rests much, or the
-        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it."""
-        try:
-            with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
-                engine.warm()
-        except Exception as error:
-            print(f'correction popup: the candidates are not ready: {error}')
+        page that is just opening waits for the interpreter lock (#373), and less once a list waits for it.
+        The page hears of a missing file before all of the model is read (`CandidateEngine.check`)."""
+        for part in (engine.warm, getattr(engine, 'check', None)):
+            if part is None:
+                continue
+            try:
+                with beside_a_window(urgent=lambda: bool(_LISTS_WAITED_FOR)):
+                    part()
+            except Exception as error:
+                print(f'correction popup: the candidates are not ready: {error}')
+            if relay is not None:
+                relay.deliver(None)
+
+    def _why_no_list(self):
+        """The one line in the place of a list that has no dictionary."""
+        if self.candidates.download_failed:
+            return CANDIDATES_NO_DOWNLOAD
+        if DICTIONARY in self.candidate_faults():
+            return CANDIDATES_NO_FILE
+        return CANDIDATES_LATER if getattr(self.candidates, 'installed', False) else CANDIDATES_FAILED
 
     def ask_candidates(self, position=None):
         """Ask the worker for the candidates of the word at `position`; None: of the selection, or
@@ -3572,6 +3614,7 @@ class CorrectionPanel(QWidget):
 
     def _candidates_ready(self, answer):
         token, found, error, source = answer
+        self._say_faults()      # a damaged place of the model is met only by a list
         if error:
             print(f'correction popup: no candidates: {error}')
         cursor = self.edit.textCursor()
@@ -3579,8 +3622,7 @@ class CorrectionPanel(QWidget):
                 self.edit.toPlainText(), cursor.selectionStart(), cursor.selectionEnd()):
             return
         if error and self.candidates.lexicon is None:
-            self._open_candidates([], tr(
-                CANDIDATES_NO_DOWNLOAD if self.candidates.download_failed else CANDIDATES_FAILED))
+            self._open_candidates([], tr(self._why_no_list()))
             return
         if self._asked_at is not None:      # the dictionary may have come after the click
             self._select_span(*self._piece_at('word', self._asked_at))
@@ -3599,9 +3641,19 @@ class CorrectionPanel(QWidget):
         from whispernib.homophone_candidates import CLOSE_RANK
         rows, apart = ([s for s in found if (s.rank == CLOSE_RANK) == wanted] for wanted in (False, True))
         if self._open_candidates(rows, apart=apart[0] if apart else None):
-            popup = self.candidate_popup
-            self._suggestions = rows[:popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
+            self._found = rows, apart
+            self._suggestions = self._on_the_page()
             self._suggested_by = source
+
+    def _on_the_page(self):
+        """The Suggestions of the rows of the page on show, in the order of `CandidatePopup.rows`."""
+        popup, (rows, apart) = self.candidate_popup, self._found
+        first = popup.page() * popup.rows_of_a_page()
+        return rows[first:first + popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
+
+    def _page_turned(self):
+        if self._suggestions:       # else the list of a changed selection is still being made
+            self._suggestions = self._on_the_page()
 
     def _wants_a_word(self):
         """Whether the user pointed at something the list could have had an answer for: a double
@@ -3615,13 +3667,18 @@ class CorrectionPanel(QWidget):
     def _open_candidates(self, found, message='', apart=None):
         """Show the list of the Suggestions `found`, `apart` as the row apart (or the one line `message`), at
         the selection, else at the caret. False: no room."""
-        rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
+        def row(s):
+            return s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])
+        rows = [row(s) for s in found]
+        own = apart is not None and apart.sound == 'taught'
+        repeated = own and apart.first      # exactly this text was corrected to it: Enter does it again
         if apart is not None:
-            apart = apart.text, tr(CANDIDATE_SOUNDS[apart.sound]), tr(candidate_keys(close=True))
+            apart = *row(apart), tr(candidate_keys(close=True))
         if self.candidate_popup is None:
             from whispernib.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)
             self.candidate_popup.chosen.connect(self.choose_candidate)
+            self.candidate_popup.turned.connect(self._page_turned)
         ends = []
         cursor = self.edit.textCursor()
         for position in (cursor.selectionStart(), cursor.selectionEnd()):
@@ -3629,7 +3686,7 @@ class CorrectionPanel(QWidget):
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
         return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
-                                              tr(candidate_keys()), apart)
+                                              tr(candidate_keys()), apart, keep_apart=own, begin_apart=repeated)
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""
@@ -3777,6 +3834,9 @@ class CorrectionPanel(QWidget):
         if modifiers == Qt.NoModifier and key in (Qt.Key_Up, Qt.Key_Down):
             popup.step(-1 if key == Qt.Key_Up else 1)
             return True
+        if modifiers == Qt.NoModifier and key in PAGE_KEYS and popup.pages() > 1:
+            popup.turn(PAGE_KEYS[key])
+            return True
         if modifiers == Qt.NoModifier and key in (Qt.Key_Return, Qt.Key_Enter):
             self.choose_candidate(popup.active())
             return True
@@ -3842,7 +3902,7 @@ class CorrectionPanel(QWidget):
                 # (an input method's composition replaces the selection: that closes the list)
                 if event.type() == QEvent.KeyPress:
                     took = self._candidate_key(event)
-                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down):
+                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down, *PAGE_KEYS):
                         self._list_key = event.key()
                     return took
                 if event.type() == QEvent.FocusOut:

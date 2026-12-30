@@ -52,11 +52,11 @@ import time
 
 # CTranslate2 dlopen()s libcublas.so.12 / libcudnn.so.9 at inference time, from
 # inside the pip nvidia wheels in this venv's site-packages (same gotcha
-# bin/whisperwriter works around). LD_LIBRARY_PATH has to be in the process's
+# bin/whispernib works around). LD_LIBRARY_PATH has to be in the process's
 # environment before the dynamic linker is first consulted -- setting
 # os.environ after faster_whisper/ctranslate2 is already imported is too late
 # -- so if it is missing, re-exec this same interpreter once with it set,
-# exactly like bin/whisperwriter's `export` + `exec` does for the shell case.
+# exactly like bin/whispernib's `export` + `exec` does for the shell case.
 # The site-packages of the interpreter running this file, whichever venv the first line chose.
 _SITE = sysconfig.get_paths()['purelib']
 _CUDA_LIBS = f"{_SITE}/nvidia/cublas/lib:{_SITE}/nvidia/cudnn/lib"

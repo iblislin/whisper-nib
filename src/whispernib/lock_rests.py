@@ -49,6 +49,14 @@ def beside_a_window(urgent=lambda: True, window_goes_on=lambda: True):
         _here.rests = before
 
 
+def handed_on():
+    """For a thread that this one starts: what it calls for the `with` block in which it rests as this one does."""
+    rests = getattr(_here, 'rests', None)
+    if rests is None:
+        return contextlib.nullcontext
+    return lambda: beside_a_window(rests._urgent, rests._window_goes_on)
+
+
 def with_rests(items, every=16):
     """`items`, with a rest now and then inside `beside_a_window`. `every`: how many items between two looks
     at the clock; 1 where one item can take a millisecond."""

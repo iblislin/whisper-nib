@@ -55,6 +55,7 @@ from whispernib.ui.stylesheet import ROLE
 from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.toggle import Toggle
 from whispernib.ui import theme
+from whispernib.ui.candidate_files_message import FilesMessage
 from whispernib.ui.settings_window import SettingsWindow, tab_icon
 from whispernib.ui.correction_panel import VISIBLE_ROWS, CorrectionPanel, CorrectionState
 from whispernib.ui.cursor_trace_block import CursorTraceBlock
@@ -469,6 +470,9 @@ class CorrectionPage(QWidget):
         self._usual_heights = {}        # width -> usual_height
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
+        # #534: hidden, and without height, while the files of the list of candidates are in order
+        self.files_message = FilesMessage(self._candidate_engine)
+        layout.addWidget(self.files_message)
         # Row 1 (#105, #68): the floating-window button, then the training skill's buttons
         # (download, install to Claude Code, remove), left-aligned at their natural sizes and
         # wrapping when the page is narrow (TrainingSkillRow). Under it one line saying that a
@@ -502,8 +506,13 @@ class CorrectionPage(QWidget):
         layout.addLayout(row)
         layout.addWidget(self.panel, 1)
         self.panel.listed.connect(self._show_unlabelled_count)
+        self.panel.faultsFound.connect(self.files_message.refresh)
         state.readingChanged.connect(self._show_unlabelled_count)
         self._show_unlabelled_count()
+
+    def _candidate_engine(self):
+        panel = getattr(self, 'panel', None)
+        return panel.candidates if panel is not None else None
 
     def _show_unlabelled_count(self):
         state = self.panel.state
@@ -568,12 +577,16 @@ class CorrectionPage(QWidget):
         if width not in self._usual_heights:
             for widget in self.findChildren(QWidget):
                 widget.ensurePolished()         # the page was never shown: its fonts and borders
-            self._usual_heights[width] = self.heightForWidth(width)
+            height = self.heightForWidth(width)
+            if not self.files_message.isHidden():
+                height -= self.files_message.heightForWidth(width) + self.layout().spacing()
+            self._usual_heights[width] = height
         return self._usual_heights[width] + (rows - LEAST_ROWS) * self.panel.row_px()
 
     def showEvent(self, event):
         super().showEvent(event)
         self.panel.state.refresh()      # whatever was dictated since the page was last shown
+        self.files_message.refresh()    # the Win+Q window may have met one since
 
 
 # -- 「逐字稿」 ---------------------------------------------------------------------------------

@@ -164,7 +164,7 @@ def questions(lexicon, rows, draw):
 
 
 def taught_of(found):
-    return next((s for s in found if s.sound == 'taught'), None)
+    return next((s for s in found if s.sound == 'taught' and s.rank == hc.CLOSE_RANK), None)
 
 
 def ask_needless(engine, plain, asked):
