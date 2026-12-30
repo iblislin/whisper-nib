@@ -74,7 +74,7 @@ class Headers(unittest.TestCase):
             self.assertEqual(header_lines(text), HEADER, rel)
 
     def test_shebang_stays_the_first_line(self):
-        with open(os.path.join(REPO, 'bin', 'whisperwriter'), encoding='utf-8') as f:
+        with open(os.path.join(REPO, 'bin', 'whispernib'), encoding='utf-8') as f:
             self.assertEqual(f.readline().rstrip('\n'), '#!/bin/sh')
         with open(os.path.join(REPO, 'packaging', 'windows', 'ci.py'), encoding='utf-8') as f:
             self.assertEqual(f.readline().rstrip('\n'), '#!/usr/bin/env python3')
@@ -86,7 +86,7 @@ class Headers(unittest.TestCase):
                    and (rel.endswith(SOURCE_SUFFIXES) or os.path.basename(rel) in SOURCE_NAMES
                         or rel.startswith(SOURCE_FOLDERS))]
         self.assertGreater(len(sources), 150, 'control: the sweep finds the source files')
-        for rel in ('src/whispernib/main.py', 'src/whispernib/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whisperwriter'):
+        for rel in ('src/whispernib/main.py', 'src/whispernib/utils.py', 'tools/keyprobe.py', 'server/server.py', 'bin/whispernib'):
             self.assertIn(rel, sources, 'control: ' + rel)
         untagged = []
         for rel in sources:

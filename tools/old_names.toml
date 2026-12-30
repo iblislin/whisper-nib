@@ -69,16 +69,9 @@ pins = [
 ]
 
 [[stays]]
-name = "bin/whisperwriter"
-why = "a link to bin/whispernib, for links, scripts and window managers that start it"
-match = ['\bbin/whisperwriter\b', '''['"]bin['"], ['"]whisperwriter['"]''']
-links = [["bin/whisperwriter", "whispernib"]]
-
-[[stays]]
-name = "python -m whisperwriter"
-why = "a service file or script that somebody wrote; and a program of the old version that restarts itself after `git pull`"
-match = ['`python -m whisperwriter` still', '\bwhisperwriter\.py\b']
-alias = "src/whisperwriter.py"
+name = "bin/whisperwriter, the old name of the launcher (removed in 0.6.0, #540)"
+why = "records of what was, and the move of an older install"
+match = ['\bbin/whisperwriter\b']
 
 [[stays]]
 name = "whisperwriter.service and the tag whisperwriter[pid]"
@@ -182,10 +175,6 @@ why = "holds both names"
 [[untouched]]
 path = "tests/test_rename_package.py"
 why = "holds both names"
-
-[[untouched]]
-path = "src/whisperwriter.py"
-why = "`python -m whisperwriter`"
 
 # Names that tools/module_names.py finds and that are right as they are: they lead nowhere on purpose. An entry that
 # is found no more fails tests/test_module_names.py. `path` and `name` may hold * and ?.

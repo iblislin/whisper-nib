@@ -97,8 +97,8 @@ every issue the release must contain. Each of the three workflows that a `v…` 
 starts (`windows-msi.yml`, `linux-appimage.yml`, `server.yml`) has the same two jobs, both calling
 `tools/release_milestone.py`:
 
-- `milestone-gate` runs first, and the build jobs of its workflow need it (`ffmpeg`, `app-audio` and `msi`;
-  `build`; `images` and `compose-smoke`). It takes the version from the tag (`v0.3.6` and
+- `milestone-gate` runs first, and the build jobs of its workflow need it (`engine`, `ffmpeg`, `app-audio`,
+  `freeze`, `msi` and `update-msi`; `build`; `images` and `compose-smoke`). It takes the version from the tag (`v0.3.6` and
   `win-v0.3.6` give `0.3.6`) and looks for the milestone with that title among all milestones.
 - `milestone-close` runs last, after the release is published. It closes the milestone.
 
@@ -113,7 +113,7 @@ starts (`windows-msi.yml`, `linux-appimage.yml`, `server.yml`) has the same two 
 To fix a failed gate, close each open issue or move it to another milestone. Then re-run the
 failed workflows on GitHub (Actions, *Re-run all jobs*). A re-run uses the same tag.
 
-`milestone-close` runs on a tag push only, when the main job of its workflow succeeded (`msi`,
+`milestone-close` runs on a tag push only, when the publishing job of its workflow succeeded (`release`,
 `release`, `release-assets`) and no job failed or was cancelled. It does nothing for a pre-release,
 and nothing if the milestone is closed already or does not exist. The three workflows run
 independently, so the first one that finishes closes the milestone. The others find it closed. This

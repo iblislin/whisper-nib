@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -57,6 +58,8 @@ CANCELLED_TEXT = '已取消，這台電腦沒有任何變更。'
 MESSAGE_OK = '確定'
 IN_USE_TEXT = '按「確定」會先關閉下面正在執行的程式，再繼續。完成後請自己重新開啟。'
 MSI_DIALOG = 'MsiDialogCloseClass'                   # the window class of a dialog of the package
+MESSAGE_BOX = '#32770'                               # the window class of a Windows message box
+SETTLE_S = 10          # after the engine's start, before anybody asks who uses the files (start_program)
 INSTALLER_TITLE = 'Windows Installer'                # its own window, before it has read the package
 PROGRESS_BAR = 'msctls_progress32'
 USER_EXIT = 1602                                    # msiexec: the user cancelled
@@ -569,27 +572,43 @@ def cmd_first_install_test(args):
     require_nothing_installed('at the end')
 
 
-def engine_running(holders):
-    return any('whisper-server' in name.lower() for name in holders.values())
+def message_boxes():
+    """What the message boxes of the installed program say: PyInstaller's "Unhandled exception in script"
+    is one. Only titles and texts of windows are read, no file."""
+    exe = os.path.basename(ci.installed_exe()).lower()
+    return [' | '.join([box.title] +[part.text for part in msi_ui.controls(box.hwnd) if part.text])
+            for box in msi_ui.windows(exe) if box.cls == MESSAGE_BOX]
 
 
 def start_program():
-    """The installed program, up: it has started its engine, as the Restart Manager (which is what
-    msiexec asks) sees it. Its libraries alone are not enough: msiexec then finds a program still
-    starting, cannot close it, and gives up (#240, seen on a fresh runner, where a first start
-    takes longer). The model is the one the earlier full install left."""
-    files = install_files.files_in(ci.install_dir())
+    """The installed program, up: its engine runs. Its libraries alone are not enough: msiexec then finds a
+    program still starting, cannot close it, and gives up (#240, seen on a fresh runner, where a first start
+    takes longer). The model is the one the earlier full install left.
+
+    NOTHING here asks the Restart Manager who has the installed files open before the program is up (#557).
+    While it looks at a file that was just installed, the program that loads the same file gets "in use by
+    another process" and stands at a message box: 2 of 10 starts on a Windows 11, none of 12 without the
+    question. The list of processes and the windows are read instead."""
+    before = ci.servers_running()
     program = subprocess.Popen([ci.installed_exe()])
+    boxes = []
+
+    def settled():
+        boxes[:] = message_boxes()
+        return boxes or program.poll() is not None or ci.servers_running() > before
     try:
-        ci.wait_for('the program to start its engine',
-                    lambda: program.poll() is not None or engine_running(install_files.programs_using(files)), 120)
+        ci.wait_for('the program to start its engine', settled, 120)
+        if boxes:
+            fail(f'the installed program stands at a message box: {boxes}')
     except SystemExit:      # run 52501020061 failed here and nothing said where the program stood
+        print(f'message boxes: {message_boxes()}', flush=True)
         print_holders('no engine', program)
         subprocess.run(['tasklist', '/V', '/FI', 'IMAGENAME eq whisper*'])
         ci.app_log_tail()
         raise
     if program.poll() is not None:
         fail(f'the installed program ended by itself with {program.returncode}: nothing is in use')
+    time.sleep(SETTLE_S)
     return program
 
 

@@ -17,6 +17,12 @@ closes the connection. False: it decodes to the end whatever its caller does, so
 for that end. Its decode place must stay taken until then, or two decodes would run where one is
 allowed. A backend that does not say is taken as False.
 
+What a model can do (`model_details` of GET /v1/capabilities, #466) is said here too, because neither
+upstream describes itself: `model_details(model)` gives the members of the entry that follow from how the
+upstream treats a request. Only what was read in its sources or measured is said; a member that is not
+known is left out, and never guessed. `parallel_transcriptions` is how many decodes it runs at once, None
+when it does not say; both are optional. The gateway adds its own members (app.py).
+
 The gateway always asks the upstream for JSON and shapes the response itself (it needs the text
 to post-process it, and LocalAI has no `text` format: it calls it `txt`).
 
@@ -25,6 +31,7 @@ its 422 body (the spike's sentinel finding), so only the upstream's status is ke
 """
 import asyncio
 import logging
+import re
 from typing import Protocol
 
 import httpx
@@ -87,6 +94,7 @@ class _HttpBackend:
     name = 'http'
     capabilities = frozenset()
     stops_on_hang_up = False
+    parallel_transcriptions = None
     ready_path = '/health'
 
     def __init__(self, base_url, api_key=None, default_model=None, transport=None,
@@ -142,6 +150,9 @@ class _HttpBackend:
         log.warning('%s upstream failed (HTTP %d)', self.name, status)
         return BackendError('unavailable', status)
 
+    def model_details(self, model):
+        return {}
+
     def _upstream_fields(self, fields):
         raise NotImplementedError
 
@@ -189,6 +200,13 @@ class _HttpBackend:
         return text
 
 
+# faster-whisper keeps 448 // 2 - 1 tokens of each text and puts a space in front of it, which can be a
+# token of its own. The contract counts the text as it is sent, so one less is sure to be kept.
+_FASTER_WHISPER_LIMIT = 448 // 2 - 2
+# The name of an English-only model (`...-small.en`): its tokenizer is another one, and no unit fits.
+_ENGLISH_ONLY = re.compile(r'\.en(?![a-z])', re.IGNORECASE)
+
+
 class SpeachesBackend(_HttpBackend):
     """speaches (faster-whisper; the CUDA image), as measured for v0.8.3.
 
@@ -201,11 +219,22 @@ class SpeachesBackend(_HttpBackend):
     - A decode goes on to its end when the caller hangs up (read in v0.8.3, routers/stt.py): the
       endpoint is a plain function in a worker thread that reads all segments and never looks at
       the connection.
+    - Of a `hotwords` that is too long the start is kept, of a `prompt` the end (read in
+      faster-whisper 1.1.1, WhisperModel.get_prompt and generate_segments).
     """
 
     name = 'speaches'
     capabilities = frozenset({'hotwords', 'vad_filter'})
     ready_path = '/health'
+
+    def model_details(self, model):
+        """Not said: `shared_with_word_list` (each text is cut by itself, but nobody has measured a
+        request with both full, which leaves the decoder no room), punctuation, languages, window."""
+        details = {'request_fields': ['temperature', 'vad_filter']}
+        if not _ENGLISH_ONLY.search(model):
+            limit = {'limit': _FASTER_WHISPER_LIMIT, 'unit': 'whisper_tokens'}
+            details.update(word_list={**limit, 'keeps': 'start'}, prompt=limit)
+        return details
 
     def _upstream_fields(self, fields):
         form = {k: _form_value(fields[k]) for k in ('language', 'prompt', 'temperature', 'hotwords')
@@ -243,6 +272,11 @@ class LocalAIBackend(_HttpBackend):
     stops_on_hang_up = True
     ready_path = '/readyz'
 
+    def model_details(self, model):
+        """No field of the list has an effect, `temperature` neither (measured, docs/server-spike-report.md).
+        `prompt` has one; how much of it is kept was not looked at."""
+        return {'word_list': False, 'request_fields': []}
+
     def _upstream_fields(self, fields):
         return {k: _form_value(fields[k]) for k in ('language', 'prompt', 'temperature')
                 if fields.get(k) is not None}
@@ -256,6 +290,7 @@ class FakeBackend:
     capabilities = frozenset({'hotwords', 'vad_filter', 'condition_on_previous_text',
                               'temperature_fallback'})
     stops_on_hang_up = False
+    parallel_transcriptions = None
 
     def __init__(self, text='And so, my fellow Americans, ask not what your country can do for '
                             'you, ask what you can do for your country.',
@@ -271,6 +306,13 @@ class FakeBackend:
 
     async def ready(self):
         return True
+
+    def model_details(self, model):
+        limit = {'limit': 223, 'unit': 'whisper_tokens'}
+        return {'punctuation': True, 'word_list': {**limit, 'keeps': 'end'},
+                'prompt': {**limit, 'shared_with_word_list': True}, 'window_s': 30,
+                'request_fields': ['temperature', 'temperature_fallback', 'vad_filter',
+                                   'condition_on_previous_text']}
 
     async def transcribe(self, audio, filename, fields):
         self.calls.append(dict(fields))

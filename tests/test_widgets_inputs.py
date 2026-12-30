@@ -286,7 +286,8 @@ class Keyboard(unittest.TestCase):
         QTest.keyClick(d.box, Qt.Key.Key_Escape)
         self.assertFalse(d.is_open())
 
-    def test_enter_and_escape_while_closed_are_taken_not_passed_to_the_window(self):
+    def test_while_closed_enter_is_taken_and_escape_goes_on_to_the_window(self):
+        """Escape goes on since fomantic-qt 0.27.0 (#92), so that it closes the modal or window around."""
         d = dropdown(self)
         focused(self, d)
         host = d.window()
@@ -294,9 +295,7 @@ class Keyboard(unittest.TestCase):
         host.keyPressEvent = lambda ev: called.append(ev.key())
         for key in (Qt.Key.Key_Return, Qt.Key.Key_Escape):
             QTest.keyClick(d.box, key)
-        self.assertEqual(called, [], 'a closed dropdown takes Enter and Escape: the window gets none')
-        QTest.keyClick(d.box, Qt.Key.Key_F5)
-        self.assertEqual(called, [Qt.Key.Key_F5], 'control: a key it does not take does go on')
+        self.assertEqual(called, [Qt.Key.Key_Escape], 'a closed dropdown takes Enter, not Escape')
 
     def test_enter_while_open_chooses_the_highlighted_item(self):
         d = dropdown(self, value=None)

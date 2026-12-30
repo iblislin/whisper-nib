@@ -131,7 +131,7 @@ whisper-profile mine
 
 ## `bin/` 指令用哪個 Python
 
-`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。用的 venv 和啟動器 `bin/whispernib` 相同，依序是：`WHISPERWRITER_PYTHON`（直接指向一個 `python`，最優先）、`WHISPERNIB_VENV`（指向一個 venv）、預設的 `~/venv/whisper-nib-314`。例如：
+`bin/whispernib` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。用的 venv 和啟動器 `bin/whispernib` 相同，依序是：`WHISPERWRITER_PYTHON`（直接指向一個 `python`，最優先）、`WHISPERNIB_VENV`（指向一個 venv）、預設的 `~/venv/whisper-nib-314`。例如：
 
 ```sh
 WHISPERWRITER_PYTHON=/opt/ww/venv/bin/python bin/whisper-review --stats
