@@ -62,7 +62,7 @@ class Workflow(unittest.TestCase):
     def test_the_exe_gets_the_version_of_the_program(self):
         self.assertEqual(self.job['env'], {'APP_VERSION': '${{ needs.version.outputs.version }}'})
         self.assertIn('version', self.job['needs'])
-        freeze = self.jobs['msi']['steps'][self.index('msi', 'ci.py build-info')]
+        freeze = self.jobs['freeze']['steps'][self.index('freeze', 'ci.py build-info')]
         self.assertEqual(freeze['env']['VERSION'], self.job['env']['APP_VERSION'])
         with open(os.path.join(REPO, 'tools', 'app-audio', 'build.sh'), encoding='utf-8') as f:
             self.assertIn('-e APP_VERSION="${APP_VERSION:-', f.read())
@@ -80,17 +80,18 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('if', steps[self.index('app-audio', 'ci.py check-app-audio --version "$APP_VERSION"')])
 
     def test_the_build_checks_the_files_before_it_uses_them(self):
-        job, build = 'app-audio', self.jobs['msi']
+        job, build = 'app-audio', self.jobs['freeze']
         self.assertLess(self.index(job, 'ci.py check-app-audio'), self.index(job, 'ci.py handoff-list'))
         self.assertEqual(self.job['outputs'], {'files': '${{ steps.handoff.outputs.files }}'})
         self.assertEqual(self.job['steps'][self.index(job, 'ci.py handoff-list')]['id'], 'handoff')
         self.assertIn('app-audio', build['needs'])
-        check = self.index('msi', 'ci.py handoff-check')
-        self.assertEqual(build['steps'][check]['env'], {'HANDOFF': '${{ needs.app-audio.outputs.files }}'})
+        (check,) = [i for i, s in enumerate(build['steps'])
+                    if s.get('env') == {'HANDOFF': '${{ needs.app-audio.outputs.files }}'}]
+        self.assertEqual(build['steps'][check]['run'], 'python packaging/windows/ci.py handoff-check')
         get = next(i for i, s in enumerate(build['steps']) if (s.get('with') or {}).get('name') == 'app-audio-win64')
         self.assertEqual(build['steps'][get]['with']['path'], 'app-audio-out')
         self.assertLess(get, check)
-        self.assertLess(check, self.index('msi', 'ci.py notices'))
+        self.assertLess(check, self.index('freeze', 'ci.py notices'))
 
     def test_every_download_is_tried_again(self):
         """At a release nothing is cached: the version is new."""

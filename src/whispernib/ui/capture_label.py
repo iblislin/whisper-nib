@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The small label that stays on top while a window's sound is recorded (#376): the program's name and the
-time, or in orange that no sound arrives. A click opens the 「逐字稿」 page, where 「停止錄製」 is; it does
+time, or in orange that no sound arrives. A click opens the 「逐字稿」 page, where 「停止」 is; it does
 not stop anything by itself.
 
 It looks as the status label (rec_indicator.py) does while it transcribes, whatever that one's style: the

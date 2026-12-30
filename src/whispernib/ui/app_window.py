@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 
 from whispernib import app_info
 from whispernib import app_paths
-from whispernib import bopomofo_export
 from whispernib import bopomofo_taught
 from whispernib import diagnostics
 from whispernib import icons
@@ -806,12 +805,10 @@ class AppWindow(SettingsWindow):
         # on a worker thread when the page is shown. The buttons of the hotwords and the replacements on
         # the settings pages open its tabs. What an input method was taught (#439) serves only the candidate
         # list; what is about Bopomofo is there on Windows only.
-        bopomofo = bopomofo_export.offered_here()
         self.dictionary_page = DictionaryPage(
             personal_dictionary.default_dictionary, self.hotwords_context,
             taught=input_method_words.default_words(),
-            exported=bopomofo_export.default_words() if bopomofo else None,
-            direct=bopomofo_taught.default_words() if bopomofo else None)
+            direct=bopomofo_taught.default_words() if bopomofo_taught.offered_here() else None)
         yield
         self.dictionary_page.listsChanged.connect(self.lists_changed)
         self.page_requested.connect(self.show_dictionary)

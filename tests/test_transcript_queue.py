@@ -218,6 +218,10 @@ class AnUpdateIsReady(QueueCase):
     """An update waits for the files, but not for files that wait for an engine that is not there: without a
     model it would wait for ever. They go on after it."""
 
+    def setUp(self):
+        super().setUp()
+        transcription.finish_recordings()       # one of an earlier module may still count as being written
+
     def waiting(self, reason, *names):
         self.engine = None
         queue = self.make_queue(engine=lambda: self.engine, unavailable=lambda: reason)

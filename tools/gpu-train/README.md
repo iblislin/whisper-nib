@@ -15,6 +15,7 @@ repository.
 | `resumable_train.py` | the step loop, full-state checkpoints, `--resume`, `progress.json` (imported by `train_lora_r32.py`; see "Checkpoints and resuming") |
 | `ctc_aux.py` | the CTC auxiliary loss of #91 (`--ctc-weight`): the character set, `tolerant_ctc_loss`, the loss combination, and the export guard; needs only torch. Imported by `train_lora_r32.py` and `merge_adapter.py`; see "CTC auxiliary loss" |
 | `best_dev.py` | `--keep-best-dev`: the keeper of the lowest-dev-loss adapter (`<checkpoint-dir>/best-dev/`); standard library only. See "Regularisation and the best-dev checkpoint" |
+| `init_adapter.py` | `--init-adapter`: a new run that begins from a finished adapter and its CTC head, and what is refused as a start (#548). See "A new run from a finished adapter" |
 | `spec_augment.py` | `--spec-augment`: SpecAugment on the log-mel input of the training batches; needs only torch |
 | `distill.py` | `--distill-teacher` / `--distill-weight`: online logit distillation from a frozen teacher (#111). See "Online distillation and r6" |
 | `build_train_mix_r6.py` | the r6 mix: the teacher's public rows, the Common Voice 25 clips two teachers agree on, and the user's clips, without any row that touches an evaluation set by clip, sentence, speaker or decoded audio |
@@ -25,6 +26,7 @@ repository.
 | `pipeline_r7.sh`, `launch_r7.sh` | r7 (#177): the mixes and their gates, arm r7-noaug (r6's recipe), arm r7 (+ noise) and r7.1 (r7 with the licence-clean pool), smoke runs; GPU 1 only |
 | `test_noise_mix.py`, `test_build_train_mix_r7.py` | CPU tests of the above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `short_window.py` | `--short-window-share`: a share of the micro-batches is computed on encoder windows cut to each clip's length plus a margin instead of 30 s (#145). Imported by `train_lora_r32.py`; see "Short encoder windows" |
+| `fixed_windows.py`, `test_fixed_windows.py` | `--windows`: one encoder window for a whole micro-batch, at given shares (#145); the layout of a pass, the check of every micro-batch, and their CPU tests with the trainer wiring |
 | `short_window_eval.py` | decodes evaluation sets with the encoder window really cut (`audio_ctx`) at several margins and floors, times the encoder, and counts the non-speech clips with output |
 | `wcpp_window_decode.cpp` | decodes clips with whisper.cpp and the program's settings, each with its own `audio_ctx`; what decides about a model (#145) |
 | `build_joined_rows.py`, `test_build_joined_rows.py` | rows of 15 to 29 s joined from the short clips of a finished mix, one speaker per row, checked by audio hash against the held-out sets (#145); its CPU tests |
@@ -243,6 +245,32 @@ bit-for-bit what it was before** (same weights, same log lines, same checkpoints
   still resume): the explicit `--weight-decay`, `--lr-decay` kind and `--max-steps`, the `--spec-augment`
   settings, `--max-grad-norm`, and (inside the CTC entry) a non-default `--ctc-norm` and `--ctc-warmup-steps`. `--keep-best-dev` is not part of it (it selects, it does not change training).
 
+## A new run from a finished adapter (#548)
+
+`--resume` continues one run. `--init-adapter` begins another one from its weights, for example to raise the
+learning rate once more after a cosine has ended. Both options default to off, and a run without them is what
+it was before, its fingerprint included.
+
+| Option | Meaning |
+|---|---|
+| `--init-adapter FOLDER` | begin from the LoRA weights in FOLDER: `<checkpoint-dir>/ckpt-<step>/adapter`, `best-dev` or `adapter-<step>` of an earlier run. With `--ctc-weight` > 0 the CTC head that belongs to it is taken too (`ctc_head.pt` in the folder, or `trainer_state.pt` of the checkpoint). The step counter, the optimizer, the LR curve and the data order are new. The folder must stay: a resume of the new run reads it again |
+| `--keep-adapters-every N` | keep the adapter (and the CTC head) of every N-th step in `<checkpoint-dir>/adapter-<step>/`: no optimizer state, never pruned. A write that fails is logged and the run goes on |
+
+* **Refused with exit code 3** (`INIT ADAPTER REFUSED: ...`), before anything is trained: another rank, alpha or
+  set of target modules; a base model of another shape; no CTC head while the CTC loss is on (`final/` has
+  none); a head of another size or of other characters.
+* **The base model must be the same one, not only of the same shape.** Every run writes the sha256 of its base
+  weights into `meta.json` (`args.base_model_sha256`), and an adapter of other weights is refused. For an adapter
+  from before that record, another NAME is refused, and the same name gives a warning in the log.
+* **Which characters a head spells** is not in its file: the rows follow the sorted characters of the training
+  texts. The checkpoints beside it hold their sha256 (`fingerprint` in `meta.json`), and that is compared. So
+  copy a whole checkpoint, not only the folder with the weights.
+* **What a resume is compared on:** the sha256 of the adapter file and of the head, only when the option is
+  used. A checkpoint that began elsewhere is refused.
+* **Take a new `--seed` with care.** The order of pass `e` comes from `seed + e`: seed 1 begins with the order of
+  the second pass of a run with seed 0. For an order that the first run has not had, the seed must be
+  larger than its last pass.
+
 ## Online distillation and r6 (#111)
 
 | Option | Meaning |
@@ -315,6 +343,18 @@ table is not changed: a window uses its first rows. The CTC term keeps the weigh
 `--keep-best-dev` compares the mean of both. Not together with `--distill-weight`. Results:
 `docs/research/short-window-training.md`.
 
+### One window for a whole micro-batch (`--windows`)
+
+`--windows 30:0.5,10:0.25,15:0.125,20:0.125` is the other way: every micro-batch has one window of that list, at
+those shares of the micro-batches, and a row only gets a window that holds its whole sound. The window is cut as
+above (first rows of the position table); a 30 s micro-batch takes the stock path. A `pin_window` (seconds) in a
+row's manifest line puts that row into that window. The option changes only which rows stand together: rows,
+prompts, noise and time-stamp mode are those of a run without it, and the rows that do not fill the last
+micro-batch of a pass are not read, as before. The step lines show `win_s=` and `longest_s=` of every
+micro-batch, the end of the log the shares; a clip that does not fit its window ends the run with exit code 6.
+The dev loss stays on 30 s. Not with `--short-window-share`, `--distill-weight` or more than one card.
+Default off: the run and its fingerprint are what they were.
+
 **Judge a model with the engine that ships.** The first probe (2026-12-23) left out text on long inputs. On the
 same 43 clips the greedy PyTorch decode counted 51 missing units, whisper.cpp with beam 5 and timestamps 222:
 there an early end timestamp ends the clip. Neither the dev loss nor the short evaluation sets showed it.
@@ -348,6 +388,7 @@ cd tools/gpu-train
 /tmp/resume-venv/bin/python -m unittest -v test_distill test_build_train_mix_r6                  # seconds
 /tmp/resume-venv/bin/python -m unittest -v test_noise_mix test_build_train_mix_r7                # seconds
 /tmp/resume-venv/bin/python -m unittest -v test_short_window                                     # seconds
+/tmp/resume-venv/bin/python -m unittest -v test_fixed_windows                                     # about 2 minutes
 RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
   /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # some minutes; "skipped" = no tokenizer found
 ```

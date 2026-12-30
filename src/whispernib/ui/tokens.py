@@ -310,10 +310,13 @@ EDGE_GRAB_EM = 0.6                       # of the box's font: this near to its s
 SNAP_PX = 8                              # logical px: this near to a side or the middle, it goes there
 KEY_STEP_PX = 1                          # an arrow key ...
 KEY_LONG_STEP_PX = 10                    # ... and with Shift
-EDITOR_GAP_EM = 1.0                      # kept free between the toolbar and the samples
-# Inside the toolbar, and to the edge of the screen. Less than a segment's 1em: on a screen 540 px high
-# the samples leave hardly more than the toolbar's height.
+EDITOR_GAP_EM = 1.0                      # kept free between the card and the samples
+# Inside the card, and to the edge of the screen. Less than a segment's 1em: on a small screen the
+# samples leave hardly more than the card's height.
 EDITOR_PADDING_EM = 0.6
+EDITOR_CARD_WIDTH_EM = 26                # of the card (#506): narrow, and its Chinese sentence on one line
+EDITOR_BRIEF_WIDTH_EM = 20               # ... and without it, where a small screen has little room
+EDITOR_ROW_EM = 1.6                     # one slider's row in it: the thumb is 1.5em
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user

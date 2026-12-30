@@ -966,11 +966,11 @@ class TheWindowsBuild(unittest.TestCase):
     def test_the_workflow_runs_the_queue_repair_step_on_the_staged_library(self):
         import yaml
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
-            steps = yaml.safe_load(f)['jobs']['msi']['steps']
+            steps = yaml.safe_load(f)['jobs']['trials']['steps']
         names = [s.get('name', '') for s in steps]
         i = names.index('Repair a replace queued for the next restart')
         self.assertIn('ci.py queue-repair-test build/stage/_internal/base_library.zip', steps[i]['run'])
-        self.assertGreater(i, names.index('Stage q8_0'))
+        self.assertGreater(i, names.index('Check and unpack the staged package'))
         self.assertNotIn('if', steps[i])
 
     def test_the_selftest_reports_it_with_a_control(self):

@@ -19,9 +19,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import glob
+import io
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -209,6 +211,75 @@ class FlashAttnOnTheServer(FakeServerCase):
         self.assertEqual(len(argvs), 2)
         self.assertIn('-nfa', argvs[1])
         self.assertEqual((b.vendor, b.flash_attn, b.server.device_log.flash_attn), ('intel', 'off', 0))
+
+
+class TheLogIsReadLate(FakeServerCase):
+    """#428: /health can answer before the thread that reads the server's output has seen its lines."""
+
+    LATE_S = 0.5
+
+    def hold_the_readers(self):
+        """Each reading thread waits for its server's 200, and then LATE_S longer."""
+        answered = threading.Semaphore(0)
+        features_of, drain = wcpp._features_of, wcpp.WhisperCppServer._drain
+
+        def ready(reply):
+            answered.release()
+            return features_of(reply)
+
+        def late(server, *args):
+            answered.acquire(timeout=20)
+            time.sleep(self.LATE_S)
+            drain(server, *args)
+        for patch in (mock.patch.object(wcpp, '_features_of', ready),
+                      mock.patch.object(wcpp.WhisperCppServer, '_drain', late)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def server(self, **control):
+        said = []
+        server = wcpp.WhisperCppServer(self.opts(**control), log=said.append)
+
+        def end():
+            server.stop()
+            server._reader.join(20)
+        self.addCleanup(end)
+        return server, said
+
+    def test_intel_is_still_restarted_without_flash_attention(self):
+        self.hold_the_readers()
+        b = self.backend(prompt_tokens=7, device_lines=[CUDA_DEVICE, INTEL_VK_WINDOWS], using='Vulkan0')
+        self.assertEqual([('-nfa' in argv) for argv in self.argvs()], [False, True])
+        self.assertEqual((b.vendor, b.flash_attn, b.server.device_log.flash_attn), ('intel', 'off', 0))
+
+    def test_a_started_server_has_its_device_lines(self):
+        self.hold_the_readers()
+        server, said = self.server(ftype=7, **using(AMD_VK_WINDOWS))
+        server.start()
+        self.assertEqual((server.device_log.used, server.device_log.ftype), (('Vulkan', 0), 7))
+        self.assertEqual(said, [])
+
+    def test_a_server_that_never_names_a_device_starts_after_the_limit(self):
+        with mock.patch.object(wcpp, 'DEVICE_LINES_WAIT_S', 0.3):
+            b = self.backend(prompt_tokens=7, silent_device=True)
+        self.assertEqual(len(self.argvs()), 1)
+        self.assertEqual((b.vendor, b.device_name, b.flash_attn), ('other', None, 'auto'))
+        self.assertGreaterEqual(b.server.load_s, 0.3)
+        self.assertIn('named no device within', self.server_log_text())
+
+    def test_a_server_that_names_its_device_is_not_reported(self):
+        for control in (using(AMD_VK_WINDOWS), {'using': 'GPUOpenCL'}, {'no_gpu': True}):
+            with self.subTest(control=control):
+                b = self.backend(prompt_tokens=7, **control)
+                self.assertTrue(b.server.device_log.settled.is_set())
+                self.assertNotIn('named no device', self.server_log_text())
+
+    def test_the_end_of_the_output_ends_the_wait(self):
+        server, _said = self.server()
+        log = wcpp.DeviceLog()
+        server._drain(mock.Mock(stdout=io.BytesIO(b'error: something\n')), log, mock.Mock())
+        self.assertTrue(log.settled.is_set())
+        server._reader = mock.Mock()
 
 
 class CpuFallback(FakeServerCase):

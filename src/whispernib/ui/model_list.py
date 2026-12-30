@@ -20,14 +20,17 @@ page never scrolls sideways. The states, strongest first:
                  tooltip; 「檢查中…」 while its checksum is verified   「取消」
     failed       「下載失敗」, the reason in its tooltip       「下載」
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
-    in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
-                 with no path set the newest model of the models folder); no button
-                 for a preview file: the live preview uses it (#427, the trash button's reason)
     verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
                  release's checksums)                         「使用」, disabled
     queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
+    in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
+                 with no path set the newest model of the models folder); no button
+                 for a preview file: the live preview uses it (#427, the trash button's reason)
     downloaded   「已下載」                                    「使用」
     absent       「未下載」                                    「下載」
+
+Being in use is a fact of its own beside the state (`_used`, #542): while such a file is checked
+the state says so, and the row still has no 「使用」 and a greyed trash button.
 
 After the models of a round comes the live preview's file of that round (#235, models.ADAPTER_ASSETS):
 「r7.1 即時預覽」. It belongs to the round, not to one precision, so it is a row of its own and not a
@@ -353,6 +356,7 @@ class ModelList(QWidget):
         self._profiles = None       # what the profiles select, read once per showing
         self._hinted = ''           # the line of `hint` as last set
         self._states = {}           # key -> the state shown
+        self._used = set()          # keys whose file is in use, checked at the moment or not (#542)
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
         self.group_rows = []        # the rows that only name a group (the folded one's apart)
@@ -609,11 +613,7 @@ class ModelList(QWidget):
             return False
         if controller.download_key == key:
             return shown == 'downloading'
-        # a row in use says so while its file is hashed (it shows no percentage)
-        # a preview file (#427) in use does say it: only a model's row may stay as it is
-        return (shown in ('verifying', 'in_use') and controller.check(key) == 'verifying'
-                and not (shown == 'in_use' and models.is_adapter(self._spec(key)))
-                and not controller.error(key))
+        return shown == 'verifying' and controller.check(key) == 'verifying' and not controller.error(key)
 
     def _spec(self, key):
         return next(s for s in self.specs if s.key == key)
@@ -668,7 +668,7 @@ class ModelList(QWidget):
         # a preview file (#235) is not a model
         keys = [key for key in self.fold_keys if not models.is_adapter(specs[key])]
         have = sum(1 for key in keys if self._states.get(key) in HAVE_FILE
-                   and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
+                   and (key not in self._used or self.local_files(specs[key])))
         # a literal context and text, with a count: that is what lupdate reads as a plural text
         return translate('model_list', '%n model(s), {downloaded} downloaded', '',
                          len(keys)).format(downloaded=have)
@@ -777,7 +777,7 @@ class ModelList(QWidget):
                 trash.hide()
                 continue
             reason = self.why_not(spec, self._held())
-            if state == 'in_use':
+            if spec.key in self._used:
                 reason = reason or model_delete.IN_USE
             if reason == model_delete.IN_USE:
                 tip = tr(WHY_IN_USE)
@@ -874,21 +874,27 @@ class ModelList(QWidget):
             return 'failed'
         if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
             return 'mismatch'
-        if key == in_use:
-            return 'in_use'
+        # #542: what the check does is said before 「使用中」, for a model and a preview file alike
         if check in ('verifying', 'queued'):
             return check
+        if key == in_use:
+            return 'in_use'
         if models.is_adapter(spec) and self._outdated(spec):
             return 'outdated'
-        found = self.local_files(spec)
-        if not found:
+        if not self.local_files(spec):
             return 'absent'
+        return 'in_use' if self.is_used(spec, in_use) else 'downloaded'
+
+    def is_used(self, spec, in_use):
+        """Whether the row's file is in use, whatever its state says."""
+        if spec.key == in_use:
+            return True
+        if not models.is_adapter(spec) or not self.can_delete():
+            return False
         # #427: a preview file is used when the trash button would say so (one question for
         # both); asked about every copy, as the package's own has no trash button
-        if (models.is_adapter(spec) and self.can_delete()
-                and model_delete.why_not(spec, self._held(), paths=found) == model_delete.PREVIEW):
-            return 'in_use'
-        return 'downloaded'
+        found = self.local_files(spec)
+        return bool(found) and model_delete.why_not(spec, self._held(), paths=found) == model_delete.PREVIEW
 
     def _outdated(self, spec):
         """Whether the preview file row `spec` has only an older file, and the model in the field
@@ -972,6 +978,11 @@ class ModelList(QWidget):
         self._show_recheck()
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
+            # a failed, mismatching or outdated file offers its download as if it were not in use
+            if state in ('in_use', 'verifying', 'queued') and self.is_used(spec, in_use):
+                self._used.add(spec.key)
+            else:
+                self._used.discard(spec.key)
             self.set_cell_text(spec.key, 1, self.size_text(spec))
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
@@ -1047,8 +1058,8 @@ class ModelList(QWidget):
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
         # a preview file (#235) is used with its model by itself: nothing to choose once it is here
-        if state == 'in_use' or (models.is_adapter(spec)
-                                 and state in ('downloaded', 'verifying', 'queued')):
+        if (state == 'in_use' or (spec.key in self._used and state in ('verifying', 'queued'))
+                or (models.is_adapter(spec) and state in ('downloaded', 'verifying', 'queued'))):
             button.hide()
             return
         did = None if button.isHidden() else button.icon_name()

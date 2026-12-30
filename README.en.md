@@ -23,19 +23,15 @@ Press a hotkey and speak. The text goes into the window that you are using.
 
 With a discrete graphics card, you see the words while you speak. Grey words can still change. When you stop, the program recognizes the whole recording once more.
 
-On Linux, first press "Download the preview file" in Settings, on the tab "Recording".
+- **It writes [Traditional Chinese](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)**, and you can mix in English.
+- **It runs on your computer.** Your recordings stay there. With a model installed, it needs no network.
+- **Double-click a wrong word to correct it.** [Pick one with the same sound](docs/en/guide-correction.md#pick-a-chinese-word-from-a-list), and the text goes back into its window.
+- **It can use your own words.** The words in its dictionary and [those you taught your input method](docs/en/guide-dictation.md#words-from-chewing) can be in this list.
+- **It [transcribes audio and video files](docs/en/guide-transcripts.md) too.** On Windows, it can also record the sound of one program.
+- **It writes numbers as digits**: 「版本三點二」 becomes 3.2.
+- **It runs on Windows and Linux.**
 
-- It runs on Windows and Linux.
-- You can mix Chinese and English in one sentence.
-- It writes Traditional characters, with [almost no Simplified ones](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文) (in Chinese).
-- It writes numbers as digits: 「版本三點二」 becomes 3.2.
-- You can [correct](docs/en/guide-correction.md) a wrong word. The new text goes back into the window of that dictation.
-- To correct a Chinese word, double-click it and [pick one with the same sound](docs/en/guide-correction.md#pick-a-chinese-word-from-a-list) from a list.
-- The words that you taught [Microsoft Bopomofo](docs/en/guide-dictation.md#words-from-microsoft-bopomofo) or [Chewing](docs/en/guide-dictation.md#words-from-chewing) can be in this list too. Turn on the switch on the page "Dictionary" first. The words stay on your computer.
-  - Microsoft Bopomofo: only on Windows. WhisperNib reads the words itself, or a file that you export.
-  - ASUS Smart Input: only on Windows, from a file that you export once.
-- Recognition runs on your computer. With a model installed, it needs no network. Your recordings stay on your computer.
-- You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
+You can also use a [transcription API](docs/en/guide-models.md#api-mode) on the network. Then your recordings go to that server.
 
 ## What it looks like
 
@@ -54,7 +50,7 @@ The picture shows the style "Ring spectrum". The default style is "Bar". You can
 You need Windows 10 or 11 (64-bit) and a microphone.
 We recommend a discrete graphics card. Without one, a sentence can take from a few seconds to tens of seconds.
 
-1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-q8_0.msi). It includes a model, the file that turns speech into text.
+1. Download the [WhisperNib installer for Windows](https://github.com/iblislin/whisper-nib/releases/download/v0.5.0/WhisperNib-0.5.0-q8_0.msi). It includes a model, the file that turns speech into text.
 2. Double-click the file.
 3. If Windows says "Windows protected your PC", choose "More info", then "Run anyway". Windows asks because the installer has no digital signature.
 4. Press 「安裝」 (Install). The installer is in Chinese. You do not need administrator rights.
@@ -66,12 +62,14 @@ All other files are on the [page of the newest release](https://github.com/iblis
 
 You need an x86_64 computer with Ubuntu 22.04, Debian 12, Fedora or a newer version.
 
-1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-x86_64.AppImage).
+1. Download the [WhisperNib AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.5.0/WhisperNib-0.5.0-x86_64.AppImage).
 2. Put the file in a folder that you can write to, for example `~/Applications`.
 3. Make the file executable in the Properties of your file manager.
 4. Double-click the file.
 5. Press "Go to model download" on the page "Status".
 6. Press the blue "Download" button and wait. The file is about 0.9 GB.
+
+To see the words while you speak, also press "Download the preview file" in Settings, on the tab "Recording". This needs a discrete graphics card.
 
 **On GNOME and KDE**, the desktop can ask you to allow the hotkey and the paste. See [Install on Linux](docs/en/guide-install.md#x11-and-wayland).
 

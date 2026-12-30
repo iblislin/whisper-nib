@@ -94,9 +94,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import best_dev            # noqa: E402  (--keep-best-dev: the lowest-dev-loss adapter)
 import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
 import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
+import init_adapter        # noqa: E402  (--init-adapter: a new run from a finished adapter, #548)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import noise_mix           # noqa: E402  (--noise-pool: background-noise augmentation, #177)
 import short_window        # noqa: E402  (--short-window-share: encoder windows below 30 s, #145)
+import fixed_windows       # noqa: E402  (--windows: one encoder window for a whole micro-batch, #145)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
@@ -309,6 +311,9 @@ class WhisperASRDataset(Dataset):
         # --short-window-share (#145): callable (key, seconds) -> (encoder frames of the row's
         # window, the coin in [0, 1) that decides for a micro-batch when the row is its first), or None
         self.windows = windows
+        # --windows (#145): callable (row index) -> seconds of the window of the micro-batch the row is in
+        # (fixed_windows.WindowSampler.window_of), or None
+        self.window_of = None
         self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
         self.with_valid_frames = with_valid_frames   # SpecAugment on: each item says how many frames are audio
         self.processor = processor
@@ -398,6 +403,10 @@ class WhisperASRDataset(Dataset):
                                                 dtype=torch.long)
         if self.windows is not None:
             item["window"], item["window_coin"] = self.windows(f"{idx}|{row['audio']}", len(audio) / 16000.0)
+        if self.window_of is not None:
+            # the real length, not the manifest's: it is what the window is checked against
+            item["fixed_window"] = torch.tensor(fixed_windows.frames(self.window_of(idx)), dtype=torch.long)
+            item["sound_s"] = len(audio) / 16000.0
         return item
 
 
@@ -431,6 +440,9 @@ def make_collate_fn(pad_token_id):
         if "window" in batch[0]:
             out["window"] = torch.tensor([b["window"] for b in batch], dtype=torch.long)
             out["window_coin"] = batch[0]["window_coin"]
+        if "fixed_window" in batch[0]:
+            out["fixed_window"] = torch.stack([b["fixed_window"] for b in batch])
+            out["sound_s"] = [b["sound_s"] for b in batch]
         return out
     return collate
 
@@ -567,6 +579,14 @@ def main():
                          "run is exactly what it was without this option. With --dev-manifest the dev loss "
                          "is then also computed on short windows (clip + 2 s, at least 5 s) and "
                          "--keep-best-dev compares the mean of the two")
+    ap.add_argument("--windows", default=None, metavar="SECONDS:SHARE,...",
+                    help="#145: one encoder window for a whole micro-batch, e.g. "
+                         "30:0.5,10:0.25,15:0.125,20:0.125 (the shares are of the micro-batches and add up to 1). "
+                         "A row only gets a window that holds its whole sound; a row with `pin_window` in the "
+                         "manifest gets that one. Rows, prompts and noise are those of a run without it, only "
+                         "their grouping changes. Exit code 6 when a clip does not fit its window. Not with "
+                         "--short-window-share. Default: off, the run is exactly what it was without this option. "
+                         "The dev loss stays on the full window")
     ap.add_argument("--stop-at-step", type=int, default=None,
                      help="stop, with a final checkpoint, once this many steps are done, without "
                           "touching --max-steps (which fixes the LR curve): for a pilot that must see "
@@ -583,6 +603,16 @@ def main():
                           "hyperparameters is refused, with the differences listed")
     ap.add_argument("--keep-checkpoints", type=int, default=2,
                      help="keep the newest N periodic checkpoints (the final one is always kept)")
+    ap.add_argument("--keep-adapters-every", type=int, default=None, metavar="N",
+                     help="also keep the adapter (and the CTC head) of every N-th step in "
+                          "<checkpoint-dir>/adapter-<step>/, without the optimizer state and never "
+                          "pruned, e.g. to average them. Default off: nothing is written")
+    ap.add_argument("--init-adapter", default=None, metavar="FOLDER",
+                     help="#548: begin this run from the LoRA weights of a finished adapter of this trainer "
+                          "(ckpt-<step>/adapter, best-dev or adapter-<step>), and with --ctc-weight > 0 "
+                          "from the CTC head that belongs to it. Everything else is a new run: step 0, "
+                          "optimizer, LR curve, data order. An adapter of another kind, base shape or "
+                          "character set is refused (exit code 3). Not --resume, which continues a run")
     ap.add_argument("--hotwords-file", default=os.environ.get("WW_HOTWORDS_FILE"),
                      help="the live hotwords string: one line, terms separated by commas "
                           "(default: $WW_HOTWORDS_FILE; required)")
@@ -627,8 +657,25 @@ def main():
         ap.error(f"--short-window-share must be between 0 and 1, got {args.short_window_share}")
     if args.short_window_share > 0 and args.distill_weight > 0:
         ap.error("--short-window-share with --distill-weight is not supported (the teacher reads 30 s)")
+    window_spec = None
+    if args.windows is not None:
+        try:
+            window_spec = fixed_windows.parse(args.windows)
+        except ValueError as e:
+            ap.error(f"--windows: {e}")
+        if args.short_window_share > 0:
+            ap.error("--windows with --short-window-share: two ways of shortening the window, take one")
+        if args.distill_weight > 0:
+            ap.error("--windows with --distill-weight is not supported (the teacher reads 30 s)")
+        if IS_DISTRIBUTED:
+            ap.error("--windows runs on one card only")
     if args.stop_at_step is not None and args.stop_at_step < 1:
         ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
+    if args.keep_adapters_every is not None and args.keep_adapters_every < 1:
+        ap.error(f"--keep-adapters-every must be at least 1, got {args.keep_adapters_every}")
+    if args.init_adapter and not init_adapter.is_adapter_folder(args.init_adapter):
+        ap.error(f"--init-adapter: no {init_adapter.CONFIG_FILE} and {init_adapter.WEIGHTS_FILE} in "
+                 f"{args.init_adapter}")
     if args.keep_best_dev and not args.dev_manifest:
         ap.error("--keep-best-dev needs --dev-manifest (the dev loss it compares)")
     if args.weight_decay is not None and args.weight_decay < 0:
@@ -732,6 +779,9 @@ def main():
     model = get_peft_model(model, lora_config)
     if IS_MAIN:
         model.print_trainable_parameters()
+    # Recorded in every meta.json, for a later --init-adapter; a resume is not compared on it
+    base_sha256 = init_adapter.base_digest(args.base_model)
+    log(f"base model: {args.base_model} (sha256 of the weights {base_sha256})")
     # What a resume is compared on (resumable_train.COMPAT_KEYS plus these). The architecture is
     # read from the loaded model, so a different checkpoint of the same name is caught too.
     base_cfg = model.config
@@ -766,6 +816,29 @@ def main():
                                    if args.deadline_epoch is not None else ""))
     if args.weight_decay is not None:
         log(f"AdamW weight decay: {args.weight_decay}")
+
+    def refuse_init(e):
+        log(f"INIT ADAPTER REFUSED: {e}")
+        if log_f is not None:
+            log_f.close()
+        sys.exit(3)
+
+    # --init-adapter (#548): the weights of a finished adapter in place of the new LoRA's. A resume of
+    # this run overwrites them with its own checkpoint; the digests in the fingerprint refuse a
+    # checkpoint that began elsewhere.
+    if args.init_adapter:
+        try:
+            digest, source_base, warning = init_adapter.load_adapter(
+                model, args.init_adapter, r=args.lora_r, alpha=args.lora_alpha,
+                target_modules=TARGET_MODULES, arch=fingerprint["arch"],
+                base_model=args.base_model, base_sha256=base_sha256)
+        except init_adapter.InitRefused as e:
+            refuse_init(e)
+        fingerprint["init_adapter"] = {"adapter_sha256": digest, "ctc_head_sha256": None}
+        log(f"init adapter: {args.init_adapter} (sha256 {digest[:16]}, trained on {source_base}); "
+            f"optimizer, LR curve and data order are new")
+        if warning:
+            log(warning)
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -783,6 +856,14 @@ def main():
     if args.ctc_weight > 0:
         charset = ctc_aux.Charset.build(r["text"] for r in rows)
         ctc_head = ctc_aux.make_head(base_cfg.d_model, charset).cuda(LOCAL_RANK)
+        if args.init_adapter:
+            try:
+                digest = init_adapter.load_head(ctc_head, args.init_adapter, charset)
+            except init_adapter.InitRefused as e:
+                refuse_init(e)
+            fingerprint["init_adapter"]["ctc_head_sha256"] = digest
+            log(f"init CTC head: the one of {args.init_adapter} (sha256 {digest[:16]}, the same "
+                f"{charset.num_classes - 1} characters)")
         if IS_DISTRIBUTED:
             ctc_aux.sync_head_grads(ctc_head, WORLD_SIZE, dist)
         fingerprint["ctc"] = {"weight": args.ctc_weight, "targets": args.ctc_targets,
@@ -844,6 +925,22 @@ def main():
         f"(hotwords file {args.hotwords_file}, terms file {args.terms_file})")
     # --noise-pool (#177): the sampler is made first so the dataset can read its pass number
     sampler = rt.EpochSampler(len(rows), seed=args.seed, rank=RANK, world=WORLD_SIZE)
+    # --windows (#145): another order of the same rows, so that one micro-batch is one window
+    count = switch = None
+    if window_spec is not None:
+        try:
+            sampler = fixed_windows.WindowSampler(rows, args.seed, window_spec, args.batch_size)
+            planned = sampler.planned()
+        except ValueError as e:
+            log(f"WINDOWS REFUSED: {e}")
+            if log_f is not None:
+                log_f.close()
+            sys.exit(3)
+        count = fixed_windows.Count(window_spec)
+        switch = short_window.ShortWindow(model.get_base_model().model)
+        fingerprint["windows"] = fixed_windows.fingerprint(window_spec, len(sampler.pins))
+        log(f"fixed windows: {fingerprint['windows']}; micro-batches of pass 0 by window (s): "
+            f"{dict(sorted(planned.items()))}; the dev loss is on the full window")
     mixer = None
     if args.noise_pool:
         mixer = noise_mix.NoiseMixer(args.noise_pool, args.seed, args.noise_prob,
@@ -868,6 +965,8 @@ def main():
                                 term_vocab=term_vocab, live_text=live_text, charset=charset,
                                 with_valid_frames=spec_cfg is not None, noise=mixer,
                                 epoch_of=lambda: sampler.epoch, windows=windows)
+    if count is not None:
+        dataset.window_of = sampler.window_of
     log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
         f"(fraction requested {args.timestamp_fraction})")
     log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
@@ -940,6 +1039,8 @@ def main():
                 ctx = batch["window"].cuda(LOCAL_RANK) if short_windows else None
                 if short is not None:
                     short.set(ctx)
+                if switch is not None:
+                    switch.set(None)        # the last training micro-batch may have left a short window
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
                     result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight,
@@ -972,6 +1073,19 @@ def main():
         metric = "dev_ce" if ctc_head is not None else "dev_loss"
         keeper = best_dev.BestDev(ckpt_root, metric=metric if short is None else metric + "_both_windows")
 
+    def extra_state():
+        """What a checkpoint holds beside the trainer's own state: the CTC head, and with --windows the count."""
+        state = {} if ctc_head is None else {"ctc_head": ctc_head.state_dict()}
+        if count is not None:
+            state["windows_seen"] = count.state()
+        return state
+
+    def restore_extra(state):
+        if ctc_head is not None:
+            ctc_head.load_state_dict(state["ctc_head"])
+        if count is not None:
+            count.load_state(state["windows_seen"])
+
     # Resume: put the checkpoint into the live objects (adapter, optimizer, scheduler, scaler,
     # data position, and last of all the RNG states).
     start, resumed_final = (0, 0, 0), False
@@ -987,8 +1101,7 @@ def main():
         start = rt.apply_resume(loaded, peft_model=unwrapped, optimizer=optimizer,
                                 scheduler=scheduler, scaler=scaler, sampler=sampler,
                                 batch_size=args.batch_size, log=log,
-                                extra_restore=None if ctc_head is None
-                                else (lambda st: ctc_head.load_state_dict(st["ctc_head"])))
+                                extra_restore=None if ctc_head is None and count is None else restore_extra)
         resumed_final = loaded["meta"].get("reason") == "final"
         log(f"RESUMED from {resume_dir}: step={start[0]} epoch={start[1]} "
             f"batches_in_epoch={start[2]} (checkpoint written {loaded['meta'].get('saved_at')})")
@@ -1041,6 +1154,11 @@ def main():
             if batch["window_coin"] < args.short_window_share:
                 ctx = batch["window"].cuda(LOCAL_RANK)
             short.set(ctx)          # stays until the next batch: checkpointed layers run again in backward
+        if count is not None:
+            # one window for the micro-batch; a full one takes the stock path, as without the option
+            if count.check(batch["fixed_window"], batch["sound_s"]) < short_window.MAX_CTX:
+                ctx = batch["fixed_window"].cuda(LOCAL_RANK)
+            switch.set(ctx)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
             result = ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
@@ -1063,6 +1181,21 @@ def main():
         unwrapped.save_pretrained(path)
         processor.save_pretrained(path)
 
+    def save_adapter_and_head(path):
+        save_adapter(path)
+        if ctc_head is not None:
+            torch.save(ctc_head.state_dict(), os.path.join(path, init_adapter.HEAD_FILE))
+
+    def keep_adapter(step):
+        """--keep-adapters-every. A failed write (disk full) is logged and the run goes on."""
+        path = os.path.join(ckpt_root, f"adapter-{step}")
+        try:
+            rt.write_folder(path, save_adapter_and_head)
+        except OSError as e:
+            log(f"WARNING: keeping the adapter of step {step} FAILED ({e!r}); training continues without it")
+            return
+        log(f"kept adapter -> {path}")
+
     def consider_best_dev(step, dev_loss, dev_parts):
         """--keep-best-dev: keep this adapter when it has the lowest dev loss so far. A failed
         write (disk full) is logged and the run goes on with the previous best-dev."""
@@ -1072,13 +1205,9 @@ def main():
         if short is not None:       # the run has two goals: judge the checkpoint on both windows
             value = (value + dev_parts["ce_short" if "ce" in dev_parts else "loss_short"]) / 2
 
-        def save(path):
-            save_adapter(path)
-            if ctc_head is not None:
-                torch.save(ctc_head.state_dict(), os.path.join(path, "ctc_head.pt"))
         extra = {"dev_loss": dev_loss, **{f"dev_{name}": v for name, v in dev_parts.items()}}
         try:
-            saved = keeper.consider(step, value, save, extra=extra)
+            saved = keeper.consider(step, value, save_adapter_and_head, extra=extra)
         except OSError as e:
             log(f"WARNING: best-dev save at step {step} FAILED ({e!r}); training continues, "
                 f"the previous best-dev is kept")
@@ -1091,21 +1220,31 @@ def main():
             dev_loss, dev_parts = run_dev_loss()
             log(f"step={step} DEV_LOSS {dev_loss_text(dev_loss, dev_parts)}")
             consider_best_dev(step, dev_loss, dev_parts)
+        if IS_MAIN and args.keep_adapters_every is not None and step % args.keep_adapters_every == 0:
+            keep_adapter(step)
 
     # The step loop, checkpointing and progress.json live in resumable_train.run_training (also
     # what test_resumable_train.py drives on a tiny CPU model).
-    step, stop_reason = rt.run_training(
-        forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
-        loader=loader, sampler=sampler, grad_accum=args.grad_accum, batch_size=args.batch_size,
-        max_steps=args.max_steps, manager=manager, checkpoint_every=args.checkpoint_every,
-        fingerprint=fingerprint, args_for_meta=vars(args), save_adapter=save_adapter, log=log,
-        deadline_reached=deadline_reached, on_step=on_step, start=start,
-        resumed_final=resumed_final, is_main=IS_MAIN,
-        extra_state=None if ctc_head is None else (lambda: {"ctc_head": ctc_head.state_dict()}),
-        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
-        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}",
-        before_step=before_step if args.ctc_warmup_steps else None,
-        max_grad_norm=args.max_grad_norm, stop_at_step=args.stop_at_step)
+    try:
+        step, stop_reason = rt.run_training(
+            forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
+            loader=loader, sampler=sampler, grad_accum=args.grad_accum, batch_size=args.batch_size,
+            max_steps=args.max_steps, manager=manager, checkpoint_every=args.checkpoint_every,
+            fingerprint=fingerprint,
+            args_for_meta={**vars(args), init_adapter.BASE_KEY: base_sha256}, save_adapter=save_adapter, log=log,
+            deadline_reached=deadline_reached, on_step=on_step, start=start,
+            resumed_final=resumed_final, is_main=IS_MAIN,
+            extra_state=None if ctc_head is None and count is None else extra_state,
+            progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
+            step_suffix=lambda: (f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}"
+                                 + ("" if count is None else count.step_text())),
+            before_step=before_step if args.ctc_warmup_steps else None,
+            max_grad_norm=args.max_grad_norm, stop_at_step=args.stop_at_step)
+    except fixed_windows.Breach as e:
+        log(f"WINDOW BREACH: {e}. The run is VOID and stops here.")
+        if log_f is not None:
+            log_f.close()
+        sys.exit(fixed_windows.BREACH_EXIT)
 
     # Final dev loss at the stop point, regardless of whether it lands on a
     # --dev-loss-every boundary, so the report always has one to cite.
@@ -1120,6 +1259,8 @@ def main():
         to_save = model.module if IS_DISTRIBUTED else model
         to_save.save_pretrained(final_dir)
         processor.save_pretrained(final_dir)
+        if count is not None:
+            log(f"windows of the training micro-batches, {step} steps, no breach: {count.summary()}")
         log(f"TRAINING DONE. stop_reason={stop_reason} steps_completed={step} "
             f"final adapter -> {final_dir}")
         log(f"peak_vram_gb_overall={torch.cuda.max_memory_allocated()/(1024**3):.2f}")

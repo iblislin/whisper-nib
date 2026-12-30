@@ -153,6 +153,11 @@ ELEMENTS = [
     element('Textarea', ['widgets.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
+    element('Text with a path', ['widgets.WrappingText'], 'collections/message: the text of a ui message',
+            STYLED, None, S(), 'none',
+            notes='#510: an app widget, a read-only text control for a text that names a path, because the '
+                  'library\'s label breaks between words only. It has no box and looks like that label; '
+                  '`Message` and `Modal` take it with `anywhere=True`'),
     element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'widgets.DiffPlainTextEdit'],
             'collections/form: ui form textarea', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='border, radius and focus colour only (no padding rule, so a window may size the '
@@ -194,7 +199,7 @@ ELEMENTS = [
             S(NA, NA, NA, NA, NA), 'the widget\'s rich text',
             notes='「另一種選擇」 in the model list: fomantic-qt paints a summary only for a row that folds, '
                   'and cuts it; this one wraps'),
-    element('Field note line', ['QLabel[field-note]'],
+    element('Field note line', ['QLabel[field-note]', 'widgets.StateLabel[field-note]'],
             'elements/header: ui orange / ui red header text colours', STYLED, None,
             S(NA, NA, NA, Y, NA), 'qss',
             notes='a live line under a control (the token counters): hint grey, bold orange from '
@@ -409,7 +414,7 @@ ELEMENTS = [
              'WinHotkeyPanel',
              'WaitingNote',     # #296: the Message and the button in it are elements of their own
              'widgets.AudioTimeline', 'widgets.ChipEditor',
-             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.SwitchWithLine', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
+             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.InkRoom', 'widgets.SwitchRow', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
              'widgets._ChipArea',
              'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

@@ -190,7 +190,8 @@ def needed_by(jobs, name):
 
 # workflow file -> (the jobs that build, the job whose success means "published")
 WORKFLOWS_AND_JOBS = {
-    'windows-msi.yml': ({'ffmpeg', 'app-audio', 'msi', 'install-tests'}, 'release'),
+    'windows-msi.yml': ({'engine', 'ffmpeg', 'app-audio', 'freeze', 'trials', 'msi', 'update-msi', 'install-tests', 'reuse'},
+                        'release'),
     'linux-appimage.yml': ({'build'}, 'release'),
     'server.yml': ({'images', 'compose-smoke', 'publish'}, 'release-assets'),
 }

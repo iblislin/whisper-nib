@@ -230,7 +230,8 @@ extend this section rather than styling a page by hand.
   **Fewer frames on purpose** are allowed only for a soft change without a moving edge (the sheen on a bar),
   as a whole divisor of the same pace, with the reason beside the number, and for that effect alone: the
   update bar slid with 27 frames a second because it shared the clock of the sheen (#407). What follows
-  data and not time (the live waveform) keeps the pace of its data.
+  data and not time (the live waveform) keeps the pace of its data. The wave of 「錄製視窗的聲音」 repaints at the
+  same rate as the label's (`rec_indicator.WAVE_FPS`, #544).
 - **Shadows fade** (maintainer, 2026-12-24): a shadow or a lit rim that WE draw (an engraving, a
   groove, something raised, a cast shadow) goes over into its ground in steps, never as one hard band.
   An engraving uses the one recipe of #273, `ui/widgets/soft_shade.py`: full strength for half the
@@ -255,8 +256,8 @@ extend this section rather than styling a page by hand.
 all, the dash (`ui indeterminate checkbox`) for some, empty for none; a click on the dash ticks all. Enter and Esc
 belong to the window, Space ticks. The library's box tells a screen reader that the dash is not checked, so its
 accessible description says how many are ticked (「檢視變更」: `2 / 3`). A list with a box in each row uses
-`RowCheck` of the same module (pictures of the library's box: 2,000 of the library's own take 0.3 s to build),
-with the name of the row as its accessible name.
+`RowCheck` of the same module (it paints with the library's `paint_checkbox()`: 2,000 of the library's own
+widgets take 0.3 s to build), with the name of the row as its accessible name.
 
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
@@ -363,6 +364,11 @@ tooltip speak for both.
   (`ui/label_sample.py`), so what it shows is what a recording shows (`tests/test_label_what_you_see.py`).
   Its windows are MANAGED ones: with the recording label's bypass flag GNOME takes the keyboard away.
   The recording label keeps its flags and never takes input.
+- Its card has the size, the opacity and the width of the preview as three sliders one under the other
+  (#506, maintainer 2026-12-28), each with the name, range and default of its setting. The card covers no
+  sample where there is room, stays while a slider is held, and gives up its sentence and a part of its
+  width on a small screen. An arrow moves the label only from a sample. `tests/test_label_card.py` tries
+  every place, style, size and width.
 - Where a sample is, is computed and never read back from the window manager; a place that nobody asked
   for is answered at most twice.
 - The settings window is hidden meanwhile, not minimised (KDE would minimise the samples with it), and gets
@@ -488,7 +494,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Hidden** stays for two cases only: a setting of another platform (`platforms`, unchanged),
   and a setting the user should not have to see at all (`ui(hidden=True)`:
   `whispercpp.server_path` and `whispercpp.vad_model_path`, the bundled files, user
-  2026-12-08; `misc.input_method_words`, `misc.bopomofo_words`, `misc.bopomofo_export` and `misc.bopomofo_direct`,
+  2026-12-08; `misc.input_method_words` and `misc.bopomofo_direct`,
   which stand on 「詞庫」, #439), which is still
   loaded, saved, exported and imported by its portability; the
   Diagnostics page lists such files (path, exists, source) and the Status page shows one hint
@@ -718,7 +724,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   while it has the focus. Guarded by `tests/test_transcripts_view.py::OpeningFromTheList`.
 - **「錄製視窗的聲音」 on the 逐字稿 page** (#376, maintainer 2026-12-25; `ui/capture_block.py`). One block
   with two faces. To choose: a dropdown of the programs and 「開始錄製」, right UNDER the drop zone.
-  While it records: the program, the time, the level, 「停止錄製」 and one line that says whether sound
+  While it records: the program, the time, the level, 「停止」 and one line that says whether sound
   arrives, at the very TOP of the page, as a `ui red segment` (a red line on top; without a recording it is a
   plain `ui segment`, as the export toolbox is: fomantic-qt's `Segment`, #460); the drop zone is its slim strip then, the
   tab has a red dot, and the recording is not in the list. A computer that cannot record has no block.
@@ -854,7 +860,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   word, above and below: from the word on 0, a thin line, 1 to 9** (maintainer, 2026-12-29; this replaces their rule of
   2026-12-26, "farthest from the word", with which 0 stood at the other end from 1). The highlight begins on row 1 all the
   same, and one step of the arrow keys towards the word is 0. The nine are
-  exactly those of a list without it, with the same digits, and with too little room it is the first to go. A digit without a
+  exactly those of a list without it, with the same digits, and with too little room it is the first to go. **Up to
+  three words of a close sound stand last among the nine** when the selected text is no word (#543, maintainer
+  2026-12-29), each in the place of a row of two syllables run together; no other row gives way. A digit without a
   row (0 without that one, 7 with five rows) closes the list and types nothing; the next digit is text. The box keeps the focus, takes 0-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. **A double click selects the

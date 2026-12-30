@@ -20,6 +20,7 @@ import contextlib
 import io
 import shutil
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -464,6 +465,72 @@ class PreviewState(ListCase):
         os.remove(self.adapter)
         panel.refresh()
         self.assertEqual(panel.row_state('r6-preview'), 'absent')
+
+    def held_recheck(self, panel):
+        """「重新檢查」 whose hashing waits for `gates[file name].set()`."""
+        gates = {os.path.basename(p): threading.Event() for p in (self.configured, self.adapter)}
+
+        def hasher(path, cancel=None):
+            gates[os.path.basename(path)].wait(60)
+            return '0' * 64
+        self.ctl.digests = models.DigestCache(hasher=hasher)
+        for gate in gates.values():
+            self.addCleanup(gate.set)       # before ctl.shutdown
+        panel.recheck_button.click()
+        return gates[os.path.basename(self.configured)], gates[os.path.basename(self.adapter)]
+
+    def test_a_recheck_shows_in_both_rows_in_use(self):
+        panel = self.list()
+        shown = []
+
+        def note():
+            shown.append((panel.status_text('r6-q8_0'), panel.status_text('r6-preview')))
+        model, preview = self.held_recheck(panel)
+        assert_within(self, lambda: self.ctl.check_percent('r6-q8_0') == 0, 'the model is read')
+        note()
+        model.set()
+        assert_within(self, lambda: self.ctl.check_percent('r6-preview') == 0, 'the preview file is read')
+        note()
+        preview.set()
+        assert_within(self, lambda: not self.ctl.checking(), 'the check ends')
+        note()
+        self.assertEqual(shown, [('檢查中… 0%', '等待檢查'), ('使用中', '檢查中… 0%'), ('使用中', '使用中')])
+
+    def test_the_buttons_of_a_row_in_use_stay_while_it_is_checked(self):
+        panel = self.list()
+
+        def buttons():
+            return [(panel.button(k).isHidden(), panel.delete_button(k).isEnabled(),
+                     panel.delete_button(k).toolTip()) for k in ('r6-q8_0', 'r6-preview')]
+        before = buttons()
+        self.assertEqual([b[:2] for b in before], [(True, False), (True, False)])
+        model, preview = self.held_recheck(panel)
+        self.assertEqual((panel.row_state('r6-q8_0'), panel.row_state('r6-preview')), ('queued', 'queued'))
+        self.assertEqual(buttons(), before)
+        assert_within(self, lambda: panel.row_state('r6-q8_0') == 'verifying', 'the model is read')
+        self.assertEqual(buttons(), before)
+        model.set()
+        preview.set()
+        assert_within(self, lambda: not self.ctl.checking(), 'the check ends')
+        self.assertEqual(buttons(), before)
+
+    def test_a_check_that_ends_without_a_verdict_goes_back_to_in_use(self):
+        panel = self.list()
+        with mock.patch.object(self.ctl, 'check', return_value='verifying'):
+            panel.refresh()
+            self.assertEqual(panel.row_state('r6-q8_0'), 'verifying')
+        with mock.patch.object(self.ctl, 'check', return_value=None):
+            self.ctl.rowChanged.emit('r6-q8_0')
+            self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+
+    def test_a_mismatch_shows_in_the_row_in_use(self):
+        panel = self.list()
+        wrong = models.LocalCheck('mismatch', self.configured)
+        with mock.patch.object(self.ctl, 'check', return_value=wrong):
+            self.ctl.rowChanged.emit('r6-q8_0')
+            self.assertEqual(panel.status_text('r6-q8_0'), '檢查碼不符')
+            self.assertFalse(panel.button('r6-q8_0').isHidden())
+            self.assertFalse(panel.delete_button('r6-q8_0').isEnabled())
 
     def test_a_check_that_starts_while_it_is_in_use_is_shown(self):
         panel = self.list()

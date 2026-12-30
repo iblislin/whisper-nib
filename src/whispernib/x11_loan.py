@@ -71,6 +71,9 @@ ECHO_GUI_READ_S = 0.5
 # So often a paste puts its text back while it waits, when somebody empties the clipboard (#301). A program
 # that empties it each time is not fought any longer.
 EMPTIED_TIMES = 3
+# The window of another computer may leave out a text that comes so soon after the one before: Remmina 1.4.39 does for
+# 1 s in a VNC session (#299; with 1.2 s none of 10 was left out, docs/clipboard-programs.md).
+SENT_ON_S = 1.2
 # Bytes in one request; every server takes at least 262,140. More goes in pieces.
 PIECE = 200_000
 # A receiver that asks for no more pieces is given up after this.
@@ -134,11 +137,13 @@ class Loan:
         self.emptied = 0                        # how often take_again() had to put the text back
         self.key_at = None                      # when the key went out
         self.lent_at = time.monotonic()
-        self.sent = False                       # the key was sent
+        self.before_at = None                   # when the clipboard last changed before that; None: not known
+        self.sent = False                      # the key was sent
         self.over = False                       # nobody waits for a reader any more
         self.left = False                       # the program ends, and the text stays there (Clipboard.leave())
         self._target = Target(self._api, None)
         self._early = set()                     # who has read the text before the key
+        self._took = set()                      # who has had the clipboard since (Clipboard.echo())
         self._names = {}                        # process -> its program (it may have ended since)
         self.readers = []                       # (process, when), after it
         self.asked_at = time.monotonic()        # the last request of any kind
@@ -163,6 +168,21 @@ class Loan:
         the text there has read it before the key (#301)."""
         self._early |= before._early
 
+    def offer_again(self, target):
+        """Before the key: when the program in front has read the text already, it reads each new clipboard, to send
+        it on. It may have left this one out, because it came too soon after the one before (SENT_ON_S). So offer the
+        text once more when that time is over; whether that was done. Nobody else waits, and nobody has to be known
+        by name."""
+        if not self._early or self.before_at is not None and self.lent_at - self.before_at >= SENT_ON_S:
+            return False
+        front = self._clipboard._ask(lambda _given_up: Target(self._api, target))
+        if not any(front.has(process) for process in list(self._early)):
+            return False
+        end = (self.before_at or self.lent_at) + SENT_ON_S
+        while self.ours() and not self.left and time.monotonic() < end:
+            time.sleep(POLL_S * 10)
+        return self._clipboard._ask(self._clipboard._offer_again, self)
+
     def key_is_next(self, target=None):
         """The paste key goes out now, to the window `target`."""
         self._clipboard._ask(self._clipboard._key_is_next, self, target)
@@ -179,7 +199,11 @@ class Loan:
     def verdict(self):
         """READ: the target has the text. LOOKED: it has only had its first look (BROWSERS). UNSURE:
         somebody has it who may work for the target, or the target took it before the key already.
-        UNREAD: neither."""
+        UNREAD: neither.
+
+        Programs behind one ssh are one process here, so there a manager that took our text over hides the paste of
+        a Vim beside it, and the user is told "not pasted" (the text stays). A manager that reads with one process
+        and offers with another (a script around xclip or xsel) is not found, and the text can go without a word."""
         readers = [process for process, _when in list(self.readers)]
         if self._clipboard.anybody:
             return READ if any(not self._is_manager(process) for process in readers) else UNREAD
@@ -187,6 +211,8 @@ class Loan:
         if by_target:
             return LOOKED if len(by_target) == 1 and self._names[by_target[0]] in BROWSERS else READ
         early = set(self._early)
+        if self.emptied:            # who took the text over read it for that, and it is gone from there (#302)
+            readers = [process for process in readers if process not in self._took]
         if any(self._target.has(process) for process in early) or any(
                 process not in early and not self._is_manager(process) for process in readers):
             return UNSURE
@@ -408,6 +434,7 @@ class Clipboard:
                 return None
             if owner in (None, os.getpid()) or loan._target.has(owner):
                 return None             # what is copied in the target or in our own window, the user copied
+            loan._took.add(owner)
             if found is None:
                 try:
                     found = x11_clipboard.read_text(end - time.monotonic(), self._selection, self.changes)
@@ -415,7 +442,11 @@ class Clipboard:
                     if time.monotonic() < end:
                         continue        # the next owner may be an echo as well
                     return None
-            return moment if _same_text(found, loan.dictated) else None
+            if _same_text(found, loan.dictated):
+                return moment
+            if found is not LOST:       # it offers something else: it did not take our text over (#302)
+                loan._took.discard(owner)
+            return None
         return None
 
     def text_to_leave(self, read=False):
@@ -533,10 +564,18 @@ class Clipboard:
         loan = Loan(self, text, saved, why)
         if given_up():
             return None
-        if not self._x.take(loan.content, self._x.now() if since is None else since):
+        moment = self._x.now() if since is None else since
+        loan.before_at = self._x.changed_at     # (whatever came after `moment` makes the server refuse)
+        if not self._x.take(loan.content, moment):
             raise Busy('another program keeps the clipboard') if since is None else Newer('something was copied')
         self._loan, self._owner = loan, True
         return loan
+
+    def _offer_again(self, given_up, loan):
+        if given_up() or loan is not self._loan or loan.left or not self._owner or loan._api is not self._x:
+            return False
+        self._owner = self._x.take(loan.content, None)
+        return self._owner
 
     def _take_again(self, given_up, loan):
         """(whether our text is there again, whether the owner before had ended)."""
@@ -592,6 +631,7 @@ class X11(x11_clipboard.Selection):
         self._types, self._since = (), 0
         self._wakes, self._wake = os.pipe()
         self.changes, self._change = 0, None        # Clipboard.changes(); the number of its event
+        self.changed_at = None                      # when we heard of the last of them
         self._set, self._ended = None, False        # owner_ended()
         if self.display.has_extension('XFIXES'):
             self.display.xfixes_query_version()
@@ -682,7 +722,8 @@ class X11(x11_clipboard.Selection):
                 self._lost()
         elif event.type == self._change:
             self._ended = event.sub_code != self._set
-            self.changes += not self._ended
+            if not self._ended:
+                self.changes, self.changed_at = self.changes + 1, time.monotonic()
         elif event.type == self.X.SelectionRequest:
             self.answer(event)
         elif event.type == self.X.PropertyNotify and event.state == self.X.PropertyDelete:

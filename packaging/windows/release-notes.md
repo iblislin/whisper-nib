@@ -25,42 +25,45 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。按一下快�
 | [Windows 安裝檔，只有程式](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-app.msi) | 想自己選模型，或只用 API 的人 | @SIZE_app@ |
 | [Windows 免安裝版，附模型](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-q8_0-portable.zip) | 不能安裝程式的電腦 | @SIZE_portable_q8_0@ |
 | [Windows 免安裝版，只有程式](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-portable.zip) | 不能安裝程式，而且想自己選模型 | @SIZE_portable@ |
-| [**Linux 的 AppImage**](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-x86_64.AppImage) | Linux 的使用者。模型在程式裡下載 | 約 144 MB |
+| [**Linux 的 AppImage**](https://github.com/iblislin/whisper-nib/releases/download/v@VERSION@/WhisperNib-@VERSION@-x86_64.AppImage) | Linux 的使用者。模型在程式裡下載 | 約 145 MB |
 
 - 第一次安裝：請看[安裝步驟](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/README.md#安裝)。
 - 已經在用：在「設定 › 更新」按「檢查更新」。
 - 檢查碼、原始碼和伺服器的檔案，見[其他檔案](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/release-files.md)。
 
-<!-- rc:begin 0.5.0-rc.10 -->
-## 0.5.0-rc.10：和 rc.9 的差別
+<!-- rc:begin 0.5.0-rc.11 -->
+## 0.5.0-rc.11：和 rc.10 的差別
 
-- **Linux：停止或重新啟動 WhisperNib 的服務時，不會再偶爾卡住。**
-  - 以前偶爾要等 5 秒，也可能留下當機紀錄。
-  - 辨識的結果不變。
-- **即時預覽的文字，只會交給開始那段錄音的程式。** 建議有多人共用的電腦更新。
-- **一筆壞掉的紀錄，不會再讓「詞庫」和候選清單整個停掉。**
-- **匯入別人的檔案時，檢查更嚴格。** 設定檔、連線設定和詞庫都是。自己匯出的檔案照常可以匯入。
-- **使用 API 的人：伺服器回傳的換行不會再貼出來。** 它會變成空格，中文字之間則直接連起來。你自己的取代規則不受影響。
-- **有兩張顯示卡的筆電：程式不會再建議改用 CPU。**
-- **Windows：從 rc.1 到 rc.8 手動安裝時，請先結束 WhisperNib。** 用程式裡的「更新」時不必。
+- **「調整位置」多了兩條滑桿：不透明度和預覽框寬度。** 拉的時候，馬上看得到樣子。
+- **不再讀取輸入法匯出的檔案。** 正式版從來沒有這個功能。
+  - 用過微軟注音匯出檔的人，請打開「直接讀取微軟注音的詞」。
+  - 華碩智慧輸入法的詞，請自己加進「我的詞」。
+- **「詞庫」頁：新酷音和微軟注音的詞，各只占一列。** 右邊寫著有幾個詞。
+- **選「初音」這種不是詞的字時，清單會多列最多三個「近音」的詞。** 例如「注音」。
+- **「錄製視窗的聲音」的波形，和狀態視窗的一樣快。** 按鈕也有圖示了。
+- **按「重新檢查」後，使用中的模型也會顯示檢查進度。**
+- **裝回 rc.10 以前的版本時，舊版不能儲存新的設定檔。**
 
 ## 請試試看
 
 | 操作 | 預期結果 |
 |---|---|
-| Linux，用 systemd 啟動的人：執行 `systemctl --user restart whispernib` | 很快結束，然後重新啟動 |
-| 重新啟動以後，口述一句 | 文字照常貼上 |
-| 從系統匣選單選「結束」 | 圖示消失，程式結束 |
-| 使用 API 的人：口述一段長的話 | 文字是一整段，中間沒有換行 |
+| 「設定 › 錄音」的「狀態視窗位置」選「自訂」，按「調整位置」，拉三條滑桿 | 標籤和預覽框跟著變。按「套用」以後，錄音時是一樣的樣子 |
+| 在「逐字稿」頁錄製一個正在播放聲音的程式 | 波形平順地往左跑，按「停止」就停 |
+| 在修正框選「初音」，不選其他字 | 清單裡通常有「注音」 |
+| 「設定 › 模型」按「重新檢查」 | 使用中的模型寫著「檢查中」和百分比，然後變回「使用中」 |
 
 結果不一樣時，請[告訴我們](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-troubleshooting.md#回報問題)。
 
 <!-- rc:end -->
 ## 0.5.0 的新功能
 
-- **放開按鍵後，文字出現得更快。** 8 秒的錄音，辨識時間從 0.34 秒降到 0.24 秒。這是在 RTX 5060 Ti 上量的。
 - **修正時，可以從清單挑同音的字。** 按兩下錯字，再按數字或用滑鼠點。清單不會自己改你的文字。
-- **清單也能用你教過輸入法的詞。** 支援微軟注音、新酷音和華碩智慧輸入法。在「詞庫」頁設定。[微軟注音](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)只在 Windows 版。
+  - 清單也能用你教過輸入法的詞。支援微軟注音和新酷音。在「詞庫」頁設定。[微軟注音](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-dictionary.md#用你教過微軟注音的詞)只在 Windows 版。
+- **Windows：可以錄下一個程式的聲音，再轉成逐字稿。** 在「逐字稿」頁選擇程式，按「[開始錄製](https://github.com/iblislin/whisper-nib/blob/v@VERSION@/docs/guide-transcripts.md#錄製視窗的聲音windows)」。
+  - 這是新功能，試過的程式還不多。
+  - 錄到別人說話之前，請先告訴對方。
+- **放開按鍵後，文字出現得更快。** 8 秒的錄音，辨識時間從 0.34 秒降到 0.24 秒。這是在 RTX 5060 Ti 上量的。
 - **還沒轉寫完的口述不會不見。** 結束程式或轉寫失敗後，它會留在「修正」的清單裡。按「轉寫」就會補上文字。
 - **修正比較舊的一筆，會貼回它自己的視窗。** 貼不回去時，文字會放在剪貼簿，程式會通知你。
 - **程式會請 Windows 不要把口述的文字留在剪貼簿記錄（Win+V）。** 你自己複製的內容照常留著。

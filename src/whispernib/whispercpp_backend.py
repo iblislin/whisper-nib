@@ -128,6 +128,7 @@ START_TIMEOUT_S = 180.0        # model load; a cold CPU load of f16 is the slow 
 # transcription and one preview step on silence; seconds on a GPU).
 STREAM_START_TIMEOUT_S = 120.0
 STREAM_INFO_TIMEOUT_S = 5.0
+DEVICE_LINES_WAIT_S = 5.0      # _wait_device_lines; only a server with another log takes that long
 # At the end of a recording the preview is cancelled before the take is sent. A cancel is answered
 # within a millisecond or so; a server that does not answer must not hold the take up for longer.
 STREAM_CANCEL_WAIT_S = 0.3
@@ -177,6 +178,8 @@ _VK_DEVICE = re.compile(r'^ggml_vulkan: (\d+) = (.*) \(([^()]*)\) \| uma: (\d+)'
 _CUDA_DEVICE = re.compile(r'^\s+Device (\d+): ([^,]+),')
 _USING_GPU = re.compile(r'whisper_backend_init_gpu: using (\D+?)(\d+) backend')
 _NO_GPU = re.compile(r'whisper_backend_init_gpu: no GPU found')
+# The last line that DeviceLog reads. Also for a device without a number ("GPUOpenCL").
+_GPU_CHOSEN = re.compile(r'whisper_backend_init_gpu: (?:using .+ backend|no GPU found)')
 _FLASH_LINE = re.compile(r'whisper_init_with_params_no_state: flash attn\s*=\s*(\d+)')
 _FTYPE_LINE = re.compile(r'whisper_model_load: ftype\s*=\s*(\d+)')
 _BPE_LINE = re.compile(r'whisper_model_load: prompt tokenizer = bpe')      # patch 0016 (#294)
@@ -296,6 +299,8 @@ class DeviceLog:
         flash_attn (int | None): the server's own "flash attn = N".
         ftype (int | None): the model's ggml ftype (7 = q8_0, 1 = f16).
         prompt_bpe (bool): the server cuts a prompt by byte pair encoding (patch 0016).
+        settled (threading.Event): set by the reading thread once the server's choice of a GPU has
+            been read, which comes after all the other lines, or once the output has ended (#428).
     """
 
     def __init__(self):
@@ -306,6 +311,7 @@ class DeviceLog:
         self.flash_attn = None
         self.ftype = None
         self.prompt_bpe = False
+        self.settled = threading.Event()
 
     def feed(self, line):
         if _BPE_LINE.search(line):
@@ -1213,6 +1219,8 @@ class WhisperCppServer:
                     continue   # a counter, not log material: three or four of them per request
                 device_log.feed(line)
                 stream_log.feed(line)
+                if _GPU_CHOSEN.search(line):
+                    device_log.settled.set()
                 hook = self.line_hook
                 if hook is not None:
                     try:
@@ -1225,6 +1233,7 @@ class WhisperCppServer:
         except (ValueError, OSError):
             pass
         finally:
+            device_log.settled.set()   # first: a start that waits for these lines does not wait for close() too
             # Here and not in stop(): while this thread waits for a line it has the lock of the pipe, and a server
             # that nothing ends never writes one. Who closed it then waited for ever, also the end of the program.
             with contextlib.suppress(OSError):
@@ -1247,6 +1256,7 @@ class WhisperCppServer:
                 with self._urlopen(url, timeout=2.0) as resp:
                     if resp.status == 200:
                         self.features = _features_of(resp)
+                        self._wait_device_lines()
                         return
             except (urllib.error.URLError, ConnectionError, OSError) as e:
                 # else: not listening yet, or 503 "loading model"
@@ -1264,6 +1274,24 @@ class WhisperCppServer:
                 raise ServerDied(f'whisper-server did not become ready within {now - t0:.0f} s; '
                                  f'last log lines: {self.logs.tail()}', timed_out=True)
             time.sleep(0.1)
+
+    def _wait_device_lines(self):
+        """
+        #428: wait until the reading thread has read which GPU the server chose, so that `device_log` is
+        complete when start() returns. whisper.cpp writes that line while it makes the context, flushed to
+        stderr, and answers /health only afterwards: it is in the pipe already, and the wait is for our own
+        thread. ("listening at" is no mark: stdout is not flushed, and stays in the server while it runs.)
+
+        A server that never writes the line starts too, DEVICE_LINES_WAIT_S later: the log says so, and
+        what was read until then counts. A device that is not known is 'other', so flash attention stays
+        as the server has it.
+        """
+        if self._reader is None or self.device_log.settled.wait(DEVICE_LINES_WAIT_S):
+            return
+        note = f'whisper-server named no device within {DEVICE_LINES_WAIT_S:g} s after it was ready'
+        self._log(f'whisper.cpp: {note}')
+        if self._server_log is not None:
+            self._server_log.event(note)
 
     def _join_log_reader(self):
         # The process has ended, so the reader comes to the end of the pipe: its last words say why

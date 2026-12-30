@@ -21,19 +21,15 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 有獨立顯示卡時，說話時就看得到字。灰色的字還可能改變。說完後，程式會把整段話再辨識一次。
 
-在 Linux 要先到「設定 › 錄音」按「下載預覽檔」。
+- **直接寫出[繁體中文](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)**，一句話裡可以夾英文。
+- **在你的電腦上辨識**，錄音不會離開電腦。裝好模型後不需要網路。
+- **聽錯了，按兩下就能改**：從清單[挑同音的字](docs/guide-correction.md#從清單挑字)，再貼回原本的視窗。
+- **用得到你自己的詞**：詞庫裡的詞，和[你教過輸入法的詞](docs/guide-dictionary.md)，都能放進清單。
+- **[影音檔也能轉成逐字稿](docs/guide-transcripts.md)**，Windows 還能直接錄某個程式的聲音。
+- **數字自動寫成 3.2**，不是「三點二」。
+- **支援 Windows 與 Linux。**
 
-- 支援 Windows 與 Linux。
-- 一句話裡可以中英夾雜。
-- 直接寫出繁體字，[幾乎沒有簡體](docs/models/whisper-turbo-zhtw-r7.1.md#直接輸出繁體中文)。
-- 數字會寫成阿拉伯數字，例如「版本三點二」寫成 3.2。
-- 聽錯的字可以[修正](docs/guide-correction.md)。改好的文字會貼回原本的視窗。
-- 修正時按兩下錯字，就能從清單[挑同音的字](docs/guide-correction.md#從清單挑字)。
-- 你教過[微軟注音](docs/guide-dictionary.md#用你教過微軟注音的詞)或[新酷音](docs/guide-dictionary.md#用你教過新酷音的詞)的詞，也能放進這個清單。先在「詞庫」頁打開開關。這些詞不會送出去。
-  - 微軟注音只在 Windows 版。可以直接讀取，或用匯出的檔案。
-  - 華碩智慧輸入法也只在 Windows 版，要先匯出一次檔案。
-- 辨識在你的電腦上執行。有了模型，就不需要網路。錄音不會離開這台電腦。
-- 也可以改用網路上的[轉寫 API](docs/guide-api.md)。這時錄音會送到那台伺服器。
+也可以改用網路上的[轉寫 API](docs/guide-api.md)，這時錄音會送到那台伺服器。
 
 ## 它長什麼樣子
 
@@ -52,7 +48,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 你需要 Windows 10 或 11（64 位元）和麥克風。
 建議有獨立顯示卡。沒有也能用，但一句話可能要等數秒到數十秒。
 
-1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
+1. 下載 [WhisperNib 的 Windows 安裝檔](https://github.com/iblislin/whisper-nib/releases/download/v0.5.0/WhisperNib-0.5.0-q8_0.msi)。它附有辨識模型，也就是把聲音變成文字的檔案。
 2. 按兩下這個檔案。
 3. 看到「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。安裝檔沒有數位簽章，所以 Windows 會問。
 4. 按「安裝」。不需要系統管理員權限。
@@ -64,12 +60,14 @@ WhisperNib 是**繁體中文（台灣）的語音輸入工具**。
 
 你需要 x86_64 的電腦。系統是 Ubuntu 22.04、Debian 12、Fedora 或更新的版本。
 
-1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.4.3/WhisperNib-0.4.3-x86_64.AppImage)。
+1. 下載 [WhisperNib 的 AppImage](https://github.com/iblislin/whisper-nib/releases/download/v0.5.0/WhisperNib-0.5.0-x86_64.AppImage)。
 2. 把檔案放進你可以寫入的資料夾，例如 `~/Applications`。
 3. 在檔案管理員的「內容」勾選可執行。
 4. 按兩下打開它。
 5. 在「狀態」頁按「前往模型下載」。
 6. 按藍色的「下載」，等它完成。檔案約 0.9 GB。
+
+想在說話時就看到字，再到「設定 › 錄音」按「下載預覽檔」。這需要獨立顯示卡。
 
 **GNOME 和 KDE 的使用者**：桌面可能要你先允許快捷鍵和貼上，見 [Linux 說明](docs/guide-linux.md#x11-和-wayland)。
 

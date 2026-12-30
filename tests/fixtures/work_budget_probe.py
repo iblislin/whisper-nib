@@ -65,7 +65,8 @@ import whole_blur  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 
 HISTORY = 5000 if many else 40
-PAST, QUEUED = (100, 10) if many else (20, 3)
+# (12 files in the queue are already more than the page shows and makes ahead, #456)
+PAST, QUEUED = (100, 60) if many else (20, 12)
 WORDS, WORD_ROWS = (2000, 100) if many else (40, 40)
 ERRORS = 50 if many else 12
 

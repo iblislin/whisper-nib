@@ -76,6 +76,7 @@ HANDOFFS = {
     '_run_off_gui': Handoff((0,)),              # main.py; its `done` runs on the GUI thread
     'begin': Handoff((0,), 'ui/settings_widgets.py'),       # the key listener's thread
     'add_callback': Handoff(),                  # the key listener's thread
+    'KeyListener': Handoff((0, 'on_gui')),      # the thread that imports evdev (#426)
     'add_listener': Handoff(),                  # error_log: whichever thread failed
     'set_notifier': Handoff(),                  # server_version, key_health, the engine
     'ResourceSampler': Handoff((0, 'meter_factory')),

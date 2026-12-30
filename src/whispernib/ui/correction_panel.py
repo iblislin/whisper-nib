@@ -3632,7 +3632,9 @@ class CorrectionPanel(QWidget):
         # and it came with one in seven wrong words.
         if not cursor.hasSelection():       # the menu key at a caret
             self._select(found[0].start, found[0].end)
-        rows, apart = ([s for s in found if (s.sound in ('close', 'taught')) == wanted] for wanted in (False, True))
+        # by the rank: a close sound can stand among the rows too (#543)
+        from whispernib.homophone_candidates import CLOSE_RANK
+        rows, apart = ([s for s in found if (s.rank == CLOSE_RANK) == wanted] for wanted in (False, True))
         if self._open_candidates(rows, apart=apart[0] if apart else None):
             popup = self.candidate_popup
             self._suggestions = rows[:popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])

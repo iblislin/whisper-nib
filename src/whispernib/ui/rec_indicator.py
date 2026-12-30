@@ -275,8 +275,23 @@ WAVE_PEAK_MS = 30
 WAVE_PEAKS = 100
 WAVE_FPS = 30
 # Below this many device px for a bar and its gap, the bars are drawn on whole pixels (see
-# _wave_metrics). At the reference size they take 2.8, so only smaller labels are concerned.
+# wave_bar). At the reference size they take 2.8, so only smaller labels are concerned.
 WAVE_MIN_PITCH_PX = 2.5
+
+
+def wave_bar(em, dpr):
+    """(bar px, gap px) of the waveform of a label whose font has `em` px. A level moves by one bar
+    and one gap in WAVE_PEAK_MS: that is the wave's speed, for the recording block too (#544)."""
+    # Fractional px on purpose: rounding each bar to whole pixels makes the label's width
+    # jump between font sizes (1.8x for a 2x font); the bars are antialiased.
+    bar, gap = REC_WAVE_BAR_EM * em, REC_WAVE_GAP_EM * em
+    if (bar + gap) * dpr >= WAVE_MIN_PITCH_PX:
+        return bar, gap
+    # A small label (#253): so narrow, antialiased bars beat against the pixel grid (bands of
+    # bright and pale bars). One device px each for the bar and the gap is sharp.
+    return 1 / dpr, 1 / dpr
+
+
 # The spectrum (#255): how far a bar goes towards a louder value and what is left of it otherwise,
 # per 30 ms frame, and a bar's share of its place. From the maintainer's draft.
 SPECTRUM_RISE, SPECTRUM_FALL = 0.7, 0.8
@@ -1339,18 +1354,11 @@ class RecIndicator(OwnFontWidget):
 
     def _wave_metrics(self):
         """(bar px, gap px, label-inner width px) of the waveform at this font."""
-        # Fractional px on purpose: rounding each bar to whole pixels makes the label's width
-        # jump between font sizes (1.8x for a 2x font); the bars are antialiased.
         em = self._em()
-        bar, gap = REC_WAVE_BAR_EM * em, REC_WAVE_GAP_EM * em
-        width = WAVE_PEAKS * (bar + gap) - gap
-        dpr = self.devicePixelRatioF()
-        if (bar + gap) * dpr >= WAVE_MIN_PITCH_PX:
-            return bar, gap, width
-        # A small label (#253): so narrow, antialiased bars beat against the pixel grid (bands of
-        # bright and pale bars). One device px each for the bar and the gap is sharp; the newest
-        # peaks that fit in the same width are drawn, so the label never gets wider for it.
-        bar = gap = 1 / dpr
+        bar, gap = wave_bar(em, self.devicePixelRatioF())
+        # The newest peaks that fit in the width of the em lengths are drawn: a small label never gets
+        # wider for its bars of whole pixels.
+        width = WAVE_PEAKS * (REC_WAVE_BAR_EM + REC_WAVE_GAP_EM) * em - REC_WAVE_GAP_EM * em
         count = min(WAVE_PEAKS, int((width + gap) / (bar + gap) + 1e-6))
         return bar, gap, count * (bar + gap) - gap
 
