@@ -1288,6 +1288,67 @@ class TheProgramEnds(Case):
             self.join()
         self.assertEqual((program.pasted, self.on_the_clipboard(), self.reported), ([NEW], OLD, []))
 
+    def given_back(self):
+        """(the Clipboard, a Loan whose old content is back, a list of what is asked to hold it)."""
+        clipboard, asked, real = sim_mod._x11_clipboard, [], sim_mod._start_a_tool
+        loan = clipboard.lend(NEW, OLD)
+        loan.give_back()
+        patch = mock.patch.object(sim_mod, '_start_a_tool', lambda text: asked.append(text) or real(text))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return clipboard, loan, asked
+
+    def test_a_tool_that_is_on_its_way_is_not_followed_by_a_second_one(self):
+        """#528: the second one had the clipboard, the first took it from there, and hand_over() ended the first:
+        what the user had copied was gone with the program."""
+        clipboard, loan, asked = self.given_back()
+
+        def start(text):
+            ending.start()                  # the end comes when the tool is about to be started ...
+            ending.join(0.2)
+            return sim_mod._start_a_tool(text)
+        ending = threading.Thread(target=self.typist.cleanup)
+        self.assertTrue(clipboard.hand_over(loan, start))
+        ending.join(LONG_S)                 # ... and goes on when it is there
+        self.assertFalse(ending.is_alive())
+        self.assertEqual((asked, self.on_the_clipboard()), ([OLD], OLD))
+
+    def test_after_the_end_has_started_one_the_other_thread_starts_none(self):
+        clipboard, loan, asked = self.given_back()
+        text = clipboard.leave()
+        self.assertEqual(text, OLD)
+        self.assertFalse(clipboard.hand_over(loan, sim_mod._start_a_tool))
+        self.assertEqual(asked, [])
+
+    def test_what_goes_back_only_after_an_end_that_had_nothing_to_leave(self):
+        """The control of the one before: nobody else has started a tool for it."""
+        clipboard, loan, asked = self.given_back()
+        self.copy('for a moment')
+        self.within(lambda: clipboard.loan() is None, 'us to hear of it')
+        self.assertIsNone(clipboard.leave())
+        self.empty()
+        self.assertTrue(clipboard._ask(clipboard._give_back, loan, clipboard.moment()))
+        self.assertTrue(clipboard.hand_over(loan, sim_mod._start_a_tool))
+        self.assertEqual((asked, self.on_the_clipboard()), ([OLD], OLD))
+
+    def test_our_own_tool_is_not_read(self):
+        """xclip dies when who asks it is gone before the answer, and we may be (#528)."""
+        clipboard, loan, _asked = self.given_back()
+        self.assertTrue(clipboard.hand_over(loan, sim_mod._start_a_tool))
+        with mock.patch.object(x11_clipboard, 'read_text', return_value=NEW) as read:
+            self.assertIsNone(clipboard.echo(loan))
+            read.assert_not_called()
+            self.copy(NEW)                  # the control: somebody else's
+            self.assertIsNotNone(clipboard.echo(loan))
+            read.assert_called_once()
+
+    def test_the_tool_of_the_end_is_not_read_either(self):
+        clipboard, loan, _asked = self.given_back()
+        self.end()
+        with mock.patch.object(x11_clipboard, 'read_text', return_value=NEW) as read:
+            self.assertIsNone(clipboard.echo(loan))
+        read.assert_not_called()
+
     def test_what_the_user_copied_meanwhile_stays(self):
         self.paste(Program(self, 'never'))
         self.copy('newer')
@@ -1490,9 +1551,16 @@ class AnEcho(Case):
 
     def test_after_the_old_content_went_back(self):
         # it asked for our text in time, and offers it late
-        read, looked = x11_clipboard.read_text, []
-        with mock.patch.object(x11_loan, 'GUARD_S', LONG_S), \
-                mock.patch.object(x11_clipboard, 'read_text', lambda *a: (read(*a), looked.append(1))[0]):
+        clipboard, looked = sim_mod._x11_clipboard, []
+        echo = clipboard.echo
+
+        def echo_and_say_so(loan, *more):
+            tool = loan.back and x11_user.owner_of() in [each.pid for each in sim_mod._tools]
+            found = echo(loan, *more)
+            if tool:                        # (it is not read, #528)
+                looked.append(1)
+            return found
+        with mock.patch.object(x11_loan, 'GUARD_S', LONG_S), mock.patch.object(clipboard, 'echo', echo_and_say_so):
             self.paste(Program(self, '0'))
             self.within(lambda: looked, 'a tool to have the old text, and to have been looked at')
             self.copy(NEW)                  # xclip as that client
