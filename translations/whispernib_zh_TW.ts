@@ -8469,10 +8469,6 @@ Reason: {error}</source>
         <translation>瀏覽</translation>
     </message>
     <message>
-        <source>Clear</source>
-        <translation>清除</translation>
-    </message>
-    <message>
         <source>Choose a folder</source>
         <translation>選擇資料夾</translation>
     </message>

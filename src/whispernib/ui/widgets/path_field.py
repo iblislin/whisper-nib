@@ -5,8 +5,8 @@
 `Input`): a file or folder path is chosen, never typed.
 
 A read-only display shows the chosen path, or 「預設（目前：<resolved default>）」 when the
-value is null; 「瀏覽」 opens the platform's NATIVE file / folder picker; 「清除」 goes back to
-the default. Browsers never let a user type a file path either, and a typed path is where
+value is null; 「瀏覽」 opens the platform's NATIVE file / folder picker; 「預設」 goes back to
+the default (not 「清除」, which reads as if it deleted what is in the folder). Browsers never let a user type a file path either, and a typed path is where
 typos, relative paths and quoting problems come from.
 
 An optional `validate(path) -> message or None` (e.g. "does not exist", "not writable") puts
@@ -122,7 +122,7 @@ class PathField(QWidget):
         if browse_text is None:
             browse_text = QCoreApplication.translate('widgets', 'Browse')
         if clear_text is None:
-            clear_text = QCoreApplication.translate('widgets', 'Clear')
+            clear_text = QCoreApplication.translate('widgets', 'Default')
         self.mode = mode
         self._default_text = default_text
         self._caption = caption or (

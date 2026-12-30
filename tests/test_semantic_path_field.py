@@ -3,7 +3,7 @@
 """
 The path field (acceptance criterion, user 2026-12-05): NO typed paths. A read-only display
 of the chosen path (or 「預設（目前：…）」 when null), 「瀏覽」 opens the NATIVE picker,
-「清除」 goes back to the default -- Fomantic's `ui action file input`.
+「預設」 goes back to the default -- Fomantic's `ui action file input`.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_path_field
 """
@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -86,13 +87,28 @@ class Display(Base):
         f.set_value('')
         self.assertIsNone(f.value())
 
+    def test_the_button_back_to_the_default_folder_deletes_nothing(self):
+        with tempfile.TemporaryDirectory() as chosen:
+            kept = os.path.join(chosen, 'a.wav')
+            with open(kept, 'wb') as file:
+                file.write(b'sound')
+            f, seen = self.field(default_text=lambda: '/home/u/recordings'), []
+            f.set_value(chosen)
+            f.changed.connect(lambda: seen.append(f.value()))
+            self.assertEqual(f.clear_button.text(), '預設')
+            f.clear_button.click()
+            self.assertEqual(seen, [None])
+            self.assertEqual(f.display.text(), '預設（目前：/home/u/recordings）')
+            self.assertFalse(f.clear_button.isEnabled())
+            self.assertTrue(os.path.exists(kept))
+
     def test_action_input_look(self):
         f = self.field()
         f.resize(500, f.sizeHint().height())
         f.show()
         APP.processEvents()
         self.assertEqual(f.browse_button.text(), '瀏覽')
-        self.assertEqual(f.clear_button.text(), '清除')
+        self.assertEqual(f.clear_button.text(), '預設')
         self.assertEqual(f.display.actions(), (f.browse_button, f.clear_button))
         self.assertEqual(f.display.action_side(), 'right')
         self.assertEqual(f.browse_button.corners, (False, False, False, False))
@@ -107,7 +123,7 @@ class Display(Base):
 
     def test_tab_goes_through_the_parts_from_the_left(self):
         f = self.field()
-        f.set_value('/x')           # 「清除」 is enabled
+        f.set_value('/x')           # 「預設」 is enabled
         f.show()
         f.activateWindow()
         APP.processEvents()         # an earlier test's window may still be the active one

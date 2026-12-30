@@ -108,7 +108,7 @@ class NeverTwoModels(LineCase):
         self.assertEqual(clear.text(), '自動')
         self.assertEqual(QAccessible.queryAccessibleInterface(clear).text(QAccessible.Name), '自動')
         other = self.window.settings['misc.log_dir'].widget.clear_button
-        self.assertEqual(other.text(), '清除', 'only the model path: a folder field keeps its word')
+        self.assertEqual(other.text(), '預設', 'only the model path: a folder goes back to the default one')
         self.assertTrue(clear.isEnabled())
         self.assertEqual(clear.toolTip(), '改回自動選擇模型')
         clear.click()
