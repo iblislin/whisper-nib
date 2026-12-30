@@ -353,6 +353,7 @@ class TheText(Case):
         self.assertEqual(release_draft.text_state(text.replace('\n', '\r\n').rstrip()), 'text')
         self.assertEqual(release_draft.text_state(text.replace('b', 'c')), 'edited')
         self.assertEqual(release_draft.text_state(None), 'empty')
+        self.assertEqual(release_draft.text_state(release_draft.PLACEHOLDER), 'placeholder', 'also without its last line')
 
     def test_a_page_without_a_text_is_not_published(self):
         for name in (WINDOWS, LINUX, SERVER):

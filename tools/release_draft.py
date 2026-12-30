@@ -135,6 +135,8 @@ def text_state(body):
     mark = MARK.search(body)
     if mark and _digest_of_text(body[:mark.start()]) == mark.group(2):
         return mark.group(1)
+    if _digest_of_text(body) == _digest_of_text(PLACEHOLDER):       # its last line got lost
+        return 'placeholder'
     return 'edited'
 
 
