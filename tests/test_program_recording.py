@@ -265,6 +265,66 @@ class TextWhileItRecords(RecordingCase):
         self.assertEqual(self.store.delete([tid]), [])
         self.until(lambda: not recording._live_sessions, 'the end of the job')
 
+    # -- what the page asks for (part 2) --
+
+    def test_whose_text_is_made(self):
+        blocker = tq.Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        recording = self.make(transcribe=support.FakeTranscribe(blocker))
+        self.assertEqual((recording.live_tid(), recording.texts()), (None, {}))
+        tid = self.record_speech(recording)
+        self.until(blocker.reached.is_set, 'the request')
+        self.assertEqual((recording.live_tid(), recording.texts()), (tid, {}), 'it records')
+        recording.stop()
+        self.assertIsNone(recording.live_tid())
+        self.assertEqual({t: (s.phase, s.elapsed_s) for t, s in recording.texts().items()}, {tid: (ls.TEXT, 9.0)})
+        self.on = False
+        self.record(recording)
+        self.assertIsNone(recording.live_tid(), 'the next one is without live text')
+        self.assertEqual(list(recording.texts()), [tid])
+        blocker.release.set()
+        self.wait_done(tid)
+        self.until(lambda: recording.texts() == {}, 'the end of the session')
+
+    def test_what_the_queue_has_taken_over_is_not_among_them(self):
+        recording = self.make()
+        with mock.patch.object(ls.live_job, 'run_live_job', side_effect=ZeroDivisionError):     # the job is broken
+            tid = self.record_speech(recording)
+            self.until(lambda: not self.sessions[0][0]._text_running, 'the end of the job')
+        with mock.patch.object(self.queue, '_pump'):
+            recording.stop()
+            self.assertEqual(self.queue.queued_ids(), [tid])
+            self.assertEqual(recording.texts(), {})
+            self.assertFalse(recording.cancel_text(tid), 'the queue does that')
+        self.queue._pump()
+        self.wait_done(tid)
+
+    def test_a_text_that_is_not_wanted_any_more(self):
+        blocker = tq.Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        recording = self.make(transcribe=support.FakeTranscribe(blocker))
+        tid = self.record_speech(recording)
+        self.until(blocker.reached.is_set, 'the request')
+        self.assertFalse(recording.cancel_text(tid), 'not while it records')
+        recording.stop()
+        self.assertTrue(recording.cancel_text(tid))
+        self.assertEqual(list(recording.texts()), [tid], 'until the request is answered')
+        blocker.release.set()
+        self.until(lambda: self.status(tid) == 'cancelled', 'the end of the job')
+        self.assertGreaterEqual(self.lines(tid), 1, 'what it has stays')
+        self.assertLess(self.lines(tid), len(tls.BURSTS))
+        self.assertEqual((recording.texts(), self.finished), ({}, []), 'and the queue does not go on with it')
+        self.assertEqual(self.keeper.kept, [(tid, 'cancelled')])
+        self.assertFalse(recording.cancel_text(tid))
+
+    def test_a_cancel_reaches_a_job_that_waits_for_the_engine(self):
+        recording = self.make(engine=lambda: None, unavailable=lambda: 'api')
+        tid = self.record_speech(recording)
+        recording.stop()
+        self.until(lambda: recording.texts()[tid].engine_notice == 'api', 'the notice')
+        recording.cancel_text(tid)
+        self.until(lambda: self.status(tid) == 'cancelled', 'the end of the job')
+
 
 class NoRecording(RecordingCase):
     def test_a_computer_that_cannot_capture(self):

@@ -26,6 +26,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 import test_program_recording as tpr  # noqa: E402
+import transcript_job_support as support  # noqa: E402
 from test_theme import themed  # noqa: E402
 from button_form import is_labeled, wrong_forms  # noqa: E402
 from frame_time import on_screen  # noqa: E402
@@ -33,7 +34,8 @@ from wait_support import picture_at_rest  # noqa: E402
 from work_counter import FrameClock, WorkCounter  # noqa: E402
 from whispernib import app_paths  # noqa: E402
 from whispernib.transcripts import live_session as ls  # noqa: E402
-from whispernib.transcripts.program_recording import Room  # noqa: E402
+from whispernib.transcripts.program_recording import LiveText, Room  # noqa: E402
+from whispernib.transcripts.store import TranscriptCue  # noqa: E402
 from whispernib.ui import block_glide, capture_block, motion, rec_indicator, transcripts_view  # noqa: E402
 from whispernib.ui.label_style import STYLES  # noqa: E402
 from whispernib.ui.stylesheet import NOTE_LEVEL  # noqa: E402
@@ -264,6 +266,24 @@ class WhileItRecords(BlockCase):
             self.assertEqual(block.state_note.property(NOTE_LEVEL), level)
         block.show_state(self.state(300.0))
         self.assertEqual(block.state_note.property(NOTE_LEVEL), 'normal')
+
+    def test_how_far_the_text_is_behind(self):                                  # #218
+        block = self.live()
+
+        def says(notice='', words='', **state):
+            block.show_state(self.state(300.0, silent_since=state.pop('silent_since', None))._replace(
+                engine_notice=notice, **state), True, words)
+            return block.state_note.text()
+        self.assertEqual(says(), '收得到聲音。會邊錄邊轉成逐字稿。')
+        self.assertEqual(says(lag_s=4.9), '收得到聲音。會邊錄邊轉成逐字稿。')
+        self.assertEqual(says(lag_s=5.0), '收得到聲音。逐字稿落後 5 秒。')
+        self.assertEqual(says(lag_s=119.9), '收得到聲音。逐字稿落後 119 秒。')
+        self.assertEqual(says(lag_s=185.0), '收得到聲音。逐字稿落後 3 分鐘。')
+        self.assertEqual(says('api', 'why it waits', lag_s=60.0), 'why it waits')
+        self.assertEqual(says('changed', 'other settings', lag_s=60.0), '收得到聲音。逐字稿落後 60 秒。')
+        self.assertEqual(says('changed', 'other settings'), 'other settings')
+        self.assertIn('沒有聲音', says('api', 'why it waits', lag_s=60.0, silent_since=200.0),
+                      'what is not recorded is lost, the text is not')
 
     def test_the_bars_follow_the_level_and_do_not_pile_up(self):
         block = self.live()
@@ -687,6 +707,238 @@ class OnThePage(PageCase):
         self.until(lambda: view.capture_block.start_button.hasFocus(), 'the focus')
         self.begin_recording()
         self.assertTrue(view.capture_block.stop_button.hasFocus())
+
+
+class TextOnThePage(PageCase):
+    """#218: the transcript that is made while it records. The engine is invented, the job is the real one."""
+
+    def setUp(self):
+        super().setUp()
+        self.blockers = []
+
+    def live_page(self, on=True, transcribe=None, **live):
+        given = dict(engine=lambda: 'model-a', unavailable=lambda: None, keeper=self.keeper, gate=self.gate,
+                     transcribe=transcribe or support.FakeTranscribe(), low_priority=lambda: False)
+        given.update(live)
+        view = self.page(live_text=lambda: on, live=LiveText(**given))
+        make_session = self.recording._make_session
+
+        def noted(*args, **kwargs):
+            session = self.session_made = make_session(*args, **kwargs)
+            self.addCleanup(self.end_text, session)
+            return session
+        self.recording._make_session = noted
+        self.addCleanup(self.recording.interrupt)
+        return view
+
+    def end_text(self, session):
+        for blocker in self.blockers:
+            blocker.release.set()
+        if shiboken6.isValid(session):
+            session.interrupt()
+            self.end_threads(session)
+
+    def blocked(self, at):
+        blocker = tpr.tq.Blocker(at=at)
+        self.blockers.append(blocker)
+        return blocker, support.FakeTranscribe(blocker)
+
+    def record_speech(self, seconds=9.0):
+        self.began = self.clock.now
+        self.choose()
+        self.press(self.view.capture_block.start_button)
+        self.capture.event(E.STARTED, tpr.tls.MONO)
+        self.until(lambda: self.recording.state().phase == ls.RECORDING, 'the start')
+        self.play(tpr.tls.speech(tpr.tls.BURSTS, seconds), 16000)
+        return self.recording.tid()
+
+    def lines(self):
+        return self.view.panel.list.count()
+
+    def row(self, tid):
+        view = self.view
+        return [view.past_table.cell(view._past_ids.index(tid), column) for column in range(5)]
+
+    def stop(self):
+        self.out_of_the_guard()
+        self.press(self.view.capture_block.stop_button)
+
+    def test_it_is_in_the_list_and_opens_by_itself(self):
+        view = self.live_page()
+        tid = self.record_speech()
+        self.assertEqual((view._past_ids, view.queue_ids()), ([tid], []))
+        box, name, _day, length, count = self.row(tid)
+        self.assertEqual((box, length, count), ('', '—', '—'), 'no box to tick')
+        self.assertTrue(name.startswith('Islet Meeting ') and name.endswith(' (錄製中)'), name)
+        self.assertEqual(view.source.tid, tid)
+        self.assertEqual(view.past_table.active_row(), 0)
+        self.until(lambda: self.lines() >= 2, 'the lines')
+        self.assertTrue(self.recording.recording())
+        self.assertFalse(view.review_status.isVisible(), 'the block says that it records')
+        self.assertFalse(view.missing_message.isVisible())
+        self.assertEqual(view.review_box.mapTo(view.detail_column, QPoint(0, 0)).y(), 0, 'the lines begin at the top')
+
+    def test_nothing_but_reading_and_correcting_before_the_end(self):
+        view = self.live_page()
+        tid = self.record_speech()
+        self.until(lambda: self.lines() >= 2, 'the lines')
+        view.panel.list.selectAll()
+        for button in (view.toolbox.export_button, view.toolbox.export_audio_button, view.delete_button):
+            self.assertFalse(button.isEnabled())
+        self.assertIsNone(view.export_audio())
+        view._box_cell_clicked(0, 0)
+        view.set_checked(tid)
+        self.assertEqual(view._checked, set())
+        self.assertFalse(view.delete_button.isEnabled())
+        view._checked = {tid}
+        with mock.patch.object(transcripts_view.Modal, 'confirm', return_value=True):
+            self.assertFalse(view.delete_selected())
+        self.stop()
+        self.until(lambda: self.status(tid) == 'done' and view._past_ids == [tid], 'the end of the text')
+        self.assertTrue(view.toolbox.export_button.isEnabled())
+        self.assertIsNotNone(view.past_table.cell_widget(0, 0), 'the box')
+        self.assertEqual(self.row(tid)[4], str(len(tpr.tls.BURSTS)))
+        view.set_checked(tid)
+        self.assertTrue(view.delete_button.isEnabled())
+
+    def test_the_one_that_is_open_stays_open(self):
+        view = self.live_page()
+        other = self.store.create(__file__, 10.0, 'm', 'b')      # (any file)
+        self.store.set_status(other.id, 'done')
+        view.open_transcript(other.id)
+        tid = self.record_speech()
+        self.assertEqual(view.source.tid, other.id)
+        view.past_table.rowActivated.emit(view._past_ids.index(tid))
+        self.assertEqual(view.source.tid, tid)
+
+    def test_a_step_of_the_recording_builds_no_list_and_asks_no_file(self):    # repaint-cost.md
+        view = self.live_page()
+        self.record_speech()
+        self.until(lambda: self.lines() >= 2 and self.recording.state().lag_s == 0, 'the lines')
+        had = self.lines()
+        with mock.patch.object(view, 'refresh_lists', side_effect=AssertionError('the list')), \
+                mock.patch.object(self.store, 'source_state', side_effect=AssertionError('a file')), \
+                mock.patch.object(self.store, 'list', side_effect=AssertionError('all transcripts')):
+            self.recording.changed.emit()
+            self.store.append_cues(view.source.tid, [TranscriptCue(20.0, 21.0, 'more')], 21.0)
+        self.assertEqual(self.lines(), had + 1)
+
+    def test_the_block_says_how_far_it_is_behind(self):
+        blocker, transcribe = self.blocked(at=0)
+        view = self.live_page(transcribe=transcribe)
+        tid = self.record_speech()
+        self.until(blocker.reached.is_set, 'the request')
+        note = view.capture_block.state_note
+        self.session_made._on_lag(12.4)
+        self.assertEqual(note.text(), '收得到聲音。逐字稿落後 12 秒。')
+        self.session_made._on_waiting('api')
+        self.assertEqual(note.text(), view.notice_text('api'))
+        self.assertEqual(view.status_text(), '', 'said once')
+        self.session_made._on_waiting('')
+        self.session_made._on_lag(0.0)
+        self.assertEqual(note.text(), '收得到聲音。會邊錄邊轉成逐字稿。')
+        self.assertEqual(self.recording.live_tid(), tid)
+
+    def test_after_the_stop_it_is_in_work(self):
+        blocker, transcribe = self.blocked(at=1)
+        view = self.live_page(transcribe=transcribe)
+        tid = self.record_speech()
+        self.until(lambda: blocker.reached.is_set() and self.lines() == 1, 'the first line, and the next request')
+        self.stop()
+        self.assertEqual((view.queue_ids(), view._past_ids), ([tid], []))
+        self.assertTrue(view.queue_header.isVisible())
+        self.assertTrue(view.review_status.isVisible(), 'as over a file of the queue')
+        item = view.queue_item(tid)
+        self.assertTrue(item.is_open() and item.cancel_button.isVisible())
+        done = self.store.head(tid).processed_s
+        self.assertGreater(done, 0)
+        self.assertAlmostEqual(item.progress.percent(), 100 * done / 9.0, places=3)
+        self.assertEqual(item.progress.line(), '', 'not 「排隊中」')
+        self.assertFalse(view.delete_button.isEnabled())
+        view._checked = {tid}           # (ticked before it was the queue's: the question can take long)
+        with mock.patch.object(transcripts_view.Modal, 'confirm', return_value=True):
+            self.assertFalse(view.delete_selected())
+        view._checked = set()
+        self.assertEqual(item.eta_label.text(), '')
+        view._text_from[tid] = (time.monotonic() - 10.0, 4.0)       # 2 s of sound in 10 s, and 3 s are left
+        with mock.patch.object(view, 'refresh_lists', side_effect=AssertionError('the list')):
+            self.store.append_cues(tid, [], 6.0)
+            self.recording.changed.emit()
+        self.assertAlmostEqual(item.progress.percent(), 100 * 6.0 / 9.0, places=3)
+        self.assertRegex(item.eta_label.text(), r'0:00:1[5-9]')
+        self.session_made._on_waiting('reloading')
+        self.assertEqual(item.eta_label.text(), '')
+        blocker.release.set()
+        self.until(lambda: view._past_ids == [tid], 'the text')
+        self.assertEqual((view.queue_ids(), self.status(tid)), ([], 'done'))
+
+    def test_cancel_after_the_stop(self):
+        blocker, transcribe = self.blocked(at=1)
+        view = self.live_page(transcribe=transcribe)
+        tid = self.record_speech()
+        self.until(blocker.reached.is_set, 'the request')
+        self.stop()
+        self.out_of_the_guard()
+        self.press(view.queue_item(tid).cancel_button)
+        blocker.release.set()
+        self.until(lambda: view._past_ids == [tid], 'the end')
+        self.assertTrue(self.row(tid)[1].endswith(' (已取消)'))
+        self.assertGreater(self.lines(), 0)
+
+    def test_an_engine_that_does_not_come_back(self):
+        away = ['api']
+        view = self.live_page(engine=lambda: None if away else 'model-a', unavailable=lambda: away[0] if away else None)
+        view.engine_status = lambda: away[0] if away else None
+        tid = self.record_speech()
+        self.until(lambda: self.recording.state().engine_notice == 'api', 'the notice')
+        self.stop()
+        self.assertEqual(view.status_text(), view.notice_text('api'), 'as for a file of the queue')
+        view.refresh_engine()
+        self.assertTrue(view.requirement.isVisible() and view.switch_button.isVisible(), 'the way out')
+        away.clear()
+        view.refresh_engine()
+        self.until(lambda: self.status(tid) == 'done', 'the text')
+        self.assertEqual(view.status_text(), '')
+
+    def test_an_engine_that_goes_while_another_page_is_shown(self):
+        blocker, transcribe = self.blocked(at=1)
+        view = self.live_page(transcribe=transcribe)
+        self.record_speech()
+        self.until(blocker.reached.is_set, 'the request')
+        self.stop()
+        view.hide()                     # 「API」 is switched on in the settings
+        self.session_made._on_waiting('api')
+        view.show()
+        self.assertEqual(view.status_text(), view.notice_text('api'))
+
+    def test_the_next_recording_while_the_text_of_the_last_is_made(self):
+        blocker, transcribe = self.blocked(at=1)
+        view = self.live_page(transcribe=transcribe)
+        first = self.record_speech()
+        self.until(blocker.reached.is_set, 'the request')
+        self.stop()
+        self.out_of_the_guard()
+        second = self.record_speech(1.0)
+        self.assertEqual((view.queue_ids(), view._past_ids), ([first], [second]))
+        self.assertEqual(view.source.tid, first)
+        blocker.release.set()
+        self.until(lambda: sorted(view._past_ids) == sorted([first, second]), 'the text of the first')
+        self.assertEqual(self.row(second)[0], '')
+
+    def test_off_nothing_is_different(self):
+        view = self.live_page(on=False)
+        with mock.patch.object(view, '_show_review', side_effect=AssertionError('opened')):
+            tid = self.record_speech()
+            self.assertEqual((view._past_ids, view.queue_ids(), view.source), ([], [], None))
+            self.assertFalse(view.past_table.isVisible())
+            self.assertEqual(view.capture_block.state_note.text(), '收得到聲音。停止之後會轉成逐字稿。')
+            with mock.patch.object(self.queue, '_pump'):
+                self.stop()
+                self.assertEqual((view.queue_ids(), view._past_ids), ([tid], []))
+                self.assertEqual(view.queue_item(tid).progress.line(), '排隊中')
+            self.queue._pump()
+            self.until(lambda: view._past_ids == [tid], 'the text of the queue')
+        self.assertEqual(view._texts, {})
 
 
 class WhyItEnded(PageCase):

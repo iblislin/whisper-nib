@@ -9,7 +9,7 @@
   is a message to be confirmed, once (`capture_notice_seen` in ui-state.json). A second line when the disk
   has room for less than the longest time. After a recording that nobody stopped, why it ended;
 - while it records: the sign, the program, the time, the level of the last seconds, 「停止」,
-  and one line that says whether sound arrives.
+  and one line that says whether sound arrives, and with live text (#218) how far the text is behind.
 
 The title says 視窗 (the maintainer's word), the list has programs, because that is what is captured: all
 windows of a program come in together, and `AudioSource.name` says so where it matters (「所有分頁」).
@@ -29,6 +29,7 @@ from fomantic_qt.segment import Segment
 from whispernib import icons, ui_state
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
 from whispernib.transcripts import live_session
+from whispernib.transcripts.queue import CHANGED
 from whispernib.ui import tokens
 from whispernib.ui.failure_words import failure_text
 from whispernib.ui.label_scale import label_scale, size_percent
@@ -47,6 +48,7 @@ STATE_KEY = 'capture_notice_seen'
 
 SILENT_AFTER_S = 30.0           # this long without sound is worth a word
 LEAST_S = 600.0                 # with room for less than this a recording does not begin
+BEHIND_S = 5.0                  # text this far behind the sound is worth a word
 LEVELS = 400                    # levels kept, 4 a second: more than a wide page has room for
 QUIET_DBFS, LOUD_DBFS = live_session.QUIET_DBFS, -6.0       # the lowest bar, and the highest
 
@@ -70,6 +72,9 @@ UNKNOWN = QT_TRANSLATE_NOOP(
 RECORDING = QT_TRANSLATE_NOOP('transcripts', 'Recording {name}')
 STARTING = QT_TRANSLATE_NOOP('transcripts', 'Starting…')
 ARRIVES = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is made after you stop.')
+ARRIVES_LIVE = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is made while it records.')
+BEHIND_SECONDS = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is {count} seconds behind.')
+BEHIND_MINUTES = QT_TRANSLATE_NOOP('transcripts', 'Sound arrives. The transcript is {count} minutes behind.')
 SILENT_SECONDS = QT_TRANSLATE_NOOP('transcripts', 'No sound for {count} seconds. Still recording.')
 SILENT_MINUTES = QT_TRANSLATE_NOOP('transcripts', 'No sound for {count} minutes. Still recording.')
 NO_ROOM = QT_TRANSLATE_NOOP(
@@ -116,6 +121,11 @@ def _breakable(name):
 def clock_text(seconds):
     whole = max(0, int(seconds))
     return f'{whole // 3600}:{whole // 60 % 60:02d}:{whole % 60:02d}'
+
+
+def _how_long(seconds, in_seconds, in_minutes):
+    count, text = (int(seconds), in_seconds) if seconds < 120 else (int(seconds // 60), in_minutes)
+    return translate(CONTEXT, text).format(count=count)
 
 
 def silent_for(state):
@@ -440,8 +450,10 @@ class CaptureBlock(QWidget):
         goes.hide()
         self.segment.set_colour('red' if live else None)
 
-    def show_state(self, state):
-        """The live_session.SessionState, some times a second: only what differs is painted."""
+    def show_state(self, state, live_text=False, notice=''):
+        """The live_session.SessionState, some times a second: only what differs is painted. `live_text`: the
+        text is made while it records; `notice`: its `engine_notice` in words. In the one line the sound goes
+        first: what is not recorded is lost, and the text can still be made later."""
         time_text = clock_text(state.elapsed_s)
         if time_text != self.time_label.text():
             self.time_label.setText(time_text)
@@ -454,10 +466,12 @@ class CaptureBlock(QWidget):
             note = translate(CONTEXT, STARTING)
         elif silent >= SILENT_AFTER_S:
             level = 'warning'
-            count, text = ((int(silent), SILENT_SECONDS) if silent < 120
-                           else (int(silent // 60), SILENT_MINUTES))
-            note = translate(CONTEXT, text).format(count=count)
-        else:
-            note = translate(CONTEXT, ARRIVES)
+            note = _how_long(silent, SILENT_SECONDS, SILENT_MINUTES)
+        elif notice and state.engine_notice != CHANGED:
+            note = notice
+        elif state.lag_s >= BEHIND_S:
+            note = _how_long(state.lag_s, BEHIND_SECONDS, BEHIND_MINUTES)
+        else:                       # (that the settings changed is true until the end, so it goes last)
+            note = notice or translate(CONTEXT, ARRIVES_LIVE if live_text else ARRIVES)
         if note != self.state_note.text():
             set_note(self.state_note, note, level)

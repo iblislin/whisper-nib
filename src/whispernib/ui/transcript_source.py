@@ -172,6 +172,32 @@ class TranscriptSource(CorrectionSource):
         self.historyChanged.emit()
         return True
 
+    def add_new(self):
+        """The cheap half of `refresh`, for a transcript that grows: tell the panel of the lines at the end
+        when nothing else is new (`rowsAdded`), so that the others are not made again. Returns how many there
+        were, None when something else changed: then nothing is done, and `refresh` does it."""
+        if self._writing:
+            return 0                    # our own edit
+        try:
+            cues = self.transcript().cues
+        except (KeyError, OSError, ValueError):
+            return None
+        have = len(self.entries)
+        new = cues[have:]
+        if (len(cues) < have or any(cue.edited is not None for cue in new)
+                # the lines are numbered with as many digits as the last one needs
+                or audio_export.number_text(1, len(cues)) != audio_export.number_text(1, have)
+                or any(cue.recognized != self.recognised[key] or cue.edited != self.committed.get(key)
+                       for cue, (key, _text) in zip(cues, self.entries))):
+            return None
+        if new:
+            added = [(str(have + i), cue.text) for i, cue in enumerate(new)]
+            self.entries = self.entries + added
+            self.recognised.update((key, cue.recognized) for (key, _text), cue in zip(added, new))
+            self._snapshot = (list(self.entries), *self._snapshot[1:])
+            self.rowsAdded.emit()
+        return len(new)
+
     def cues(self, keys=None):
         """`subtitles.Cue`s with the current text, all of them or those of `keys`, in cue order."""
         cues = self.transcript().cues

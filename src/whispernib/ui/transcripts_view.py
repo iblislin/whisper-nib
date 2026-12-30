@@ -23,6 +23,11 @@ and style, or, with 「匯出音訊」 (#123), the audio of each line of the ran
 「取消」, a cancel or a failure leaves nothing on disk). While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
 
+The sound of a window is recorded from the block 「錄製視窗的聲音」. With live text (#218) its transcript is in
+the list from the start: a row that says so, without a tick box, whose lines can be read and corrected but not
+exported yet. No notice sits above them: the block says that it records. While the text is still made after the
+recording it is in the queue's rows, although the queue does not know it: `ProgramRecording.texts` does.
+
 The two areas are columns of a `ui.widgets.field_row.FieldRow`, the settings window's own rule for a row
 of fields: side by side when each can have `COLUMN_EM`, otherwise stacked, the queue above its
 detail (#122: so a narrow page reads drop zone, queue, list, sentences, toolbox). Side by side the
@@ -61,6 +66,7 @@ from whispernib.ui.widgets.table import scroll_area_of
 from whispernib.ui.widgets.modal import Modal
 from whispernib.ui.stylesheet import ROLE
 from whispernib.transcripts import audio_export, failure, media, store as transcript_store
+from whispernib.transcripts.queue import CHANGED
 from whispernib.ui import audio_export_job, dialog_folder, drop_zone, motion, theme
 from whispernib.ui.audio_export_job import AudioExportJob
 from whispernib.ui.block_glide import BlockGlide, ClickGuard
@@ -92,7 +98,8 @@ API = 'api'
 NO_MODEL = 'no_model'
 CPU = 'cpu'
 BLOCKING = (API, NO_MODEL)
-LIVE = (transcript_store.RUNNING, transcript_store.QUEUED)      # a transcript still being made
+# a transcript still being made
+LIVE = (transcript_store.RUNNING, transcript_store.QUEUED, transcript_store.RECORDING)
 
 ADD_FILES = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 OPEN_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Add files')
@@ -158,6 +165,7 @@ STATUS_SUFFIX = {
     transcript_store.INTERRUPTED: QT_TRANSLATE_NOOP('transcripts', 'interrupted'),
     transcript_store.FAILED: QT_TRANSLATE_NOOP('transcripts', 'failed'),
     transcript_store.CANCELLED: QT_TRANSLATE_NOOP('transcripts', 'cancelled'),
+    transcript_store.RECORDING: QT_TRANSLATE_NOOP('transcripts', 'recording'),
 }
 FAILED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing failed')
 INTERRUPTED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing was interrupted')
@@ -384,6 +392,9 @@ class TranscriptsView(QWidget):
         self._past_said = None      # what each row of the list says, to build it only for a change
         self._offered = {}          # id -> (what it was made of, whether 「繼續」 is offered)
         self._queued = {}           # id -> (name, path, whether it runs) of the queue's rows
+        self._texts = {}            # id -> SessionState of the recordings whose text is still made (#218)
+        self._text_from = {}        # id -> (when, how far) the text was at the first look, for the time left
+        self._recorded = None       # the id of the one being recorded that is in the list
         self._adding = False        # files are being added: the lists are looked at once, after the last
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
@@ -648,8 +659,53 @@ class TranscriptsView(QWidget):
             column.insertWidget(0 if source is not None else 1, block)      # (1: the drop zone is 0)
             self.refresh_lists()
             self.recordingShown.emit(source is not None)
+            tid = self.recording.live_tid()
+            if tid is not None and self.source is None and self._unreadable is None:
+                self._show_review(tid)      # (and the page stays where it is: the user looks at the block)
+        elif self.recording.texts().keys() != self._texts.keys():
+            self.refresh_lists()
         if source is not None and self.isVisible():
-            block.show_state(self.recording.state())
+            state = self.recording.state()
+            block.show_state(state, self.recording.live_tid() is not None,
+                             state.engine_notice and self.notice_text(state.engine_notice))
+        self._show_texts()              # also while hidden: a text that waits for the engine says so only once
+
+    def _show_texts(self):
+        """How far the text of the ended recordings is, and why it waits: about once a second. A transcript
+        that is still made is in the store's memory, so no file is read."""
+        waited, now = self._text_notices(), self.recording.texts()
+        self._texts = {tid: now.get(tid, state) for tid, state in self._texts.items()}
+        for tid, state in self._texts.items():
+            item = self.queue_item(tid)
+            if item is not None and state.elapsed_s:
+                done_s = self._head_processed(tid)
+                item.progress.set_percent(100.0 * done_s / state.elapsed_s, '')
+                left = self._text_left(tid, state, done_s)
+                item.eta_label.setText('' if left is None else translate(CONTEXT, ETA_LEFT).format(time=hms(left)))
+        if self._text_notices() != waited:
+            self._update_status_line()
+
+    def _text_left(self, tid, state, done_s):
+        """Seconds left for the text of an ended recording at its speed since the end; None while nobody knows. A
+        wait for the engine says nothing about its speed: the look begins again after it."""
+        now = time.monotonic()
+        if state.engine_notice not in ('', CHANGED):
+            self._text_from.pop(tid, None)
+            return None
+        began, from_s = self._text_from.setdefault(tid, (now, done_s))
+        if now <= began or done_s <= from_s:
+            return None
+        return max(0.0, state.elapsed_s - done_s) * (now - began) / (done_s - from_s)
+
+    def _head_processed(self, tid):
+        try:
+            return self.store.head(tid).processed_s
+        except (KeyError, OSError, ValueError):     # deleted a moment ago
+            return 0.0
+
+    def _text_notices(self):
+        """Why the text of ended recordings waits: codes as those of the queue's `engineNotice`."""
+        return {state.engine_notice for state in self._texts.values()} - {''}
 
     @Slot(str, str)
     def _recording_ended(self, tid, reason):
@@ -768,10 +824,8 @@ class TranscriptsView(QWidget):
         return translate(CONTEXT, NOTICES.get(code, NOTICES[FALLBACK_NOTICE]))
 
     def _update_status_line(self):
-        lines = []
-        if self._notice:
-            lines.append(self.notice_text(self._notice))
-        if self.engine_status() == CPU and self.queue.current_id() is not None:
+        lines = [self.notice_text(code) for code in sorted({self._notice, *self._text_notices()} - {''})]
+        if self.engine_status() == CPU and (self.queue.current_id() is not None or self._texts):
             line = translate(CONTEXT, CPU_HINT)
             left = self.queue.remaining_s()
             if left is not None:
@@ -807,14 +861,17 @@ class TranscriptsView(QWidget):
         if self._stale:
             return
         current = self.queue.current_id()
-        active = ([current] if current is not None else []) + list(self.queue.queued_ids())
+        self._texts = self.recording.texts() if self.recording is not None else {}
+        self._text_from = {tid: at for tid, at in self._text_from.items() if tid in self._texts}
+        self._recorded = self.recording.live_tid() if self.recording is not None else None
+        active = [*self._texts, *([current] if current is not None else []), *self.queue.queued_ids()]
         rows = {}
         for tid in active:
             try:
                 transcript = self.store.head(tid)
             except (KeyError, OSError, ValueError):
                 continue
-            rows[tid] = transcript.source_name, transcript.source_path, tid == current
+            rows[tid] = transcript.source_name, transcript.source_path, tid == current or tid in self._texts
         if rows != self._queued:
             self._queued = rows
             for tid, item in self.queue_box.made().items():
@@ -827,16 +884,18 @@ class TranscriptsView(QWidget):
         self.queue_box.setVisible(has_queue)
         self.drop_zone.set_compact(has_queue or self.records())     # the full zone while nothing goes on
 
-        # (what is being recorded is in the block at the top, not in the list)
-        shown = [t for t in self.store.list()
-                 if t.id not in set(active) and t.status != transcript_store.RECORDING]
-        self._checked &= {t.id for t in shown}
+        # (what is being recorded is in the block at the top, and in the list only when its text is made now)
+        shown = [t for t in self.store.list() if t.id not in set(active)
+                 and (t.status != transcript_store.RECORDING or t.id == self._recorded)]
+        self._checked &= {t.id for t in shown} - {self._recorded}
         self._show_past(shown)
         self._sync_open_row()
         self.past_table.setVisible(bool(shown))
         self.delete_button.setEnabled(bool(self._checked))
         self.empty_hint.setVisible(not rows and not shown)
         self._update_status_line()
+        if self._texts:
+            self._show_texts()
 
     def _show_past(self, shown):
         """The rows of the list. Every step of the queue comes here, and hardly any changes a row: the table
@@ -844,13 +903,15 @@ class TranscriptsView(QWidget):
         can_start = self.can_start()
         said = []
         for t in shown:
-            action = (translate(CONTEXT, RESUME), can_start) if self._can_continue(t) else None
+            records = t.id == self._recorded        # its lines are counted at the end, not at each new one
+            action = (translate(CONTEXT, RESUME), can_start) if not records and self._can_continue(t) else None
             said.append((t.id, self._name_text(t), time.strftime('%Y-%m-%d', time.localtime(t.created)),
-                         hms(t.duration_s), str(t.line_count), action))
+                         hms(t.duration_s), hms(None) if records else str(t.line_count), action))
         if said != self._past_said:
             self._past_said = said
             self._past_ids = [tid for tid, *_rest in said]
-            self.past_table.set_rows([(tid, ((name,), name, *texts, action or ''))
+            # (no tick box for what is being recorded: it cannot be deleted)
+            self.past_table.set_rows([(tid, ('' if tid == self._recorded else (name,), name, *texts, action or ''))
                                       for tid, name, *texts, action in said])
         for tid, box in self.past_table.widgets_of(TICK_COLUMN).items():
             box.setChecked(tid in self._checked)
@@ -876,7 +937,8 @@ class TranscriptsView(QWidget):
 
     @Slot(str)
     def _cancel_file(self, tid):
-        self.queue.cancel(tid)
+        if not self.queue.cancel(tid) and self.recording is not None:
+            self.recording.cancel_text(tid)
 
     def queue_ids(self):
         """The ids of the queue's items, from the top (the running file first)."""
@@ -902,8 +964,9 @@ class TranscriptsView(QWidget):
     def _box_cell_clicked(self, row, _column):
         """The whole cell of a tick box is the box (#460), which has the focus after a click."""
         box = self.past_table.cell_widget(row, 0)
-        box.click()
-        box.setFocus(Qt.MouseFocusReason)
+        if box is not None:         # (what is being recorded has none)
+            box.click()
+            box.setFocus(Qt.MouseFocusReason)
 
     def _set_checked(self, tid, on):
         if on:
@@ -914,7 +977,7 @@ class TranscriptsView(QWidget):
 
     def set_checked(self, tid, on=True):
         """Tick or untick a past transcript in the list (what clicking its box does)."""
-        if tid in self._past_ids:
+        if tid in self._past_ids and tid != self._recorded:
             box = self.past_table.widgets_of(TICK_COLUMN).get(tid)
             if box is not None:
                 box.setChecked(on)
@@ -1086,7 +1149,7 @@ class TranscriptsView(QWidget):
                              variant='red'):
             return False
         # The program went on during the question: a recording can have ended and be in the queue.
-        held = {self.queue.current_id(), *self.queue.queued_ids()}
+        held = {self.queue.current_id(), *self.queue.queued_ids(), *self._texts}
         held.update(t.id for t in self.store.list() if t.status == transcript_store.RECORDING)
         ids = [tid for tid in ids if tid not in held]
         if not ids:
@@ -1209,8 +1272,14 @@ class TranscriptsView(QWidget):
     def _on_transcript_changed(self, tid):
         if self.source is None or tid != self.source.tid:
             return
-        keys = self.panel.selected_keys()
         self._remember_scroll()
+        added = self.source.add_new()
+        if added is not None:       # nearly always new lines at the end: the old ones are not made again (#218)
+            if added:
+                self._apply_scroll()
+            self._refresh_review()
+            return
+        keys = self.panel.selected_keys()
         changed = self.source.refresh()
         if changed:
             if len(keys) > 1:
@@ -1231,7 +1300,10 @@ class TranscriptsView(QWidget):
             return
         following, value = self._scroll
         bar = self.panel.list.verticalScrollBar()
-        bar.setValue(bar.maximum() if following else value)
+        if following:
+            self.panel.list.scrollToBottom()        # (lays out the rows that are new, which `maximum` does not)
+        else:
+            bar.setValue(value)
 
     def _reselect(self, keys):
         """A rebuild of the list keeps one selected row; give the Shift range back."""
@@ -1281,7 +1353,7 @@ class TranscriptsView(QWidget):
             text = failure_text(transcript.error) if transcript.error else ''
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
-        elif status in LIVE:
+        elif status in LIVE and status != transcript_store.RECORDING:   # (the block says that it records)
             text = translate(CONTEXT, RUNNING_TEXT)
         if status in (transcript_store.FAILED, transcript_store.INTERRUPTED):
             offered = self._can_continue(transcript, look=True)
@@ -1296,7 +1368,9 @@ class TranscriptsView(QWidget):
         self.review_status.set_header(header)
         self.review_status.setText(text)
         self.review_status.setVisible(bool(header or text))
-        missing = self.store.source_state(transcript) == 'missing'
+        # (the sound file of a recording comes with its first sound)
+        missing = (status != transcript_store.RECORDING
+                   and self.store.source_state(transcript) == 'missing')
         if missing:
             self.missing_message.set_header(source_problem(transcript))
             recorded = transcript.kind == transcript_store.KIND_RECORDING   # (no file to choose again)
@@ -1338,11 +1412,15 @@ class TranscriptsView(QWidget):
 
     def _all_cues(self):
         """Every line of the transcript shown, as it is now (the toolbox asks when it writes)."""
-        return self.source.cues() if self.source is not None else []
+        return self.source.cues() if self._can_export() else []
+
+    def _can_export(self):
+        """Whether the toolbox has something to write: not before a recording has ended."""
+        return self.source is not None and self.source.transcript().status != transcript_store.RECORDING
 
     def _selected_cues(self):
         """The lines of the rows selected in the list."""
-        if self.source is None or self.panel is None:
+        if not self._can_export() or self.panel is None:
             return []
         return self.source.cues(self.panel.selected_keys())
 

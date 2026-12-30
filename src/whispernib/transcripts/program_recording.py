@@ -24,7 +24,7 @@ from typing import Callable, NamedTuple
 from PySide6.QtCore import QObject, Signal, Slot
 
 from whispernib import gui_thread
-from whispernib.transcripts import live_session, session_audio
+from whispernib.transcripts import live_session, session_audio, store as transcript_store
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
@@ -140,6 +140,7 @@ class ProgramRecording(QObject):
         self._session = None            # the one that records
         self._source = None             # and the AudioSource it records
         self._live_sessions = []        # those with live text, until it is there: also after their end
+        self._cancelled = set()         # the ids of those whose text the user does not want any more
         store.listChanged.connect(self._drop_deleted)
 
     def available(self):
@@ -254,6 +255,36 @@ class ProgramRecording(QObject):
         for session in list(self._live_sessions):       # (a second interrupt does nothing)
             session.interrupt()
 
+    # -- its text, with live text (#218) ---------------------------------------------------------
+
+    def live_tid(self):
+        """The transcript that is being recorded when its text is made meanwhile, else None."""
+        return self._session.tid if self.recording() and self._session in self._live_sessions else None
+
+    def texts(self):
+        """{transcript id: live_session.SessionState} of the recordings that have ended and whose session
+        still makes the text, the oldest first. The queue does not know these. What a session has handed over
+        to the queue is the queue's, and not here. `changed` tells of each step."""
+        ended = [session for session in self._live_sessions if session.active() and not session.recording()]
+        if not ended:
+            return {}
+        queued = {self._queue.current_id(), *self._queue.queued_ids()} if self._queue is not None else ()
+        return {session.tid: session.state() for session in ended if session.tid not in queued}
+
+    def cancel_text(self, tid):
+        """「取消」 for one of `texts()`, as TranscriptQueue.cancel: the lines it has stay. False for any other
+        transcript. The job ends when its request is answered; until then it is still one of `texts()`."""
+        gui_thread.assert_gui_thread('ProgramRecording.cancel_text')
+        if tid not in self.texts():
+            return False
+        self._cancelled.add(tid)
+        for session in self._live_sessions:
+            if session.tid == tid:
+                session.interrupt()
+        return True
+
+    # -- what the sessions say -----------------------------------------------------------------
+
     @Slot()
     def _look(self):
         """The session that records has something new, its end perhaps."""
@@ -265,12 +296,19 @@ class ProgramRecording(QObject):
         self.changed.emit()
 
     @Slot(str, str)
-    def _finished(self, _tid, _status):
+    def _finished(self, tid, status):
         """The text is there, or there will be none: nobody needs the session any more."""
         session = self.sender()
         if session in self._live_sessions:
             self._live_sessions.remove(session)
         session.deleteLater()
+        if tid in self._cancelled:
+            self._cancelled.discard(tid)
+            # (one that was done before it saw the 「取消」 stays done)
+            if status == transcript_store.INTERRUPTED and not self._is_gone(tid):
+                self._store.set_status(tid, transcript_store.CANCELLED)
+                if self._live.keeper is not None:       # after the status, which it looks at
+                    self._live.keeper.keep(tid)
 
     @Slot()
     def _drop_deleted(self):

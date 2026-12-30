@@ -1457,6 +1457,70 @@ class Review(Case):
         self.assertEqual(window.panel.list.count(), 4)
         self.assertEqual(window.panel.entries[3][1], '第3句 text3')
 
+    def growing(self, lines=300):
+        record = self.transcript(n=lines, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.resize(1200, 800)
+        window.open_transcript(record.id)
+        APP.processEvents()
+        return record.id, window, window.panel
+
+    def test_new_lines_do_not_build_the_old_ones_again(self):                   # #218
+        tid, window, panel = self.growing()
+        panel.list.setCurrentRow(3)
+        self.click_row(window, 5, Qt.ShiftModifier)
+        panel.edit.setPlainText('half a correction')
+        first, box = panel.list.item(0), panel.edit.toPlainText()
+        with mock.patch.object(panel, '_make_item', wraps=panel._make_item) as made, \
+                mock.patch.object(panel, '_row_spec', wraps=panel._row_spec) as described, \
+                mock.patch.object(panel, '_load_audio', side_effect=AssertionError('the sound again')):
+            for at in (300, 302):
+                self.store.append_cues(tid, cues(2, first=at), 9000.0 + at)
+        self.assertEqual((made.call_count, described.call_count), (4, 4))
+        self.assertEqual(panel.list.count(), 304)
+        self.assertIs(panel.list.item(0), first)
+        self.assertTrue(panel.list.item(303).text().startswith('0304  '))
+        self.assertEqual(panel.selected_keys(), ['3', '4', '5'])
+        self.assertEqual(panel.edit.toPlainText(), box)
+        self.edit_row(window, 303, 'the last one')                              # they are rows like the others
+        self.assertEqual(self.store.load(tid).cues[303].edited, 'the last one')
+        self.store.append_cues(tid, cues(1, first=304), 9400.0)
+        self.assertEqual(panel.list.item(303).data(cpn.Qt.UserRole), 'edit')
+
+    def test_the_view_follows_the_end_only_from_the_end(self):                  # #218
+        tid, window, panel = self.growing()
+        bar = panel.list.verticalScrollBar()
+        self.assertEqual(bar.value(), bar.maximum())
+        self.store.append_cues(tid, cues(2, first=300), 9300.0)
+        APP.processEvents()
+        self.assertEqual(bar.value(), bar.maximum())
+        self.assertTrue(panel.list.viewport().rect().contains(
+            panel.list.visualItemRect(panel.list.item(301)).center()))
+        bar.setValue(100)
+        self.store.append_cues(tid, cues(2, first=302), 9302.0)
+        APP.processEvents()
+        self.assertEqual(bar.value(), 100)
+        bar.setValue(bar.maximum())
+        self.store.append_cues(tid, cues(1, first=304), 9304.0)
+        APP.processEvents()
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_one_digit_more_in_the_numbers_is_in_all_rows(self):                # #226, #218
+        with mock.patch.object(tw.audio_export, 'NUMBER_DIGITS', 1):
+            tid, _window, panel = self.growing(9)
+            self.assertTrue(panel.list.item(0).text().startswith('1  '))
+            self.store.append_cues(tid, cues(1, first=9), 9000.0)
+            self.assertEqual([panel.list.item(i).text()[:4] for i in (0, 9)], ['01  ', '10  '])
+
+    def test_lines_that_come_while_the_page_is_hidden(self):
+        tid, window, panel = self.growing(5)
+        window.hide()
+        self.store.append_cues(tid, cues(2, first=5), 9000.0)
+        window.show()
+        APP.processEvents()
+        self.assertEqual(panel.list.count(), 7)
+
     def test_a_replaced_recognition_does_not_leave_the_old_one_as_a_draft(self):
         """#350: the second pass replaces the text of the line shown, which nobody touched."""
         record = self.transcript(n=2, status=tstore.RUNNING)

@@ -1241,6 +1241,7 @@ class CorrectionSource(QObject):
     are what a subclass must provide.
     """
     historyChanged = Signal()           # `entries` (and statuses / committed texts) were re-read
+    rowsAdded = Signal()                # `entries` has more rows at its end, and nothing else is new (#218)
     labelChanged = Signal(str)          # a key's label status / submitted text changed
     draftTyped = Signal(str, str, object)   # (key, text, the panel it was typed in)
     recordDeleting = Signal(str)        # a key's audio and text are about to be deleted (#186)
@@ -2354,6 +2355,7 @@ class CorrectionPanel(QWidget):
 
         self.state.views.add(self)
         self.state.historyChanged.connect(self._history_changed)
+        self.state.rowsAdded.connect(self._rows_added)
         self.state.labelChanged.connect(self._label_changed)
         self.state.statusShown.connect(self._show_status)
         self.state.labelGiven.connect(self._light_up)
@@ -2479,6 +2481,26 @@ class CorrectionPanel(QWidget):
         else:
             self._stale = True
             self._deleting = False
+
+    def _rows_added(self):
+        """The source has more rows at its end, and nothing else is new (a transcript that grows, #218): only
+        these are made. The others, the selection, the text box and the place of the list stay."""
+        entries, have = self.state.entries, len(self._layout_rows)
+        if (not self.isVisible() or self._stale or self._unlabelled_only or not have
+                or self.list.count() != have or len(self._entry_rows) != have
+                or self._icons_for != self._drawn_for()):
+            self._history_changed()
+            return
+        self.leaving_rows.finish()
+        rows = [('entry', index, False) for index in range(have, len(entries))]
+        self._layout_rows = self._layout_rows + rows
+        self._entry_rows.update((index, index) for _kind, index, _extra in rows)
+        specs = [self._row_spec(*row) for row in rows]
+        self._row_specs = self._row_specs + specs
+        self._listed_from = entries
+        for spec in specs:
+            self.list.addItem(self._make_item(spec))
+        self.listed.emit()
 
     def set_unlabelled_only(self, on):
         """「只看還沒標註的」 (#322): list only the entries without a label (GIVEN_LABELS), and a

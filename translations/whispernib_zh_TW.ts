@@ -7220,6 +7220,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>還沒有字幕</translation>
     </message>
     <message>
+        <source>recording</source>
+        <translation>錄製中</translation>
+    </message>
+    <message>
         <source>Its sound file was deleted or moved outside WhisperNib. The text is still here, and you can correct and export it. It cannot be played any more.</source>
         <translation>聲音檔在 WhisperNib 之外被刪除或移走了。文字還在，可以修正，也可以匯出字幕，但是不能再播放。</translation>
     </message>
@@ -7658,6 +7662,18 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Sound arrives. The transcript is made after you stop.</source>
         <translation>收得到聲音。停止之後會轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>Sound arrives. The transcript is made while it records.</source>
+        <translation>收得到聲音。會邊錄邊轉成逐字稿。</translation>
+    </message>
+    <message>
+        <source>Sound arrives. The transcript is {count} seconds behind.</source>
+        <translation>收得到聲音。逐字稿落後 {count} 秒。</translation>
+    </message>
+    <message>
+        <source>Sound arrives. The transcript is {count} minutes behind.</source>
+        <translation>收得到聲音。逐字稿落後 {count} 分鐘。</translation>
     </message>
     <message>
         <source>No sound for {count} seconds. Still recording.</source>

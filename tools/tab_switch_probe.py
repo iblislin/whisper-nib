@@ -251,6 +251,12 @@ def still_recording(names=PROGRAM_NAMES, live=False, silent_s=None, elapsed_s=75
         def source(self):
             return self.sources()[0] if self.live else None
 
+        def live_tid(self):
+            return None                 # no live text (#218)
+
+        def texts(self):
+            return {}
+
         def state(self):
             return live_session.SessionState(
                 phase=live_session.RECORDING, elapsed_s=elapsed_s, level_dbfs=self.level,
