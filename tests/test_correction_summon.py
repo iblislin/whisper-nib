@@ -41,7 +41,10 @@ from wait_support import assert_within, wait_out_timers  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 
 LEFT, RIGHT = QRect(0, 0, 1600, 1200), QRect(1600, 0, 2000, 1400)
-OTHER = '77'        # the window of another program that is in front
+# Windows of other programs. Offscreen, Qt numbers the windows of this process 1, 2, 3 ...: a small number here is one
+# day that of a window of ours, and the popup takes the "other program" for it (88 did, on GitHub, 2026-12-30).
+OTHER = '900000077'        # the one that is in front
+SECOND, THIRD = '900000088', '900000055'
 
 
 class Screen:
@@ -310,9 +313,9 @@ class WhatItKeeps(Case):
         stop.assert_called_once_with()      # control: a real end stops it
 
     def test_the_next_paste_goes_into_the_window_in_front(self):
-        self.desktops.where, self.front = AWAY, '88'
+        self.desktops.where, self.front = AWAY, SECOND
         self.popup.toggle()
-        self.assertEqual((self.popup._prev, self.popup._not_meant), ('88', False))
+        self.assertEqual((self.popup._prev, self.popup._not_meant), (SECOND, False))
 
     def test_with_nothing_in_front_the_target_stays(self):
         self.desktops.where, self.front = AWAY, None
@@ -323,13 +326,13 @@ class WhatItKeeps(Case):
 class TheTray(Case):
     def test_it_comes_and_pastes_as_an_open_from_the_tray_does(self):
         self.desktops.where = AWAY
-        self.popup.open_popup('55', from_tray=True)
+        self.popup.open_popup(THIRD, from_tray=True)
         self.assertEqual(self.desktops.brought, [OTHER])
-        self.assertEqual((self.popup._prev, self.popup._not_meant), ('55', True))
+        self.assertEqual((self.popup._prev, self.popup._not_meant), (THIRD, True))
 
     def test_it_comes_to_the_monitor_of_the_pointer(self):
         self.pointer.at = QPoint(2100, 400)     # the window in front is still the one on the left
-        self.popup.open_popup('55', from_tray=True)
+        self.popup.open_popup(THIRD, from_tray=True)
         self.assertEqual(self.monitor(), RIGHT)
 
     def test_with_the_keyboard_it_is_never_closed_and_never_its_own_target(self):
@@ -340,7 +343,7 @@ class TheTray(Case):
         self.assertEqual((self.popup._prev, self.popup._not_meant), (OTHER, False))
 
     def test_here_it_only_gets_the_keyboard(self):
-        self.popup.open_popup('55', from_tray=True)
+        self.popup.open_popup(THIRD, from_tray=True)
         self.assertEqual((self.desktops.brought, self.popup._prev), ([], OTHER))
 
 

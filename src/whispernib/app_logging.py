@@ -41,6 +41,7 @@ APP_LOGGERS = (
     'whispernib.run_as_admin',      # #159: the setting turned on or off, how a restart started
     'whispernib.tray',              # #191: each tray activation and its reason
     'whispernib.win_tray_select',   # #191: the click guard installed, each double click kept
+    'whispernib.exit_sign',         # #528: the type of an error, never the text that is on its way
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.
