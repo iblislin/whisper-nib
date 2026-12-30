@@ -15,7 +15,9 @@ key to the window, and a flash would be in it. (kwin is not in the image: see CO
 """
 import argparse
 import ast
+import collections
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -373,12 +375,66 @@ class Scene:
               f'{" > ".join(self.taken)}; in front: {before["_NET_ACTIVE_WINDOW"]}, {before["map_state"]}')
         self.end()
 
+    def users_monitor(self, was_open):
+        """That of the window in front when the popup is open, else that of the pointer."""
+        front = self._property(self.root, '_NET_ACTIVE_WINDOW')
+        if was_open and front:
+            window = self.display.create_resource_object('window', front)
+            middle = self.root.translate_coords(window, 0, 0).x + window.get_geometry().width // 2
+        else:
+            middle = self.root.query_pointer().root_x
+        return int(middle >= WIDTH)
+
+    def walk(self, seed, steps):
+        """No press ends in nothing: after each one the window is seen where the user is, with the keyboard, or
+        it is closed because it was. Over a random row of presses and changes of desktop and monitor."""
+        dice, met, bad = random.Random(seed), collections.Counter(), []
+        for step in range(steps):
+            did = []
+            for _ in range(dice.randint(0, 2)):
+                what = dice.choice(('go', 'go', 'click', 'minimise', 'another window', 'another window'))
+                monitor, desktop = dice.choice((LEFT, RIGHT)), dice.randint(1, 3)
+                if what == 'go':
+                    self.go(monitor, desktop)
+                elif what == 'click':
+                    self.click(monitor)
+                elif what == 'another window':      # one that is in sight gets the keyboard, as by Alt+Tab
+                    shown = [n for n in self.others.values() if self.display.create_resource_object(
+                        'window', n).get_attributes().map_state == 2]
+                    if shown:
+                        x('xdotool', 'windowactivate', dice.choice(shown))
+                        self.qwait(300)
+                elif self.popup.isVisible() and self.manager != 'i3':
+                    x('xdotool', 'windowminimize', int(self.popup.winId()))
+                    self.qwait(400)
+                did.append(f'{what} {monitor}/{desktop}')
+            was_open, was_seen = self.popup.isVisible(), self.in_sight()
+            had_keyboard = was_seen and self.raw()['_NET_ACTIVE_WINDOW'] == 'POPUP'
+            monitor = self.users_monitor(was_open)
+            before = self.press()
+            if had_keyboard:
+                kind, good = 'closed', not self.popup.isVisible()
+            else:
+                kind = ('opened' if not was_open else 'keyboard back' if was_seen and self.taken[0] != '_summon'
+                        else 'came from the other monitor' if was_seen else 'came from out of sight')
+                good = self.in_sight() and self.has_keyboard() and self.monitor() == monitor
+            met[kind] += 1
+            if not good:
+                bad.append((step, did, kind, before, self.raw()))
+        self.checks.check(f'{steps} random presses (seed {seed}): each one closes it where it had the keyboard, or it '
+                          'is seen there with it', not bad, bad or dict(met))
+        # (the two kinds that are rarer have scenes of their own)
+        self.checks.check('control: the walk opened it, closed it and brought it from out of sight',
+                          min(met['opened'], met['closed'], met['came from out of sight']) >= 3)
+        self.end()
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('manager', choices=['awesome', 'i3', 'openbox', 'kwin'])
     parser.add_argument('--shots')
-    a = parser.parse_args()
+    parser.add_argument('--seed', type=int, default=int(os.environ.get('WM_TEST_SEED', 564)))
+    a =parser.parse_args()
     checks = Checks(a.manager, a.shots)
     data = tempfile.mkdtemp()
     start_the_server()
@@ -529,6 +585,8 @@ def main():
     else:
         checks.note('this manager has no window on every desktop')
     scene.end()
+
+    scene.walk(a.seed, 60)
 
     # Not asked for yet: the main window, which the tray shows and activates (SettingsWindow.bring_to_front).
     from PySide6.QtWidgets import QWidget

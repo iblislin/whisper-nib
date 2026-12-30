@@ -2129,6 +2129,9 @@ class CorrectionPanel(QWidget):
     listed = Signal()
     faultsFound = Signal()      # noqa: N815  see candidate_faults(); after the reading and after each list
 
+    # True while its window is only closed to be shown at another place at once (#564): nothing ends then.
+    moves_house = False
+
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
                  parent=None, stretch_list=False, candidates=None):
         """`state`: the CorrectionSource to show (the dictation history when none is given).
@@ -2415,6 +2418,8 @@ class CorrectionPanel(QWidget):
 
     def hideEvent(self, event):
         super().hideEvent(event)
+        if self.moves_house:
+            return
         self.row_glow.clear()   # nothing runs that nobody sees
         self.player.stop()      # a hidden view never keeps talking
         self._set_play_when_read(False)     # nor starts to

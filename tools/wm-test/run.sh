@@ -20,7 +20,7 @@
 #
 # Win+Q while the correction window is open on another virtual desktop or another monitor (#564): two
 # monitors (Xorg with its dummy driver), awesome with 50 tags on each. Each step prints what Qt and the X
-# server say about the window.
+# server say about the window. At the end 60 random presses and changes of place; WM_TEST_SEED: another row.
 #
 # Needs docker. The source is mounted read-only; the container has no network and is removed after
 # the run. It uses synthetic sentences only. Exit 0 when every check of every manager passed.
@@ -86,7 +86,7 @@ server=(xvfb-run -a -s "-screen 0 ${size}x24")
 if [ $script = check_summon.py ]; then server=(); fi       # it starts its own X server
 for manager in "$@"; do
     # shellcheck disable=SC2086  # WM_TEST_PREFIX is several words
-    docker run --init --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    docker run --init --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e WM_TEST_SEED \
         -v "$context/passwd:/etc/passwd:ro" -v "$repo:/src:ro" ${shots:+-v "$shots:/shots"} whisper-nib-wm-test \
         ${WM_TEST_PREFIX:-} dbus-run-session -- "${server[@]}" \
         python -B "/src/tools/wm-test/$script" "$manager" ${view:+--view} ${shots:+--shots /shots} || failed=1

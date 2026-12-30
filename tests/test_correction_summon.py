@@ -87,6 +87,10 @@ class Pointer:
 
 class Desktops:
     """The window system: where the popup is, where the window in front is, whether it can be brought."""
+    can_tell = True
+
+    def foreground(self):
+        return None
 
     def __init__(self):
         self.where, self.front_place, self.answer = HERE, (100, 100, 800, 600), True
@@ -190,8 +194,24 @@ class TheTable(Case):
         self.popup.toggle()
         self.assertTrue(self.popup.isVisible())
 
-    def test_without_an_active_window_of_the_system_the_word_of_qt_counts(self):
+    def test_nor_when_the_system_names_no_active_window(self):
         self.front, self.active = None, True
+        self.popup.toggle()
+        self.assertTrue(self.popup.isVisible())
+
+    def test_without_xdotool_the_system_is_asked_for_the_window_in_front(self):
+        self.front, self.desktops.foreground = None, self.own
+        self.popup.toggle()
+        self.assertFalse(self.popup.isVisible())
+
+    def test_without_an_answer_it_comes(self):
+        self.desktops.where, self.active = None, True
+        self.popup.toggle()
+        self.assertTrue(self.popup.isVisible())
+        self.assertEqual(self.desktops.brought, [OTHER])
+
+    def test_without_an_answer_the_key_still_closes_it_when_it_has_the_keyboard(self):
+        self.desktops.where, self.front = None, self.own()
         self.popup.toggle()
         self.assertFalse(self.popup.isVisible())
 
@@ -225,9 +245,10 @@ class TheTable(Case):
         self.assertFalse(self.popup.isMinimized())
         self.assertTrue(self.popup.isVisible())
 
-    def test_when_nobody_can_tell_it_is_as_before(self):
+    def test_on_a_system_that_cannot_be_asked_it_is_as_before(self):
         self.user_goes_right()
-        self.desktops.where = None
+        self.desktops.where = AWAY
+        self.desktops.can_tell = False
         before = self.popup.pos()
         self.popup.toggle()         # without the keyboard: gets it, where it is
         self.assertEqual((self.popup.isVisible(), self.popup.pos(), self.desktops.brought), (True, before, []))
@@ -260,6 +281,16 @@ class WhatItKeeps(Case):
                 self.user_goes_right()
                 self.popup.toggle()
                 self.assertEqual(work(), before)
+
+    def test_what_it_plays_goes_on(self):
+        for how, answer in (('it is brought', True), ('it is shown anew', False)):
+            with self.subTest(how), mock.patch.object(self.popup.player, 'stop') as stop:
+                self.desktops.where, self.desktops.answer = AWAY, answer
+                self.popup.toggle()
+                stop.assert_not_called()
+        with mock.patch.object(self.popup.player, 'stop') as stop:
+            self.popup.close()
+        stop.assert_called_once_with()      # control: a real end stops it
 
     def test_the_next_paste_goes_into_the_window_in_front(self):
         self.desktops.where, self.front = AWAY, '88'

@@ -559,7 +559,7 @@ class CorrectionPopup(QWidget):
         `from_tray`: `prev` is not the window the user is in, but that of the newest dictation; see _target().
         """
         if self.isVisible():
-            front = active_window_id()
+            front = self._front()
             away, screen = self._where(front, at_pointer=from_tray)     # the tray is where the pointer is
             if not away:
                 # A second request while open must not re-read prev: it would now be us.
@@ -600,7 +600,7 @@ class CorrectionPopup(QWidget):
         # The window system's active window counts too (maintainer 2026-12-14): with fcitx5's
         # Chinese input on in the edit box, the window manager's grab of Mod4+q made Qt report
         # the popup inactive for that moment, so the first press only re-focused it.
-        prev = active_window_id()
+        prev = self._front()
         away, screen = self._where(prev)
         if not away and self._holds_keyboard(prev, known=away is not None):
             self.close()  # same as Esc: records and pastes nothing
@@ -624,21 +624,26 @@ class CorrectionPopup(QWidget):
 
     # -- coming to the user (#564) ---------------------------------------------
 
+    def _front(self):
+        """The window system's active window, or None."""
+        return active_window_id() or self.desktops.foreground()
+
     def _holds_keyboard(self, front, known):
         """`front`: the window system's active window; `known`: whether this system can be asked where a window
-        is. Its word is the last one there: after a request that a window manager refused, Qt goes on taking the
+        is. Then only its word counts: after a request that a window manager refused, Qt goes on taking the
         popup for the active window, and the next key closed it unseen."""
-        if front == str(int(self.winId())):
-            return True
-        return self.isActiveWindow() and not (known and front)
+        return front == str(int(self.winId())) or (not known and self.isActiveWindow())
 
     def _where(self, front, at_pointer=False):
-        """(whether the popup is away from the user, their screen). Away is None when nobody can tell. The user
-        is on the monitor of the window in front, else (or with `at_pointer`) on that of the pointer."""
-        own = str(int(self.winId()))
-        found = self.desktops.look(own, front)
-        if found is None:
+        """(whether the popup is away from the user, their screen). Away is None on a system that cannot be
+        asked. The user is on the monitor of the window in front, else (or with `at_pointer`) on that of the
+        pointer."""
+        if not self.desktops.can_tell:
             return None, None
+        own = str(int(self.winId()))
+        # No answer: it comes. Unless it has the keyboard, or no key would ever close it.
+        found = self.desktops.look(own, front) or (
+            window_here.HERE if front == own else window_here.AWAY)
         if found == window_here.HERE and front == own and not at_pointer:
             return False, self._own_screen()    # the user is in it, also when it lies across two monitors
         screens = QApplication.screens()
@@ -682,15 +687,20 @@ class CorrectionPopup(QWidget):
 
     def _look_again(self, screen):
         """A window manager may take no notice of the request: then the way that always works."""
-        if self.isVisible() and self.desktops.look(int(self.winId()), active_window_id()) == window_here.AWAY:
+        if self.isVisible() and self.desktops.look(int(self.winId()), self._front()) == window_here.AWAY:
             self._show_anew(screen)
 
     def _show_anew(self, screen):
         """As at every open: a new window comes up where the user is. close() and not hide(): the old window
-        keeps its desktop (openbox), and Qt would go on taking it for the one with the keyboard."""
-        self.close()
-        self._go_to(screen)
-        self.show()
+        keeps its desktop (openbox), and Qt would go on taking it for the one with the keyboard. The panel is
+        told that this is no end: what it plays goes on."""
+        self.panel.moves_house = True
+        try:
+            self.close()
+            self._go_to(screen)
+            self.show()
+        finally:
+            self.panel.moves_house = False
         self._take_focus(keep=True)
 
     def _go_to(self, screen):

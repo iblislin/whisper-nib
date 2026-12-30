@@ -7,8 +7,12 @@ Qt cannot say it: for Qt a window on a virtual desktop that is not shown is "vis
 for the keyboard that the window manager refused it is even the active one (measured, awesome and i3).
 `this_system()` gives the object of the platform:
 
-- `look(window, front)`: HERE, AWAY (another virtual desktop, or minimised), or None: nobody can tell, and
-  the caller does what it did before there was this question. The monitor is not in it: see `monitor_of`.
+- `can_tell`: whether this system can be asked at all. If not (Wayland), the caller does what it did before
+  there was this question.
+- `look(window, front)`: HERE, AWAY (another virtual desktop, or minimised), or None: no answer this time.
+  The caller takes that for AWAY: a window that comes once too often is harmless, one that is closed unseen
+  is not. The monitor is not in it: see `monitor_of`.
+- `foreground()`: the window in front, for who has no xdotool.
 - `bring(window, front)`: ask for the window to come to the desktop that is shown. Gives a function that
   answers True (asked), False (cannot be asked) or None (not yet). `front` is the window in front.
 - `place_of(window)`: (x, y, width, height) in pixels of the screen, or None.
@@ -73,8 +77,12 @@ def monitor_of(place, monitors):
 
 class UnknownDesktops:
     """Nobody can tell anything (Wayland, tests)."""
+    can_tell = False
 
     def look(self, window, front):
+        return None
+
+    def foreground(self):
         return None
 
     def bring(self, window, front):
@@ -88,6 +96,7 @@ class UnknownDesktops:
 
 class X11Desktops(X11Desktop):
     """Over click_place's kind of connection: its own, and an error answers "cannot tell"."""
+    can_tell = True
 
     def look(self, window, front):
         return self._ask(self._look, int(window), front)
@@ -144,12 +153,16 @@ class X11Desktops(X11Desktop):
 
 class WindowsDesktops:
     """`manager` and `user32` are the tests' stand-ins."""
+    can_tell = True
 
     def __init__(self, manager=None, user32=None):
         self._make = manager or _DesktopManager
         self._user32 = user32 or _User32()
         self._manager = None        # the thread's own
         self._questions = None
+
+    def foreground(self):
+        return None         # input_simulation.active_window_id asks Windows itself
 
     def look(self, window, front):
         window = int(window)
