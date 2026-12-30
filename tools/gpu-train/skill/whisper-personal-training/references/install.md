@@ -31,7 +31,7 @@ From a remote host, copy the files back with `rsync -a` or `scp` over ssh.
    (「設定 › 模型 › 模型路徑」). Empty means the default model.
 2. To switch: in the same field, **Browse** (「瀏覽」) to the ggml file, then
    **Apply** (「套用」). The engine reloads; the Status page shows the model in use.
-3. To switch back: browse to the noted path again, or **Clear** (「清除」) when it was empty, then
+3. To switch back: browse to the noted path again, or **Automatic** (「自動」) when it was empty, then
    Apply.
 
 Linux source checkout, as a profile instead (the app reads it, `bin/whisper-profile` selects it):

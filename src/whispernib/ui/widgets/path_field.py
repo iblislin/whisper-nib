@@ -71,12 +71,14 @@ HEAD_SHARE = 0.3
 
 
 def _keep_end(text, metrics, width):
-    """`text` in `width`: whole, else its beginning, 「…」 and as much of its end as fits."""
+    """`text` in `width`: whole, else its beginning, 「…」 and as much of its end as fits. A label in front
+    ('Automatic: ', 「自動：」) is the beginning and stays whole."""
     if metrics.horizontalAdvance(text) <= width:
         return text
-    head = 0
-    while head < len(text) and metrics.horizontalAdvance(text[:head + 1]) <= width * HEAD_SHARE:
-        head += 1
+    head = next((text.index(mark) + len(mark) for mark in (': ', '：') if mark in text), 0)
+    if not head:
+        while head < len(text) and metrics.horizontalAdvance(text[:head + 1]) <= width * HEAD_SHARE:
+            head += 1
     start = head + 1
     while start < len(text) and metrics.horizontalAdvance(f'{text[:head]}…{text[start:]}') > width:
         start += 1

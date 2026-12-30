@@ -60,6 +60,8 @@ def ui(**meta):
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
+      clear_text     what a path field's button back to the null value says in place of 「清除」
+                     (#563; context 'config_models')
       browse_start   where a path setting's 「瀏覽」 opens when its value does not say (0.2.1
                      #63; ui.settings_window.BROWSE_STARTS): 'models_dir' (models.models_dir(),
                      created first), 'install_models' (<install dir>/models, the bundled VAD) or
@@ -1200,6 +1202,7 @@ class WhisperCpp(Section):
     model_path: Optional[str] = Field(
         None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
             path='file', browse_start='models_dir', unset_text=MODEL_AUTOMATIC,
+            clear_text=MODEL_AUTOMATIC,     # #563: it goes back to a choice, it deletes nothing
             section=LOCAL_MODEL, panel='model_list'),     # 0.2.1 #65: 「可用的模型」 right under the path
         description='The ggml model file whisper-server loads (such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
     # the file every package ships and the build script fetches; only a stored null means no VAD
