@@ -353,7 +353,7 @@ def host_environment():
 class LinuxBackend:
     """`gdbus call ... Notify` when gdbus is there (it returns the notification's id, so that
     close() can ask the daemon to close it), else `notify-send` (no id: it expires by itself after
-    LINUX_EXPIRE_MS). The child is started detached and never waited on: later ticks look at it
+    `expire_ms`). The child is started detached and never waited on: later ticks look at it
     (poll), and one that has run for LINUX_CHILD_LIMIT_S is killed, so a hung notification daemon
     costs the wait loop nothing."""
 
@@ -365,6 +365,7 @@ class LinuxBackend:
         self.child = None
         self.started = None
         self.notification_id = None
+        self.expire_ms = LINUX_EXPIRE_MS
 
     @classmethod
     def detect(cls, environ=None, which=None, exists=os.path.exists, popen=None):
@@ -387,15 +388,15 @@ class LinuxBackend:
                      env=host_environment())
 
     def show(self, title, text):
-        icon = self.icon or linux_icon()
+        icon = linux_icon() if self.icon is None else self.icon      # '': none
         if self.is_gdbus:
             command = [self.tool, 'call', '--session', '--timeout', '5',
                        '--dest', NOTIFICATIONS, '--object-path', NOTIFICATIONS_PATH,
                        '--method', NOTIFICATIONS + '.Notify', APP_NAME, '0',
                        _gvariant_string(icon), _gvariant_string(title), _gvariant_string(text),
-                       '[]', '{}', str(LINUX_EXPIRE_MS)]
+                       '[]', '{}', str(self.expire_ms)]
         else:
-            command = [self.tool, '-a', APP_NAME, '-i', icon, '-t', str(LINUX_EXPIRE_MS),
+            command = [self.tool, '-a', APP_NAME, '-i', icon, '-t', str(self.expire_ms),
                        title, text]
         self.child = self._spawn(command, wants_output=self.is_gdbus)
         self.started = None         # set by the first poll(): the clock is the caller's

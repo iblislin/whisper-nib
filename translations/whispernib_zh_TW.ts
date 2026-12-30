@@ -4382,6 +4382,10 @@ This cannot be undone.</source>
         <translation>開啟記錄資料夾</translation>
     </message>
     <message>
+        <source>Finishing the last text. WhisperNib closes right after.</source>
+        <translation>正在貼上最後一段文字，完成後就會關閉。</translation>
+    </message>
+    <message>
         <source>WhisperNib is still running in the tray; choose Exit in the tray menu to quit</source>
         <translation>WhisperNib 仍在系統匣執行，從系統匣選單選「結束」結束</translation>
     </message>

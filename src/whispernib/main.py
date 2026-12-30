@@ -73,6 +73,7 @@ from whispernib import config_models  # noqa: E402
 from whispernib import credentials  # noqa: E402
 from whispernib import daily_stats  # noqa: E402
 from whispernib import error_log  # noqa: E402
+from whispernib import exit_sign  # noqa: E402
 from whispernib import simulate  # noqa: E402
 from whispernib import token_rate  # noqa: E402
 from whispernib import debug_trace  # noqa: E402
@@ -1277,7 +1278,19 @@ def _end_typing(host, seconds, correction_s=None):
             if corrections:
                 route.delete_by = begun + limit - PASTE_AFTER_DELETION_S
             route.begin_the_end()
-            route.wait_at_the_end(lambda: typist.drain(0) and not route.not_read_yet(), limit)
+
+            def through():
+                return typist.drain(0) and not route.not_read_yet()
+            sign = None
+            if getattr(host, '_exit_chosen', False):    # (not at a SIGTERM or the end of the session)
+                sign = exit_sign.ExitSign(tr('Finishing the last text. WhisperNib closes right after.'),
+                                          begun, limit)
+                through = sign.watch(through)
+            try:
+                route.wait_at_the_end(through, limit)
+            finally:
+                if sign is not None:
+                    sign.close()
             if not typist.drain(0):
                 print(f'Exit: not every text that waited was pasted within {limit:g} s')
     try:
@@ -3411,6 +3424,7 @@ class WhisperWriterApp(QObject):
         if not self._may_end(tr(UNSAVED_EXIT)):
             return
         _say_ending(self, why)
+        self._exit_chosen = True    # #528: who waits for the end is told why it takes long (exit_sign)
         self.cleanup()
         QApplication.quit()
 
