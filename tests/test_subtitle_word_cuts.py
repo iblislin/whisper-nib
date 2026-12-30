@@ -110,6 +110,40 @@ class Cuts(unittest.TestCase):
         self.assert_whole(parts, '2026 年')
         self.assert_whole(parts, '12 月')
 
+    def test_a_part_does_not_begin_with_a_particle(self):
+        for before, particle, after in (
+                ('大家都知道天下沒有白吃', '的', '午餐所以要努力工作'),
+                ('我們昨天晚上把所有工作做完', '了', '今天早上大家可以休息')):
+            text = before + particle + after
+            with self.subTest(text):
+                # the exact middle is before the particle
+                text = text + '天' * (2 * len(before) - len(text))
+                cuts = pieces(text)
+                self.assertGreater(len(cuts), 1)
+                self.assertFalse([part for part in cuts if part[0] in '的了嗎呢吧'], cuts)
+                line = '天' * (int(subtitles.LINE_WIDTH) - len(before)) + before + particle + after
+                self.assertNotEqual(subtitles.wrap_lines(line)[1][0], particle)
+
+    def test_a_word_that_begins_with_such_a_character_may_come_first(self):
+        text = '天' * 13 + '了解' + '天' * 11
+        self.assertEqual(pieces(text), ['天' * 13, '了解' + '天' * 11])
+
+    def test_after_punctuation_a_particle_may_come_first(self):
+        text = '天' * 13 + '，' + '的' + '天' * 13
+        self.assertEqual(pieces(text), ['天' * 13 + '，', '的' + '天' * 13])
+
+    def test_a_sign_inside_latin_text_is_no_punctuation(self):
+        for thing in ('.env', '.NET', 'abc.com/s?q=1', 'a.b,c!d', 'key:value'):
+            with self.subTest(thing):
+                # beside the middle, and the exact middle inside it
+                self.assert_whole(pieces('請大家先打開' + thing + '檔案然後再把裡面的內容全部改成新的'), thing)
+                self.assert_whole(pieces(centred(thing)), thing)
+                self.assert_whole(subtitles.wrap_lines('請大家先打開' + thing + '檔案然後再把裡面的內容改成新的'), thing)
+
+    def test_the_sign_after_latin_text_stays_punctuation(self):
+        text = '天' * 9 + ' really? ' + '天' * 14
+        self.assertEqual(pieces(text)[0], '天' * 9 + ' really?')
+
     def test_a_single_character_is_not_left_alone_on_a_line(self):
         with no_words():
             lines = subtitles.wrap_lines('龘' * (int(subtitles.LINE_WIDTH) + 1))

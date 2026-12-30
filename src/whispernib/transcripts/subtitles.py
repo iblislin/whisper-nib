@@ -127,6 +127,9 @@ _TOKEN = re.compile(rf'[+\-−±$＄]?{_LETTER}+(?:(?:://|[./\-_\'’&@]|(?<=\d)
 # after a number: its sign of percent, or a short unit in Latin letters (km, GB, mmHg, km/h)
 _NUMBER_TAIL = re.compile(r' ?(?:[%％‰℃°]|(?=[^\W\d_])([A-Za-z/]+)(?![A-Za-z0-9]))')
 _CHINESE_NUMBER = re.compile('[〇零一二兩三四五六七八九十百千萬億點]{2,}')
+# half-width text without a space, up to the punctuation at its end: .env, abc.com/s?q=1
+_RUN = re.compile(r'[!-~]*[!-~](?<![,.!?;:])')
+_PARTICLES = '的了嗎呢吧'       # as words of their own they belong to what stands before them
 _NOT_FIRST = '」』）)】》〉”’' + BREAK_CHARS    # a part does not begin with one of these,
 _NOT_LAST = '「『（(【《〈“‘'                   # and does not end with one of these
 
@@ -162,6 +165,7 @@ def _units(text, lexicon):
             words[at] = at + length
             units.append((at, at + length))
             at += length
+    units += [m.span() for m in _RUN.finditer(text)]
     numbers = [m.span() for m in _CHINESE_NUMBER.finditer(text)]
     for match in _TOKEN.finditer(text):
         units.append(match.span())
@@ -186,8 +190,10 @@ def _places(text, units, fits):
     for start, end in units:
         if fits(start, end):
             inside.update(range(start + 1, end))
-    allowed = [p for p in range(1, len(text))
-               if p not in inside and text[p] not in _NOT_FIRST and text[p - 1] not in _NOT_LAST]
+    bound = {start for start, end in units if end - start == 1 and text[start] in _PARTICLES
+             and text[start - 1:start] not in tuple(BREAK_CHARS)}
+    allowed = [p for p in range(1, len(text)) if p not in inside and p not in bound
+               and text[p] not in _NOT_FIRST and text[p - 1] not in _NOT_LAST]
     marks = [p for p in range(1, len(text)) if text[p - 1] in BREAK_CHARS and p not in inside
              and p - 1 not in inside]
     return marks, allowed
