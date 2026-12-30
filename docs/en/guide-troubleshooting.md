@@ -109,6 +109,58 @@ To make the task yourself:
 9. On the tab "Settings", clear "Stop the task if it runs longer than". Otherwise Windows stops it after 3 days.
 10. Press "OK".
 
+#### The two switches and the portable version
+
+Both switches keep the full path of `WhisperNib.exe`.
+If you move or delete the folder, they stay and point to nothing.
+
+The portable version cannot turn on the logon switch. It can turn off one that is on.
+
+Before you move or delete the folder:
+
+1. Turn both switches off in Settings › Misc, below "Compatibility".
+2. Right-click the icon in the system tray and choose "Exit".
+3. Move or delete the folder.
+
+In the new folder, turn on again the switch that you need.
+
+If the folder is already gone, open any WhisperNib and go to the same place:
+
+1. If the logon switch is on, turn it off.
+2. If a message names an old path, press "Remove" in it.
+
+There is no message while the old folder is still there. Open the WhisperNib in it and turn the switch off.
+
+If you have no WhisperNib to open, remove the logon task like this:
+
+1. Search for "Command Prompt" in the Start menu.
+2. Right-click it and choose "Run as administrator".
+3. Type the line below and press Enter.
+4. Answer `Y` to the question.
+
+```bat
+schtasks /delete /tn "WhisperNib at logon (%USERNAME%)"
+```
+
+Windows may ask for the account of another administrator when you open the Command Prompt.
+Then type your own Windows user name in place of `%USERNAME%`.
+
+Then remove the administrator setting:
+
+1. Press Win+R, type `regedit`, and press "OK".
+2. If Windows asks for permission, answer "Yes".
+3. Empty the address bar. It already holds the word "Computer".
+4. Paste the path below into it and press Enter.
+5. On the right, find the old path of `WhisperNib.exe`. If the path is cut off, make the "Name" column wider.
+6. If its data is `~ RUNASADMIN`, right-click it, choose "Delete", and answer "Yes".
+7. If the data has other words too, right-click it, choose "Modify", and remove only `RUNASADMIN`.
+
+```
+HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers
+```
+
+A wrong change in the registry can break programs. Change only this one value.
+
 A signed version with the Windows right uiAccess would not need administrator rights. It worked in a test with keys sent by a program.
 It is **not released yet**, see [#159](https://github.com/iblislin/whisper-nib/issues/159).
 

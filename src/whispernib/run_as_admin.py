@@ -123,6 +123,32 @@ def set_layer(exe, on, winreg=None):
     return new
 
 
+def stale_layers(exe, winreg=None, exists=os.path.isfile):
+    """The other paths, of a program named as `exe`, that still run as administrator and are gone
+    (#475): the layer is kept under the full path, so a moved or deleted folder leaves it behind.
+    A program that is still there is left alone: it has a switch of its own."""
+    winreg = _winreg(winreg)
+    name, own = ntpath.basename(exe).casefold(), ntpath.normcase(exe).casefold()
+    found = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, LAYERS_KEY, 0, winreg.KEY_READ) as key:
+            index = 0
+            while True:
+                try:
+                    path, value, kind = winreg.EnumValue(key, index)
+                except OSError:         # no more values
+                    break
+                index += 1
+                if (ntpath.isabs(path) and ntpath.basename(path).casefold() == name
+                        and ntpath.normcase(path).casefold() != own
+                        and kind in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) and isinstance(value, str)
+                        and LAYER in value.upper().split() and not exists(path)):
+                    found.append(path)
+    except FileNotFoundError:
+        pass
+    return found
+
+
 # -- 2. the logon task ------------------------------------------------------------------------------
 
 def user_id(environ=None):
@@ -519,3 +545,10 @@ def installed_exe(frozen=None, executable=None):
     if not app_paths.is_frozen(frozen):
         return None
     return os.path.abspath(executable or sys.executable)
+
+
+def portable(exe):
+    """Whether `exe` (installed_exe()'s answer, None from source) is the portable version (#475): both
+    settings keep its full path, and its folder can be moved or deleted."""
+    from whispernib import app_paths
+    return exe is not None and app_paths.is_portable(True, exe)

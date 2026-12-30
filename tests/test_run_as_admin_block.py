@@ -232,6 +232,18 @@ class TheLogonToggle(BlockCase):
         self.assertIn('UAC 詢問被拒絕', block.message.text())
         self.assertFalse(block.task_toggle.isChecked())
 
+    def test_the_message_goes_when_the_next_try_works(self):
+        """Seen on Windows: No, then Yes; the task was gone, the message of the No stayed (#475)."""
+        block = self.shown(self.block(task=True, run_error=winerror(ra.ERROR_CANCELLED)))
+        block.task_toggle.click()
+        assert_within(self, lambda: not block.message.isHidden() and block.task_toggle.isEnabled(),
+                      'the message about the declined prompt')
+        self.assertTrue(self.run.exists)
+        self.system.run_error = None
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted and read back')
+        self.assertTrue(block.message.isHidden())
+
     def test_greyed_with_the_reason_for_a_standard_account(self):
         block = self.shown(self.block(admin=False))
         self.assertFalse(block.task_toggle.isEnabled())
@@ -240,6 +252,105 @@ class TheLogonToggle(BlockCase):
 
     def test_a_task_left_behind_can_still_be_turned_off(self):
         block = self.shown(self.block(admin=False, task=True))
+        self.assertTrue(block.task_toggle.isEnabled())
+
+
+OLD_EXE = r'D:\tools\WhisperNib\WhisperNib.exe'
+
+
+class SettingsOfAnotherFolder(BlockCase):
+    """#475: whoever has a setting turned on can turn it off, wherever the program was then."""
+
+    def moved(self, data='~ RUNASADMIN', present=False, **kwargs):
+        block = self.block(**kwargs)
+        self.reg.values[OLD_EXE] = (data, 1)
+        block.exists = lambda path: present
+        return self.shown(block)
+
+    def test_it_is_said_with_the_path_and_can_be_removed(self):
+        block = self.moved()
+        self.assertFalse(block.leftover_message.isHidden())
+        self.assertIn(OLD_EXE, block.leftover_message.text().replace('\u200b', ''))
+        self.assertFalse(block.layer_toggle.isChecked(), 'the switch speaks for this program')
+        self.assertEqual(self.reg.writes, [])
+        self.assertEqual((block.leftover_button.text(), block.leftover_button.variant), ('移除', 'red'))
+        block.leftover_button.click()
+        self.assertNotIn(OLD_EXE, self.reg.values)
+        assert_within(self, lambda: block.leftover_message.isHidden() and not block.busy(), 'read again')
+
+    def test_the_other_layers_of_that_path_stay(self):
+        block = self.moved(data='~ WIN8RTM RUNASADMIN')
+        block.leftover_button.click()
+        self.assertEqual(self.reg.values[OLD_EXE], ('~ WIN8RTM', 1))
+
+    def test_nothing_is_said_without_one(self):
+        self.assertTrue(self.shown(self.block(layer=True)).leftover_message.isHidden())
+        self.assertTrue(self.moved(present=True).leftover_message.isHidden())
+
+    def test_a_failure_to_remove_it_is_said(self):
+        block = self.moved()
+        with mock.patch.object(ra, 'set_layer', side_effect=OSError('access is denied')):
+            block.leftover_button.click()
+        self.assertIn('access is denied', block.message.text())
+        assert_within(self, lambda: not block.busy(), 'read again')
+        self.assertFalse(block.leftover_message.isHidden())
+
+    def test_a_long_path_does_not_widen_the_page(self):
+        short = self.shown(self.block()).minimumSizeHint().width()
+        block = self.block()
+        self.reg.values['D:\\' + 'a-rather-long-folder\\' * 20 + 'WhisperNib.exe'] = ('RUNASADMIN', 1)
+        block.exists = lambda path: False
+        self.shown(block)
+        self.assertFalse(block.leftover_message.isHidden())
+        self.assertLessEqual(block.minimumSizeHint().width(), max(short, 400))
+
+    def test_the_task_of_another_folder_is_turned_off_by_its_name(self):
+        block = self.shown(self.block(exe=r'E:\elsewhere\WhisperNib.exe', task=True, admin=False))
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted')
+        self.assertIn('/Delete /TN "WhisperNib at logon (someone)"', self.system.calls[0][2])
+
+
+PORTABLE_ZH = '免安裝版不能打開：資料夾移走或刪除後，登入時的工作會留著。'
+
+
+class ThePortableVersion(BlockCase):
+    """#475, way A for the logon task: it cannot be turned on there; off stays possible."""
+
+    def portable(self, **kwargs):
+        block = self.block(**kwargs)
+        patch = mock.patch.object(ra, 'portable', return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.shown(block)
+
+    def test_it_cannot_be_turned_on_and_says_why_beside_it(self):
+        block = self.portable()
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertTrue(block.portable_message.isVisibleTo(block))
+        self.assertEqual(block.portable_message.text(), PORTABLE_ZH)
+        self.assertTrue(block.task_toggle.toolTip().startswith(PORTABLE_ZH))
+        self.assertFalse(block.risk_message.isVisibleTo(block), 'nothing to turn on')
+        self.assertTrue(block.layer_toggle.isEnabled(), 'the other switch is as it was')
+
+    def test_a_task_that_exists_can_be_turned_off_and_then_not_on(self):
+        block = self.portable(task=True)        # an administrator: only the portable version stops it
+        self.assertTrue(block.task_toggle.isEnabled())
+        self.assertTrue(block.risk_message.isVisibleTo(block))
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and not block.busy(), 'the task deleted')
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertFalse(block.task_toggle.isChecked())
+
+    def test_no_task_is_made_even_when_the_switch_is_reached(self):
+        block = self.portable()
+        block._task_toggled(True)
+        self.assertFalse(block.busy())
+        self.assertEqual(self.system.calls, [])
+
+    def test_the_installed_program_says_nothing_of_it(self):
+        block = self.shown(self.block())
+        self.assertTrue(block.portable_message.isHidden())
         self.assertTrue(block.task_toggle.isEnabled())
 
 
