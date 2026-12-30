@@ -218,6 +218,10 @@ clock = FrameClock(app)
 clock.__enter__()
 download._monotonic = lambda: clock.now_ms / 1000       # a download row limits its repaints by it
 motion.motion_reduced = lambda: False      # else Linux asks the desktop, on a thread
+# The sample beside the typing speed types by the real clock, 20 ms a character. When the first one came while 「錄音」 was
+# still being laid out, the page was painted once more (443 paints, not 355): by chance, more often on a busy machine.
+# `typing_preview_runs` takes its steps by hand.
+typing_preview.TypingPreview._schedule = lambda self, ms: None
 controller = update_ui.ModelController(
     lambda: (None, 'none'), lambda t, m: None, lambda p: None, models_dir=lambda: folder,
     digests=models.DigestCache(), release_cache=models.ResponseCache())
@@ -308,6 +312,7 @@ FIRST = {f'first {name}': counted(functools.partial(tabs.setCurrentIndex, NAMES.
          for name in NAMES[1:]}
 for name in NAMES:
     go(name)
+assert window.findChild(typing_preview.TypingPreview).text() == '', 'the sample typed by itself: the counts hang on the clock'
 dictionary = window.dictionary_page
 probe.wait_until(app, lambda: dictionary.table.row_count() >= min(WORDS, WORD_ROWS))
 history = window.correction_page.panel
