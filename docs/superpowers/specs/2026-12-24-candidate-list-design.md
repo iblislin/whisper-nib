@@ -185,6 +185,28 @@ word that the person wrote, taught or chose. Row 0 keeps its rule, and its word 
   with each), so by the rule written before there is none.
 - **Time:** the same (mean 19.0 ms for each list, old and new by turns).
 
+**Added on 2026-12-30 (#543): the counted exchanges, both ways, for every selection** (`close_sounds.ALWAYS`: s/c, q/x, l/r, an/en, ong/ou). Reason: 實作 was heard as 持作 and
+not offered, although s/c is a counted exchange. In 0.6.0 the list has pages, so there is room.
+
+- **Selection that is a word:** up to three of them are the LAST rows of the list (25 to 27 of a full one). Page 1 and row 0 stay as they are, which is what the judgement of
+  2026-12-26 below was about. Fused rows behind page 1 make room, then the last rows. No word of the person does.
+- **Selection that is no word:** they join the aspirated words, in one order by the gain in the sentence. First row 0, then up to three rows of page 1 in the place of fused ones, then the last rows.
+- **Counted by a rule written before,** each pair on top of the ones before it. 182 invented cases (drawn words, one sentence each), and the public `dev` lists (32,632, selected and clicked):
+
+  | | own new cases offered (before: 2 of 182) | right words that come into `dev`'s lists / leave them | right words of the same sound that leave page 1 |
+  |---|---|---|---|
+  | s/c | 63 of 64 | 118 / 6 | 0 |
+  | + q/x | 48 of 48 | 235 / 6 | 0 |
+  | + l/r | 22 of 23 | 326 / 6 | 0 |
+  | + an/en | 23 of 23 | 473 / 11 | 0 |
+  | + ong/ou | 24 of 24 | 607 / 11 | 0 |
+
+- **What page 1 gets is small:** on `dev` 48 right words come to it, 5 leave it. All 5 are close words that better ones push to the last rows. 554 of the 607 come in where a word was selected, so on
+  the last rows: two pages away in a full list.
+- `dev` is a part of the speech on which the exchanges were counted, so it favours them. The invented cases are common words with a fitting sentence: real errors are harder.
+- **Row 0 without the right word** on a selected wrong place: 2.3 % before, 4.3 % after (limit 33.3 %).
+- **Time:** 1.02 and 1.03 times (a selection, a click); the control, old against old, 1.00 and 0.99.
+
 **Decided by the maintainer on 2026-12-26: a tenth row, the key 0.** (The nine rows: changed by the paragraph above.) The nine rows are exactly those of the list without close sounds. At most ONE close word stands
 behind them, a little apart, and only when it is clearly better than the selected text. The first form put close words among the nine rows. It broke the fifth condition
 of #229 (below), and that was found only after `test` had been opened.
@@ -261,7 +283,11 @@ What follows is the way there. "Both kinds" is the form that did not pass.
   stop during one list was 12 ms in the median and 30 ms at most, also during the longest lists (82 to 117 ms: 10 to 23 ms); without a list at most 11 ms. One key typed and painted
   took 6 to 8 ms instead of 1, 12 ms at 95 %; one key of 1,250 took 144 ms, not explained.
 
-**A word of the person in the same row** (#440, for #439 too; `CandidateEngine._taught_row`). A name that somebody added by hand was mostly not among the nine rows. The n-gram
+**Since 2026-12-29 the person's words have fixed places** (#537; `dictionary_federation.py`, which states the order): the best one in row 0, further ones from row 2, everybody's best word always
+in row 1, also when it is an own one. The next part describes what was there before, a single row, and its measurement; what it says of dictionary words, of the length of a selected piece and of a piece that is an own word
+already does not hold any more.
+
+**A word of the person in the same row** (#440, for #439 too; until 0.5.0). A name that somebody added by hand was mostly not among the nine rows. The n-gram
 has never seen it and puts it far down: four invented names stood at 5, 30, 35 and 197. After a double click none of them was offered, because the list then replaces one or two
 characters of a wrong name.
 

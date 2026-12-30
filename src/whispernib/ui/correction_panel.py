@@ -179,6 +179,7 @@ CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when
 # and while the list has the row apart, a close sound (#406) or a word of the user (#440)
 CANDIDATE_KEYS_CLOSE = QT_TRANSLATE_NOOP('correction_popup', '0-9 or Alt+0-9')
 CANDIDATE_KEYS_CLOSE_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+0-9; 0-9 when not in Zhuyin')
+PAGE_KEYS = {Qt.Key_PageUp: -1, Qt.Key_Left: -1, Qt.Key_PageDown: 1, Qt.Key_Right: 1}
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 # The dictionary comes with the program. It is asked for again after a minute (CandidateEngine.RETRY_S). In an
 # installed program a missing or damaged one is downloaded on the 修正 page, after a click (#534); from source it is
@@ -3482,9 +3483,12 @@ class CorrectionPanel(QWidget):
     # included, goes on editing the text, where the selection is replaced as in any editor.
     #
     #   1-9           pick that row (Alt+1-9 too: a Zhuyin input method takes the plain digits)
-    #   0             pick the row of a close sound (Alt+0 too)
+    #   0             pick row 0, a word of the user or one of a close sound (Alt+0 too)
     #   a digit without a row   close the list and type nothing; the next digit is typed
-    #   Enter         pick the highlighted row, the first one unless Up / Down moved it
+    #   Enter         pick the highlighted row: row 1, or row 0 when this text was corrected to that word before,
+    #                 unless Up / Down moved it
+    #   PageDown / PageUp, Right / Left     the next page and the one before (#537); only while the list has pages.
+    #                 At the ends nothing happens. After Esc they move the caret again
     #   Shift+arrows  change the selection; the list follows
     #   Esc           close the list, keep the selection
     #
@@ -3503,7 +3507,8 @@ class CorrectionPanel(QWidget):
         self._candidate_token = 0       # which request may still answer
         self._asked = None              # (text, selection start, end) of that request
         self._asked_at = None           # and the position of its double click
-        self._suggestions = []          # what the open list shows; [] while a new one is made
+        self._found = (), ()            # (the Suggestions of all pages, the one of row 0 in a list) of the open list
+        self._suggestions = []          # what its page shows; [] while a new one is made
         self._suggested_by = ''
         self._selecting = False         # the selection is being set by code
         self._drag = None               # (kind, text position, its piece) while the button is held
@@ -3636,9 +3641,19 @@ class CorrectionPanel(QWidget):
         from whispernib.homophone_candidates import CLOSE_RANK
         rows, apart = ([s for s in found if (s.rank == CLOSE_RANK) == wanted] for wanted in (False, True))
         if self._open_candidates(rows, apart=apart[0] if apart else None):
-            popup = self.candidate_popup
-            self._suggestions = rows[:popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
+            self._found = rows, apart
+            self._suggestions = self._on_the_page()
             self._suggested_by = source
+
+    def _on_the_page(self):
+        """The Suggestions of the rows of the page on show, in the order of `CandidatePopup.rows`."""
+        popup, (rows, apart) = self.candidate_popup, self._found
+        first = popup.page() * popup.rows_of_a_page()
+        return rows[first:first + popup.count() - popup.has_apart()] + (apart if popup.has_apart() else [])
+
+    def _page_turned(self):
+        if self._suggestions:       # else the list of a changed selection is still being made
+            self._suggestions = self._on_the_page()
 
     def _wants_a_word(self):
         """Whether the user pointed at something the list could have had an answer for: a double
@@ -3652,13 +3667,18 @@ class CorrectionPanel(QWidget):
     def _open_candidates(self, found, message='', apart=None):
         """Show the list of the Suggestions `found`, `apart` as the row apart (or the one line `message`), at
         the selection, else at the caret. False: no room."""
-        rows = [(s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])) for s in found]
+        def row(s):
+            return s.text, tr(CANDIDATE_LEARNED if s.learned else CANDIDATE_SOUNDS[s.sound])
+        rows = [row(s) for s in found]
+        own = apart is not None and apart.sound == 'taught'
+        repeated = own and apart.first      # exactly this text was corrected to it: Enter does it again
         if apart is not None:
-            apart = apart.text, tr(CANDIDATE_SOUNDS[apart.sound]), tr(candidate_keys(close=True))
+            apart = *row(apart), tr(candidate_keys(close=True))
         if self.candidate_popup is None:
             from whispernib.ui.widgets.candidate_popup import CandidatePopup
             self.candidate_popup = CandidatePopup(self.edit.viewport(), self._font)
             self.candidate_popup.chosen.connect(self.choose_candidate)
+            self.candidate_popup.turned.connect(self._page_turned)
         ends = []
         cursor = self.edit.textCursor()
         for position in (cursor.selectionStart(), cursor.selectionEnd()):
@@ -3666,7 +3686,7 @@ class CorrectionPanel(QWidget):
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
         return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
-                                              tr(candidate_keys()), apart)
+                                              tr(candidate_keys()), apart, keep_apart=own, begin_apart=repeated)
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""
@@ -3814,6 +3834,9 @@ class CorrectionPanel(QWidget):
         if modifiers == Qt.NoModifier and key in (Qt.Key_Up, Qt.Key_Down):
             popup.step(-1 if key == Qt.Key_Up else 1)
             return True
+        if modifiers == Qt.NoModifier and key in PAGE_KEYS and popup.pages() > 1:
+            popup.turn(PAGE_KEYS[key])
+            return True
         if modifiers == Qt.NoModifier and key in (Qt.Key_Return, Qt.Key_Enter):
             self.choose_candidate(popup.active())
             return True
@@ -3879,7 +3902,7 @@ class CorrectionPanel(QWidget):
                 # (an input method's composition replaces the selection: that closes the list)
                 if event.type() == QEvent.KeyPress:
                     took = self._candidate_key(event)
-                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down):
+                    if took and event.key() not in (Qt.Key_Up, Qt.Key_Down, *PAGE_KEYS):
                         self._list_key = event.key()
                     return took
                 if event.type() == QEvent.FocusOut:

@@ -19,9 +19,9 @@ What they pin:
   - a dry run (workflow_dispatch) builds, tags and writes SBOMs against a throw-away registry on
     the runner and never logs in to or pushes to GHCR; the plan step picks that registry for
     anything but a tag push, so even a branch that reached the job could not push to GHCR;
-  - the release job attaches the rendered Compose files and the SBOMs to the release the Windows
-    workflow also uses, creating it only if it is absent and tolerating either workflow being
-    first.
+  - the release job puts the rendered Compose files and the SBOMs into the draft that the other two
+    workflows fill too, only for a tag push and only when every file is there (#561;
+    tests/test_release_draft.py has the draft itself).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_release_workflow
 """
@@ -126,22 +126,11 @@ fi
 exit 0
 '''
 
-# A `gh` over a directory standing for the repository's releases: `view` succeeds iff the release
-# exists; `create` makes it, unless GH_CREATE=lose (the other workflow created it a moment
-# earlier: create fails, the release exists afterwards) or GH_CREATE=fail (create fails, nothing
-# exists).
+# A `gh` that records its arguments and knows nothing.
 GH_SHIM = r'''#!/bin/bash
 echo "$*" >> "$SHIM_LOG"
-case "$1 $2" in
-  "release view")   [ -e "$GH_STATE/exists" ] ;;
-  "release create")
-    case "${GH_CREATE:-ok}" in
-      ok)   touch "$GH_STATE/exists" ;;
-      lose) touch "$GH_STATE/exists"; exit 1 ;;
-      fail) exit 1 ;;
-    esac ;;
-  *) exit 0 ;;
-esac
+echo 'gh: Not Found (HTTP 404)' >&2
+exit 1
 '''
 
 
@@ -501,8 +490,9 @@ class ReleaseAssetsTests(Base):
     def test_the_release_is_touched_only_for_a_real_release(self):
         self.assertEqual(step(self.job, 'upload')['if'], "needs.publish.outputs.push == 'true'")
         for s in self.job['steps']:
-            if 'gh release' in str(s.get('run', '')):
-                self.assertEqual(s.get('id'), 'upload')
+            if 'tools/release_draft.py' in str(s.get('run', '')):
+                self.assertIn(s.get('id'), ('upload', 'page'))
+                self.assertEqual(s['if'], "needs.publish.outputs.push == 'true'")
 
     def prepare_render(self, version='0.3.0-rc.1', owner='ExampleOwner'):
         runner_temp = os.path.join(self.tmp, 'runner')
@@ -559,94 +549,37 @@ class ReleaseAssetsTests(Base):
                                [('docker', DOCKER_SHIM)])
         self.assertNotEqual(done.returncode, 0)
 
-    def upload(self, create='ok', exists=False, files=True):
-        runner_temp = os.path.join(self.tmp, 'runner')
-        release = os.path.join(runner_temp, 'release')
+    # The upload itself, with every file there: tests/test_release_draft.py, TheWorkflows.
+
+    def upload(self, *names):
+        """Run the step over these files; the calls that it makes to `gh` are in shim_calls()."""
+        release = os.path.join(self.tmp, 'runner', 'release')
         os.makedirs(release, exist_ok=True)
-        if files:
-            for name in ('whisper-server-compose-0.3.0.tar.gz', 'SHA256SUMS-server.txt',
-                         'whisper-server-gateway-0.3.0.spdx.json',
-                         'whisper-server-accounts-0.3.0.spdx.json',
-                         'whisper-server-0.3.0-cuda.spdx.json'):
-                with open(os.path.join(release, name), 'w') as f:
-                    f.write('x')
-        state = os.path.join(self.tmp, 'gh-state')
-        os.makedirs(state, exist_ok=True)
-        if exists:
-            open(os.path.join(state, 'exists'), 'w').close()
-        script = step(self.job, 'upload')['run']
-        return self.run_script(script, {
-            'TAG': 'win-v0.3.0', 'VERSION': '0.3.0', 'RUNNER_TEMP': runner_temp,
+        for name in names:
+            with open(os.path.join(release, name), 'w') as f:
+                f.write('' if not name.startswith('SHA') else f'{hashlib.sha256(b"").hexdigest()}  {names[0]}\n')
+        return self.run_script(step(self.job, 'upload')['run'], {
+            'TAG': 'win-v0.3.0', 'COMMIT': 'c' * 40, 'RUNNER_TEMP': os.path.join(self.tmp, 'runner'),
             'GITHUB_REPOSITORY': 'exampleowner/example-repo', 'GH_TOKEN': 'not-a-token',
-            'GH_STATE': state, 'GH_CREATE': create}, REPO, [('gh', GH_SHIM)])
+            'PYTHONDONTWRITEBYTECODE': '1'}, REPO, [('gh', GH_SHIM)])
 
-    def gh_calls(self):
-        return [c.split(' ')[1] for c in self.shim_calls()]
+    FILES = ('whisper-server-compose-0.3.0.tar.gz', 'SHA256SUMS-server.txt', 'whisper-server-gateway-0.3.0.spdx.json',
+             'whisper-server-accounts-0.3.0.spdx.json', 'whisper-server-0.3.0-cuda.spdx.json')
 
-    def test_it_creates_the_release_when_it_is_absent_then_uploads(self):
-        done = self.upload()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        calls = self.shim_calls()
-        created = [c for c in calls if c.startswith('release create')]
-        self.assertEqual(len(created), 1)
-        self.assertIn('--prerelease', created[0])
-        self.assertIn('--verify-tag', created[0])
-        uploaded = [c for c in calls if c.startswith('release upload')]
-        self.assertEqual(len(uploaded), 1)
-        self.assertIn('--clobber', uploaded[0])
-        for name in ('whisper-server-compose-0.3.0.tar.gz', 'SHA256SUMS-server.txt',
-                     'whisper-server-gateway-0.3.0.spdx.json',
-                     'whisper-server-accounts-0.3.0.spdx.json',
-                     'whisper-server-0.3.0-cuda.spdx.json'):
-            self.assertIn(name, uploaded[0])
-        self.assertNotIn('SHA256SUMS.txt', uploaded[0])     # the Windows workflow's file, never ours
-        self.assertLess(calls.index(created[0]), calls.index(uploaded[0]))
+    def test_every_file_is_there_and_github_is_asked(self):
+        """The control of the tests below: with all files the step gets as far as its first call."""
+        done = self.upload(*self.FILES)
+        self.assertNotEqual(done.returncode, 0)         # the stand-in knows no tag
+        self.assertTrue(self.shim_calls())
 
-    def test_it_never_creates_a_second_release_when_the_windows_workflow_was_first(self):
-        done = self.upload(exists=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([c for c in self.shim_calls() if c.startswith('release create')], [])
-        self.assertEqual(len([c for c in self.shim_calls() if c.startswith('release upload')]), 1)
-
-    def test_it_tolerates_losing_the_race_to_create_the_release(self):
-        done = self.upload(create='lose')
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(len([c for c in self.shim_calls() if c.startswith('release upload')]), 1)
-
-    def test_a_release_that_cannot_be_created_or_found_stops_the_job(self):
-        done = self.upload(create='fail')
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual([c for c in self.shim_calls() if c.startswith('release upload')], [])
-
-    def test_missing_assets_stop_the_job_before_any_release_call(self):
-        done = self.upload(files=False)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
-
-    def test_a_missing_sbom_of_one_image_stops_the_job_before_any_release_call(self):
-        # the archive and two of the three SBOMs: one image's artifact never arrived
-        release = os.path.join(self.tmp, 'runner', 'release')
-        os.makedirs(release, exist_ok=True)
-        for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
-                     'whisper-server-0.3.0-cuda.spdx.json'):
-            with open(os.path.join(release, name), 'w') as f:
-                f.write('x')
-        done = self.upload(files=False)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
-
-    def test_a_missing_checksum_file_stops_the_job_before_any_release_call(self):
-        # #107: the archive and the three SBOMs arrived, the archive's SHA256SUMS-server.txt did not
-        release = os.path.join(self.tmp, 'runner', 'release')
-        os.makedirs(release, exist_ok=True)
-        for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
-                     'whisper-server-accounts-0.3.0.spdx.json', 'whisper-server-0.3.0-cuda.spdx.json'):
-            with open(os.path.join(release, name), 'w') as f:
-                f.write('x')
-        done = self.upload(files=False)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn('checksum file is missing', done.stderr)
-        self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
+    def test_one_missing_file_stops_the_job_before_any_call(self):
+        for name in self.FILES:
+            with self.subTest(name):
+                shutil.rmtree(os.path.join(self.tmp, 'runner'), ignore_errors=True)
+                done = self.upload(*(n for n in self.FILES if n != name))
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn('checksum file is missing' if name.startswith('SHA') else name, done.stdout + done.stderr)
+                self.assertEqual(self.shim_calls(), [])
 
 
 class DownloadsTryAgain(unittest.TestCase):

@@ -39,6 +39,7 @@ from test_correction_popup import cp  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from widget_support import close_and_delete  # noqa: E402
 from whispernib import candidate_files as cf  # noqa: E402
+from whispernib import dictionary_federation  # noqa: E402
 from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib import lexicon, resumable, updater  # noqa: E402
 from whispernib.ui import candidate_files_message as cfm  # noqa: E402
@@ -172,7 +173,7 @@ class Installation(unittest.TestCase):
         # (only here: an installed program has its icons elsewhere too)
         with mock.patch('whispernib.app_paths.is_frozen', lambda *_: self.frozen):
             engine = hc.default_engine()
-        engine._source = engine._taught_source = None       # the person's own words need settings, and are not meant
+        engine._federation = dictionary_federation.Federation(())   # the person's own words need settings, and are not meant
 
         def close():
             for part in (engine.lexicon, getattr(engine.ranker, 'model', None)):

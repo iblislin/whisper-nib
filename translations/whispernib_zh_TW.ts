@@ -8462,6 +8462,18 @@ Reason: {error}</source>
         <source>{text}, tab {number} of {count}</source>
         <translation>{text}，第 {number} 個分頁，共 {count} 個</translation>
     </message>
+    <message>
+        <source>Previous page</source>
+        <translation>上一頁</translation>
+    </message>
+    <message>
+        <source>Next page</source>
+        <translation>下一頁</translation>
+    </message>
+    <message>
+        <source>Page {page} of {pages}</source>
+        <translation>第 {page} 頁，共 {pages} 頁</translation>
+    </message>
 </context>
 <context>
     <name>win_hotkey</name>

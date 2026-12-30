@@ -919,16 +919,20 @@ jobs:
           retention-days: 7
 
   # release-assets: attach the Compose files, rendered for this release, and the SBOMs to the
-  # GitHub release of the tag. The Windows workflow (windows-msi.yml) publishes the MSIs to the
-  # same release, whichever finishes first: this job creates the release (as a prerelease, like
-  # that workflow) only if it is absent, never twice, and uploads with --clobber. It does not
-  # edit the release afterwards. A dry run renders and validates the archive and stops there.
+  # draft release of the tag, which windows-msi.yml and linux-appimage.yml fill too (#561,
+  # tools/release_draft.py). The last of the three makes the page public. It never writes the text of the
+  # page: Windows does. A dry run renders and validates the archive and stops there.
   release-assets:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:              # the publishing jobs of one tag take turns; `max`: a third one waits too
+      group: release-page-${{ github.ref_name }}
+      queue: max
     permissions:
       contents: write
+    outputs:
+      public: ${{ steps.page.outputs.public }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -972,8 +976,8 @@ jobs:
           tar --sort=name --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/stage" \
             -czf "$RUNNER_TEMP/release/$name.tar.gz" "$name"
           # The archive's checksum line (#107) goes to its own file: windows-msi.yml writes
-          # SHA256SUMS.txt from its own asset list and uploads it with --clobber, so a line added to
-          # that file here could be overwritten by it. Sha256sum-style, the archive's basename.
+          # SHA256SUMS.txt from its own asset list. Sha256sum-style, the archive's basename.
+          # release_draft.py adds the SBOMs and the commit (#561).
           python3 tools/server_bundle.py sums "$RUNNER_TEMP/release/SHA256SUMS-server.txt" \
             "$RUNNER_TEMP/release/$name.tar.gz"
           ls -l "$RUNNER_TEMP/release"
@@ -998,38 +1002,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.publish.outputs.version }}
+          COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
           sums="$RUNNER_TEMP/release/SHA256SUMS-server.txt"
           test -s "$sums" || { echo "the Compose archive's checksum file is missing" >&2; exit 1; }
-          # *.tgz is the Helm chart, there only when its publishing is switched on.
-          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json
-                 "$RUNNER_TEMP"/release/*.tgz "$sums")
-          if [ "${#files[@]}" -lt 5 ]; then
-            echo "expected the Compose archive, its checksum file and three SBOMs, found ${#files[@]} files" >&2
-            exit 1
-          fi
-          # The Windows workflow may have created the release already, or may do so a moment from
-          # now: create only when absent, and if another run won the race, carry on.
-          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --verify-tag \
-              --title "WhisperNib $VERSION" \
-              --notes "WhisperNib $VERSION: server Compose files and SBOMs (see docs/server-release.md)." \
-              || gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null
-          fi
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+          # everything in the folder: the archive, three SBOMs, the sums, and the Helm chart when its
+          # publishing is switched on. Any other set of files is refused.
+          python3 tools/release_draft.py attach server "$RUNNER_TEMP"/release/*
 
-  # The last job: close the milestone of the version once the release assets are attached (a tag
-  # push only: a dry run and a branch push never reach it). Closing is a no-op for a closed or
-  # missing milestone, so the other release workflows may do it too.
+      - name: Make the page public when every platform is there
+        id: page
+        if: needs.publish.outputs.push == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: python3 tools/release_draft.py finish
+
+  # The last job: close the milestone of the version once the page is public (a tag push only: a dry
+  # run and a branch push never reach it), so only the workflow that finishes last does it. Closing
+  # is a no-op for a closed or missing milestone.
   milestone-close:
     needs: [milestone-gate, contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke, helm-changes, helm-chart, helm-install, publish, release-assets]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
-      && needs.release-assets.result == 'success'
+      && needs.release-assets.result == 'success' && needs.release-assets.outputs.public == 'true'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
