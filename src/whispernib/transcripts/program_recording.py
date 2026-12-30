@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from whispernib import gui_thread
 from whispernib.transcripts import live_session, session_audio, store as transcript_store
+from whispernib.transcripts.queue import AWAY
 from whispernib.ui.widgets.worker_relay import WorkerRelay
 
 LOOK_EVERY_S = 1.0              # how often the programs that play are asked for
@@ -119,6 +120,9 @@ class ProgramRecording(QObject):
 
     changed = Signal()              # state() has something new, or a recording began or ended
     ended = Signal(str, str)        # transcript id, why (live_session.STOP_*)
+    # Transcript id, transcript_store.DONE: the text of a recording is there, and its session made all of it.
+    # What the queue has taken over is told by the queue's jobFinished, a recording without sound by `ended`.
+    textFinished = Signal(str, str)
     sourcesChanged = Signal()       # sources() has something new
 
     def __init__(self, store, queue, capture=None, *, engine_info=None,
@@ -141,7 +145,11 @@ class ProgramRecording(QObject):
         self._source = None             # and the AudioSource it records
         self._live_sessions = []        # those with live text, until it is there: also after their end
         self._cancelled = set()         # the ids of those whose text the user does not want any more
+        self._waiting = set()           # of texts() that only wait for an engine: noted in the store
+        self._taken_over = set()        # of those whose rest the queue makes
         store.listChanged.connect(self._drop_deleted)
+        if queue is not None:
+            queue.queueChanged.connect(self._see_what_the_queue_took)
 
     def available(self):
         """Whether this computer can record a program's sound."""
@@ -271,6 +279,23 @@ class ProgramRecording(QObject):
         queued = {self._queue.current_id(), *self._queue.queued_ids()} if self._queue is not None else ()
         return {session.tid: session.state() for session in ended if session.tid not in queued}
 
+    def holds_an_update(self):
+        """Whether an end of the program would cost work on one of `texts()`: the rule of
+        TranscriptQueue.holds_an_update, for each of them, since each has a job of its own. The recording
+        that runs is not asked about here."""
+        return any(state.engine_notice not in AWAY for state in self.texts().values())
+
+    def _note_waiting(self):
+        """Keep in each transcript of `texts()` whether it only waits for an engine that does not come by
+        itself (`goes_on`), as the queue does: it then goes on in the next program, however this one ends.
+        Not one whose recording the end of the program stopped: the user was told to press 「繼續」."""
+        for tid, state in self.texts().items():
+            waits = (state.engine_notice in AWAY and tid not in self._cancelled
+                     and state.stop_reason != live_session.STOP_QUIT)
+            if waits != (tid in self._waiting) and not self._is_gone(tid):
+                (self._waiting.add if waits else self._waiting.discard)(tid)
+                self._store.let_go_on(tid, waits)
+
     def cancel_text(self, tid):
         """「取消」 for one of `texts()`, as TranscriptQueue.cancel: the lines it has stay. False for any other
         transcript. The job ends when its request is answered; until then it is still one of `texts()`."""
@@ -278,6 +303,7 @@ class ProgramRecording(QObject):
         if tid not in self.texts():
             return False
         self._cancelled.add(tid)
+        self._note_waiting()
         for session in self._live_sessions:
             if session.tid == tid:
                 session.interrupt()
@@ -288,6 +314,7 @@ class ProgramRecording(QObject):
     @Slot()
     def _look(self):
         """The session that records has something new, its end perhaps."""
+        self._note_waiting()
         session = self._session
         if session is not None and not session.recording():
             self._session = self._source = None
@@ -299,9 +326,13 @@ class ProgramRecording(QObject):
     def _finished(self, tid, status):
         """The text is there, or there will be none: nobody needs the session any more."""
         session = self.sender()
-        if session in self._live_sessions:
+        live = session in self._live_sessions
+        if live:
             self._live_sessions.remove(session)
         session.deleteLater()
+        waited, taken_over = tid in self._waiting, tid in self._taken_over
+        self._waiting.discard(tid)
+        self._taken_over.discard(tid)
         if tid in self._cancelled:
             self._cancelled.discard(tid)
             # (one that was done before it saw the 「取消」 stays done)
@@ -309,6 +340,20 @@ class ProgramRecording(QObject):
                 self._store.set_status(tid, transcript_store.CANCELLED)
                 if self._live.keeper is not None:       # after the status, which it looks at
                     self._live.keeper.keep(tid)
+        elif status == transcript_store.INTERRUPTED and waited and not self._is_gone(tid):
+            self._store.let_go_on(tid)          # the new status has cleared it
+        elif status == transcript_store.DONE and live and not taken_over:
+            self.textFinished.emit(tid, status)
+
+    @Slot()
+    def _see_what_the_queue_took(self):
+        """The queue has something new. What it took over from a session is its own from then on: it tells the
+        end, and keeps the note of `_note_waiting`."""
+        known = {self._queue.current_id(), *self._queue.queued_ids()}
+        for session in self._live_sessions:
+            if session.tid in known:
+                self._taken_over.add(session.tid)
+                self._waiting.discard(session.tid)
 
     @Slot()
     def _drop_deleted(self):

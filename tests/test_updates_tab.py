@@ -899,7 +899,7 @@ class WhatCountsAsBusy(Case):
 
     def test_the_sound_of_a_window_that_is_recorded(self):          # #376
         running = [True]
-        self.app.program_recording = SimpleNamespace(recording=lambda: running[0])
+        self.app.program_recording = SimpleNamespace(recording=lambda: running[0], holds_an_update=lambda: False)
         self.assertEqual(self.found(), ['recording'])
         running[0] = False
         self.assertEqual(self.found(), [])
@@ -1067,6 +1067,10 @@ class WhatCountsAsBusy(Case):
     def test_work_in_the_background(self):
         for name, part in (
                 ('transcripts', {'transcripts_queue': SimpleNamespace(holds_an_update=lambda: True)}),
+                # the text of a recording that has ended, beside a queue that has nothing to do (#218)
+                ('transcripts', {'transcripts_queue': SimpleNamespace(holds_an_update=lambda: False),
+                                 'program_recording': SimpleNamespace(recording=lambda: False,
+                                                                      holds_an_update=lambda: True)}),
                 ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
                 ('model', {'model_controller': SimpleNamespace(downloading=True)}),
                 ('engine', {'_backend_reloading': True}),

@@ -66,6 +66,20 @@ If the list says "Recording is not possible now", the reason is below it:
 
 Linux does not have this function yet.
 
+### See the text during the recording
+
+The program can make the transcript while it records. This is off at first.
+
+1. Open "Settings › Misc".
+2. Switch on "Make the text while a window's sound is recorded".
+3. Press "Apply". The next recording uses it.
+
+- During the recording, new subtitles keep appearing on the page "Transcripts".
+- You can correct a subtitle at once, or play its sound.
+- On a slow computer, the text falls behind. The page shows by how much.
+- After "Stop", the program makes the rest of the text. It tells you when the text is complete.
+- You can export the subtitles when all of the text is there.
+
 ## Read and correct
 
 - Click a subtitle to change its text, see its waveform and play it.

@@ -3136,6 +3136,7 @@ class WhisperWriterApp(QObject):
             self.capture_label.clicked.connect(self.open_transcripts_page)
             self.program_recording.changed.connect(self._show_recording_in_tray)
             self.program_recording.ended.connect(self._on_recording_ended)
+            self.program_recording.textFinished.connect(self._on_transcript_finished)
         window = getattr(self, 'settings_window', None)
         if window is not None:
             window.set_transcripts_view(view)
@@ -3236,6 +3237,7 @@ class WhisperWriterApp(QObject):
 
     @Slot(str, str)
     def _on_transcript_finished(self, tid, status):
+        """Of the queue, and of live text that the session of a recording has finished itself (#218)."""
         if self.transcripts_queue.current_id() is None:
             self.tray.set_extra_line(None)      # a file cancelled while waiting leaves a running one's line
         name = self._transcript_name(tid)
@@ -3250,19 +3252,22 @@ class WhisperWriterApp(QObject):
 
     def _confirm_transcripts_exit(self):
         """True to go on with an exit or restart. While the sound of a window is recorded (#376), and
-        with a transcript running or waiting, it asks first (not for files that only wait for an engine
-        that does not come by itself: they go on in the next program, #495). It only asks: _may_end stops the queue, and
-        cleanup() ends the recording, when the end is certain. Another question with a way to stay may
-        follow, and nobody can get back the sound that was missed."""
+        with a transcript running or waiting, in the queue or as the text of a recording that has ended (#218),
+        it asks first (not for those that only wait for an engine that does not come by itself: they go on in
+        the next program, #495). It only asks: _may_end stops the queue, and cleanup() ends the recording and
+        that text, when the end is certain. Another question with a way to stay may follow, and nobody can get
+        back the sound that was missed."""
         window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
         recording = getattr(self, 'program_recording', None)
+        # before the first question: a recording that ends under it has been asked about
+        text = recording is not None and recording.holds_an_update()
         if recording is not None and recording.recording() and not Modal.confirm(
                 parent, tr(RECORDING_EXIT_TITLE), tr(RECORDING_EXIT_TEXT),
                 yes=tr(RECORDING_EXIT_STOP), no=tr(RECORDING_EXIT_KEEP)):
             return False
         queue = getattr(self, 'transcripts_queue', None)
-        if queue is None or not queue.holds_an_update():
+        if not (queue is not None and queue.holds_an_update() or text and recording.holds_an_update()):
             return True
         return Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
                              yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP))

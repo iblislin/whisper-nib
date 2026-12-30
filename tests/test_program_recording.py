@@ -28,6 +28,7 @@ import test_live_session as tls
 import test_transcript_queue as tq
 import transcript_job_support as support
 from wait_support import assert_within, wait_out_timers
+from whispernib import update_blockers
 from whispernib.transcripts import live_session as ls
 from whispernib.transcripts import recording_files, session_audio, store
 from whispernib.transcripts.program_recording import LiveText, ProgramRecording
@@ -49,6 +50,8 @@ class RecordingCase(tls.Case):
         self.changes, self.ends = [], []
         recording.changed.connect(lambda: self.changes.append(recording.recording()))
         recording.ended.connect(lambda *args: self.ends.append(args))
+        self.told = []
+        recording.textFinished.connect(lambda *args: self.told.append(args))
         return recording
 
     def record(self, recording):
@@ -324,6 +327,183 @@ class TextWhileItRecords(RecordingCase):
         self.until(lambda: recording.texts()[tid].engine_notice == 'api', 'the notice')
         recording.cancel_text(tid)
         self.until(lambda: self.status(tid) == 'cancelled', 'the end of the job')
+
+    # -- the notice at the end, and the end of the program (part 3) --
+
+    def gone(self, recording):
+        self.until(lambda: not recording._live_sessions, 'the end of the session')
+
+    def away(self, reason='api', **over):
+        """A recording that has ended, whose text waits for an engine that does not come by itself."""
+        self.engine, self.reason = None, reason
+        recording = self.make(engine=lambda: self.engine, unavailable=lambda: self.reason, **over)
+        tid = self.record_speech(recording)
+        self.until(lambda: recording.state().engine_notice == reason, 'the notice')
+        recording.stop()
+        return recording, tid
+
+    def next_program(self):
+        """The program has ended without a word to anybody, and the next one reads the folder as main.py does.
+        Returns its queue."""
+        self.store._write = lambda _transcript: True        # what a job of the old one still says
+        self.store = store.TranscriptStore(self.store.root)
+        self.finished.clear()
+        recording_files.recover(self.store)
+        later = self.make_queue()
+        later.go_on_from_before()
+        return later
+
+    def test_the_end_of_the_text_is_told_once(self):
+        recording = self.make()
+        tid = self.record_speech(recording)
+        self.until(lambda: self.lines(tid) >= 1, 'a line')
+        self.assertEqual(self.told, [], 'it still records')
+        recording.stop()
+        self.gone(recording)
+        self.assertEqual((self.status(tid), self.told, self.finished), ('done', [(tid, 'done')], []))
+
+    def test_what_the_queue_took_over_is_told_by_the_queue_alone(self):
+        for transcribe, end in ((None, 'done'), (mock.Mock(side_effect=ZeroDivisionError), 'failed')):
+            with self.subTest(end=end):
+                recording = self.make()
+                with mock.patch.object(ls.live_job, 'run_live_job', side_effect=ZeroDivisionError):
+                    tid = self.record_speech(recording)
+                    self.until(lambda: not self.sessions[0][0]._text_running, 'the end of the job')
+                if transcribe is not None:
+                    self.queue._transcribe = transcribe
+                self.finished.clear()
+                recording.stop()
+                self.gone(recording)
+                self.assertEqual((self.finished, self.told), ([(tid, end)], []))
+                self.assertEqual((recording._taken_over, recording._waiting), (set(), set()))
+
+    def test_no_end_is_told_that_the_user_or_the_program_made(self):
+        for name, end in (('cancel', lambda recording, tid: recording.cancel_text(tid)),
+                          ('program', lambda recording, tid: recording.interrupt()),
+                          ('deleted', lambda recording, tid: self.store.delete([tid]))):
+            with self.subTest(name):
+                blocker = tq.Blocker(at=1)
+                self.addCleanup(blocker.release.set)
+                recording = self.make(transcribe=support.FakeTranscribe(blocker))
+                tid = self.record_speech(recording)
+                self.until(blocker.reached.is_set, 'the request')
+                recording.stop()
+                end(recording, tid)
+                blocker.release.set()
+                self.gone(recording)
+                self.assertEqual((self.told, self.finished), ([], []))
+
+    def test_a_text_that_was_done_before_it_saw_the_cancel_is_not_told(self):
+        blocker = tq.Blocker(at=len(tls.BURSTS) - 1)
+        self.addCleanup(blocker.release.set)
+        recording = self.make(transcribe=support.FakeTranscribe(blocker))
+        tid = self.record_speech(recording)
+        recording.stop()
+        self.until(blocker.reached.is_set, 'the last request')
+        with mock.patch.object(self.sessions[0][0], 'interrupt'):       # the job does not see it
+            self.assertTrue(recording.cancel_text(tid))
+        blocker.release.set()
+        self.gone(recording)
+        self.assertEqual((self.status(tid), self.told), ('done', []))
+
+    def test_a_recording_without_sound_is_told_by_its_end(self):
+        recording = self.make()
+        tid = recording.start(SOURCE)
+        self.capture.event(E.STARTED, tls.MONO)
+        self.until(lambda: recording.state().phase == ls.RECORDING, 'the start')
+        self.capture.event(E.TARGET_EXITED)
+        self.gone(recording)
+        self.assertEqual((self.status(tid), self.ends, self.told), ('failed', [(tid, ls.STOP_TARGET)], []))
+
+    def test_off_only_the_queue_tells(self):
+        recording = self.make(on=False)
+        tid = self.record_speech(recording)
+        self.assertFalse(recording.holds_an_update())
+        with mock.patch.object(self.queue, '_pump'):
+            recording.stop()
+            self.assertFalse(recording.holds_an_update(), 'the queue says that')
+        self.queue._pump()
+        self.until(lambda: self.finished == [(tid, 'done')], 'the text of the queue')
+        self.assertEqual((self.told, recording._taken_over), ([], set()))
+
+    def test_an_end_of_the_program_costs_the_text_that_is_made(self):
+        blocker = tq.Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        recording = self.make(transcribe=support.FakeTranscribe(blocker))
+        app = SimpleNamespace(program_recording=recording)
+        self.assertFalse(recording.holds_an_update())
+        self.record_speech(recording)
+        self.until(blocker.reached.is_set, 'the request')
+        self.assertFalse(recording.holds_an_update(), 'the recording has a question of its own')
+        self.assertEqual(update_blockers.find(app), ['recording'])
+        recording.stop()
+        self.assertTrue(recording.holds_an_update())
+        self.assertEqual(update_blockers.find(app), ['transcripts'])
+        blocker.release.set()
+        self.gone(recording)
+        self.assertFalse(recording.holds_an_update())
+        self.assertEqual(update_blockers.find(app), [])
+
+    def test_not_one_that_waits_for_an_engine_that_does_not_come_by_itself(self):
+        for reason in ('api', 'no_model', 'error', 'reloading'):
+            with self.subTest(reason):
+                recording, tid = self.away(reason)
+                comes = reason == 'reloading'
+                self.assertEqual((recording.holds_an_update(), self.store.head(tid).goes_on), (comes, not comes))
+                self.engine = 'model-a'
+                self.gone(recording)
+                self.assertEqual((self.status(tid), self.store.head(tid).goes_on), ('done', False))
+
+    def test_what_only_waited_goes_on_in_the_next_program(self):
+        """However this one ends: at once, as in an update or a crash, or when the job has reported."""
+        for name in ('crash', 'exit', 'exit that waits'):
+            with self.subTest(name):
+                recording, tid = self.away()
+                if name != 'crash':
+                    recording.interrupt()
+                if name == 'exit that waits':
+                    self.gone(recording)
+                    self.assertEqual(self.status(tid), 'interrupted')
+                before = self.lines(tid)
+                later = self.next_program()
+                self.assertEqual((later.current_id(), before), (tid, 0))
+                self.run_to_idle(later)
+                self.assertEqual((self.finished, self.lines(tid)), ([(tid, 'done')], len(tls.BURSTS)))
+                again = self.next_program()                 # once
+                self.assertFalse(again.active())
+
+    def test_what_was_being_transcribed_is_the_users_to_continue(self):
+        """Also when it had waited before."""
+        blocker = tq.Blocker(at=1)
+        self.addCleanup(blocker.release.set)
+        recording, tid = self.away(transcribe=support.FakeTranscribe(blocker))
+        self.assertTrue(self.store.head(tid).goes_on)
+        self.engine = 'model-a'
+        self.until(lambda: blocker.reached.is_set() and not self.store.head(tid).goes_on, 'the second sentence')
+        recording.interrupt()
+        blocker.release.set()
+        self.gone(recording)
+        later = self.next_program()
+        self.assertEqual((later.active(), self.status(tid)), (False, 'interrupted'))
+        self.assertTrue(later.resume(tid))
+        self.run_to_idle(later)
+
+    def test_a_recording_that_the_end_of_the_program_stopped_is_the_users_to_continue(self):
+        """The question before the exit has just said so."""
+        recording = self.make(engine=lambda: None, unavailable=lambda: 'api')
+        tid = self.record_speech(recording)
+        self.until(lambda: recording.state().engine_notice == 'api', 'the notice')
+        recording.interrupt()
+        self.assertFalse(self.store.head(tid).goes_on)
+        self.gone(recording)
+        self.assertFalse(self.next_program().active())
+
+    def test_a_cancelled_text_does_not_go_on(self):
+        recording, tid = self.away()
+        recording.cancel_text(tid)
+        self.assertFalse(self.store.head(tid).goes_on, 'also when the program dies now')
+        self.gone(recording)
+        self.assertEqual((self.next_program().active(), self.status(tid)), (False, 'cancelled'))
 
 
 class NoRecording(RecordingCase):

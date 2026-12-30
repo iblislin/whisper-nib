@@ -698,6 +698,14 @@ class WhileItRecords(HostCase):
         self.recording.ended.emit('gone', 'disk_full')      # deleted meanwhile
         self.host.notify.assert_called_once()
 
+    def test_the_text_of_a_recording_is_told_as_that_of_a_file(self):      # #218
+        tid = self.new_transcript('Islet Meeting').id
+        self.recording.textFinished.emit(tid, 'done')
+        self.host.notify.assert_called_once_with(main.TRAY_HINT_TITLE, '逐字稿完成：Islet Meeting')
+        self.host.transcripts_store.delete([tid])
+        self.recording.textFinished.emit(tid, 'done')
+        self.host.notify.assert_called_once()
+
     def test_a_click_opens_the_page(self):
         self.host._ensure_settings_window = mock.Mock(name='window')
         self.label.clicked.emit()
@@ -721,13 +729,18 @@ class FakeRecording:
     def __init__(self, order=None):
         self.on, self.order = True, [] if order is None else order
 
+    text = False        # live text of a recording that has ended is still made
+
     def recording(self):
         return self.on
+
+    def holds_an_update(self):
+        return self.text
 
     def interrupt(self):            # a second one does nothing, as in the real one
         if self.on:
             self.order.append('interrupt')
-            self.on = False
+            self.on = self.text = False
 
 
 class Exit(HostCase):
@@ -809,6 +822,71 @@ class Exit(HostCase):
         self.host.exit_app()
         self.assertEqual((answers, self.recording.order, self.queue.cancel_all_calls), ([], [], 0))
         self.quit.assert_not_called()
+
+    def ended_recording(self):
+        """No sound is recorded; the text of the last recording is still made (#218)."""
+        recording = self.record()
+        recording.on, recording.text = False, True
+        return recording
+
+    def test_the_text_of_a_recording_that_has_ended_asks_the_question_of_the_queue(self):       # #218
+        for in_queue in (False, True):          # one question, also with a file at work
+            for leave in (self.host.exit_app, self.host.restart_app):
+                with self.subTest(in_queue=in_queue, leave=leave.__name__):
+                    self.queue._active = in_queue
+                    recording = self.ended_recording()
+                    self.modal.confirm.reset_mock()
+                    self.modal.confirm.return_value = False
+                    self.host.cleanup.reset_mock()
+                    leave()
+                    self.modal.confirm.assert_called_once()
+                    args, kwargs = self.modal.confirm.call_args
+                    self.assertEqual(args[2], '逐字稿還在轉寫，要取消並結束嗎？')
+                    self.assertEqual((kwargs['yes'], kwargs['no']), ('取消轉寫並結束', '繼續轉寫'))
+                    self.host.cleanup.assert_not_called()
+                    self.modal.confirm.return_value = True
+                    leave()
+                    self.host.cleanup.assert_called_once_with()
+                    self.assertEqual((recording.text, self.modal.confirm.call_count), (True, 2))
+
+    def test_no_question_about_a_text_that_only_waits_for_an_engine(self):
+        self.queue._active = False
+        self.ended_recording().text = False
+        self.host.exit_app()
+        self.modal.confirm.assert_not_called()
+        self.host.cleanup.assert_called_once_with()
+
+    def test_a_no_to_a_later_question_leaves_that_text_running(self):       # #400
+        self.queue._active = False
+        self.modal.confirm.return_value = True
+        for way in (self.host.exit_app, self.host.restart_app):
+            for later in ('_confirm_settings_exit', '_confirm_unsaved_exit'):
+                with self.subTest(way.__name__, no=later), \
+                        mock.patch.object(self.host, later, lambda *_args: False):
+                    recording = self.ended_recording()
+                    way()
+                    self.assertEqual((recording.text, recording.order), (True, []))
+                    self.host.cleanup.assert_not_called()
+
+    def test_a_recording_that_ends_under_its_question_is_not_asked_about_again(self):
+        """Its program was closed meanwhile: its text is made now, and the user has just said "stop"."""
+        self.queue._active = False
+        recording = self.record()
+
+        def ends(*_args, **_kwargs):
+            recording.on, recording.text = False, True
+            return True
+        self.modal.confirm.side_effect = ends
+        self.host.exit_app()
+        self.modal.confirm.assert_called_once()
+        self.host.cleanup.assert_called_once_with()
+
+    def test_the_text_of_the_recording_before_has_its_question_beside_a_recording(self):
+        self.queue._active = False
+        self.record().text = True
+        self.modal.confirm.return_value = True
+        self.host.exit_app()
+        self.assertEqual([call.args[1] for call in self.modal.confirm.call_args_list], ['正在錄製', '逐字稿轉寫中'])
 
     def test_the_file_of_a_recording_is_closed_however_the_program_ends(self):
         # an installer, the end of the session: nobody is asked, and the store is written afterwards
