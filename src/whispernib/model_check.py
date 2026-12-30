@@ -23,7 +23,7 @@ from whispernib import models
 CORRUPT = 'corrupt'              # a catalogue model whose checksum is not the release's
 LOAD_FAILED = 'load_failed'      # a catalogue model whose checksum IS the release's: not the file
 UNVERIFIED = 'unverified'        # a catalogue model, but the release's checksums were unavailable
-OTHER = 'other'                  # not a catalogue model (or no file): the error text only
+OTHER = 'other'                  # not a catalogue model, no file, or an error of something else: the error text only
 
 # kind, the file's name, its path, the catalogue entry (models.ModelAsset, None for OTHER), the
 # engine's error (the exception the build raised)
@@ -73,8 +73,13 @@ def _client_and_listing(client_factory):
 def diagnose(path, error, client_factory, cache=None):
     """The Diagnosis of the model file `path` that failed to load with `error`. Blocking (it
     reads the release and hashes a model of up to 1.5 GB): call it off the GUI thread.
-    `client_factory()` is the updater's (client or None, reason)."""
+    `client_factory()` is the updater's (client or None, reason).
+
+    An error that says itself that the file is not to blame (WhisperCppError.model_not_to_blame, #517) is no
+    reason to look at the file or to ask the release: it stays the only thing that the user is told."""
     name = os.path.basename(path or '')
+    if getattr(error, 'model_not_to_blame', False):
+        return Diagnosis(OTHER, name, path, None, error)
     try:
         size = os.path.getsize(path)
         if not os.path.isfile(path):

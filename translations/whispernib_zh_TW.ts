@@ -3831,6 +3831,14 @@ This cannot be undone.</source>
         <translation>有修正沒有存下來，清單裡已經標出那一筆</translation>
     </message>
     <message>
+        <source>WhisperNib did not start the server that answered. A script must run whisper-server itself: with exec in a shell script, without start in a .bat. For a server in a container, use Settings › Model options (Recognition: API)</source>
+        <translation>回答的伺服器不是 WhisperNib 啟動的。腳本要自己執行 whisper-server：shell 腳本用 exec，.bat 不要用 start。伺服器在容器裡時，請改用「設定 › 模型」（辨識方式：API）</translation>
+    </message>
+    <message>
+        <source>Other programs hold every port that WhisperNib tried for its server. Restart WhisperNib. If it happens again, restart the computer</source>
+        <translation>WhisperNib 為伺服器試過的連接埠，都被其他程式佔用。請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
+    </message>
+    <message>
         <source>Your text is still there while WhisperNib runs. Check the space on the disk, or close the program that has the file open. Then label the marked rows again; the details say which file</source>
         <translation>WhisperNib 執行時，你的文字都還在。請檢查磁碟空間，或關閉正在使用那個檔案的程式，再重新標註標出的那幾筆。詳細資料會寫是哪個檔案</translation>
     </message>
@@ -3969,10 +3977,6 @@ This cannot be undone.</source>
     <message>
         <source>Restart WhisperNib. If it happens again, restart the computer</source>
         <translation>請重新啟動 WhisperNib。如果再發生，請重新開機</translation>
-    </message>
-    <message>
-        <source>WhisperNib did not start the server that answered. A script must run whisper-server itself, with exec. For a server in a container, use Settings › Model options (Recognition: API)</source>
-        <translation>回答的伺服器不是 WhisperNib 啟動的。用腳本時，腳本要自己用 exec 執行 whisper-server。伺服器在容器裡時，請改用「設定 › 模型」（辨識方式：API）</translation>
     </message>
     <message>
         <source>Try again; the details are below</source>
@@ -4117,6 +4121,10 @@ This cannot be undone.</source>
     <message>
         <source>Restart WhisperNib</source>
         <translation>請重新啟動 WhisperNib</translation>
+    </message>
+    <message>
+        <source>Check the server path in the settings</source>
+        <translation>請檢查設定中的 whisper-server 路徑</translation>
     </message>
     <message>
         <source>Please try again</source>

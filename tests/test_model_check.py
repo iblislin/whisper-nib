@@ -123,6 +123,15 @@ class Diagnose(unittest.TestCase):
         found = self.diagnose(os.path.join(self.dir, Q8))
         self.assertEqual(found.kind, model_check.OTHER)
 
+    def test_an_error_that_is_not_the_files_asks_nobody(self):
+        # the file is damaged, and the release could say so
+        path, error = self.write(Q8, self.gh.model[:50]), RuntimeError('another cause')
+        error.model_not_to_blame = True
+        found = model_check.diagnose(path, error, lambda: self.fail('the release was asked'), cache=self.cache)
+        self.assertEqual((found.kind, found.error), (model_check.OTHER, error))
+        self.assertFalse(model_check.can_redownload(found))
+        self.assertEqual(self.gh.seen, [])
+
     def test_the_token_never_reaches_the_diagnosis(self):
         path = self.write(Q8, self.gh.model[:50])
         self.assertNotIn(SENTINEL, repr(self.diagnose(path)))

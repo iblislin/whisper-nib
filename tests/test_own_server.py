@@ -35,6 +35,7 @@ from i18n_support import back_to_source, use_language  # noqa: E402
 from test_whispercpp_backend import SILENCE, FakeServerCase  # noqa: E402
 from wait_support import assert_within, sleep_pump  # noqa: E402
 from whispernib import error_log  # noqa: E402
+from whispernib import model_check  # noqa: E402
 from whispernib import own_server  # noqa: E402
 from whispernib import whisper_stream_wcpp  # noqa: E402
 from whispernib import whispercpp_backend as wcpp  # noqa: E402
@@ -116,6 +117,7 @@ class Case(FakeServerCase):
 class ForeignOnThePort(Case):
     # A real server opens its port only after the model is loaded, and the foreign one has it until then
     LOADS = {'slow_load_with_fa_s': 0.5}
+    LOADS_FOR_LONG = {'slow_load_with_fa_s': 60}    # it never comes to the port: it is ended before
 
     def test_control_the_foreign_program_answers_200_and_keeps_what_it_gets(self):
         foreign = Foreign(self)
@@ -142,10 +144,74 @@ class ForeignOnThePort(Case):
     def test_every_port_taken_is_an_error_after_three_tries(self):
         programs = [Foreign(self) for _ in range(wcpp.BIND_ATTEMPTS + 1)]
         left = self.ports(*(program.port for program in programs))
-        with self.assertRaises(wcpp.ServerNotOurs):
-            self.backend(**self.LOADS)
+        with self.assertRaises(wcpp.ServerNotOurs):     # (the invented server is a Python script)
+            self.backend(**self.LOADS_FOR_LONG)
         self.assertEqual(left, [programs[-1].port], 'a limited number of tries')
         self.assertGotNothing(*programs)
+        log = self.server_log_text()
+        self.assertEqual(log.count('whisper-server gets another port'), wcpp.BIND_ATTEMPTS - 1)
+        self.assertEqual(log.count(f'answers on port {programs[-2].port}; that was the last try'), 1)
+
+    def test_without_a_script_nothing_is_said_about_one(self):
+        programs = [Foreign(self) for _ in range(wcpp.BIND_ATTEMPTS)]
+        self.ports(*(program.port for program in programs))
+        with mock.patch.object(wcpp, 'is_script', return_value=False), \
+                self.assertRaises(wcpp.PortsHeld) as caught:
+            self.backend(**self.LOADS_FOR_LONG)
+        self.assertPortsHeld(caught.exception)
+        self.assertGotNothing(*programs)
+
+    def test_a_script_is_not_blamed_when_its_server_says_that_it_has_no_port(self):
+        programs = [Foreign(self) for _ in range(wcpp.BIND_ATTEMPTS)]
+        self.ports(*(program.port for program in programs))
+        with mock.patch.object(wcpp, 'HAND_OVER_WAIT_S', 30), self.assertRaises(wcpp.PortsHeld) as caught:
+            self.backend(**self.LOADS)
+        self.assertPortsHeld(caught.exception)
+        self.assertGotNothing(*programs)
+
+    def assertPortsHeld(self, error):
+        self.assertTrue(error.model_not_to_blame)
+        self.assertEqual(error_log.classify(error, 'model_load'), (error_log.MODEL_LOAD, error_log.PORTS_HELD))
+        self.assertEqual(error_log.code_advice(error_log.PORTS_HELD), str(error))
+        self.addCleanup(back_to_source)
+        for language, script, port in (('en', 'script', 'every port'), ('zh_TW', '腳本', '連接埠')):
+            use_language(language)
+            said = [str(type(error)()), error_log.code_hint(error_log.PORTS_HELD)]
+            self.assertIn(port, said[0])
+            for words in said:
+                self.assertNotIn(script, words)
+                self.assertNotIn('exec', words)
+
+    def held(self):
+        """A port that nobody can open, and where nobody answers."""
+        holder = socket.socket()
+        self.addCleanup(holder.close)
+        holder.bind(('127.0.0.1', 0))
+        return holder.getsockname()[1]
+
+    def test_ports_that_cannot_be_opened(self):
+        # the server itself says so, after it loaded the model: also a script did its part then
+        self.ports(*(self.held() for _ in range(wcpp.BIND_ATTEMPTS)))
+        with self.assertRaises(wcpp.PortsLost) as caught:
+            self.backend()
+        self.assertPortsHeld(caught.exception)
+        self.assertIsInstance(caught.exception, wcpp.ServerDied)
+        self.assertIn("couldn't bind", str(caught.exception.__cause__), 'the details are kept')
+
+    def test_the_failure_beside_an_engine_that_runs_does_not_blame_the_file(self):
+        selected = os.path.join(self.tmp.name, 'selected.bin')
+        with open(selected, 'wb') as f:
+            f.write(b'selected')
+        self.ports(*(self.held() for _ in range(wcpp.BIND_ATTEMPTS)))
+        b = wcpp.WhisperCppBackend(dict(self.opts(prompt_tokens=7), selected_model=selected),
+                                   log=lambda _message: None, log_dir=self.log_dir)
+        self.addCleanup(b.close)
+        self.assertEqual(b.running_model, selected)
+        path, error = model_check.failed_beside(b)
+        self.assertEqual(model_check.diagnose(path, error, self.nobody).kind, model_check.OTHER)
+
+    def nobody(self):
+        self.fail('nobody asks the release')
 
     def test_a_program_that_ends_meanwhile_starts_no_server_after_it(self):
         # close() on another thread (#448, #505), at the moment when the foreign answer was seen
@@ -193,6 +259,59 @@ class ForeignOnThePort(Case):
         for _ in range(8):
             self.assertEqual(b.transcribe(SILENCE), TEXT)
         self.assertGotNothing(foreign)
+
+
+class WhoIsToBlame(Case):
+    """#517: only a failure that the model file can have caused leads to a look at the file."""
+
+    def error(self, whispercpp=None, **control):
+        with self.assertRaises(wcpp.WhisperCppError) as caught:
+            self.backend(whispercpp, **control)
+        return caught.exception
+
+    def test_a_server_that_ends_while_it_loads(self):
+        self.assertFalse(self.error(exit_on_start=3).model_not_to_blame)
+
+    def test_a_flag_that_the_server_does_not_know(self):
+        error = self.error({'extra_args': self.opts()['extra_args'][0] + ' ' + self.opts()['extra_args'][1]
+                            + ' --stream-adapter x'})
+        self.assertIn('usage', str(error))
+        self.assertTrue(error.model_not_to_blame)
+
+    def test_a_usage_of_something_else_before_the_model(self):
+        # the script's other command does not work, and then the model does not load
+        path = os.path.join(self.tmp.name, 'my-server')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(f'#!/bin/sh\necho "usage: other"\nexec "{self.binary}" "$@"\n')
+        os.chmod(path, 0o755)
+        error = self.error({'server_path': path}, exit_on_start=3)
+        self.assertIn('usage: other', self.server_log_text())
+        self.assertFalse(error.model_not_to_blame)
+
+    def test_a_server_that_the_system_does_not_start(self):
+        self.assertTrue(self.error({'server_path': os.path.join(self.tmp.name, 'nope')}).model_not_to_blame)
+
+    def test_an_option_that_cannot_be_used(self):
+        for option in ({'threads': 0}, {'extra_args': '"'}, {'extra_args': '-pr'}, {'flash_attn': 'maybe'}):
+            with self.subTest(option):
+                self.assertTrue(self.error(option).model_not_to_blame)
+
+    def test_a_path_that_the_server_cannot_be_given(self):
+        with self.assertRaises(wcpp.WhisperCppError) as caught:
+            wcpp.process_paths('C:\\模型\\m.bin', None, platform='win32', short_path=lambda _path: None)
+        self.assertTrue(caught.exception.model_not_to_blame)
+
+    def test_what_is_a_script(self):
+        def written(name, data):
+            path = os.path.join(self.tmp.name, name)
+            with open(path, 'wb') as f:
+                f.write(data)
+            return path
+        self.assertFalse(wcpp.is_script(written('server', b'\x7fELF\x02\x01')))
+        self.assertFalse(wcpp.is_script(written('server.exe', b'MZ\x90\x00')))
+        self.assertTrue(wcpp.is_script(written('server.sh', b'#!/bin/sh\n')))
+        self.assertTrue(wcpp.is_script(written('server.bat', b'@echo off\r\n')))
+        self.assertTrue(wcpp.is_script(os.path.join(self.tmp.name, 'not-there')))
 
 
 class EveryWayToTheServer(Case):
@@ -336,8 +455,11 @@ class AServerThatIsNoChild(ScriptCase):
         # its `sleep` is a child that holds the pipe of the script: it must not hold us
         error = self.assertToldSoon(self.script(self.service(), 'sleep 600'))
         self.assertIn('did not start the server', str(error))
-        self.assertIn('exec', str(error))
+        self.assertIn('exec in a shell script', str(error))
+        self.assertIn('without start in a .bat', str(error))
         self.assertIn('Recognition: API', str(error))
+        self.assertTrue(error.model_not_to_blame)
+        self.assertNotIn('model', error_log.code_hint(error_log.SERVER_NOT_OURS))
         self.assertEqual(error_log.classify(error, 'model_load'), (error_log.MODEL_LOAD, error_log.SERVER_NOT_OURS))
         self.assertEqual(error_log.code_advice(error_log.SERVER_NOT_OURS), str(error))
 
@@ -346,6 +468,7 @@ class AServerThatIsNoChild(ScriptCase):
         use_language('zh_TW')
         error = self.assertToldSoon(self.script(self.service(), 'exec sleep 600'))
         self.assertIn('不是 WhisperNib 啟動的', str(error))
+        self.assertIn('shell 腳本用 exec，.bat 不要用 start', str(error))
         self.assertIn('辨識方式：API', str(error))
 
     def test_the_system_does_not_name_the_other_process(self):
@@ -372,6 +495,11 @@ class AServerThatIsNoChild(ScriptCase):
 
     def test_the_script_ends_a_moment_after_the_service_answers(self):
         with mock.patch.object(wcpp, 'HAND_OVER_WAIT_S', 30):
+            self.assertToldSoon(self.script(self.service(), 'sleep 1'), starts=1)
+
+    def test_a_program_that_is_no_script_and_hands_the_start_over(self):
+        with mock.patch.object(wcpp, 'HAND_OVER_WAIT_S', 30), \
+                mock.patch.object(wcpp, 'is_script', return_value=False):
             self.assertToldSoon(self.script(self.service(), 'sleep 1'), starts=1)
 
     def test_with_a_preview_and_a_card_it_is_told_as_soon(self):

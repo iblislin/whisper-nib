@@ -123,7 +123,8 @@ SERVER_CUT_OFF = 'server-cut-off'       # something in between ended the request
 RECORDING_TOO_LONG = 'recording-too-long'   # the server says so, before the upload or after it (#383)
 ENGINE_STOOD_STILL = 'engine-stood-still'   # our whisper-server at its start, twice (#340)
 SERVER_NOT_OURS = 'server-not-ours'     # a script's: it was started by somebody else (#425)
-CODES = (SERVER_NOT_OURS, ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MARK_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+PORTS_HELD = 'ports-held'               # other programs have every port that was tried for our server (#517)
+CODES = (SERVER_NOT_OURS, PORTS_HELD, ENGINE_STOOD_STILL, RECORDING_TOO_LONG, SERVER_TOO_SLOW, SERVER_CUT_OFF, TRANSCRIPT_NOT_SAVED, LABELS_NOT_SAVED, MARK_NOT_SAVED, MODEL_NOT_DELETED, TRANSCRIPT_NOT_DELETED, RECORD_NOT_DELETED, COPY_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_KEY_LATE, NOT_TYPED, PASTE_NOT_SET_UP, PASTE_NOT_READ, PASTE_OVERTAKEN, ANOTHER_WINDOW, TYPING_STOPPED, WINDOW_UNKNOWN, INTERRUPTED, PROGRAM_BUSY,
          CLIPBOARD_NOT_KEPT, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
@@ -179,6 +180,7 @@ _TITLES = {
     'model-load': QT_TRANSLATE_NOOP('error_log', 'The model did not load'),
     ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),
     SERVER_NOT_OURS: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),
+    PORTS_HELD: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Transcription failed'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'The CPU failed too'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
@@ -229,6 +231,7 @@ _SUMMARIES = {
     ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP(
         'error_log', 'The transcription engine stood still while it started, twice, and was stopped'),
     SERVER_NOT_OURS: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),    # (the advice says why)
+    PORTS_HELD: QT_TRANSLATE_NOOP('error_log', 'The engine did not start'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'The recording could not be transcribed'),
     CPU_FAILED: QT_TRANSLATE_NOOP(
         'error_log', 'The recording failed on the GPU and again on the CPU'),
@@ -322,7 +325,11 @@ _ADVICE = {
     # also the exception's own words (whispercpp_backend.ServerNotOurs), so it says what happened too
     SERVER_NOT_OURS: QT_TRANSLATE_NOOP(
         'error_log', 'WhisperNib did not start the server that answered. A script must run whisper-server '
-        'itself, with exec. For a server in a container, use Settings › Model options (Recognition: API)'),
+        'itself: with exec in a shell script, without start in a .bat. For a server in a container, use '
+        'Settings › Model options (Recognition: API)'),
+    PORTS_HELD: QT_TRANSLATE_NOOP(      # also the exception's own words (whispercpp_backend.PortsHeld)
+        'error_log', 'Other programs hold every port that WhisperNib tried for its server. Restart WhisperNib. '
+        'If it happens again, restart the computer'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Try again; the details are below'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Restart the computer, then try again'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method in the settings'),
@@ -439,7 +446,8 @@ _HINTS = {
     CUDA_OTHER: QT_TRANSLATE_NOOP('error_log', 'Reload the model'),
     'model-load': QT_TRANSLATE_NOOP('error_log', 'Check the model in the settings'),
     ENGINE_STOOD_STILL: QT_TRANSLATE_NOOP('error_log', 'Restart WhisperNib'),
-    SERVER_NOT_OURS: QT_TRANSLATE_NOOP('error_log', 'Check the model in the settings'),
+    SERVER_NOT_OURS: QT_TRANSLATE_NOOP('error_log', 'Check the server path in the settings'),
+    PORTS_HELD: QT_TRANSLATE_NOOP('error_log', 'Restart WhisperNib'),
     'transcribe': QT_TRANSLATE_NOOP('error_log', 'Please try again'),
     CPU_FAILED: QT_TRANSLATE_NOOP('error_log', 'Please restart the computer'),
     'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method'),
@@ -660,6 +668,8 @@ def classify(exc, stage=None):
         return MODEL_LOAD, ENGINE_STOOD_STILL   # #340: the model is not to blame
     if any(getattr(error, 'server_not_ours', False) for error in chain):
         return MODEL_LOAD, SERVER_NOT_OURS      # #425: nor is it here, nor the network
+    if any(getattr(error, 'ports_held', False) for error in chain):
+        return MODEL_LOAD, PORTS_HELD           # #517: likewise
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

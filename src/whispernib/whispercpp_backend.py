@@ -147,6 +147,7 @@ BIND_ATTEMPTS = 3
 _PROMPT_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 _BIND_FAILED = "couldn't bind"
 _USAGE = re.compile(r'usage: ')
+_MODEL_BEGUN = 'whisper_init_'  # the first words about the model file, before it is opened
 HAND_OVER_WAIT_S = 1.0         # `docker run -d` ends a moment after the port of its container is open
 
 # whisper.cpp model_options.whispercpp.flash_attn; 'auto' = off on Intel, upstream default
@@ -201,6 +202,14 @@ FAILED_TITLE = QT_TRANSLATE_NOOP('whispercpp_backend', 'Transcription failed')
 class WhisperCppError(RuntimeError):
     """Raised for any whisper.cpp backend failure; the message is meant for the user."""
 
+    model_not_to_blame = False      # True: certainly not the model file, so nobody checks it (model_check, #517)
+
+
+class NotStarted(WhisperCppError):
+    """No server ran at all: an option that cannot be used, or a program that the system does not start."""
+
+    model_not_to_blame = True
+
 
 class ServerLost(WhisperCppError):
     """The server ended during a request, and the one restart did not help. The next request starts
@@ -233,10 +242,27 @@ class ServerNotOurs(WhisperCppError):
     for the user."""
 
     server_not_ours = True      # (error_log has a code for it)
+    model_not_to_blame = True
 
     def __init__(self):
         from whispernib import error_log
         super().__init__(error_log.code_advice(error_log.SERVER_NOT_OURS))
+
+
+class PortsHeld(WhisperCppError):
+    """#517: the same without a script: the server is whisper.cpp's own program, so somebody else has the ports."""
+
+    ports_held = True           # (error_log has a code for it)
+    model_not_to_blame = True
+
+    def __init__(self):
+        from whispernib import error_log
+        super().__init__(error_log.code_advice(error_log.PORTS_HELD))
+
+
+class PortsLost(PortsHeld, ServerDied):
+    """The server itself said at the last try that it cannot open the port, which it does after it has loaded
+    the model. A start without the preview may still find a free one, so this is a ServerDied."""
 
 
 class ServerStoodStill(ServerDied):
@@ -594,26 +620,26 @@ def parse_options(model_options):
     server_path = shipped_files.used('server_path', section.get('server_path') or None)
     model_path = section.get('model_path')
     if not server_path:
-        raise WhisperCppError('model_options.whispercpp.server_path is not set '
-                              '(path to the whisper-server executable).')
+        raise NotStarted('model_options.whispercpp.server_path is not set '
+                         '(path to the whisper-server executable).')
     if not model_path:
-        raise WhisperCppError('model_options.whispercpp.model_path is not set '
-                              '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
+        raise NotStarted('model_options.whispercpp.model_path is not set '
+                         '(path to a ggml model such as ggml-whisper-turbo-zhtw-r3.2-q8_0.bin).')
 
     threads = server_threads(section.get('threads'))
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
-        raise WhisperCppError(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
+        raise NotStarted(f'model_options.whispercpp.threads must be a positive integer, got {threads!r}.')
 
     extra = section.get('extra_args') or ''
     if not isinstance(extra, str):
-        raise WhisperCppError('model_options.whispercpp.extra_args must be a string of flags.')
+        raise NotStarted('model_options.whispercpp.extra_args must be a string of flags.')
     try:
         extra_args = shlex.split(extra)
     except ValueError as e:
-        raise WhisperCppError(f'model_options.whispercpp.extra_args cannot be split: {e}') from e
+        raise NotStarted(f'model_options.whispercpp.extra_args cannot be split: {e}') from e
     if any(a in _TEXT_PRINTING_FLAGS for a in extra_args):
-        raise WhisperCppError('model_options.whispercpp.extra_args must not contain --print-realtime '
-                              '(-pr): it makes whisper-server print the dictated text to its log.')
+        raise NotStarted('model_options.whispercpp.extra_args must not contain --print-realtime '
+                         '(-pr): it makes whisper-server print the dictated text to its log.')
 
     flash_attn = section.get('flash_attn')
     # YAML 1.1 reads a bare on/off as a boolean, so `flash_attn: off` arrives as False.
@@ -624,7 +650,7 @@ def parse_options(model_options):
     elif isinstance(flash_attn, str) and flash_attn.strip().lower() in FLASH_ATTN_SETTINGS:
         flash_attn = flash_attn.strip().lower()
     else:
-        raise WhisperCppError(f'model_options.whispercpp.flash_attn must be auto, on or off, got {flash_attn!r}.')
+        raise NotStarted(f'model_options.whispercpp.flash_attn must be auto, on or off, got {flash_attn!r}.')
 
     # #252: a path that points nowhere gives way to the shipped file
     vad_model_path = shipped_files.used('vad_model_path', section.get('vad_model_path') or None)
@@ -680,7 +706,7 @@ def windows_short_path(path):
 
 
 def _non_ascii_path_error(path):
-    return WhisperCppError(translate(
+    return NotStarted(translate(
         'whispercpp_backend',
         'The model file {name} is in a folder whose path has non-ASCII characters, which this '
         'whisper-server cannot open here and which has no short ASCII name either. Move the file to '
@@ -762,6 +788,17 @@ def process_paths(model, vad=None, platform=None, short_path=None, utf8=False):
             raise _non_ascii_path_error(path)
         args.append(short)
     return args[0], args[1]
+
+
+def is_script(path):
+    """Whether `path` is no program of the system itself (ELF, or MZ on Windows), so a shell script or a .bat.
+    A file that cannot be read counts as one."""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(4)
+    except OSError:
+        return True
+    return head != b'\x7fELF' and head[:2] != b'MZ'
 
 
 def server_cwd(server_path, platform=None):
@@ -1127,7 +1164,7 @@ class WhisperCppServer:
                    f'as the 8.3 short name {ntpath.basename(model_arg)}')
             note = f'the model path has non-ASCII characters; whisper-server is given it {how} (#79)'
             self._start_event(note)
-        for _ in range(BIND_ATTEMPTS):
+        for tries_left in reversed(range(BIND_ATTEMPTS)):
             self.port = free_port()
             cmd = build_server_command(opts, self.port, (model_arg, vad_arg))
             mark = self.logs.mark()
@@ -1144,7 +1181,7 @@ class WhisperCppServer:
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                     **({'cwd': cwd} if cwd else {}))   # Windows: the server's own folder
             except OSError as e:
-                raise WhisperCppError(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
+                raise NotStarted(f"cannot start whisper-server '{self.opts['server_path']}': {e}") from e
             self._own = own_server.OwnServer(self.proc)
             # Windows: kill the server with the app even on a crash or a forced kill
             # (win_job.py). A failure leaves only the crash case uncovered, so it is
@@ -1172,6 +1209,9 @@ class WhisperCppServer:
                 lost = any(_BIND_FAILED in line for line in self.logs.since(mark))
                 if not lost and not isinstance(e, PortTaken):
                     if getattr(e, 'timed_out', True) or not own_server.answers(self.port):
+                        said = self.logs.since(mark)
+                        if any(map(_USAGE.match, said)) and not any(_MODEL_BEGUN in line for line in said):
+                            e.model_not_to_blame = True     # a flag that it does not know
                         raise
                     # a script that ended, and what it had started goes on
                     last_error = PortTaken(f'another program answers on port {self.port}')
@@ -1180,10 +1220,14 @@ class WhisperCppServer:
                     break
                 if abort_if is not None and abort_if(self):     # the program ends: no server after this one
                     raise EarlyRestart() from e
-                self._start_event(f'another program answers on port {self.port}; whisper-server gets another port')
-        if isinstance(last_error, PortTaken):
-            raise ServerNotOurs() from last_error
-        raise last_error
+                self._start_event(f'another program answers on port {self.port}; '
+                                  f'{"whisper-server gets another port" if tries_left else "that was the last try"}')
+        if not isinstance(last_error, PortTaken):
+            raise PortsLost() from last_error
+        # A server that said itself that it has no port was started by us, also by a script. And what hands the
+        # start over is no server, whatever kind of file it is.
+        elsewhere = not lost and (handed_over or is_script(self.opts['server_path']))
+        raise (ServerNotOurs if elsewhere else PortsHeld)() from last_error
 
     def _handed_over(self, mark):
         """Whether what we started has ended with code 0, or does so within HAND_OVER_WAIT_S, and was a

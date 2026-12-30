@@ -44,6 +44,7 @@ from whispernib import model_check  # noqa: E402
 from whispernib import models  # noqa: E402
 from whispernib import update_ui  # noqa: E402
 from whispernib import updater  # noqa: E402
+from whispernib import whispercpp_backend as wcpp  # noqa: E402
 from test_models import Q8, SENTINEL, FakeModelsRelease  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
@@ -296,6 +297,81 @@ class FailedLoad(HostScene):
         self.host.model_controller = mock.Mock()
         self.host.redownload_failed_model()
         self.host.model_controller.redownload.assert_not_called()
+
+
+class NotTheFile(HostScene):
+    """#517: the failure has a cause of its own. Nobody looks at the file or asks the release."""
+
+    def errors(self):
+        return (wcpp.ServerNotOurs(), wcpp.PortsHeld(), wcpp.PortsLost(), wcpp.NotStarted('no such program'))
+
+    def assertOnlyTheFirstMessage(self, error):
+        self.runner.run_all()
+        text = f'無法載入轉寫引擎：{error}'
+        self.assertEqual(self.notes, [text])
+        self.assertEqual(self.gh.seen, [], 'no question to the release')
+        self.assertEqual(self.host.status_facts()['engine_failure'], {'text': text, 'redownload': False})
+
+    def test_one_message_and_it_stays(self):
+        # (this file IS damaged: even so it is not what failed)
+        self.configure(self.write(Q8, self.gh.model[:1000]))
+        for error in self.errors():
+            with self.subTest(type(error).__name__):
+                self.notes.clear()
+                self.host._engine_loaded(None, error)
+                self.assertOnlyTheFirstMessage(error)
+
+    def test_after_a_rebuild_too(self):
+        self.configure(self.write(Q8, self.gh.model))
+        self.host._show_reloading = mock.Mock()
+        self.host._engine_loading = False
+        error = wcpp.ServerNotOurs()
+        self.host._engine_rebuilt(None, error)
+        self.assertOnlyTheFirstMessage(error)
+
+    def test_beside_an_engine_that_runs(self):
+        good = self.write('ggml-other-f16.bin', b'good')
+        bad = self.write(Q8, self.gh.model[:1000])
+        self.configure(good)
+        engine = mock.Mock(spec=['opts', 'running_model', 'failed_model', 'preview'],
+                           opts={'model_path': bad, 'selected_model': good}, running_model=good,
+                           failed_model=(bad, wcpp.PortsLost()), preview=None)
+        self.host._engine_loaded(engine, None)
+        self.runner.run_all()
+        self.assertEqual((self.notes, self.gh.seen, self.host.status_facts()['engine_failure']), ([], [], None))
+
+
+class TheFileAfterAll(HostScene):
+    """The control of NotTheFile: a server that died while it loaded the model still leads to the check."""
+
+    def after(self, path):
+        self.configure(path)
+        self.host._engine_loaded(None, wcpp.ServerDied('whisper-server exited with code 3'))
+        self.assertEqual(len(self.runner.jobs), 1)
+        self.runner.run_all()
+        return self.host.status_facts()['engine_failure']
+
+    def test_a_damaged_file(self):
+        self.assertEqual(self.after(self.write(Q8, self.gh.model[:1000])),
+                         {'text': f'模型檔 {Q8} 已損毀（檢查碼不符）', 'redownload': True})
+        self.assertEqual(len(self.notes), 2)
+
+    def test_the_file_of_another_version(self):
+        # whole, and of the same size: only its checksum is not the release's
+        self.assertEqual(self.after(self.write(Q8, b'R' * len(self.gh.model))),
+                         {'text': f'模型檔 {Q8} 已損毀（檢查碼不符）', 'redownload': True})
+        self.assertEqual(len(self.notes), 2)
+
+    def test_a_file_that_is_missing_when_the_check_comes(self):
+        path = self.write(Q8, self.gh.model)
+        self.configure(path)
+        self.host._engine_loaded(None, wcpp.ServerDied('whisper-server exited with code 3'))
+        self.assertEqual(len(self.runner.jobs), 1)
+        os.unlink(path)
+        self.runner.run_all()
+        self.assertEqual(self.host._engine_diagnosis.kind, model_check.OTHER)
+        self.assertEqual(len(self.notes), 1)
+        self.assertFalse(self.host.status_facts()['engine_failure']['redownload'])
 
 
 class DamagedFileBesideAGoodOne(HostScene):
