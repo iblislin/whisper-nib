@@ -209,8 +209,10 @@ class GitHub:
             'tag_name': tag, 'name': f'WhisperNib {version_of(tag)}', 'body': body, 'draft': True,
             'prerelease': True})
 
-    def edit(self, number, **fields):
-        return self._api(f'releases/{number}', '-X', 'PATCH', '--input', '-', body=fields)
+    def edit(self, number, tag, **fields):
+        """Always with the tag's name: GitHub takes it from a draft that is edited without it, and the draft is
+        `untagged-...` from then on (seen on GitHub, 2026-12-30; its documentation does not say it)."""
+        return self._api(f'releases/{number}', '-X', 'PATCH', '--input', '-', body={'tag_name': tag, **fields})
 
     def delete(self, what):
         """`releases/<id>` or `releases/assets/<id>`."""
@@ -358,13 +360,13 @@ def upload(gh, page, paths, digests):
     raise Red(f'not uploaded: {sorted(todo)}: {error}. Run this job again')
 
 
-def write_text(gh, page, notes):
+def write_text(gh, page, tag, notes):
     body = gh.release(page['id'])['body']
     state = text_state(body)
     if state == 'edited':
         print('The text of the page was edited by hand. It stays.')
     elif body != stamp(notes):
-        gh.edit(page['id'], body=stamp(notes))
+        gh.edit(page['id'], tag, body=stamp(notes))
         print('The text of the page is written.')
 
 
@@ -398,7 +400,7 @@ def attach(gh, name, tag, commit, files, notes=None, tested=None):
         if todo:
             upload(gh, page, todo, digests)
         if notes:
-            write_text(gh, page, notes)
+            write_text(gh, page, tag, notes)
         check_tag(gh, tag, commit)
         if part.sums in stale or part.sums not in there:
             upload(gh, page, {part.sums: sums}, digests)
@@ -498,7 +500,7 @@ def finish(gh, tag, commit, by_hand=False, without=()):
         if any(n in page['body'] for n in part.files):
             tell(f'::warning::The text of the page still names files of {name}, which is missing. Edit it.')
     check_tag(gh, tag, commit)
-    gh.edit(page['id'], draft=False)
+    gh.edit(page['id'], tag, draft=False)
     for left in reversed(range(LOOKS)):
         public = gh.public(tag)
         if public and public['id'] == page['id']:

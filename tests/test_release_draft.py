@@ -401,7 +401,7 @@ class TheText(Case):
         self.releases[0]['name'] = 'My title'
         self.gh.runner = note
         self.assertTrue(self.finish())
-        self.assertEqual(sent, [{'draft': False}])
+        self.assertEqual([set(body) for body in sent], [{'draft', 'tag_name'}])     # no text and no title
         self.assertEqual(self.releases[0]['name'], 'My title')
 
     def test_what_a_browser_does_to_a_text_is_no_edit(self):

@@ -112,6 +112,9 @@ class FakeGitHub:
                     releases.remove(r)
                     return 200, None
                 if method == 'PATCH':
+                    # GitHub (tried 2026-12-30): a draft that is edited without its tag's name loses it
+                    if r['draft'] and 'tag_name' not in body:
+                        r['tag_name'] = f"untagged-{r['id']}"
                     r.update(body)
                     if not r['draft']:
                         self.state['tags'].setdefault(r['tag_name'], MAIN)
