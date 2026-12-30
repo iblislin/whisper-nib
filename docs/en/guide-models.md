@@ -47,6 +47,7 @@ The model cards have all numbers, the training data and the licences. They are i
 
 When a newer round comes out, the program tells you once. **It does not change your model.**
 There is one exception: with no "Model path" set, it uses the newest file in the models folder.
+Among our models, the newest round comes first. With two files of the same round, it uses the one with the newer date.
 
 When you have not used an older round for 30 days, a line on the Status page and in the list says so.
 It also counts unfinished downloads that are 30 days old.

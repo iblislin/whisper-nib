@@ -60,9 +60,8 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 
 | 檔案 | 內容 | 有沒有你說的話 |
 |---|---|---|
-| `whispernib.log` | 程式做了什麼 | **可能有**，見下面 |
+| `whispernib.log` | 程式做了什麼，也有更新的步驟 | **可能有**，見下面 |
 | `logs\whisper-server.log` | 辨識引擎：顯示卡、設定、字數與時間 | 沒有 |
-| `logs\updater.log` | 更新的步驟 | 沒有 |
 | `logs\msiexec-update.log` | Windows 安裝程式的細節 | 沒有 |
 | `logs\msiexec-update-2.log` | 同上，前一個被其他程式開著時 | 沒有 |
 

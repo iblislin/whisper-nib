@@ -51,9 +51,6 @@ LISTED = {
     ('cursor_trace.py', 'CursorTracer.start'): 'cursor-trace.log: names of classes, shapes and numbers, never a text',
     ('debug_trace.py', 'StallDetector.__init__'): 'stall-traces.log: times, and the places in the source of each thread',
     ('debug_trace.py', 'DebugSession.start'): NOTHING + 'the path of stall-traces.log in a message',
-    ('debug_trace.py', 'Replay._suppress_side_effects'):
-        'THE EXCEPTION: replay-recordings holds the sound and the text of the file that --replay was given. Only a '
-        'person who starts the program with that debug flag has it (docs/debug-trace.md)',
     ('updater.py', '_fresh_msi_log'): 'msiexec-update.log and msiexec-update-2.log: Windows Installer about our files',
     ('updater.py', 'install_and_exit'): 'the same two',
     ('updater.py', 'cli_install_main'): 'the same, for the CI',

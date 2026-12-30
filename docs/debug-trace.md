@@ -93,7 +93,7 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 - 程式啟動後約 1 秒開始錄音；錄音流程、語音偵測與分段就是設定裡 `recording_mode` 選的那一種（要重現連續模式的問題，先把錄音模式設成「連續」）。WAV 播完就結束錄音，等最後一段轉寫完後（加了 `--replay-exit`）程式自己離開；沒加 `--replay-exit` 則留在系統匣，自己結束。
 - 音訊以真實時間、每 30 ms 一塊從獨立執行緒送進 callback，並模擬 PortAudio 的裝置緩衝區：callback 晚於 `--replay-ring-ms`（預設 100）就丟掉舊的區塊並在下一塊標 `input_overflow`，和 `tools/stall_probe.py` 是同一個模型。要看更敏感或更寬鬆的情況：`'--replay-ring-ms','50'`。
 - **重播不會打字也不會貼上**：每個結果只記成 `replay: result N not typed (M characters)`，所以不會打進你正在用的視窗（連續模式說完才貼，整段只有一次貼上，記成一筆 `replay: result 1 not typed (M characters, the whole session)`，#75）；活化快捷鍵在重播期間關閉。
-- 重播不會寫進你自己的錄音資料夾：重播產生的錄音存到記錄資料夾下的 `replay-recordings\`。
+- 重播不會寫進你自己的錄音資料夾。重播產生的聲音和文字存到 `%APPDATA%\WhisperNib\replay-recordings\`，和 `recordings` 並列。Linux 是 `~/.config/WhisperNib/replay-recordings/`。
 - 結束時印出一行 `replay: finished; …`：已送出的區塊數、被緩衝區丟掉的數量、送出的 overflow 旗標數與錄音程式實際數到的數量。
 
 驗收方式：同時開兩個旗標，連續模式播一個錄好的檔案，`stall-traces.log` 的每一筆 GUI 停頓和 `audio-input.log` 的每一次 overflow 都能對到當時各執行緒在做什麼。

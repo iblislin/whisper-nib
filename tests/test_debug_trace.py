@@ -966,9 +966,10 @@ class ReplayThroughTheApplication(Isolated):
         self.assertEqual(os.listdir(self.recordings), [])
         session, _ = self.replay()
         self.assertEqual(os.listdir(self.recordings), [])
-        saved = os.path.join(self.folder, 'replay-recordings')
-        self.assertTrue(os.path.isdir(saved))
+        saved = os.path.join(app_paths.user_data_dir(), 'replay-recordings')
         self.assertTrue([n for n in os.listdir(saved) if n.endswith('.wav')])
+        # nothing of it in the log folder, which people are asked to send (#540)
+        self.assertEqual(sorted(os.listdir(self.folder)), ['speech.wav', 'stall-traces.log'])
         self.assertNotIn(app_paths.RECORDINGS_ENV, os.environ)       # put back
 
     def test_a_replay_with_the_exit_flag_quits_the_application_after_the_last_result(self):

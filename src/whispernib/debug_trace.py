@@ -641,6 +641,7 @@ class StallDetector:
 # -- replay -----------------------------------------------------------------------------------
 
 _UNTOUCHED = object()
+REPLAY_RECORDINGS = 'replay-recordings'     # beside `recordings` in the user's data folder
 
 
 class Replay:
@@ -649,7 +650,7 @@ class Replay:
     The application's recorder (`ContinuousRecorder`, or `ResultThread` in the other modes)
     opens its input stream as always, but the stream is `replay_input`'s: a thread that plays
     the file in real time in 30 ms blocks. Typing is suppressed (counted instead), the
-    recordings the replay would save go to a folder of their own under the log folder, and the
+    recordings the replay would save go to a folder of their own (REPLAY_RECORDINGS), and the
     activation hotkey is switched off, so a replay never types into, nor reacts to, the user's
     windows.
     """
@@ -706,8 +707,9 @@ class Replay:
             except Exception as error:
                 say(f'replay: could not stop the key listener ({error})')
             self._patch(listener, 'start', lambda *args, **kwargs: None)
-        # recordings go next to the logs, never into the user's own recordings folder
-        folder = os.path.join(app_paths.log_dir(), 'replay-recordings')
+        # never into the user's own recordings folder, and not into the log folder, which people are
+        # asked to send (#540, tests/test_log_folder.py): there is the text beside the sound
+        folder = os.path.join(app_paths.user_data_dir(), REPLAY_RECORDINGS)
         self._environ_before = os.environ.get(app_paths.RECORDINGS_ENV)
         os.environ[app_paths.RECORDINGS_ENV] = folder
 
