@@ -14,9 +14,10 @@ install is replaced. Everything about where a model lives and how it gets there 
 - `model_dirs()` / `models_dir()`: %LOCALAPPDATA%\\WhisperWriter\\models; under the app's data dir
   elsewhere. `model_dirs()` lists every folder a model may be in (searched), `models_dir()` is
   its first (written to);
-- `resolve_model()`: the model in use -- the configured path, else the newest model of the
-  models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
-  yet"), never an error (`model_missing()` is the question the app asks);
+- `resolve_model()`: the model in use -- the configured path, else the automatic choice the
+  program remembers (#545), else the newest model of the models directory, else the model bundled
+  by the full MSI; None is a NORMAL state ("no model yet"), never an error (`model_missing()` is
+  the question the app asks);
 - `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r7.1 is
   recommended, r8.1 stands beside it as another choice, r6, r4 and r3.2 stay listed as older)
   through the GitHub API, in the order of MODEL_ASSETS, with their size, a short description and
@@ -437,8 +438,50 @@ def _preferred_download(downloaded):
 ModelChoice = collections.namedtuple('ModelChoice', 'path source')
 NO_MODEL = ModelChoice(None, None)
 
+# #545: the file name of the automatic choice, in ui-state.json and not in the settings. A download
+# alone never changes the model in use
+AUTOMATIC_KEY = 'automatic_model'
 
-def resolve_model(configured, environ=None, frozen=None, executable=None):
+
+def _remembered(environ, frozen, executable):
+    """The ModelChoice of the automatic choice remembered, or None: none yet, or its file is gone."""
+    from whispernib import ui_state
+    name = ui_state.read(environ).get(AUTOMATIC_KEY)
+    if not (isinstance(name, str) and name == os.path.basename(name) and is_model_name(name)):
+        return None
+    found = _first_file(model_dirs(environ), (name,))
+    if found:
+        return ModelChoice(found, 'models_dir')
+    for path in bundled_model_paths(frozen, executable):
+        if os.path.basename(path) == name and _is_model_file(path):
+            return ModelChoice(path, 'bundled')
+    return None
+
+
+def remember_automatic(path, environ=None):
+    """The model file at `path` is the automatic choice from now on. Only the running program calls
+    this, never a question about the model. A folder that cannot be written is printed, never
+    raised: the choice is then made anew at the next look."""
+    from whispernib import ui_state
+    name = os.path.basename(path)
+    if ui_state.read(environ).get(AUTOMATIC_KEY) == name:
+        return
+    error = ui_state.remember(AUTOMATIC_KEY, name, environ)
+    if error is not None:
+        print(f'models: could not remember the model in use: {error}')
+
+
+def settle_automatic(configured, environ=None, frozen=None, executable=None, anew=False):
+    """Remember what `resolve_model` answers for the SAVED model path `configured`, when that is
+    the automatic choice (#545). `anew`: the user has just gone back to 「自動」. A chosen file, or
+    no model at all, leaves the memory as it is."""
+    choice = resolve_model(configured, environ, frozen, executable, anew)
+    if choice.source in ('models_dir', 'bundled'):
+        remember_automatic(choice.path, environ)
+    return choice
+
+
+def resolve_model(configured, environ=None, frozen=None, executable=None, anew=False):
     """
     The model in use: ModelChoice(path, source), or (None, None) when there is none.
 
@@ -447,10 +490,14 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
        config an older version wrote); that is "not set", not a choice, or a downloaded model
        could never win over it. ~ and %VAR% are expanded, a relative path is relative to the
        install dir (app_paths.resolve_install_path).
-    2. 'models_dir': the newest model in the models directory -- what the user downloaded last
+    2. The automatic choice remembered (#545, `settle_automatic`), while its file is there; its
+       source is 'models_dir' or 'bundled'. Skipped with `anew`.
+    3. 'models_dir': the newest model in the models directory -- what the user downloaded last
        (or dropped there by hand), under any name; among our own rounds the newest ROUND wins,
        not the newest file (#158, `_preferred_download`).
-    3. 'bundled': the model of the full MSI.
+    4. 'bundled': the model of the full MSI.
+
+    It writes nothing.
     """
     from whispernib import app_paths
     if configured:
@@ -458,6 +505,10 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
         if (not any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
                 and _is_model_file(path)):
             return ModelChoice(path, 'configured')
+    if not anew:
+        kept = _remembered(environ, frozen, executable)
+        if kept:
+            return kept
     downloaded = downloaded_models(environ)
     if downloaded:
         return ModelChoice(_preferred_download(downloaded), 'models_dir')

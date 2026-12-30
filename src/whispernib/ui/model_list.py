@@ -181,6 +181,10 @@ NO_CARD_HINT = QT_TRANSLATE_NOOP(
     'model_list', 'This computer transcribes on the processor or an integrated graphics chip, so '
                   '{name} is recommended. It is faster, and as far as we could measure just as '
                   'accurate.')
+# #545: under the table after the recommended file arrived while the automatic choice is another one
+NEW_HINT = QT_TRANSLATE_NOOP(
+    'model_list', '{new} is downloaded. {current} is still in use. To switch, press the check mark '
+                  'beside {new}.')
 # #232: deleting
 DELETE = QT_TRANSLATE_NOOP('model_list', 'Delete')
 DELETE_NAME = QT_TRANSLATE_NOOP('model_list', 'Delete {name}')
@@ -232,6 +236,23 @@ def field_reading(configured, choice):
     if name:
         return {'problem': tr(FIELD_EMPTY if empty else FIELD_GONE).format(file=name)}
     return {'problem': tr(FIELD_EMPTY_NONE if empty else FIELD_GONE_NONE)}
+
+
+def _automatic(path):
+    """Whether this model path value means that the program chooses."""
+    return not path or models.is_default_path(path)
+
+
+def _goes_back(path):
+    """Whether the field stands on 「自動」 while a chosen file is still saved: the list and the line
+    then show what 「套用」 will take, which is chosen anew (#545)."""
+    if not _automatic(path):
+        return False
+    try:
+        saved = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
+    except RuntimeError:            # no configuration (a list built on its own)
+        return False
+    return not _automatic(saved)
 
 
 def _catalogue_remote(spec):
@@ -549,7 +570,8 @@ class ModelList(QWidget):
                                        bundled=self._once('bundled', models.bundled_here))
 
     def _choice(self, path):
-        return self._once(('chosen', path), lambda: models.resolve_model(path))
+        return self._once(('chosen', path), lambda: models.resolve_model(path, anew=True)
+                          if _goes_back(path) else models.resolve_model(path))
 
     def _chosen_file(self):
         """The model file that the path in the field stands for, or None."""
@@ -976,8 +998,23 @@ class ModelList(QWidget):
             if self.table.tooltip(row, 0) != tip:
                 self.table.set_tooltip(row, 0, tip)
 
+    def _offered(self, in_use):
+        """The key whose 「使用」 is offered (#545): the recommended file, downloaded in this run, while
+        the program's own choice is another file. A download alone changes nothing."""
+        key, path = self._recommended, self.path_value()
+        if (key not in getattr(self.controller, 'arrived', ()) or key == in_use
+                or not _automatic(path) or not self._chosen_file()
+                or self.state_of(self._spec(key), in_use) != 'downloaded'):
+            return None
+        return key
+
+    def _offer_text(self, in_use):
+        current = (self.row_name(models.asset_by_key(in_use)) if in_use
+                   else os.path.basename(self._chosen_file()))
+        return tr(NEW_HINT).format(new=self.row_name(self._spec(self._offer)), current=current)
+
     def _show_hint(self, in_use):
-        text = self.hint_text(in_use)
+        text = self._offer_text(in_use) if self._offer else self.hint_text(in_use)
         if text != self._hinted:            # a message restyles for every setText (repaint cost)
             self._hinted = text
             self.hint.setText(text)
@@ -1009,6 +1046,7 @@ class ModelList(QWidget):
         self.message.setVisible(bool(notice))
         self.recheck_button.setVisible(hasattr(controller, 'recheck'))
         self._show_recheck()
+        self._offer = self._offered(in_use)
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
             # a failed, mismatching or outdated file offers its download as if it were not in use
@@ -1118,7 +1156,7 @@ class ModelList(QWidget):
             more = tr(APPLY_FIRST if ready else WHY_CHECK_FIRST)
             button.setToolTip(f'{tr(USE_TIP)}\n\n{more}')
             button.setAccessibleDescription(more)
-            self._style(button, primary=False)
+            self._style(button, primary=spec.key == self._offer)
         else:                                   # absent, mismatch, failed, outdated
             button.set_icon('download-simple')
             button.setText('' if self.compact else tr(DOWNLOAD))

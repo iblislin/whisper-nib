@@ -4935,6 +4935,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>這台電腦用處理器或內建顯示晶片轉寫，建議用 {name}。它比較快，準確度目前量不出差別。</translation>
     </message>
     <message>
+        <source>{new} is downloaded. {current} is still in use. To switch, press the check mark beside {new}.</source>
+        <translation>已下載 {new}。目前仍使用 {current}。要換的話，按 {new} 旁邊的打勾鈕。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>

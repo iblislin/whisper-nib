@@ -41,11 +41,16 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
      config says `models/ggml-whisper-turbo-zhtw.bin` (the full MSI's file; a config written by
      0.2.0 or earlier says `models/ggml-breeze-turbo-r32.bin`); both values are treated as
      *not set*, otherwise a downloaded model could never win over it.
-  2. the **newest** `ggml-*.bin` in the models directory, under any name (the one downloaded last,
-     or dropped there by hand; not the VAD, not `*.part`);
-  3. the model left under the install dir by an rc.5 full install,
+  2. the automatic choice the program **remembers** (#545: the file name, key `automatic_model`
+     of `ui-state.json`), while that file is there, so a download alone changes nothing. Only the
+     running program writes it (`models.settle_automatic`: at start, at 套用 of the model path,
+     before a download, after the first one). Going back from a chosen file to 「自動」 chooses
+     anew by rules 3 and 4;
+  3. the **newest** `ggml-*.bin` in the models directory, under any name (the one downloaded last,
+     or dropped there by hand; not the VAD, not `*.part`), with our rounds ranked before the date;
+  4. the model left under the install dir by an rc.5 full install,
      `<install dir>\models\ggml-breeze-turbo-r32.bin` (`bundled`); an rc.6 full MSI has no file
-     there, its model is rule 2. Read until that install is replaced.
+     there, its model is rule 3. Read until that install is replaced.
 - `transcription.whispercpp_options()` is `whispercpp_backend.parse_options()` with that resolution,
   so the running engine and every later comparison use the same path.
 
