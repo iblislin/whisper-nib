@@ -4,10 +4,8 @@
 tools/run_tests_parallel.py (issue #66): the order pair of group 3 (ORDER_GROUPS in
 run_tests_parallel_support.py): pair 6, test_settings_rc4d then test_debug_trace.
 
-This is the longest test of the suite: about 266 s on the workstation (2026-12-30), close to
-the runner's per-test limit of 300 s (TEST_LIMIT_S). It is alone in this module because any
-other pair here would wait behind its time in the same shard. It is not shortened: the test
-is kept as it is.
+It is the longest pair: about 62 s on the workstation (2026-12-30). It is alone in this module
+because any other pair here would wait behind it in the same shard.
 
 The other groups are in test_run_tests_parallel_order_1.py and
 test_run_tests_parallel_order_2.py.

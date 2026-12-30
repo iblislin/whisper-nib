@@ -60,7 +60,7 @@ PAIRS = (
 )
 
 # The indexes in PAIRS, by group: each group is one module, test_run_tests_parallel_order_N.
-# Group 3 is pair 6 alone: that one test takes about 266 s on the workstation (2026-12-30), so
+# Group 3 is pair 6 alone: that one test takes about 62 s on the workstation (2026-12-30), so
 # no other pair shares its time.
 ORDER_GROUPS = ((7, 5, 2, 3), (1, 4, 0), (6,))
 
