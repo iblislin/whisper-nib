@@ -146,25 +146,48 @@ def _remove(path):
         pass
 
 
-def export_single(clip, source, ffmpeg, fmt, target, cancelled=lambda: False, low_priority=True):
-    """Cut `clip` of `source` to `target`; returns [target]. The file appears only when it is
-    whole. Raises media.MediaError ('cancelled', 'decode_failed', ...) or OSError."""
-    part = _new_part(target)
+def read_source(source, read, find=lambda: None):
+    """`read(path)` with the source where it is now; returns what `read` returns.
+
+    The sound of a recording gets another name once, when it has become a FLAC, and nobody waits for
+    a reader (recording_files.FlacKeeper, #571). `find()` is its path as it is now, None when there is
+    none and for every other source, which is read at `source`. It is asked before the read, and again
+    after one that failed, because the WAV can go before FFmpeg has opened it. Only another path is
+    read then, and only once: a sound that is really gone fails with the first error."""
+    path = find() or source
     try:
-        media.cut_clip(source, ffmpeg, clip.start, clip.duration, part, fmt, cancelled, low_priority)
-        os.replace(part, target)
-    except BaseException:
-        _remove(part)
-        raise
+        return read(path)
+    except media.MediaError as error:
+        moved = None if error.kind == 'cancelled' else find()
+        if moved is None or moved == path:
+            raise
+    return read(moved)
+
+
+def export_single(clip, source, ffmpeg, fmt, target, cancelled=lambda: False, low_priority=True,
+                  find=lambda: None):
+    """Cut `clip` of `source` to `target`; returns [target]. The file appears only when it is
+    whole. Raises media.MediaError ('cancelled', 'decode_failed', ...) or OSError. `find`: see
+    `read_source`."""
+    def cut(path):
+        part = _new_part(target)
+        try:
+            media.cut_clip(path, ffmpeg, clip.start, clip.duration, part, fmt, cancelled, low_priority)
+            os.replace(part, target)
+        except BaseException:
+            _remove(part)
+            raise
+
+    read_source(source, cut, find)
     return [target]
 
 
 def export_many(clips, source, ffmpeg, fmt, parent, folder_name, on_progress=lambda done, total: None,
-                cancelled=lambda: False, low_priority=True):
+                cancelled=lambda: False, low_priority=True, find=lambda: None):
     """Cut every clip of `clips` into a new folder of `parent` named after `folder_name`, then
     write `segments.csv`. Returns the paths written, the clips in order and the csv last.
     `on_progress(done, total)` after each clip. On cancel or failure everything this run wrote,
-    the folder included, is removed again and the error is raised."""
+    the folder included, is removed again and the error is raised. `find`: see `read_source`."""
     folder = unique_folder(parent, folder_name)
     written, rows = [], []
     try:
@@ -174,8 +197,8 @@ def export_many(clips, source, ffmpeg, fmt, parent, folder_name, on_progress=lam
                 raise media.MediaError('cancelled')
             name = folder_clip_name(clip, fmt)
             path = os.path.join(folder, name)
-            media.cut_clip(source, ffmpeg, clip.start, clip.duration, path, fmt, cancelled,
-                           low_priority)
+            read_source(source, lambda sound: media.cut_clip(
+                sound, ffmpeg, clip.start, clip.duration, path, fmt, cancelled, low_priority), find)
             written.append(path)
             rows.append((name, clip))
             on_progress(done + 1, len(clips))

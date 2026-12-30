@@ -73,7 +73,7 @@ def unkept(store):
     return [t.id for t in _recordings(store)
             if t.status in _OVER and t.audio == WAV and not t.audio_removed and t.duration_s != 0
             and not (t.status == transcript_store.FAILED and t.error in (NO_AUDIO, BAD_FILE))
-            and store.source_state(t) == 'ok']
+            and store.find_sound(t) == WAV]
 
 
 def _recordings(store):
@@ -249,7 +249,11 @@ class FlacKeeper(QObject):
             return
         self._current = None
         if conversion.error is None:
-            done = self._record(conversion.tid)
+            try:
+                done = self._record(conversion.tid)
+            except Exception as error:          # its folder went away: the next one must not wait for it
+                done = False
+                _log(conversion.tid, 'flac', type(error).__name__)
         else:
             done = False
             if conversion.error != 'cancelled':

@@ -2581,6 +2581,54 @@ class AudioExport(Case):
         self.assertTrue(window.export_audio_button.isVisible())
 
 
+class AudioExportOfARecording(Case):
+    """#571: the page's own export goes on when the keeper takes the WAV away. The real FFmpeg."""
+
+    failed_recording = Lists.failed_recording       # with the real keeper
+
+    def setUp(self):
+        super().setUp()
+        self.ffmpeg = tw.media.ffmpeg_path()
+
+    def test_the_keeper_ends_during_the_export(self):
+        for lines in (2, 1):            # several lines, and one
+            with self.subTest(lines=lines):
+                tid = self.failed_recording()
+                window = self.window(None)
+                window.open_transcript(tid)
+                if lines == 1:
+                    self.click_row(window, 0)
+                    window.toolbox.set_whole(False)
+                folder = tempfile.mkdtemp(dir=self.tmp)
+                go, taken, real_flac, real_cut = threading.Event(), [], session_audio.to_flac, tw.media.cut_clip
+
+                def to_flac(path, **kwargs):
+                    self.assertTrue(go.wait(20))
+                    return real_flac(path, **kwargs)
+
+                def cut_clip(path, *args):
+                    taken.append(os.path.basename(path))
+                    if len(taken) == lines:         # the last clip has its path, FFmpeg has not started
+                        go.set()
+                        thread.join(20)
+                    return real_cut(path, *args)
+
+                with mock.patch.object(session_audio, 'to_flac', to_flac), \
+                        mock.patch.object(tw.media, 'cut_clip', cut_clip), \
+                        mock.patch.object(tw.error_log, 'report') as report, \
+                        mock.patch.object(QFileDialog, 'getSaveFileName',
+                                          return_value=(os.path.join(folder, 'one.wav'), '')), \
+                        mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=folder):
+                    self.keeper.keep(tid)
+                    thread = self.keeper._current.thread
+                    self.assertIsNotNone(window.export_audio())
+                    wait_until(lambda: not window.audio_exporting(), what='the audio export')
+                report.assert_not_called()
+                self.assertEqual(taken, ['audio.wav'] * lines + ['audio.flac'])
+                written = [name for _folder, _folders, names in os.walk(folder) for name in names]
+                self.assertEqual(len([name for name in written if name.endswith('.wav')]), lines)
+
+
 class Themed(Case):
     def test_every_widget_of_the_window_with_its_drop_zone_and_toolbox_is_themed(self):
         from test_theme_coverage import parse_rules, unstyled

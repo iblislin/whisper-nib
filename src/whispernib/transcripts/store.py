@@ -486,9 +486,9 @@ class TranscriptStore(QObject):
     def source_state(self, transcript):
         """'ok', or 'missing' when the path is gone or the file is not the one transcribed
         (another size or modification time): never play the wrong audio (plan Review Focus 5).
-        A recording's sound is its own: 'ok' when the file is there."""
+        A recording's sound is its own: 'ok' when the file is there, under either name (`find_sound`)."""
         if transcript.kind == KIND_RECORDING:
-            return 'ok' if os.path.isfile(transcript.source_path) else 'missing'
+            return 'missing' if self.find_sound(transcript) is None else 'ok'
         try:
             info = os.stat(transcript.source_path)
         except OSError:
@@ -504,13 +504,19 @@ class TranscriptStore(QObject):
 
         Not always `audio`: a conversion to FLAC removes the WAV on its thread, and the new name
         comes a moment later, on the GUI thread (recording_files.FlacKeeper). Nothing that the user
-        deleted is found."""
-        if transcript.kind != KIND_RECORDING or transcript.audio is None or transcript.audio_removed:
+        deleted is found. On any thread: it looks at `transcript` and at the folder only."""
+        named = transcript.audio            # read once: the GUI thread may be changing it
+        if transcript.kind != KIND_RECORDING or named is None or transcript.audio_removed:
             return None
-        for name in (transcript.audio, *_WHOLE_AUDIO):
+        for name in (named, *_WHOLE_AUDIO):
             if os.path.isfile(os.path.join(self.folder(transcript.id), name)):
                 return name
         return None
+
+    def sound_path(self, transcript):
+        """The path of what `find_sound` finds, None without: the `find` of audio_export.read_source."""
+        name = self.find_sound(transcript)
+        return None if name is None else os.path.join(self.folder(transcript.id), name)
 
     # -- writing ---------------------------------------------------------------------------
 

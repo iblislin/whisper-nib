@@ -29,13 +29,16 @@ import threading
 import time
 import unittest
 import wave
+from unittest import mock
+
+import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from whispernib.transcripts import audio_export as ae  # noqa: E402
-from whispernib.transcripts import media  # noqa: E402
+from whispernib.transcripts import media, session_audio  # noqa: E402
 
 FAKE = os.path.join(REPO, 'tests', 'fake_ffmpeg.py')
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures', 'transcripts')
@@ -448,6 +451,110 @@ class RealFfmpeg(unittest.TestCase):
                          self.ffmpeg, 'wav', out)
         self.assertEqual(wav_info(out)[:2], (8000, 1))
         self.assertAlmostEqual(wav_info(out)[3] / 8000, 0.1, delta=0.05, msg='only what exists')
+
+
+class TheSoundBecomesAFlac(unittest.TestCase):
+    """#571: `session_audio.to_flac` replaces the WAV of a recording while an export of it runs, with the
+    real FFmpeg. The change is made at the named moment, by the exporter's own calls, never by time."""
+
+    CLIPS = [ae.Clip(i + 1, 0.0371 + 0.45 * i, 0.4139 + 0.45 * i, f'line {i}') for i in range(4)]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.ffmpeg = media.ffmpeg_path()
+        self.wav = os.path.join(self.dir, 'audio.wav')
+        self.flac = os.path.join(self.dir, 'audio.flac')
+        sound = np.random.default_rng(1).integers(-9000, 9000, (48000 * 2, 2)).astype('<i2')
+        with wave.open(self.wav, 'wb') as f:
+            f.setparams((2, 2, 48000, 0, 'NONE', ''))
+            f.writeframes(sound.tobytes())
+        self.want = self.read(self.many())      # with the WAV there from the start to the end
+        self.cuts = []                          # the source of every FFmpeg run from here on
+        self.before_run = lambda run: None      # called with the number of the run, before FFmpeg starts
+        real = media.cut_clip
+
+        def cut_clip(path, *args):
+            self.cuts.append(os.path.basename(path))
+            self.before_run(len(self.cuts))     # the exporter has the name already
+            return real(path, *args)
+
+        patcher = mock.patch.object(media, 'cut_clip', cut_clip)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def find(self):
+        return next((path for path in (self.wav, self.flac) if os.path.isfile(path)), None)
+
+    def many(self, **kwargs):
+        return ae.export_many(self.CLIPS, self.wav, self.ffmpeg, 'wav', self.dir, 'clips', find=self.find,
+                              **kwargs)
+
+    @staticmethod
+    def read(paths):
+        found = []
+        for path in paths:
+            with open(path, 'rb') as f:
+                found.append((os.path.basename(path), f.read()))
+        return found
+
+    def convert(self):
+        session_audio.to_flac(self.wav)
+        self.assertFalse(os.path.exists(self.wav))
+
+    def test_between_two_clips(self):
+        self.assertEqual(self.read(self.many(
+            on_progress=lambda done, _total: self.convert() if done == 2 else None)), self.want)
+        self.assertEqual(self.cuts, ['audio.wav'] * 2 + ['audio.flac'] * 2)
+
+    def test_after_the_name_was_taken_and_before_ffmpeg_opens_it(self):
+        self.before_run = lambda run: self.convert() if run == 3 else None
+        steps = []
+        files = self.many(on_progress=lambda done, _total: steps.append(done))
+        self.assertEqual(self.read(files), self.want)
+        self.assertEqual(self.cuts, ['audio.wav'] * 3 + ['audio.flac'] * 2, 'the third one was read twice')
+        self.assertEqual(steps, [0, 1, 2, 3, 4])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(files[0]))), sorted(name for name, _ in self.want))
+
+    def test_one_line(self):
+        self.before_run = lambda run: self.convert() if run == 1 else None
+        target = os.path.join(self.dir, 'one.wav')
+        ae.export_single(self.CLIPS[1], self.wav, self.ffmpeg, 'wav', target, find=self.find)
+        self.assertEqual(self.read([target])[0][1], self.want[1][1])
+        self.assertEqual(self.cuts, ['audio.wav', 'audio.flac'])
+        self.assertNotIn('one.wav.part', os.listdir(self.dir))
+
+    def test_a_sound_that_is_gone_fails_at_once(self):
+        self.before_run = lambda run: os.remove(self.wav) if run == 2 else None
+        with self.assertRaises(media.MediaError) as caught:
+            self.many()
+        self.assertEqual(caught.exception.kind, 'decode_failed')
+        self.assertEqual(self.cuts, ['audio.wav'] * 2, 'no second try')
+        self.assertEqual(os.listdir(self.dir), ['clips'], 'only the first export of setUp')
+
+    def test_a_sound_that_cannot_be_read_under_its_new_name_either(self):
+        def replace(run):
+            if run == 1:
+                os.remove(self.wav)
+                with open(self.flac, 'wb') as f:
+                    f.write(b'no sound')
+        self.before_run = replace
+        with self.assertRaises(media.MediaError):
+            self.many()
+        self.assertEqual(self.cuts, ['audio.wav', 'audio.flac'], 'one second try')
+
+    def test_a_cancel_is_no_reason_to_look_again(self):
+        stop = threading.Event()
+
+        def replace(_run):
+            self.convert()
+            stop.set()
+        self.before_run = replace
+        with self.assertRaises(media.MediaError) as caught:
+            self.many(cancelled=stop.is_set)
+        self.assertEqual(caught.exception.kind, 'cancelled')
+        self.assertEqual(self.cuts, ['audio.wav'])
 
 
 if __name__ == '__main__':

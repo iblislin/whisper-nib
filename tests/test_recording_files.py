@@ -29,7 +29,9 @@ from wait_support import LIMIT_S, assert_within
 from whispernib import audio_clip, gui_thread
 from whispernib.transcripts import folders
 from whispernib.transcripts import recording_files as rf
+from whispernib.transcripts import media
 from whispernib.transcripts import session_audio as sa
+from whispernib.ui import transcript_source as tsource
 
 FIXTURES = os.path.join(REPO, 'tests', 'fixtures')
 sys.path.insert(0, FIXTURES)
@@ -386,6 +388,13 @@ class Recover(RecordingCase):
         done = [t.id for t in self.store.list() if t.status == store.DONE]
         self.assertEqual(sorted(rf.unkept(self.store)), sorted({*ids, *done, engine}))
 
+    def test_only_a_wav_that_is_there_is_offered(self):
+        tid = self.finished()
+        self.assertEqual(rf.unkept(self.store), [tid], 'the control')
+        os.rename(self.path(tid, 'audio.wav'), self.path(tid, 'audio.flac'))
+        self.assertEqual(self.store.source_state(self.store.load(tid)), 'ok')
+        self.assertEqual(rf.unkept(self.store), [])
+
     def test_file_transcripts_are_left_alone(self):
         tid = self.create().id
         self.store.set_status(tid, store.RUNNING)
@@ -451,7 +460,7 @@ class Pause:
 MOMENTS = ('before the part', 'part written', 'compared', 'renamed', 'over')
 
 
-class Keeper(RecordingCase):
+class KeeperCase(RecordingCase):
     def setUp(self):
         super().setUp()
         self.new_keeper()
@@ -475,6 +484,8 @@ class Keeper(RecordingCase):
     def reach(self, pause):
         self.assertTrue(pause.reached.wait(LIMIT_S))
 
+
+class Keeper(KeeperCase):
     def test_the_wav_becomes_a_flac(self):
         lowered = []
         with mock.patch.object(rf.priority, 'lower_current_thread',
@@ -568,6 +579,24 @@ class Keeper(RecordingCase):
                     self.wait()
                 self.assertEqual(self.answers, [(tid, False)])
                 self.assertNotIn(tid, os.listdir(self.root))
+
+    def test_a_folder_that_went_away_holds_up_no_other_recording(self):          # #571
+        for cached in (True, False):
+            with self.subTest(cached=cached):
+                gone, waits = self.finished(), self.finished()
+                if not cached:              # as after a start: only its head was read
+                    self.restart()
+                self.new_keeper()
+                pause = self.pause('over')
+                self.keep(gone, waits)
+                self.reach(pause)
+                shutil.rmtree(os.path.join(self.root, gone))        # from outside: nobody tells the store
+                with contextlib.redirect_stdout(self.log):
+                    pause.go()
+                    self.wait()
+                self.assertEqual(self.answers, [(gone, False), (waits, True)])
+                self.assertSound(waits, 'audio.flac')
+                self.assertNotIn(self.root, self.log.getvalue())
 
     @unittest.skipIf(os.name == 'nt', 'Windows removes no open file: see release()')
     def test_sound_deleted_at_any_moment_stays_deleted(self):
@@ -692,6 +721,84 @@ class Keeper(RecordingCase):
 
 
 @unittest.skipUnless(hasattr(os, 'fork') and hasattr(os, 'sched_setaffinity'), 'needs Linux')
+class ALineIsPlayed(KeeperCase):
+    """#571: a line of a recording is played while the keeper changes its WAV to a FLAC, with the real
+    FFmpeg. The keeper is held by an event, and its report by an event loop that does not run."""
+
+    def setUp(self):
+        super().setUp()
+        self.tid = self.finished()
+        self.store.append_cues(self.tid, [TranscriptCue(0.25, 0.75, 'a line')], 1.0)
+        self.lines = tsource.TranscriptSource(self.store, self.tid, ffmpeg=media.ffmpeg_path())
+        self.addCleanup(self.lines.wait_for_clips)
+        self.want = self.play()
+        self.assertEqual((len(self.want[1]), self.want[2]), (2 * 8000, ''), 'the control: half a second')
+
+    def play(self):
+        answers = []
+        with contextlib.redirect_stdout(self.log):
+            self.lines.load_audio('0', lambda *answer: answers.append(answer))
+            assert_within(self, lambda: answers, 'the clip')
+        self.assertEqual(len(answers), 1)
+        return answers[0]
+
+    def convert(self):
+        """The WAV is gone and the FLAC there; the report still waits."""
+        self.keep(self.tid)
+        self.keeper._current.thread.join(LIMIT_S)
+        self.assertEqual(self.files(self.tid), ['audio.flac', 'transcript.json'])
+        self.assertEqual(self.store.load(self.tid).audio, 'audio.wav', 'the control: not reported yet')
+
+    def decode(self, before):
+        """media.decode_clip that calls `before` when it has its path and FFmpeg has not started."""
+        real, paths = media.decode_clip, []
+
+        def decode_clip(path, *args):
+            paths.append(os.path.basename(path))
+            before(len(paths))
+            return real(path, *args)
+
+        patcher = mock.patch.object(media, 'decode_clip', decode_clip)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return paths
+
+    def test_before_the_report(self):
+        self.convert()
+        transcript = self.store.load(self.tid)
+        self.assertEqual(self.store.source_state(transcript), 'ok')
+        self.assertEqual(self.store.sound_path(transcript), self.path(self.tid, 'audio.flac'))
+        self.assertEqual(self.play(), self.want)
+
+    def test_the_wav_goes_before_ffmpeg_opens_it(self):
+        pause = self.pause('compared')
+        self.keep(self.tid)
+        self.reach(pause)
+        thread = self.keeper._current.thread
+
+        def replace(run):
+            if run == 1:
+                pause.go()
+                thread.join(LIMIT_S)
+        paths = self.decode(replace)
+        self.assertEqual(self.play(), self.want)
+        self.assertEqual(paths, ['audio.wav', 'audio.flac'])
+
+    def test_a_sound_that_is_gone_is_told_once(self):
+        paths = self.decode(lambda run: os.remove(self.path(self.tid, 'audio.wav')))
+        self.assertEqual(self.play()[1:], (None, tsource.translate(tsource.CONTEXT, tsource.CLIP_FAILED)))
+        self.assertEqual(paths, ['audio.wav'], 'no second try')
+        self.assertEqual(self.store.source_state(self.store.load(self.tid)), 'missing')
+        self.assertEqual(self.play()[1:], (None, tsource.translate(tsource.CONTEXT, tsource.SOUND_GONE)))
+        self.assertEqual(paths, ['audio.wav'], 'FFmpeg is not even asked')
+
+    def test_what_the_user_deleted_is_not_found_under_the_other_name(self):
+        self.assertTrue(self.store.delete_audio(self.tid))
+        with open(self.path(self.tid, 'audio.flac'), 'wb') as f:    # a conversion can leave it for a moment
+            f.write(b'x')
+        self.assertEqual(self.store.source_state(self.store.load(self.tid)), 'missing')
+
+
 class ChildProcesses(unittest.TestCase):
     def run_probe(self, name, *args):
         done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler',

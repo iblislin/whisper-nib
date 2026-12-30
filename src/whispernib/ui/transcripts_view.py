@@ -45,6 +45,7 @@ Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says 
 "fine, but slow" and shows the hint. The view is built in every case; only 「加入檔案」, the drop
 zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
+import functools
 import os
 import time
 
@@ -1494,10 +1495,12 @@ class TranscriptsView(QWidget):
             print(f'transcripts: export: audio save cancelled ({fmt})')
             return None
         source, count = transcript.source_path, len(clips)
+        find = functools.partial(self.store.sound_path, transcript)     # it can become a FLAC meanwhile
         if count == 1:
             def work(on_progress, cancelled):
                 on_progress(0, 1)
-                files = audio_export.export_single(clips[0], source, ffmpeg, fmt, target, cancelled)
+                files = audio_export.export_single(clips[0], source, ffmpeg, fmt, target, cancelled,
+                                                   find=find)
                 on_progress(1, 1)
                 return files
         else:
@@ -1505,7 +1508,7 @@ class TranscriptsView(QWidget):
 
             def work(on_progress, cancelled):
                 return audio_export.export_many(clips, source, ffmpeg, fmt, target, folder_name,
-                                                on_progress, cancelled)
+                                                on_progress, cancelled, find=find)
         job = AudioExportJob(work, parent=self)
         job.progress.connect(self._on_audio_progress)
         job.finished.connect(self._on_audio_finished)

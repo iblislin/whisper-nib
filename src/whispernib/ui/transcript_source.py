@@ -11,6 +11,7 @@ voice and must not reach the maintainer's training labels (spec 5.4). The audio 
 cue's clip, decoded from the source file on a worker thread, so scrolling never waits for FFmpeg;
 a source file that is gone or is not the one transcribed gives no audio, only the reason.
 """
+import functools
 import os
 import traceback
 
@@ -60,19 +61,22 @@ class _ClipJob(QRunnable):
     pool deletes a job when it has run (autoDelete), and PySide 6.12.1 now and then keeps the Python
     half for good: a job that is deleted before `QThreadPool.start` has handed it over to C++. When
     the job still held the panel's callback, the whole review panel, about 100 KB, stayed with it.
-    `latest` is the source's one-item list with the serial of its newest request."""
+    `latest` is the source's one-item list with the serial of its newest request. `find`: see
+    audio_export.read_source."""
 
-    def __init__(self, latest, serial, key, path, ffmpeg, start_s, duration_s, clip_loader, relay):
+    def __init__(self, latest, serial, key, path, ffmpeg, start_s, duration_s, clip_loader, relay,
+                 find=lambda: None):
         super().__init__()
         self.setAutoDelete(True)
         self._latest, self._serial, self._key = latest, serial, key
         self._path, self._ffmpeg, self._clip_loader = path, ffmpeg, clip_loader
         self._start_s, self._duration_s = start_s, duration_s
-        self._relay = relay
+        self._relay, self._find = relay, find
 
     def run(self):
         self._relay.deliver((self._serial, *self._answer()))
-        self._relay = None      # else a job that PySide keeps (see above) keeps this QObject too
+        # else a job that PySide keeps (see above) keeps this QObject, and the transcript, too
+        self._relay = self._find = None
 
     def _answer(self):
         """`(key, data, message)`."""
@@ -91,11 +95,14 @@ class _ClipJob(QRunnable):
 
     def _decode(self):
         """The clip's 16 kHz mono int16 bytes."""
+        return audio_export.read_source(self._path, self._decode_from, self._find)
+
+    def _decode_from(self, path):
         if self._clip_loader is not None:
-            return self._clip_loader(self._path, self._start_s, self._duration_s)
+            return self._clip_loader(path, self._start_s, self._duration_s)
         if not self._ffmpeg:
             raise media.MediaError('no_ffmpeg')
-        return media.decode_clip(self._path, self._ffmpeg, self._start_s, self._duration_s)
+        return media.decode_clip(path, self._ffmpeg, self._start_s, self._duration_s)
 
 
 class TranscriptSource(CorrectionSource):
@@ -247,7 +254,7 @@ class TranscriptSource(CorrectionSource):
         self._answers[serial] = done
         self._pool.start(_ClipJob(self._latest, serial, key, transcript.source_path, self.ffmpeg(),
                                   cue.start, max(0.1, cue.end - cue.start), self._clip_loader,
-                                  self._relay))
+                                  self._relay, functools.partial(self._store.sound_path, transcript)))
 
     @Slot(object)
     def _deliver(self, payload):
