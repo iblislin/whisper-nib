@@ -62,6 +62,9 @@ datas = [
     (os.path.join(SRC, 'whispernib', 'opencc_tables.json'), 'whispernib'),
     # the pronunciation dictionary of the list of candidates (#373, CC BY-SA 4.0: notices.py has its text)
     (os.path.join(SRC, 'whispernib', 'lexicon-1.bin'), 'whispernib'),
+    # and the words of its other sources (#553, #556; word_sources.py)
+    (os.path.join(SRC, 'whispernib', 'terms-1.bin'), 'whispernib'),
+    (os.path.join(SRC, 'whispernib', 'extra-words.txt'), 'whispernib'),
     (candidate_model, 'whispernib'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path

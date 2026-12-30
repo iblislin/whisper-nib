@@ -1,0 +1,47 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Words for the list of candidates that no open source of words has (#553), read by word_sources.py.
+# A line: the word, its Zhuyin with a space between two syllables, why it is here; a tab between them.
+# Two to four Han characters. By hand and from nobody's texts, corrections or word lists. A word that the
+# dictionary or the terms have already does not belong here (tests/test_word_sources.py).
+介接	ㄐㄧㄝˋ ㄐㄧㄝ	reported missing: to join two systems
+訓練集	ㄒㄩㄣˋ ㄌㄧㄢˋ ㄐㄧˊ	reported missing: training set
+標註	ㄅㄧㄠ ㄓㄨˋ	reported missing: to label data
+逐字稿	ㄓㄨˊ ㄗˋ ㄍㄠˇ	reported missing: transcript
+逐字	ㄓㄨˊ ㄗˋ	reported missing: word for word
+滑桿	ㄏㄨㄚˊ ㄍㄢˇ	reported missing: slider
+捲舌音	ㄐㄩㄢˇ ㄕㄜˊ ㄧㄣ	reported missing: retroflex sound
+版控	ㄅㄢˇ ㄎㄨㄥˋ	reported missing: version control, short
+安裝檔	ㄢ ㄓㄨㄤ ㄉㄤˇ	reported missing: installer
+贅字	ㄓㄨㄟˋ ㄗˋ	reported missing: needless character
+冗字	ㄖㄨㄥˇ ㄗˋ	reported missing: needless character
+漏字	ㄌㄡˋ ㄗˋ	reported missing: character left out
+缺字	ㄑㄩㄝ ㄗˋ	reported missing: character that a font lacks
+選字	ㄒㄩㄢˇ ㄗˋ	reported missing: to pick a character
+漏詞	ㄌㄡˋ ㄘˊ	reported missing: word left out
+罕用字	ㄏㄢˇ ㄩㄥˋ ㄗˋ	reported missing: rare character
+近音	ㄐㄧㄣˋ ㄧㄣ	reported missing: close sound
+捲舌	ㄐㄩㄢˇ ㄕㄜˊ	reported missing: to curl the tongue
+候選字	ㄏㄡˋ ㄒㄩㄢˇ ㄗˋ	reported missing: candidate character
+即時預覽	ㄐㄧˊ ㄕˊ ㄩˋ ㄌㄢˇ	reported missing: live preview
+音檔	ㄧㄣ ㄉㄤˇ	same kind as 安裝檔: sound file
+錄音檔	ㄌㄨˋ ㄧㄣ ㄉㄤˇ	same kind as 安裝檔: recording
+字幕檔	ㄗˋ ㄇㄨˋ ㄉㄤˇ	same kind as 安裝檔: subtitle file
+紀錄檔	ㄐㄧˋ ㄌㄨˋ ㄉㄤˇ	same kind as 安裝檔: log file
+轉檔	ㄓㄨㄢˇ ㄉㄤˇ	same kind as 安裝檔: to convert a file
+測試集	ㄘㄜˋ ㄕˋ ㄐㄧˊ	goes with 訓練集: test set
+驗證集	ㄧㄢˋ ㄓㄥˋ ㄐㄧˊ	goes with 訓練集: validation set
+提示詞	ㄊㄧˊ ㄕˋ ㄘˊ	this program's own subject: prompt
+推播	ㄊㄨㄟ ㄅㄛ	software: push message
+相依性	ㄒㄧㄤ ㄧ ㄒㄧㄥˋ	software: dependency
+平舌	ㄆㄧㄥˊ ㄕㄜˊ	goes with 捲舌
+唸錯	ㄋㄧㄢˋ ㄘㄨㄛˋ	dictation: to read wrongly
+重跑	ㄔㄨㄥˊ ㄆㄠˇ	software: to run again
+還原點	ㄏㄨㄢˊ ㄩㄢˊ ㄉㄧㄢˇ	software: restore point
+設定頁	ㄕㄜˋ ㄉㄧㄥˋ ㄧㄝˋ	software: settings page
+測資	ㄘㄜˋ ㄗ	software: test data, short
+前處理	ㄑㄧㄢˊ ㄔㄨˇ ㄌㄧˇ	goes with 後處理, which the terms have
+切分	ㄑㄧㄝ ㄈㄣ	dictation: to cut into parts
+音近字	ㄧㄣ ㄐㄧㄣˋ ㄗˋ	goes with 近音: character of a close sound
+形近字	ㄒㄧㄥˊ ㄐㄧㄣˋ ㄗˋ	goes with 音近字: character of a close shape

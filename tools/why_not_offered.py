@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from whispernib import close_sounds as cs  # noqa: E402
 from whispernib import homophone_candidates as hc  # noqa: E402
+from whispernib import word_sources  # noqa: E402
 from whispernib.dictionary_federation import FIRST_PAGE  # noqa: E402
 
 # Runs in which one syllable differs in one part, by (part, meant, written): written by r7.1, by r8.1, and how many of them
@@ -193,8 +194,8 @@ def reasons(engine, wrong, right, sentence=None):
         out.append(Reason('blocked', 'you have excluded this word (不收錄)'))
     if right not in lexicon:
         if right not in engine._federation:
-            asked = ['the built-in word list (CC-CEDICT)', *(s.name for s in engine._federation.sources
-                                                             if not s.idle and not s.corrections)]
+            asked = ['the built-in word list (CC-CEDICT)', *getattr(lexicon, 'sources', ()),
+                     *(s.name for s in engine._federation.sources if not s.idle and not s.corrections)]
             out.append(Reason('not a word', f'「{right}」 is in no source of words: {", ".join(asked)}'))
     elif not lexicon.is_offered(right):
         out.append(Reason('not offered', f'the built-in word list has 「{right}」 only as an obsolete form'))
@@ -220,14 +221,15 @@ def order(exchange):
 
 
 class Material:
-    """Common words and characters of a dictionary, in an order drawn by `seed`."""
+    """Common words and characters of a dictionary, in an order drawn by `seed`. A word of another source is not drawn:
+    nobody has counted how common it is. It is a word all the same."""
 
     def __init__(self, lexicon, seed):
         self.lexicon = lexicon
 
         def common(word):
             return -(lexicon.frequency(word) or 0.0), word
-        words = sorted((w for w in lexicon.words() if len(w) < 3 and lexicon.is_offered(w)), key=common)
+        words = sorted((w for w in lexicon.base.words() if len(w) < 3 and lexicon.is_offered(w)), key=common)
         self.common = [w for w in words if len(w) == 2][:AMONG]
         self.characters = collections.defaultdict(list)     # the most common first
         for w in words:
@@ -325,7 +327,8 @@ def new_installation(model=None):
     path = model or os.environ.get(hc.LM_ENV) or hc.model_path()
     if not os.path.exists(path):
         raise SystemExit(f'no language model at {path}: run tools/fetch_candidate_model.py, or give --model')
-    return hc.CandidateEngine(lambda: hc.open_lexicon(hc.shipped_lexicon_path()), lambda: hc.load_ranker(path))
+    return hc.CandidateEngine(lambda: hc.open_lexicon(hc.shipped_lexicon_path()), lambda: hc.load_ranker(path),
+                              join=word_sources.with_sources)
 
 
 def main(argv=None):
