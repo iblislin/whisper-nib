@@ -934,6 +934,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **A long list is an item view, not a widget per row** (#110): more than a few dozen rows of
   widgets cost ~0.2 s to build and again on every change. The recent errors are a `QListView` with a
   delegate painting the Fomantic table look from the tokens (`ui/error_list.py`).
+  Where the rows hold real controls (tick boxes, buttons, the keyboard), a `LongTable` does it too
+  (`ui/widgets/long_table.py`, #438): real rows in parts of 20, and a part is made when it is seen.
 
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 
