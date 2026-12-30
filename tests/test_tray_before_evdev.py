@@ -87,6 +87,10 @@ class HeldEvdev:
         module.ecodes = types.SimpleNamespace(**{**names, 'KEY_F13': F13, 'EV_KEY': 1})
 
 
+def is_evdev(name):
+    return name.partition('.')[0] == 'evdev'
+
+
 class Base(deferred.Base):
     backend = 'auto'
 
@@ -100,10 +104,10 @@ class Base(deferred.Base):
                       mock.patch.object(kl.PynputBackend, 'start', lambda _b: self.pynput.append('start')),
                       mock.patch.object(kl.PynputBackend, 'stop', lambda _b: self.pynput.append('stop')),
                       mock.patch.object(main.WhisperWriterApp, 'on_activation',
-                                        lambda _host: self.events.append('activated')),
-                      mock.patch.dict(sys.modules)):
+                                        lambda _host: self.events.append('activated'))):
             patch.start()
             self.addCleanup(patch.stop)
+        self.addCleanup(self.put_back, {name: m for name, m in sys.modules.items() if is_evdev(name)})
         ConfigManager.set_config_value(self.backend, 'recording_options', 'input_backend')
         ConfigManager.set_config_value(['f13'], 'recording_options', 'activation_key')
         self.evdev = self.hold()
@@ -112,8 +116,15 @@ class Base(deferred.Base):
         self.handlers[signum] = threading.current_thread()
         return signal.SIG_DFL
 
+    def put_back(self, evdev):
+        """Only evdev. `mock.patch.dict(sys.modules)` also takes out what the program imported meanwhile, and its
+        package keeps the old module as an attribute: a later test then has two classes of one name."""
+        for name in [name for name in sys.modules if is_evdev(name)]:
+            del sys.modules[name]
+        sys.modules.update(evdev)
+
     def hold(self, error=None):
-        for name in [name for name in sys.modules if name.partition('.')[0] == 'evdev']:
+        for name in [name for name in sys.modules if is_evdev(name)]:
             del sys.modules[name]
         held = HeldEvdev(self.events, error)
         sys.meta_path.insert(0, held)

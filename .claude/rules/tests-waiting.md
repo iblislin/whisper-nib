@@ -31,6 +31,11 @@ program (a210aeb), so a failed test is never retried automatically.
    (`WW_TEST_LIMIT_S`) and writes every thread's stack into `shard-NN.log` (#194): read that log for
    the wait (a lock, a join, a Qt call that `assert_within` cannot reach) and bound or remove it.
 
+7. **Never `mock.patch.dict(sys.modules)` around code that runs the program.** Its end also takes out what was
+   imported meanwhile, but the package keeps the old module as an attribute. A later test then has two classes of
+   one name, and equal objects are "not equal" (2026-12-30: 41 such modules after the tray's tests, one red test two
+   modules later, only in that order). Take out and put back the one name that is meant.
+
 Check a changed module with `python tests/stall_helper.py --seed N --gap-min 0 --gap-max 0.25 --
 <test command>`: it stops the whole process tree for 150 to 400 ms at random moments, and prints
 how many processes it stopped (zero or one means the run proves nothing).
