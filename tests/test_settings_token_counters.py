@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -34,6 +35,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whispernib import config_models  # noqa: E402
 from whispernib import model_details  # noqa: E402
+from whispernib import personal_dictionary  # noqa: E402
 from whispernib import prompt_budget  # noqa: E402
 from whispernib import server_details  # noqa: E402
 from whispernib.ui.stylesheet import ROLE  # noqa: E402
@@ -243,6 +245,20 @@ class Combined(CounterCase):
     def test_it_sits_under_the_last_counter(self):
         w = self.counters()
         self.assertIn(self.total(), w.settings[PROMPT].field.notes)
+
+
+class AnExcludedWordIsNotCounted(CounterCase):
+    """#507: the engines leave an excluded word out of the list, and so do the counters."""
+
+    def test_the_two_together_and_the_room_of_the_prompt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'personal-dictionary.json')
+            personal_dictionary.HandFile(path).change('b', personal_dictionary.BLOCKED)
+            with mock.patch('whispernib.app_paths.personal_dictionary_path', return_value=path):
+                self.counters(**{HOTWORDS: 'a, b, c'})
+                self.type_prompt(words(10))
+        self.assertIn('兩者合計 12 token', self.total().text())
+        self.assertEqual(self.note(PROMPT).text(), '已用 10 / 221 token，剩 211')
 
 
 class OpenAiDoesNotGetHotwords(CounterCase):

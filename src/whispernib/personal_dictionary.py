@@ -17,6 +17,7 @@ No word of the user goes into a log or an error text. No widget here; reading th
 worker thread.
 """
 import json
+import logging
 import math
 import os
 import re
@@ -32,6 +33,8 @@ from whispernib.learned_corrections import (
 from whispernib.lock_rests import with_rests
 from whispernib.terms import Term, TermSource
 from whispernib.word_cutting import is_han
+
+log = logging.getLogger('personal_dictionary')
 
 FORMAT = 1
 ADDED, REMOVED, BLOCKED = STATES = ('added', 'removed', 'blocked')
@@ -373,6 +376,34 @@ class HandFile:
                     pass
 
 
+class ExcludedKeys:
+    """`key_of` every word the user excluded, for the engines (#507). The file is read again only when it
+    changed, and the dictionary is not built for it. A file that cannot be read excludes nothing, is
+    logged, and never raises. Thread-safe: `_known` is replaced in one step."""
+
+    def __init__(self, path):
+        self._hands = HandFile(path)
+        self._known = None, frozenset()     # (stamp of the file, keys)
+
+    def __call__(self):
+        try:
+            path = self._hands.path
+            stamp = path, file_stamp(path)      # taken before the read: a later change is seen next time
+            known = self._known
+            if stamp == known[0]:
+                return known[1]
+            hands, readable = self._hands._load()
+        except Exception as error:      # not remembered: the next call tries again
+            log.warning('the dictionary file cannot be read (%s): no excluded word is left out',
+                        getattr(error, 'reason', type(error).__name__))
+            return frozenset()
+        if not readable:
+            log.warning('the dictionary file is damaged: no excluded word is left out')
+        keys = frozenset(key_of(h.text) for h in hands if h.state == BLOCKED)
+        self._known = stamp, keys
+        return keys
+
+
 # -- the sources ------------------------------------------------------------------------------
 
 def correction_texts(recordings):
@@ -505,6 +536,19 @@ class PersonalDictionary(TermSource):
         """Also the way to include an excluded word again, under this spelling."""
         return self.hands.change(text, ADDED, readings or self._readings(text))
 
+    def include_excluded(self, text):
+        """For a word that the model has just been told: include it again when the file NOW says that it
+        is excluded, so that no word is both (#447). Returns the earlier `Hand` for `undo`, None when
+        there was nothing to do. A file that cannot be read excludes nothing."""
+        key = key_of(text)
+        try:
+            hands = self.hands.read()
+        except HandFileError:
+            return None
+        if not any(key_of(h.text) == key and h.state in (BLOCKED, REMOVED) for h in hands):
+            return None
+        return self.add(text)
+
     def block(self, text):
         """Exclude the word: no reader gets it, and no source brings it back."""
         return self.hands.change(text, BLOCKED, self._readings(text))     # for the way back
@@ -524,9 +568,34 @@ class PersonalDictionary(TermSource):
             return self.hands.change(entry.text, ADDED, entry.readings)
         return self.hands.change(text, None)
 
-    def undo(self, text, before):
+    def include(self, text):
+        """「Include again」 on a row that can be old (#447): `restore` a word that is excluded NOW. One
+        that is not any more is left as it is: nothing newer is taken back."""
+        key = key_of(text)
+        hand = next((h for h in self.hands.read() if key_of(h.text) == key), None)
+        if hand is None or hand.state not in (BLOCKED, REMOVED):
+            return hand             # `undo` of this writes it as it is
+        return self.restore(text)
+
+    def _named(self, text):
+        """Whether anything but the user's own line and the hotwords names the word."""
+        entry = next((e for e in self.entries() if key_of(e.text) == key_of(text)), None)
+        return entry is not None and bool(set(entry.origins) - {USER, SETTINGS})
+
+    def keep(self, text):
+        """For a word that the model is no longer told: one that only the hotwords named would be gone, so
+        it becomes one that the user added. Decided by what is stored NOW (#447): an exclusion stays."""
+        hand = next((h for h in self.hands.read() if key_of(h.text) == key_of(text)), None)
+        if hand is not None and hand.state != REMOVED or hand is None and self._named(text):
+            return hand
+        return self.add(text)       # a `removed` line would exclude the word, now that it is not told
+
+    def undo(self, text, before, keep=False):
         """Put back what a change of `text` returned. A `removed` line of 0.4.0-rc.1 is not written
-        again: the word goes back as what that line meant."""
+        again: the word goes back as what that line meant. `keep`: the word was in the list before the
+        change, so without an earlier line and without a source its line stays, or it would be lost."""
+        if before is None and keep and not self._named(text):
+            return self.keep(text)
         if before is None:
             return self.hands.change(text, None)
         state = before.state
@@ -551,6 +620,14 @@ def default_dictionary():
             lambda: ConfigManager.get_config_value('model_options', 'common', 'hotwords'),
             InstalledLexicon().get))
     return _DEFAULT[0]
+
+
+def _hand_path():
+    from whispernib import app_paths
+    return app_paths.personal_dictionary_path()
+
+
+excluded_keys = ExcludedKeys(_hand_path)
 
 
 # -- words for the recogniser's vocabulary -----------------------------------------------------

@@ -165,7 +165,7 @@ The same box finds words:
 
 - While you type, the list shows only the words that match.
 - A word that is there already is marked.
-- A word that you excluded comes back with "Include again".
+- A word that you excluded comes back with "Include again". Until then the model does not get it, also after you change the model or import settings.
 
 - Words that you use often come into the list by themselves.
 - The bar at the top shows how much room the words take. The model takes at most 223 tokens. With the local model, the words and the initial prompt share them, and the words go first.
@@ -270,7 +270,13 @@ The installed program already keeps six: 文件, 參數, 函數, 權限, 類型 
 
 "OpenCC keep" lists words that must not change. Both settings work only for Chinese, Cantonese and auto-detect.
 
-**Initial prompt** (in Settings › Model options) is a text that the model reads right before each recording. Write one sentence in the style you want, or leave it empty.
+**Initial prompt** (in Settings › Model options) is a text that the model reads right before each recording.
+
+For Mandarin with an original Whisper model, write 「以下是國語的句子。」 (this says that the sentences are in Mandarin).
+
+Without it, the original models write few punctuation marks. When "OpenCC config" is off, they also often write Simplified characters.
+
+With other models, leave it empty if you do not need it.
 
 It works at the start of a recording. Put names and terms in the dictionary, which works for the whole recording. The live preview does not use it.
 

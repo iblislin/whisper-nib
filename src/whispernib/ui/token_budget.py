@@ -181,10 +181,18 @@ class TokenBudget(QObject):
         context = prompt_budget.context({name: shown(path) for name, path in
                                          prompt_budget.CONTEXT_SETTINGS.items()})
         metas = {**{s.path: s.meta for s in self.items}, **self.elsewhere}
+
+        def text(path, meta):
+            value = shown(path)
+            if not meta.get('list'):
+                return value
+            if meta['token_budget'] == 'word_list':     # without the excluded words, as it is sent (#507)
+                from whispernib import transcription
+                value = transcription.without_excluded({'common': {'hotwords': value}})['common']['hotwords']
+            return config_models.items_text(value)
         return {
             # a list setting (the hotwords) is counted as the string the model is given
-            'texts': {path: (config_models.items_text(shown(path)) if meta.get('list')
-                             else shown(path)) for path, meta in metas.items()},
+            'texts': {path: text(path, meta) for path, meta in metas.items()},
             'members': {path: meta['token_budget'] for path, meta in metas.items()},
             'after': {path: meta['budget_after'] for path, meta in metas.items()
                       if meta.get('budget_after')},

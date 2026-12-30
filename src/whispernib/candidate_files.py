@@ -184,5 +184,5 @@ def failure_of(error, folder):
 
 def by_hand():
     """Whether this is the portable package or the AppImage."""
-    from whispernib import app_paths, updater
-    return app_paths.is_appimage_build() or updater.installed_variant(app_paths.install_dir()) == 'portable'
+    from whispernib import app_paths
+    return app_paths.is_appimage_build() or app_paths.is_portable()

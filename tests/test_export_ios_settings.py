@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
@@ -88,6 +89,21 @@ class Payload(unittest.TestCase):
         self.assertIs(pp['remove_capitalization'], False)   # schema default
         for key in exp.POST_PROCESSING_STR_KEYS:
             self.assertIsInstance(pp[key], str)
+
+
+    def test_an_excluded_word_is_not_told_to_the_phone(self):      # #507
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whispernib import personal_dictionary as pd
+        with tempfile.TemporaryDirectory() as d:
+            cfg = os.path.join(d, 'config.yaml')
+            write_config(cfg, '')
+            hand = os.path.join(d, 'personal-dictionary.json')
+            pd.HandFile(hand).change('kafka', pd.BLOCKED)
+            with mock.patch('whispernib.app_paths.personal_dictionary_path', return_value=hand):
+                p = exp.build_payload(exp.load_config(cfg), 'abc1234')
+            with open(cfg, encoding='utf-8') as f:
+                self.assertIn('Kafka', f.read(), 'the stored list stays')
+        self.assertEqual(p['hotwords'], 'Claude Code')
 
 
 class Publish(unittest.TestCase):
