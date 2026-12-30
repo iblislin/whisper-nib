@@ -213,7 +213,7 @@ The page "Diagnostics" shows the folders in use. "Open log folder" in the tray m
 | `recordings` | The newest recordings, their text, and your labels | **Yes** |
 | `transcripts` | The text of your [transcripts](guide-transcripts.md) | **Yes** |
 | `personal-dictionary.json` | The words that you added or excluded by hand | **Yes**. It is private, like `config.yaml` |
-| `whispernib.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
+| `logs\whispernib.log` | What the program did (Windows only). It keeps three files of about 2 MB | **Possibly**, see below |
 | `logs\whisper-server.log` | The engine: graphics card, settings, times. It keeps six files of about 2 MB | No |
 | `logs\updater.log`, `logs\msiexec-update.log` | The steps of an update | No |
 
@@ -240,7 +240,7 @@ Both qualities give the same accuracy. A change does not convert old recordings.
 
 Labelled recordings are also in `recordings\labeled`. The limit does not delete them.
 
-"Log folder" is in Settings › Misc.
+"Log folder" is in Settings › Misc. `whispernib.log` always stays in the default `logs`.
 
 After you change the recordings folder or the log folder, restart the program.
 The program does not move old recordings. Move them to the new recordings folder yourself.
@@ -253,8 +253,8 @@ Before version 0.2.2, WhisperNib was called WhisperWriter zh-TW. **You do not ha
 - Your data stays in the old folders `%APPDATA%\WhisperWriter` and `%LOCALAPPDATA%\WhisperWriter`. Read these names where this page says `WhisperNib`.
 - Old shortcuts still work. A small program, `WhisperWriter.exe`, stays in the old folder `Programs\WhisperWriter-zhTW` for them.
 - Internal names did not change: the configuration keys and `WHISPERWRITER_*`.
-- The log `whisperwriter.log` is now `whispernib.log`. The program renames the old files at its first start.
-  - The older lines are in `whispernib.log.1`, `.2` and so on. A higher number is older.
+- The log `whisperwriter.log` (beside `config.yaml`) is now `logs\whispernib.log`. The program moves the old files at its first start.
+  - The older lines are in `logs\whispernib.log.1`, `.2` and so on. A higher number is older.
   - There can be more than three files at first. The program deletes the extra ones when the log is next full.
   - If another program has the old file open, the log keeps its old name until the next start.
 - If you run from source: 0.6.0 removed the two commands of the old name. Write `python -m whispernib` or `bin/whispernib`.

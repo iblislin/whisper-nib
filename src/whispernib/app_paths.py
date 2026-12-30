@@ -14,7 +14,7 @@ launchers arrange. In the frozen Windows build (docs/windows-msi.md):
     <install dir>\\models\\                 ggml model, Silero VAD model, variant.txt
     %APPDATA%\\WhisperWriter\\              per-user and writable: config.yaml (seeded
                                             from default-config.yaml on first run),
-                                            whispernib.log, recordings\\,
+                                            recordings\\, logs\\whispernib.log,
                                             logs\\whisper-server.log
 
 Relative paths in model_options.whispercpp are resolved against the install dir, so the
@@ -49,6 +49,9 @@ DEFAULT_CONFIG_FILE = 'default-config.yaml'
 LOG_FILE = 'whispernib.log'
 FORMER_LOG_FILE = 'whisperwriter.log'       # until 0.5.0; taken over when the log is opened (#540)
 LOG_DIR_NAME = 'logs'
+# Where LOG_FILE lies in the user's data folder: LOG_DIR_NAME, or '' for beside config.yaml. Not misc.log_dir:
+# the log is opened before the settings are read. FORMER_LOG_FILE was always beside config.yaml.
+APP_LOG_FOLDER = LOG_DIR_NAME
 RECORDINGS_DIR_NAME = 'recordings'
 RECORDINGS_ENV = 'WHISPER_RECORDINGS_DIR'   # read by transcription and ui.correction_popup
 DEV_CONFIG_PATH = os.path.join('src', 'config.yaml')
@@ -294,6 +297,16 @@ def log_dir(environ=None, configured=_UNSET):
     return configured or default_log_dir(environ)
 
 
+def app_log_path(environ=None):
+    """The log of the installed program, its sys.stdout and sys.stderr."""
+    return os.path.join(user_data_dir(environ), APP_LOG_FOLDER, LOG_FILE)
+
+
+def former_app_log_path(environ=None):
+    """The same log up to 0.5.0. This version writes it only while its files cannot be renamed."""
+    return os.path.join(user_data_dir(environ), FORMER_LOG_FILE)
+
+
 def default_recordings_dir(environ=None, frozen=None):
     """%APPDATA%\\WhisperWriter\\recordings in the frozen build, <repo>/recordings otherwise."""
     if is_frozen(frozen):
@@ -411,7 +424,7 @@ def prepare_frozen_environment():
     """
     Set up a frozen run before anything reads config or assets; a no-op in development.
 
-    - stdout/stderr go to %APPDATA%\\WhisperWriter\\whispernib.log when the windowed
+    - stdout/stderr go to %APPDATA%\\WhisperWriter\\logs\\whispernib.log when the windowed
       executable has none (print() would otherwise vanish, and a traceback with it); the file is
       rotated at 2 MB with two old ones, and takes in the files of its former name (rotating_log);
     - the working directory becomes the bundle dir, so the relative 'assets/...' paths
@@ -429,7 +442,7 @@ def prepare_frozen_environment():
     if sys.stdout is None or sys.stderr is None:
         # one stream for both, kept small (#310); imported here: only a windowed build needs it
         from whispernib.rotating_log import RotatingTextLog
-        log = RotatingTextLog(os.path.join(data, LOG_FILE), former=os.path.join(data, FORMER_LOG_FILE))
+        log = RotatingTextLog(app_log_path(), former=former_app_log_path())
         if sys.stdout is None:
             sys.stdout = log
         if sys.stderr is None:

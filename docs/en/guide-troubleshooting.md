@@ -173,7 +173,7 @@ Open an issue on [GitHub](https://github.com/iblislin/whisper-nib/issues). You c
 Please add:
 
 1. The text from "Copy diagnostics" on the page "Diagnostics".
-2. The files in the folder `logs`. "Open log folder" in the tray menu opens it.
+2. The files in the folder `logs`, **but not `whispernib.log` and its older files**. "Open log folder" in the tray menu opens it.
 
 **Look into each file before you add it.** Everybody can read an issue.
-`whispernib.log` can contain what you dictated, so you normally do not add it. See [Files](guide-install.md#files).
+`whispernib.log`, `whispernib.log.1` and so on can contain what you dictated. See [Files](guide-install.md#files).

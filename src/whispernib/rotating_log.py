@@ -45,9 +45,15 @@ the files of the old name become the older files of the new one, as if they had 
 - A move that is refused (an older program still runs, another process holds the file, the folder is
   read-only) ends the attempt at once, without waiting. This run then writes to the OLD name, which is
   still the newest file, and the next start tries again. Only when the old file cannot be opened either,
-  the new name is used.
+  the new name is used; and the old one when the new one cannot be (no folder can be made for it).
 - Who goes back to an older version gets a new file of the old name. It is newer than all files of the
   new name, so the same steps are right for it.
+- The two names may lie in different folders of one disk. A rename to another disk is refused, and the
+  log stays at its old name.
+- Two programs that write at the same time (a `--selftest` or `--replay` beside the program) write the
+  same file, except when files of the old name are there again and the other one holds the new file:
+  then the second one writes the old name. The next start that is alone makes one row of both, without
+  losing a line. The order is that of the files: lines of the same minutes stay in two files.
 
 Only the standard library, and nothing that start-up does not already import.
 """
@@ -98,15 +104,20 @@ class RotatingTextLog(io.TextIOBase):
         self._retry_at = None
         self._lost = False                # the number does not mean the file at the moment
         self._trim = False                # the file was too large already when it was opened
+        other = former
+        try:
+            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        except OSError:
+            pass                          # os.open says it, or the other name is used
         if former and not self._take_over(former):
-            self.name = former            # for this run; see the module's docstring
+            self.name, other = former, path      # for this run; see the module's docstring
         try:
             self._fd = os.open(self.name, _FLAGS, 0o666)
         except OSError:
-            if self.name == path:
+            if not other:
                 raise
-            self.name = path
-            self._fd = os.open(path, _FLAGS, 0o666)
+            self.name = other
+            self._fd = os.open(other, _FLAGS, 0o666)
         self._done = False
         self._take_in_leftovers()
         if os.fstat(self._fd).st_size > max_bytes:
@@ -262,15 +273,19 @@ class RotatingTextLog(io.TextIOBase):
         try:
             if trim and os.path.getsize(source) > self.max_bytes:
                 tail = self.name + '.tail'
-                if not self._copy_tail(source, tail):
+                if self._copy_tail(source, tail):
+                    # before the others move: at any time there is one copy, so a crash neither
+                    # doubles it nor lets the double push an older file out (#540)
+                    os.replace(tail, source)
+                else:
                     os.remove(tail)       # one line longer than the limit: it stays whole
-                    tail = None
+                tail = None
             for number in range(self.backups - 1, 0, -1):
                 try:
                     os.replace(f'{self.name}.{number}', f'{self.name}.{number + 1}')
                 except FileNotFoundError:
                     pass
-            os.replace(tail or source, f'{self.name}.1')
+            os.replace(source, f'{self.name}.1')
         except OSError:
             if tail:
                 try:
@@ -278,11 +293,6 @@ class RotatingTextLog(io.TextIOBase):
                 except OSError:
                     pass
             raise
-        if tail:
-            try:
-                os.remove(source)
-            except OSError:
-                pass                      # taken in again at the next chance
         self._drop_above_the_limit()
 
     def _drop_above_the_limit(self):

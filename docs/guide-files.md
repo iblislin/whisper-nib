@@ -34,8 +34,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 | `recordings` | 最近的錄音、你說的話的文字和標註 |
 | `transcripts` | 你的[逐字稿](guide-transcripts.md)。裡面有錄影和錄音裡說的話 |
 | `personal-dictionary.json` | 你在「詞庫」頁手動加入或不收錄的詞。和 `config.yaml` 一樣是私人資料 |
-| `whispernib.log` | 程式的記錄，見下面 |
-| `logs` | 辨識引擎和更新的記錄 |
+| `logs` | 程式、辨識引擎和更新的記錄，見下面 |
 
 設定檔可以用記事本修改。請存成 UTF-8，再重新啟動程式。
 
@@ -60,7 +59,7 @@ WhisperNib 以前叫 WhisperWriter zh-TW。用過舊版的 Windows 電腦，繼�
 
 | 檔案 | 內容 | 有沒有你說的話 |
 |---|---|---|
-| `whispernib.log` | 程式做了什麼 | **可能有**，見下面 |
+| `logs\whispernib.log` | 程式做了什麼 | **可能有**，見下面 |
 | `logs\whisper-server.log` | 辨識引擎：顯示卡、設定、字數與時間 | 沒有 |
 | `logs\updater.log` | 更新的步驟 | 沒有 |
 | `logs\msiexec-update.log` | Windows 安裝程式的細節 | 沒有 |
@@ -75,15 +74,15 @@ Linux 的 AppImage 沒有 `whispernib.log`。這些內容寫到終端機，或�
 
 記錄檔約 2 MB 換一個檔。`whispernib.log` 最多保留三個，`whisper-server.log` 最多保留六個。
 
-`whispernib.log` 以前叫 `whisperwriter.log`。更新後第一次啟動，程式會把舊檔案改名：
+`whispernib.log` 以前叫 `whisperwriter.log`，放在 `config.yaml` 旁邊。更新後第一次啟動，程式會把舊檔案改名，移到 `logs`：
 
-- 以前的內容在 `whispernib.log.1`、`.2` 等檔案。數字越大，內容越舊。
+- 以前的內容在 `logs\whispernib.log.1`、`.2` 等檔案。數字越大，內容越舊。
 - 剛更新時，檔案可能多於三個。下次換檔時，程式會刪掉多的。
 - 舊檔案被其他程式打開時，不能改名。程式會先繼續寫 `whisperwriter.log`，下次啟動再試。
 
 ## 換資料夾
 
 - 錄音：「設定 › 修正」的「錄音資料夾」。
-- 記錄：「設定 › 其他」的「記錄資料夾」。
+- 記錄：「設定 › 其他」的「記錄資料夾」。`whispernib.log` 不跟著換，永遠在預設的 `logs`。
 
 改了之後要重新啟動。以前的錄音不會自動搬過去，請自己搬。

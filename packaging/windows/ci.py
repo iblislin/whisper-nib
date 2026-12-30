@@ -1363,8 +1363,7 @@ def cmd_smoke_server(args):
 
 def app_log_tail(n=60, environ=None):
     # both names (#540): the previous release writes the former one, and so does this one while it is held
-    for name in (app_paths.FORMER_LOG_FILE, app_paths.LOG_FILE):
-        path = os.path.join(app_paths.user_data_dir(environ), name)
+    for path in (app_paths.former_app_log_path(environ), app_paths.app_log_path(environ)):
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
                 lines = f.read().splitlines()[-n:]
@@ -2179,7 +2178,7 @@ def servers_running():
 
 def app_log_since(offset):
     """(what the program's log says after `offset` bytes, its size now)."""
-    path = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    path = app_paths.app_log_path()
     if not os.path.exists(path):
         return '', 0
     with open(path, 'rb') as f:
@@ -4163,7 +4162,7 @@ def cmd_update_test(args):
     with open(sums, 'w', encoding='utf-8') as f:
         f.write(f'{sha256(msi)}  {os.path.basename(msi)}\n')
     report = os.path.join(os.path.abspath(args.log_dir), 'update-from-file.json')
-    app_log = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
+    app_log = app_paths.app_log_path()
     check_update_no_package(args, exe, msi)
     check_update_while_busy(args, exe, msi, sums, app_log)
     check_failed_update(args, exe, msi, sums, app_log)

@@ -495,11 +495,18 @@ def _shown_log_dir(log_dir=None, platform=None, environ=None):
     return shown
 
 
+def _shown_server_log(log_dir=None):
+    """What a notification asks the user to send: whisper-server.log alone. The rest of the folder may hold
+    dictated text (whispernib.log, #540)."""
+    shown = _shown_log_dir(log_dir)
+    return shown + ('\\' if '\\' in shown else '/') + SERVER_LOG_FILE
+
+
 def cpu_fallback_message(log_dir=None):
-    """The CPU-fallback notification; names the real log folder (%APPDATA%\\... on Windows)."""
+    """The CPU-fallback notification; names the real log file (%APPDATA%\\... on Windows)."""
     return translate('whispercpp_backend',
                      'The GPU failed; switched to the CPU (slower). Please send {logs} to the '
-                     'developer').format(logs=_shown_log_dir(log_dir))
+                     'developer').format(logs=_shown_server_log(log_dir))
 
 
 def failed_title():
@@ -511,7 +518,7 @@ def failed_message(log_dir=None):
     return translate('whispercpp_backend',
                      'whisper-server still failed after a restart; this dictation has no '
                      'transcription. Please restart WhisperNib and send {logs} to the '
-                     'developer').format(logs=_shown_log_dir(log_dir))
+                     'developer').format(logs=_shown_server_log(log_dir))
 
 
 # --- whisper-server.log -----------------------------------------------------------------
