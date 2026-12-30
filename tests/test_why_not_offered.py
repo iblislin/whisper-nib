@@ -227,6 +227,15 @@ class Sweep(unittest.TestCase):
         for wrong, right in material.cases(why.CONTROL, False, 9):
             self.assertNotEqual(wrong, right)
 
+    def test_a_character_with_a_second_sound_is_not_used(self):
+        """It would sound like the right one, and the pair would look as if it were exchanged."""
+        for more, written in (('', '卡出'), ('出 出 [shu1] /made up/\n初 初 [shu1] /made up/\n', '卡除')):
+            made = engine(more, always={}, narrow={})
+            made.ready()
+            cases = why.Material(made.lexicon, 1).cases(('initial', 's', 'c'), written == '卡除', 9)
+            self.assertIn((written, '卡書'), cases)
+            self.assertNotIn('卡出' if more else '', [wrong for wrong, _ in cases])
+
     def test_the_same_seed_gives_the_same_cases(self):
         made = engine()
         made.ready()

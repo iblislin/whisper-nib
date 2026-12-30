@@ -15,7 +15,7 @@ part of which syllable), hidden by a limit (its value, and the value that the wo
 Exit status: 0 offered, or the sweep is good; 1 not offered; 2 the sweep is VOID, or it could not be asked.
 
 The sweep. Common words of two characters, drawn by --seed. One syllable is written with the other sound: the most
-common character of that sound, with the same tone if there is one. `no word`: the result is no word. `a word`: the most
+common character with that sound and no other, with the same tone if there is one. `no word`: the result is no word. `a word`: the most
 common word with that sound. No sentence, so the figures are for the bare word. The control exchanges nothing but the
 character; when the right word is offered in fewer than CONTROL_LEAST of its cases, the whole run is VOID.
 **The order of the pairs is that of real errors** (`COUNTED`), not that of the sweep: a pair that is seldom offered matters
@@ -231,12 +231,16 @@ class Material:
         self.common = [w for w in words if len(w) == 2][:AMONG]
         self.characters = collections.defaultdict(list)     # the most common first
         for w in words:
-            if len(w) == 1:
-                for r in lexicon.readings_of(w)[:1]:
-                    self.characters[hc.word_key(r.syllables)[0]].append((w, r.tones[0]))
+            if len(w) == 1 and self._has_one_sound(w):
+                r = lexicon.readings_of(w)[0]
+                self.characters[hc.word_key(r.syllables)[0]].append((w, r.tones[0]))
         self.drawn = self.common[:]
         random.Random(seed).shuffle(self.drawn)
         self.common = set(self.common)
+
+    def _has_one_sound(self, word):
+        """A second one can be the sound that was meant, and then nothing is exchanged: 末 is also read like 麼."""
+        return len({hc.word_key(r.syllables) for r in self.lexicon.readings_of(word)}) == 1
 
     def _written(self, key, exchange):
         part, meant, written = exchange
@@ -265,7 +269,8 @@ class Material:
 
     def _wrong(self, right, key, at, other, tone, a_word):
         if a_word:
-            same = [w for w in self.lexicon.words_of(key[:at] + (other,) + key[at + 1:]) if w in self.common and w != right]
+            same = [w for w in self.lexicon.words_of(key[:at] + (other,) + key[at + 1:]) if w in self.common and w != right
+                    and self._has_one_sound(w)]
             return min(same, key=lambda w: (-(self.lexicon.frequency(w) or 0.0), w), default=None)
         able = [x for x in self.characters.get(other, ()) if x[0] != right[at]]
         one = next((c for c, t in able if t == tone), able[0][0] if able else None)
