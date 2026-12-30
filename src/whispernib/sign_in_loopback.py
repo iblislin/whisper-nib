@@ -16,7 +16,7 @@ It lives for one sign-in:
 * the first request with the right state ends it: `wait()` returns the code (or the error word
   the service sent), and the port is closed. A timeout (300 s) or `cancel()` ends it too;
 * **nothing is logged.** http.server's default `log_message` writes the request line, query
-  string included, to stderr, and the frozen app's stderr is whisperwriter.log: the
+  string included, to stderr, and the frozen app's stderr is whispernib.log: the
   authorization code would be written to disk. The handler overrides it, and the server's
   `handle_error` (which prints a traceback to stderr), to do nothing.
 
@@ -63,7 +63,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):    # noqa: A002 -- the name http.server calls
         """Silence. The default writes the request line, with the authorization code in its query
-        string, to stderr, which the frozen app keeps in whisperwriter.log. log_request and
+        string, to stderr, which the frozen app keeps in whispernib.log. log_request and
         log_error both come here."""
 
     def _send(self, status, body, content_type='text/html; charset=utf-8'):

@@ -337,6 +337,19 @@ def _model_options():
     return ConfigManager.get_config_section('model_options')
 
 
+def _chosen_model_path():
+    """The model file the saved settings name, or None where the choice is automatic (#545)."""
+    path = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
+    return None if not path or models.is_default_path(path) else path
+
+
+def _settle_model(anew=False):
+    """Keep the automatic choice of the local engine's model (models.settle_automatic)."""
+    options = _model_options() or {}
+    if not options.get('use_api'):
+        models.settle_automatic(models.configured_model_path(options), anew=anew)
+
+
 def _transcripts_low_priority():
     return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
 
@@ -1698,6 +1711,10 @@ class WhisperWriterApp(QObject):
 
         language = i18n.apply(ConfigManager.get_config_value('misc', 'ui_language'), self.app)
         print(f'Interface language: {language}')
+        # #545: the saved model path as last seen, to know when the user goes back to 「自動」
+        self._chosen_model = _chosen_model_path()
+        if not guest:       # the automatic choice of today is kept: later downloads do not move it
+            _run_logged('the automatic model', _settle_model)
         log_startup_phase('Qt ready')
         self._startup_steps = StartupSteps()
 
@@ -2232,6 +2249,11 @@ class WhisperWriterApp(QObject):
         if changed & UPDATE_SETTINGS:
             _run_logged('the update settings', self.apply_update_settings)
             self.settings_window.show_update_channel()
+        if 'model_options.whispercpp.model_path' in changed and not getattr(self, 'guest', False):
+            # #545, before the engine is rebuilt: back to 「自動」 chooses anew
+            before, self._chosen_model = getattr(self, '_chosen_model', None), _chosen_model_path()
+            anew = before is not None and self._chosen_model is None
+            _run_logged('the automatic model', lambda: _settle_model(anew=anew))
         if level == 'reload_backend' or (
                 level == 'live' and _may_change_the_preview(changed)
                 and _preview_changes_engine(self)):       # #208
@@ -2740,8 +2762,10 @@ class WhisperWriterApp(QObject):
 
     def preserve_model(self):
         """Copy a bundled model out of the install folder before an update replaces it."""
-        models.preserve_bundled_model(models.configured_model_path(_model_options()),
-                                      log=ConfigManager.console_print)
+        copy = models.preserve_bundled_model(models.configured_model_path(_model_options()),
+                                             log=ConfigManager.console_print)
+        if copy:        # #545: the bundled file goes with the update; its copy is the same model
+            models.remember_automatic(copy)
 
     def setup_model_download(self):
         from whispernib import update_ui
@@ -2754,6 +2778,8 @@ class WhisperWriterApp(QObject):
             queue=self.download_queue)
         # #232: what the program is using, which the list does not delete
         self.model_controller.held = self.held_model_files
+        # #545: what is in use is remembered before a new file can arrive
+        self.model_controller.before_download = _settle_model
         # #309: what nobody has used for a long time; it looks when a page that says so is shown
         from whispernib import unused_models
         self.unused_models = unused_models.UnusedModels(
@@ -2787,6 +2813,8 @@ class WhisperWriterApp(QObject):
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return
         configured = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
+        if not getattr(self, 'guest', False):   # #545: the first model of all is the automatic one
+            _run_logged('the automatic model', _settle_model)
         in_use = models.resolve_model(configured).path
         if (in_use is not None and os.path.normcase(os.path.abspath(in_use)) ==
                 os.path.normcase(os.path.abspath(path))) or _brings_the_preview(self, path):

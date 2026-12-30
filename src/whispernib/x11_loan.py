@@ -326,6 +326,10 @@ class Clipboard:
         self._loan = None               # replaced on the clipboard's thread only
         self._owner = False
         self._handing = threading.Lock()        # no lend() while a tool is about to take the clipboard
+        self._starting = threading.Lock()       # for the next three: hand_over() starts a tool, or leave() has it done
+        self._left = False                      # leave() has given a text to somebody who starts a tool for it
+        self._tool = None                       # the last one of hand_over()
+        self._on_its_way = False                # it runs, and hand_over() still looks after it
 
     # -- the interface ---------------------------------------------------------------------------
 
@@ -361,28 +365,40 @@ class Clipboard:
         A tool takes the clipboard whenever it gets to it, on a busy computer seconds later, and then from
         whatever is there: the next dictation, or what the user has copied. So one that is late, or that
         somebody else was faster than, is ended before anybody goes on. (Between our last look and the
-        tool's taking it are a few ms in which a copy of the user's would be lost.)"""
+        tool's taking it are a few ms in which a copy of the user's would be lost.)
+
+        Never two tools for one text (#528): each takes the clipboard from the other, and that one ends by itself. When
+        the program ends, leave() sees to the text, or leaves it to the tool that is on its way from here."""
         with self._handing:
             if not isinstance(loan.saved, str) or not self.holds(loan):
                 return False
-            tool = start(loan.saved)
-            if tool is None:
-                return False
-            end = time.monotonic() + ANSWER_S
-            while tool.poll() is None and time.monotonic() < end:
-                owner = self._ask(lambda _given_up: self._x.owner())
-                if owner == tool.pid or owner is not None and owner < 0:    # (< 0: the server names nobody)
-                    return True
-                if owner != os.getpid():
-                    break                       # somebody has copied something newer
-                time.sleep(POLL_S)
-            tool.kill()
-            tool.wait()
-            # it may have had the clipboard at the very end; that is empty now
-            moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
-            if owner is None:
-                self._ask(self._give_back, loan, moment)
-            return False
+            with self._starting:
+                if self._left:
+                    return False
+                tool = self._tool = start(loan.saved)
+                self._on_its_way = tool is not None
+            try:
+                return tool is not None and self._look_after(tool, loan)
+            finally:
+                self._on_its_way = False
+
+    def _look_after(self, tool, loan):
+        """The rest of hand_over(): until `tool` has the clipboard, or is ended."""
+        end = time.monotonic() + ANSWER_S
+        while tool.poll() is None and time.monotonic() < end:
+            owner = self._ask(lambda _given_up: self._x.owner())
+            if owner == tool.pid or owner is not None and owner < 0:    # (< 0: the server names nobody)
+                return True
+            if owner != os.getpid():
+                break                       # somebody has copied something newer
+            time.sleep(POLL_S)
+        tool.kill()
+        tool.wait()
+        # it may have had the clipboard at the very end; that is empty now
+        moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
+        if owner is None:
+            self._ask(self._give_back, loan, moment)
+        return False
 
     def changes(self):
         """How often the clipboard has got an owner so far. (Not which window it is: the server gives the
@@ -424,13 +440,18 @@ class Clipboard:
         The time (the server's) at which that was so, for _give_back(); else None. It has `seconds`
         (ECHO_READ_S) to hand the text over, and only while it has the clipboard: whoever empties it meanwhile
         would else keep us waiting for nothing, and the program in front finds no text (#301). `found`: what
-        somebody has read there already."""
+        somebody has read there already.
+
+        Our own tool is no echo, and is not read: xclip dies when who asks it is gone before the answer, and with it
+        what the user had, when the program ends right then (#528)."""
         end = time.monotonic() + (seconds or ECHO_READ_S)
-        # (left: the tool we have started for it offers it)
-        while loan is self._loan and not loan.left and self._in_echo_time(loan):
+        # (left: the tool that was started for it at the end offers it, or the old content)
+        while loan is self._loan and not (loan.left or self._left) and self._in_echo_time(loan):
             try:
                 moment, owner = self._ask(lambda _given_up: (self._x.now(), self._x.owner()))
             except Busy:
+                return None
+            if self._tool is not None and owner == self._tool.pid:
                 return None
             if owner in (None, os.getpid()) or loan._target.has(owner):
                 return None             # what is copied in the target or in our own window, the user copied
@@ -464,13 +485,17 @@ class Clipboard:
         takes it off the clipboard any more. The end may take long, and the thread that waits for the reader
         would see the same text in the tool's hands, an echo, and put the old content over it (#380). It may be
         in the middle of that: so this is decided on the clipboard's thread, as _give_back() is. When there is
-        nothing of ours, no connection is made for the answer."""
-        if self.loan() is None:
-            return None
-        try:
-            return self._ask(self._leave, read)
-        except Busy:
-            return self.text_to_leave(read)
+        nothing of ours, no connection is made for the answer. Nothing either when hand_over() has a tool on its way:
+        that one stays, with the same text (#528)."""
+        with self._starting:        # (as long as it takes to start a tool, which we need not do then)
+            if self._on_its_way and self._tool.poll() is None or self.loan() is None:
+                return None
+            try:
+                text = self._ask(self._leave, read)
+            except Busy:
+                text = self.text_to_leave(read)
+            self._left = self._left or text is not None
+            return text
 
     def _leave(self, _given_up, read):
         text, loan = self.text_to_leave(read), self.loan()

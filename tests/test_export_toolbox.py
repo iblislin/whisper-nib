@@ -477,7 +477,7 @@ class Writing(Case):
 
 class Logging(Case):
     """Each export ends with one log line on stdout (the windowed build writes it to
-    whisperwriter.log); none of the outcomes carries the transcript's text."""
+    whispernib.log); none of the outcomes carries the transcript's text."""
 
     def logged(self, box, save=''):
         out = io.StringIO()

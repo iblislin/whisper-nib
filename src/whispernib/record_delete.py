@@ -32,8 +32,8 @@ that fails does not stop the others. A file `.deleting-<wav>.open` says that a d
 begun, which labels and sounds there were and what was chosen about training, so that the next start
 does that by itself (`finish_open_deletions`, #358).
 
-Not reachable from here, and so not removed: the application log (`whisperwriter.log` and its
-old copies `.1` and `.2`, the systemd journal), which carries the recognised text while
+Not reachable from here, and so not removed: the application log (`whispernib.log`, its older files
+`.1`, `.2` and so on, `whisperwriter.log` until its files are renamed (#540), the systemd journal), which carries the recognised text while
 misc.print_to_terminal is on; a copy the user made outside the recordings folder (an exported
 training set, another machine).
 

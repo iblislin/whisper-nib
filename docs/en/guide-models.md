@@ -45,8 +45,13 @@ The model cards have all numbers, the training data and the licences. They are i
 - The program checks each file against the checksum of its release.
 - The red trash button deletes a model.
 
-When a newer round comes out, the program tells you once. **It does not change your model.**
-There is one exception: with no "Model path" set, it uses the newest file in the models folder.
+When a newer round comes out, the program tells you once.
+**It does not change your model.** A download does not change it either.
+
+With no "Model path" set, the program chooses a file itself and remembers it.
+
+- It chooses another one only when that file is gone.
+- After you download the recommended model, the list asks whether to use it. Press the check mark to switch.
 
 When you have not used an older round for 30 days, a line on the Status page and in the list says so.
 It also counts unfinished downloads that are 30 days old.
@@ -56,7 +61,9 @@ It also counts unfinished downloads that are 30 days old.
 
 The program never deletes a model by itself.
 
-To use a ggml model of your own, choose the file in "Model path".
+To use a ggml model of your own, press "Browse" at "Model path", choose the file, and press "Apply".
+It is not enough to put the file in the models folder: the program goes on with the model that it has.
+The "Automatic" button goes back to the program's own choice.
 
 ### Stock models of OpenAI
 

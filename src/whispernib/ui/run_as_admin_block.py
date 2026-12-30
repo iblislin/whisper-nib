@@ -14,7 +14,12 @@ front (run_as_admin.py has the mechanism and the measurements).
   highest privileges; one UAC prompt per change, run on a worker thread so the window does not
   freeze while the prompt waits. Offered only to an administrator account (greyed with the reason
   otherwise: a standard account's highest privileges are the standard ones). Its risk is written
-  on the page under it, always visible (#445).
+  on the page under it (#445). In the portable version it cannot be turned on, and says why under it
+  (#475); a task that exists can be turned off there.
+
+The layer is kept under the program's full path, so a moved or deleted folder leaves it behind
+(#475): a message names the paths of programs that are gone and offers to remove it there. The task
+has one name for each user, so its toggle turns it off wherever it points.
 
 The state lives outside the form, so the block is not part of Apply: like the skill buttons (#128)
 it is read on a worker thread when the block is shown and after each change, never on the GUI
@@ -23,6 +28,7 @@ installed exe) both are greyed with the reason. Built once; a state change only 
 toggles (their notes are their tooltips) and the result message (ui-design.md, 'Pages are built
 once').
 """
+import os
 import subprocess
 import threading
 
@@ -32,6 +38,7 @@ from PySide6.QtWidgets import QHBoxLayout
 
 from whispernib import run_as_admin
 from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.ui.widgets.buttons import Button
 from whispernib.ui.widgets.message import Message
 from whispernib.ui.widgets.header import DividingHeader
 from whispernib.ui import theme
@@ -63,6 +70,15 @@ NOT_ADMIN = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
     'Only for an administrator account; this Windows account is a standard one.')
 NOT_INSTALLED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Only for the installed program.')
+# #475: the portable folder can be moved or deleted, and the task would go on acting at each logon
+NOT_PORTABLE = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    'Cannot be turned on in the portable version: the logon task would stay behind when the folder '
+    'is moved or deleted.')
+LEFTOVER = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    '"Run as administrator" is still set for a WhisperNib that is no longer there:\n{paths}')
+LEFTOVER_REMOVE = QT_TRANSLATE_NOOP('run_as_admin_block', 'Remove')
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')    # the settings' own label
 FAILED = QT_TRANSLATE_NOOP('run_as_admin_block', 'The setting could not be changed')
 DECLINED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Nothing was changed: the UAC prompt was declined.')
@@ -73,9 +89,12 @@ def tr(text):
     return translate(CONTEXT, text)
 
 
-def read_state(exe, system, winreg=None, run=subprocess.run, environ=None):
-    """What the block shows (worker thread): the layer, the task, the account."""
+def read_state(exe, system, winreg=None, run=subprocess.run, environ=None, exists=os.path.isfile):
+    """What the block shows (worker thread): the layer, the task, the account, and the layers that
+    a program which is gone left behind."""
     return {'layer': run_as_admin.layer_set(exe, winreg),
+            'portable': run_as_admin.portable(exe),
+            'stale': run_as_admin.stale_layers(exe, winreg, exists),
             'task': run_as_admin.task_exists(run_as_admin.task_name(environ), run),
             'admin': bool(system.is_admin_account())}
 
@@ -104,6 +123,7 @@ class RunAsAdminBlock(InkRoom):
         super().__init__(parent)
         self.setObjectName('run_as_admin_block')
         self.exe, self.system, self.winreg, self.run, self.environ = exe, system, winreg, run, environ
+        self.exists = os.path.isfile      # asked for the paths of other layers (#475)
         self.state = None
         self._busy = False
         self._again = False
@@ -116,7 +136,17 @@ class RunAsAdminBlock(InkRoom):
             layout.addWidget(DividingHeader(tr(HEADER)))
         self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE,
                                       badge=translate('settings_window', RESTART_BADGE))
+        self.leftover_message = Message(None, '', variant='warning', anywhere=True)      # it names paths (#510)
+        self.leftover_message.setObjectName('run_as_admin_leftover')
+        self.leftover_button = self.leftover_message.add_action(Button(tr(LEFTOVER_REMOVE), 'red'))
+        self.leftover_button.clicked.connect(self._remove_leftover)
+        layout.addWidget(self.leftover_message)
+        self.leftover_message.hide()
         self.task_toggle = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
+        self.portable_message = Message(None, tr(NOT_PORTABLE))
+        self.portable_message.setObjectName('run_as_admin_logon_portable')
+        layout.addWidget(self.portable_message)
+        self.portable_message.hide()
         self.risk_message = Message(None, tr(LOGON_RISK), variant='warning')
         self.risk_message.setObjectName('run_as_admin_logon_risk')
         layout.addWidget(self.risk_message)
@@ -159,12 +189,24 @@ class RunAsAdminBlock(InkRoom):
         known = state is not None and not self._busy
         self.layer_toggle.setEnabled(known)
         admin = bool(state and state['admin'])
-        # a task that exists stays switchable off, also when the account is no longer an admin
-        self.task_toggle.setEnabled(known and (admin or bool(state['task'])))
+        portable = bool(state and state.get('portable'))
+        task = bool(state and state['task'])
+        # a task that exists stays switchable off: in the portable version (#475), and also when the
+        # account is no longer an admin
+        self.task_toggle.setEnabled(known and (task or (admin and not portable)))
+        self.portable_message.setVisible(portable)
+        self.risk_message.setVisible(task or not portable)
+        stale = state['stale'] if state and 'stale' in state else []
+        if stale:
+            self.leftover_message.setText(tr(LEFTOVER).format(paths='\n'.join(stale)))
+        self.leftover_message.setVisible(bool(stale))
+        self.leftover_button.setEnabled(known)
         if self.exe is None:
             reason = tr(NOT_INSTALLED)
             for toggle, note in ((self.layer_toggle, RUN_AS_NOTE), (self.task_toggle, LOGON_NOTE)):
                 toggle.setToolTip(f'{reason}\n\n{tr(note)}')
+        elif portable:
+            self.task_toggle.setToolTip(f'{tr(NOT_PORTABLE)}\n\n{tr(LOGON_NOTE)}')
         elif state is not None and not admin:
             self.task_toggle.setToolTip(f'{tr(NOT_ADMIN)}\n\n{tr(LOGON_NOTE)}')
         else:
@@ -179,16 +221,17 @@ class RunAsAdminBlock(InkRoom):
             return
         self._busy = True
         threading.Thread(target=self._read_work,
-                         args=(self._relay, self.exe, self.system, self.winreg, self.run, self.environ),
+                         args=(self._relay, self.exe, self.system, self.winreg, self.run, self.environ,
+                               self.exists),
                          name='run-as-admin-read', daemon=True).start()
 
     def busy(self):
         return self._busy
 
     @staticmethod
-    def _read_work(relay, exe, system, winreg, run, environ):   # worker: holds no widget
+    def _read_work(relay, exe, system, winreg, run, environ, exists):  # worker: holds no widget
         try:
-            result = ('read', read_state(exe, system, winreg, run, environ), None)
+            result = ('read', read_state(exe, system, winreg, run, environ, exists), None)
         except Exception as error:      # noqa: BLE001 -- shown as "not known"; printed below
             result = ('read', None, error)
         relay.deliver(result)
@@ -212,6 +255,8 @@ class RunAsAdminBlock(InkRoom):
             return
         if value is not None:               # the task change failed or was declined
             self.show_message(tr(FAILED), value)
+        else:
+            self.message.hide()             # an earlier failure is over
         self.refresh()
 
     # actions ---------------------------------------------------------------------------------
@@ -227,8 +272,20 @@ class RunAsAdminBlock(InkRoom):
             self.layerKnown.emit(on)
         self.refresh()
 
+    def _remove_leftover(self):
+        try:
+            for path in (self.state or {}).get('stale', []):
+                run_as_admin.set_layer(path, False, self.winreg)
+        except OSError as error:
+            self.show_message(tr(FAILED), str(error))
+        else:
+            self.message.hide()
+        self.refresh()
+
     def _task_toggled(self, on):
         if self._following or self.exe is None or self._busy:
+            return
+        if on and self.state and self.state.get('portable'):
             return
         self._busy = True
         self.layer_toggle.setEnabled(False)

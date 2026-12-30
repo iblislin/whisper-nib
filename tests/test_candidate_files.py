@@ -487,9 +487,15 @@ class TheFetch(WithANetwork):
 
     def test_who_cannot_install_again(self):
         for variant, appimage, wanted in (('app', False, False), ('portable', False, True), ('appimage', True, True)):
-            with self.subTest(variant), mock.patch.object(updater, 'installed_variant', lambda _: variant), \
-                    mock.patch('whispernib.app_paths.is_appimage_build', lambda: appimage):
-                self.assertEqual(cf.by_hand(), wanted)
+            # a real mark in a real folder: the updater's answer for the portable package is None (#475)
+            with self.subTest(variant), tempfile.TemporaryDirectory() as folder:
+                os.mkdir(os.path.join(folder, 'models'))
+                with open(os.path.join(folder, 'models', 'variant.txt'), 'w', encoding='utf-8') as f:
+                    f.write(variant + '\n')
+                with mock.patch.object(sys, 'frozen', True, create=True), \
+                        mock.patch.object(sys, 'executable', os.path.join(folder, 'WhisperNib.exe')), \
+                        mock.patch('whispernib.app_paths.is_appimage_build', lambda: appimage):
+                    self.assertEqual(cf.by_hand(), wanted)
 
 
 class ThePage(WithANetwork):

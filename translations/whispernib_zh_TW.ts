@@ -880,8 +880,8 @@ While this is on, WhisperNib reads Chewing&apos;s dictionary on this computer. I
         <translation>輸出到終端機</translation>
     </message>
     <message>
-        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whisperwriter.log instead.</source>
-        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whisperwriter.log。</translation>
+        <source>Write what the program does and every transcription to the terminal. An installed program on Windows has no terminal: it writes to whispernib.log instead.</source>
+        <translation>把程式的動作和每次的轉寫結果寫到終端機。Windows 安裝版沒有終端機，改寫到 whispernib.log。</translation>
     </message>
 </context>
 <context>
@@ -4935,6 +4935,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>這台電腦用處理器或內建顯示晶片轉寫，建議用 {name}。它比較快，準確度目前量不出差別。</translation>
     </message>
     <message>
+        <source>{new} is downloaded. {current} is still in use. To switch, press the check mark beside {new}.</source>
+        <translation>已下載 {new}。目前仍使用 {current}。要換的話，按 {new} 旁邊的打勾鈕。</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>刪除</translation>
     </message>
@@ -5502,6 +5506,20 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
     <message>
         <source>Only for the installed program.</source>
         <translation>只適用於安裝版的程式。</translation>
+    </message>
+    <message>
+        <source>Cannot be turned on in the portable version: the logon task would stay behind when the folder is moved or deleted.</source>
+        <translation>免安裝版不能打開：資料夾移走或刪除後，登入時的工作會留著。</translation>
+    </message>
+    <message>
+        <source>&quot;Run as administrator&quot; is still set for a WhisperNib that is no longer there:
+{paths}</source>
+        <translation>下面的 WhisperNib 已經不在了，「以系統管理員身分執行」的設定卻還留著：
+{paths}</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
     </message>
     <message>
         <source>The setting could not be changed</source>

@@ -1439,7 +1439,7 @@ class WhisperCppBackend:
         Args:
             opts (dict): parse_options() output.
             server_factory: WhisperCppServer or a stand-in; called as factory(opts, server_log=...).
-            log (callable): console log (the app's stdout / whisperwriter.log).
+            log (callable): console log (the app's stdout / whispernib.log).
             log_dir (str | None | False): where whisper-server.log goes; None means
                 app_paths.log_dir(), False means no log file.
             notify (callable | None): notify(title, message) for tray notifications; may be

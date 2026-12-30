@@ -13,7 +13,7 @@ What the tests pin, each one a security property of the design (docs/superpowers
   program on the machine cannot end the sign-in by sending one fake request;
 * the code is accepted once, then the port is closed; a timeout or cancel closes it too;
 * nothing of the request line (it carries the authorization code) reaches stderr. The frozen
-  app's stderr is whisperwriter.log, and http.server's default log_message writes there.
+  app's stderr is whispernib.log, and http.server's default log_message writes there.
 
 Codes and states in the tests are sentinel strings.
 
@@ -252,7 +252,7 @@ class EndTest(ListenerCase):
 
 class NothingIsLoggedTest(ListenerCase):
     """BaseHTTPRequestHandler.log_message writes the request line -- the query string, so the
-    authorization code -- to stderr, and the frozen app's stderr is whisperwriter.log."""
+    authorization code -- to stderr, and the frozen app's stderr is whispernib.log."""
 
     def test_a_callback_carrying_a_code_writes_nothing_to_stderr(self):
         captured = io.StringIO()

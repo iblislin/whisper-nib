@@ -5,7 +5,7 @@ Routing of the application's log records to stdout, which is the application log
 
 Until #88 nothing configured the `logging` module, so an INFO record was dropped: Python's
 last-resort handler prints only WARNING and above. The installed build's stdout is
-`whisperwriter.log` (app_paths.prepare_frozen_environment), so configure() sends the app's own
+`whispernib.log` (app_paths.prepare_frozen_environment), so configure() sends the app's own
 INFO records there, and leaves the root logger at WARNING so that libraries such as httpx do
 not flood the log.
 """
@@ -29,6 +29,7 @@ APP_LOGGERS = (
     'pause_watch',                 # #332: a page's name, a length and a time
     'pace_watch',                  # #407: a movement's name (from the source) and numbers
     'dictionary_page',             # #224: the type of an error, never a word of the user
+    'personal_dictionary',         # #507: that the file cannot be read, never a word of it
     'whispernib.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
     'whispernib.app_sign_in',

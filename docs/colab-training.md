@@ -179,20 +179,20 @@ Found progress from last time: the checkpoint at step 36. Training will continue
    | `ggml-<名字>-f16.bin`（約 1.6 GB） | 想要比較精確的人 |
 
    第 3 步預設只做 `q8_0`。要別的檔案，勾 `MAKE_GGML_Q6K` 或 `MAKE_GGML_F16`。
-2. 複製到模型資料夾。
+2. 放在你要一直保留它的地方，例如模型資料夾。
    * Windows：`%LOCALAPPDATA%\WhisperNib\models\`
    * AppImage：`~/.config/WhisperNib-AppImage/models/`
-3. 重新啟動 WhisperNib。
+3. 打開「設定 › 模型」，在「模型路徑」按「瀏覽」。
+4. 選這個檔案，再按「套用」。
 
-資料夾裡**最新的** `ggml-*.bin` 會被使用（見 [`models.md`](models.md)「Resolution order」）。
-放了兩個檔案時，自己選：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，再按「套用」。
+**第 3、4 步不能省。** 只放進資料夾，程式不一定會用它。
 
 其他：
 
 * **Linux 原始碼安裝**：打開「設定 › 模型」，按「開啟資料夾」，就是模型資料夾。
 * `outputs/<名字>-ct2/` 是 CTranslate2 格式，只有第 11 步的比較會用到。
 * 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），檔案大小也一樣。
-* 要換回來：把 ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。
+* 要換回來：在模型清單按原本那個模型的打勾鈕，再按「套用」。
 
 **下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」。
 一般只要下載一個 ggml 檔。

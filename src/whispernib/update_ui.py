@@ -1139,6 +1139,8 @@ class ModelController(QObject):
         self.client_factory = client_factory
         self.notify = notify
         self.on_installed = on_installed
+        self.before_download = None         # set by main (#545): keep the model in use
+        self.arrived = set()                # keys whose download ended well in this run (#545)
         self.queue = queue or DownloadQueue()      # #246: main shares one between the lists
         self.models_dir = models_dir or models.models_dir
         self.digests = digests              # a models.DigestCache; the app-wide one when None
@@ -1553,6 +1555,11 @@ class ModelController(QObject):
         `error(key)` and a notification. Asking again for one that runs or waits changes nothing."""
         if self._ensure_client() is None:
             return False
+        if self.before_download is not None:
+            try:
+                self.before_download()
+            except Exception as error:      # noqa: BLE001 -- the download does not depend on it
+                print(f'models: could not keep the model in use: {error}')
         if not self.queue.add(self, key, functools.partial(self._begin, key, replace)):
             return False
         if self.queue.waiting(self, key):
@@ -1687,6 +1694,7 @@ class ModelController(QObject):
             return
         # fetch_verified checked it against SHA256SUMS.txt before the rename
         self._checks[key] = models.LocalCheck('verified', path)
+        self.arrived.add(key)
         self.stateChanged.emit()
         self.rowChanged.emit(key)
         self.notify(title, translate('update_ui', '{file} downloaded.').format(

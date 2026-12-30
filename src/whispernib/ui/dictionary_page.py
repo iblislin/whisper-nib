@@ -270,11 +270,12 @@ Answer = namedtuple('Answer', 'number entries problem tokenizer uncounted done f
 # leading_space: how the engine counts. room: the prompt_budget.Room of the words, or None when the
 # model takes none. taught: the input_method_words.State, or None on a page without that switch.
 
-Change = namedtuple('Change', 'what word before taken')
-# what: 'add', 'keep' (add without a word about it), 'respell' (add, after the hotword got the new
-# spelling), 'tell' (add an excluded word, after the model was told it), 'block', 'restore' or 'undo'
-# (before: the Hand to put back). taken: what word_lists.take_out or respell took from the hotwords
-# for it (for 'tell': the word it was swapped for), or None
+Change = namedtuple('Change', 'what word before taken stored', defaults=(False,))
+# what: 'add', 'keep' (a word that is no longer told stays), 'respell' (add, after the hotword got the new
+# spelling), 'tell' (add an excluded word, after the model was told it), 'block', 'restore', 'undo'
+# (before: the Hand to put back) or 'untell' (the undo of a 'tell'). taken: what word_lists.take_out or respell
+# took from the hotwords for it (for 'tell': the word it was swapped for; for 'undo': what is told again),
+# or None. stored: a 'tell' of a word that the list named already (#507), so taking it back leaves the list
 
 Keep = namedtuple('Keep', 'word taken new scope mark new_mark')
 # How to take back the switching off behind a 'keep' request that fails. word: no longer told; taken:
@@ -385,6 +386,10 @@ class DictionaryPage(QWidget):
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
         self._relay = WorkerRelay()         # no parent; the worker holds it, never the page
         self._relay.ready.connect(self._apply)
+        self._include_relay = WorkerRelay()
+        self._include_relay.ready.connect(self._included)
+        self._list_relay = WorkerRelay()
+        self._list_relay.ready.connect(self._leave_out_excluded)
         self._server_relay = WorkerRelay()
         self._server_relay.ready.connect(self._server_answered)
         server_details.tell(self._server_relay)
@@ -404,12 +409,15 @@ class DictionaryPage(QWidget):
         self._limit = ROWS
         self._key = None            # the chosen word
         self._typed_key = None      # the word that the text in the box marked (#481)
+        self._including = {}        # key -> None, or the request that shows it included (#447)
+        self._left_out = []         # the words of the list that the engines do not get (#507)
         self._to_reveal = None      # a typed word that was taken back: it is shown with the answer
         self._undo = None           # what 「復原」 calls
         self._undo_list = None      # the hotword list it changes (`_list_in_use`); None: none
         self._swap = ''             # the word that found no room
         self._keeps = {}            # number of a 'keep' request -> Keep
         self._pending = {}          # number of a 'respell' or 'tell' request -> `_mark` then
+        self._changes = {}          # number of a request with a Change -> (what, key, `_mark` then)
         self._touched = Counter()   # key -> how often the user changed what the model is told of it
         self._scoped = 0            # the same for the whole list: the switch for one model
         self._lost = []             # the words named by NOT_KEPT since the user's last change
@@ -713,6 +721,8 @@ class DictionaryPage(QWidget):
         if callable(self._dictionary):
             self._dictionary = self._dictionary()
         self._asked += 1
+        if change is not None:
+            self._changes[self._asked] = change.what, pd.key_of(change.word), self._mark(change.word)
         try:
             self._executor.submit(self._work, self._asked, self._dictionary, change,
                                   self._context(), self._relay, self._taught)
@@ -726,10 +736,11 @@ class DictionaryPage(QWidget):
         try:
             if change is not None:
                 try:
-                    if change.what == 'undo':
-                        dictionary.undo(change.word, change.before)
+                    if change.what in ('undo', 'untell'):
+                        dictionary.undo(change.word, change.before, keep=change.what == 'untell')
                     else:
-                        what = 'add' if change.what in ('keep', 'respell', 'tell') else change.what
+                        what = {'respell': 'add', 'tell': 'add',
+                                'restore': 'include'}.get(change.what, change.what)
                         done = change._replace(before=getattr(dictionary, what)(change.word))
                 except pd.HandFileError as error:
                     failed = change, error.reason
@@ -759,8 +770,10 @@ class DictionaryPage(QWidget):
             return
         keep = self._keeps.pop(answer.number, None)
         pending = self._pending.pop(answer.number, None)
+        _what, _key, mark = self._changes.pop(answer.number, (None, None, None))
         order = list(self._order)
         self.answer = answer
+        self._including = {k: n for k, n in self._including.items() if n is None or n > answer.number}
         self._show_words()
         if pending is not None and answer.failed:
             self._hotword_failed(*answer.failed, pending)
@@ -773,10 +786,15 @@ class DictionaryPage(QWidget):
             change, reason = answer.failed
             if change.taken is not None and change.taken.items:
                 # the configuration goes back to what it was, and the entries follow it
-                self._store(functools.partial(word_lists.put_back, change.taken))
+                if change.what != 'undo':
+                    self._store(functools.partial(word_lists.put_back, change.taken))
+                elif self._mark(change.word) == mark:       # the word stays excluded: it is not told again
+                    self._take_out(change.word)
                 self.refresh()
             self._show_words()
             self._say(tr(PROBLEMS[reason]))
+        elif answer.done is not None and self._mark(answer.done.word) != mark:
+            pass            # a later click on this word has its own sentence and 「復原」 (#447)
         elif answer.done is not None and answer.done.what == 'tell':
             done = answer.done
             self._undo = functools.partial(self._undo_change, done)
@@ -871,6 +889,7 @@ class DictionaryPage(QWidget):
     # -- showing the words --------------------------------------------------------------------------
     def _show_words(self):
         """Everything of the first tab, from the last answer and the configuration; no I/O."""
+        self._tell_the_counters()
         self._show_usage()
         self._show_scope()
         self._show_taught()
@@ -901,11 +920,46 @@ class DictionaryPage(QWidget):
             found = self._counted[text] = prompt_budget.length_in(basis[0], text, basis[1], basis[2])
         return found
 
+    # The engines leave an excluded word out of the stored list (#507, transcription.without_excluded),
+    # so the room is that of the other words. A word that is being told counts.
+    def _sent(self, words, telling=None):
+        """Those of `words` that the engines get."""
+        entries = self.answer.entries if self.answer is not None else ()
+        excluded = {pd.key_of(e.text) for e in entries if e.blocked} - set(self._including)
+        if telling is not None:
+            excluded.discard(pd.key_of(telling))
+        return [w for w in words if pd.key_of(w) not in excluded]
+
+    def _told(self, word):
+        """Whether the engines get `word` now."""
+        return word_lists.told(word) and bool(self._sent([word]))
+
+    def _told_keys(self):
+        return {pd.key_of(w) for w in self._sent(hotwords())}
+
+    def _tell_the_counters(self):
+        """The other pages count what is sent. An exclusion or its end changes that without a change of
+        the list."""
+        words = hotwords()
+        sent = self._sent(words)
+        left_out = [w for w in words if w not in sent]
+        if left_out != self._left_out:
+            self._left_out = left_out
+            self.listsChanged.emit()
+
+    def _counter(self, telling):
+        """`_count` for word_lists.tell and respell: of the list as it is sent with `telling` told."""
+        def count(text):
+            words = config_models.comma_items(text)
+            sent = self._sent(words, telling)
+            return self._count(text if sent == words else config_models.items_text(sent))
+        return count
+
     def _show_usage(self):
         if self.answer is None:
             return
         cap, texts = self._limit_of_words().cap, USAGES[self._limit_of_words().characters]
-        used = self._count(config_models.items_text(hotwords()))
+        used = self._count(config_models.items_text(self._sent(hotwords())))
         if self.answer.room is None:
             line = tr(USAGE_UNSENT)
         elif not self._can_count():
@@ -1031,6 +1085,9 @@ class DictionaryPage(QWidget):
         """The entries in the order shown: the dictionary's own on a visit, then unchanged while the
         user works, so that a switch does not make its row jump; a new word comes first."""
         entries = {pd.key_of(e.text): e for e in self.answer.entries}
+        for key in self._including:     # switched on just now: its row does not go away and come back
+            if key in entries:
+                entries[key] = entries[key]._replace(blocked=False)
         if self._order:
             known = set(self._order)
             self._order = [k for k in entries if k not in known] + [
@@ -1046,12 +1103,12 @@ class DictionaryPage(QWidget):
                 'excluded': [e for e in entries if e.blocked]}
 
     def _entries_in_view(self):
-        return self._views({pd.key_of(w) for w in hotwords()})[self.view.value()]
+        return self._views(self._told_keys())[self.view.value()]
 
     def _show_table(self):
         if self.answer is None:
             return
-        told = {pd.key_of(w) for w in hotwords()}
+        told = self._told_keys()
         views = self._views(told)
         for button, name, text in zip(self.view.buttons, views, (ALL, TOLD, EXCLUDED)):
             button.setText(tr(text).format(count=f'{len(views[name]):,}'))
@@ -1121,7 +1178,7 @@ class DictionaryPage(QWidget):
         self._showing = False
 
     def _switch(self, entry):
-        switch = Toggle('', word_lists.told(entry.text))
+        switch = Toggle('', self._told(entry.text))
         switch.setProperty('word', entry.text)
         switch.setAccessibleName(f'{tr(TELL)}: {entry.text}')
         switch.setAccessibleDescription(tr(MODEL_TIP))
@@ -1182,7 +1239,7 @@ class DictionaryPage(QWidget):
             pos = self.table.cell_rect(row, 1).center().toPoint()
         self._choose(row)
         entry = self.chosen()
-        told = word_lists.told(entry.text)
+        told = self._told(entry.text)
         for name, shown in (('tell', not told), ('quiet', told),
                             ('include', entry.blocked), ('exclude', not entry.blocked)):
             self.menu_actions[name].setVisible(shown)
@@ -1235,35 +1292,116 @@ class DictionaryPage(QWidget):
 
     def _tell(self, word):
         if not self._locked(word):
+            added = []
             try:
-                if self._store(functools.partial(word_lists.tell, word, self._count,
-                                                 self._limit_of_words().cap)):
+                if self._store(lambda: added.append(word_lists.tell(
+                        word, self._counter(word), self._limit_of_words().cap))):
                     self._touch(word)
                     if self._excluded(word):
-                        self._include_told(word)
-                    else:
-                        self._undo = functools.partial(self._undo_tell, word)
+                        self._include_told(word, stored=not added[0])
+                    else:       # the answer may be old: the file is asked (#447)
+                        took = self._include_if_excluded(word)
+                        self._undo = functools.partial(self._undo_told, word, added[0], took)
                         self._say(tr(NOW_TOLD).format(word=word), 'undo')
             except word_lists.NoRoomError:
                 self._no_room(word)
         self._show_words()
 
-    def _include_told(self, word, taken=None):
+    def _include_told(self, word, taken=None, stored=False):
         """The model is told an excluded word now, so the dictionary takes it again. The sentence and
         its 「復原」 come with the answer."""
         self._undo = None
         self._say(tr(NOW_TOLD).format(word=word))
-        self.refresh(Change('tell', word, None, taken))
+        self.refresh(Change('tell', word, None, taken, stored))
         self._pending[self._asked] = self._mark(word)
+
+    # A switch can be clicked before the worker has answered, so what `_excluded` says can be old (#447).
+    # The one worker does the jobs in the order of the clicks, so it decides against what is stored then.
+    def _include_if_excluded(self, word, taken=None):
+        """The model is told `word` now: include it again if the dictionary excludes it. Returns a list
+        that the worker fills with the earlier Hand when it did."""
+        if callable(self._dictionary):
+            self._dictionary = self._dictionary()
+        took = []
+        self._including[pd.key_of(word)] = None
+        try:
+            self._executor.submit(self._include_job, self._dictionary, word, took,
+                                  (taken, self._mark(word)), self._include_relay)
+        except RuntimeError:        # shut down with the page
+            pass
+        return took
+
+    @staticmethod
+    def _include_job(dictionary, word, took, back, relay):
+        """On the worker thread. `back`: how a tell that cannot be kept is taken back."""
+        try:
+            before = dictionary.include_excluded(word)
+        except pd.HandFileError as error:
+            relay.deliver((word, False, error.reason, back))
+            return
+        except Exception as error:
+            log.error('the dictionary could not be changed: %s', type(error).__name__)
+            relay.deliver((word, False, 'io', back))
+            return
+        if before is not None:
+            took.append(before)
+        relay.deliver((word, before is not None, None, back))
+
+    @staticmethod
+    def _exclude_again_job(dictionary, word, took, relay):
+        """On the worker thread, after the `_include_job` that filled `took`."""
+        if not took:
+            return
+        try:
+            dictionary.undo(word, took[0])
+        except pd.HandFileError as error:
+            relay.deliver((word, False, error.reason, None))
+            return
+        except Exception as error:
+            log.error('the dictionary could not be changed: %s', type(error).__name__)
+            relay.deliver((word, False, 'io', None))
+            return
+        relay.deliver((word, True, None, None))
+
+    def _included(self, result):
+        word, changed, reason, back = result
+        key = pd.key_of(word)
+        if changed:
+            self.refresh()
+        if changed and back is not None and key in self._including:
+            self._including[key] = self._asked
+        else:
+            self._including.pop(key, None)
+        if reason is None:
+            return
+        if back is None:
+            self._say(tr(PROBLEMS[reason]))
+        else:
+            taken, mark = back
+            self._hotword_failed(Change('tell', word, None, taken), reason, mark)
+
+    def _undo_told(self, word, added, took):
+        """Take back one switching on: the hotword if the click added it, and the inclusion if it
+        needed one."""
+        if added and not self._undo_tell(word):
+            return False
+        self._including.pop(pd.key_of(word), None)
+        try:
+            self._executor.submit(self._exclude_again_job, self._dictionary, word, took,
+                                  self._include_relay)
+        except RuntimeError:
+            pass
+        return True
 
     def _quiet(self, word):
         if not self._locked(word):
             taken = self._take_out(word)
             if taken is not None:
                 self._touch(word)
-                self._undo = functools.partial(self._undo_quiet, taken)
+                self._undo = functools.partial(self._undo_switched_off, taken)
                 self._say(tr(NOT_TOLD).format(word=word), 'undo')
-                self._keep(word, taken=taken)
+                if taken.items:     # else nothing was told: an exclusion made meanwhile stays (#447)
+                    self._keep(word, taken=taken)
         self._show_words()
 
     def _take_out(self, word):
@@ -1276,9 +1414,11 @@ class DictionaryPage(QWidget):
         named would be gone with the next look at the sources. The rest says how to take the switching
         off back when that cannot be stored (see `Keep`)."""
         entry = next((e for e in self.answer.entries if pd.key_of(e.text) == pd.key_of(word)), None)
-        if entry is not None and (entry.origins == (pd.SETTINGS,) or entry.outlived):
-            self.refresh(Change('keep', entry.text, None, None))
-            self._keeps[self._asked] = Keep(entry.text, taken, new, scope, self._mark(entry.text),
+        old = self.answer.number != self._asked     # then only the worker knows (#447)
+        if old or entry is not None and (entry.origins == (pd.SETTINGS,) or entry.outlived):
+            word = entry.text if entry is not None else word
+            self.refresh(Change('keep', word, None, None))
+            self._keeps[self._asked] = Keep(word, taken, new, scope, self._mark(word),
                                             new and self._mark(new))
 
     def _keep_failed(self, keep, reason):
@@ -1319,11 +1459,19 @@ class DictionaryPage(QWidget):
     def _undo_quiet(self, taken):
         return self._store(functools.partial(word_lists.put_back, taken))
 
+    def _undo_switched_off(self, taken):
+        """「復原」 of a switching off: the words are told again, and none of them stays excluded."""
+        if not self._undo_quiet(taken):
+            return False
+        for _index, word in taken.items:
+            self._include_if_excluded(word)
+        return True
+
     # -- no room: another word instead ---------------------------------------------------------------
     def _no_room(self, word):
         """Offer to switch off the words that are used least and whose room is enough."""
         weights = {pd.key_of(e.text): (e.uses + e.corrections, e.weight) for e in self.answer.entries}
-        words = hotwords()
+        words = self._sent(hotwords())
         offers = []
         for old in sorted(words, key=lambda w: weights.get(pd.key_of(w), (0, 0.0))):
             rest = [w for w in words if w != old] + [word]
@@ -1343,7 +1491,7 @@ class DictionaryPage(QWidget):
         if taken is None:
             return
         try:
-            stored = self._store(functools.partial(word_lists.tell, word, self._count,
+            stored = self._store(functools.partial(word_lists.tell, word, self._counter(word),
                                                    self._limit_of_words().cap))
         except word_lists.NoRoomError:      # the list grew meanwhile
             stored = False
@@ -1353,15 +1501,16 @@ class DictionaryPage(QWidget):
             if self._excluded(word):
                 self._include_told(word, taken)
             else:
-                self._undo = functools.partial(self._undo_swap, word, taken)
+                took = self._include_if_excluded(word, taken)
+                self._undo = functools.partial(self._undo_swap, word, taken, took)
                 self._say(tr(SWAPPED).format(word=word, old=old), 'undo')
             self._keep(old, taken=taken, new=word)
         else:
             self._undo_quiet(taken)
         self._show_words()
 
-    def _undo_swap(self, word, taken):
-        return self._undo_tell(word) and self._undo_quiet(taken)
+    def _undo_swap(self, word, taken, took):
+        return self._undo_told(word, True, took) and self._undo_switched_off(taken)
 
     # -- the list of one model -----------------------------------------------------------------------
     def _scope_toggled(self, on):
@@ -1381,6 +1530,7 @@ class DictionaryPage(QWidget):
             for word in before:
                 if not word_lists.told(word):
                     self._keep(word, scope=(on, model.family, before))
+            self._check_list_brought_in()
         self._show_words()
 
     @staticmethod
@@ -1395,7 +1545,49 @@ class DictionaryPage(QWidget):
                     ConfigManager.reset_to_global(word_lists.HOTWORDS)
                 else:
                     ConfigManager.set_model_override(model, word_lists.HOTWORDS, words)
-        return self._store(back)
+        if not self._store(back):
+            return False
+        self._check_list_brought_in()
+        return True
+
+    # The other list was made earlier, so an exclusion is newer than it (#447): what the user decided last
+    # wins. A word that was told after it was excluded is not excluded any more. When the order cannot be
+    # known (a list edited by hand), the exclusion wins.
+    def _check_list_brought_in(self):
+        """Ask the worker which words of the list in use now are excluded."""
+        if callable(self._dictionary):
+            self._dictionary = self._dictionary()
+        try:
+            self._executor.submit(self._excluded_job, self._dictionary, hotwords(), Counter(self._touched),
+                                  self._list_relay)
+        except RuntimeError:        # shut down with the page
+            pass
+
+    @staticmethod
+    def _excluded_job(dictionary, words, touched, relay):
+        """On the worker thread. `touched`: `_touched` when it was asked."""
+        try:
+            keys = {pd.key_of(h.text) for h in dictionary.hands.read() if h.state == pd.BLOCKED}
+        except pd.HandFileError:
+            return                  # a file that cannot be read excludes nothing
+        except Exception as error:
+            log.error('the dictionary could not be read: %s', type(error).__name__)
+            return
+        excluded = [w for w in words if pd.key_of(w) in keys]
+        if excluded:
+            relay.deliver((excluded, touched))
+
+    def _leave_out_excluded(self, result):
+        words, touched = result
+        gone = False
+        for word in words:
+            key = pd.key_of(word)
+            # one that the user has switched meanwhile is left alone: that is newer
+            if self._touched[key] == touched[key] and word_lists.told(word):
+                gone = self._take_out(word) is not None or gone
+        if gone:
+            self.refresh()
+            self._show_words()
 
     # -- changes of the dictionary --------------------------------------------------------------------
     def _exclude(self):
@@ -1409,6 +1601,8 @@ class DictionaryPage(QWidget):
         if entry is None:
             self._idle()
             return
+        if (what, pd.key_of(entry.text), self._mark(entry.text)) in self._changes.values():
+            return                  # it is on its way: a second one would have nothing to take back
         taken = None
         if what != 'restore' and word_lists.told(entry.text):
             if self._locked(entry.text):    # the model would go on being told
@@ -1417,6 +1611,7 @@ class DictionaryPage(QWidget):
             if taken is None:
                 return
         self._touch(entry.text)
+        self._including.pop(pd.key_of(entry.text), None)
         self.refresh(Change(what, entry.text, None, taken))
         if self._typed_key == pd.key_of(entry.text):
             self._to_reveal = self._typed_key
@@ -1429,7 +1624,7 @@ class DictionaryPage(QWidget):
         taken = []
         try:
             stored = self._store(lambda: taken.append(
-                word_lists.respell(word, self._count, self._limit_of_words().cap)))
+                word_lists.respell(word, self._counter(word), self._limit_of_words().cap)))
         except word_lists.NoRoomError:     # no swaps: the word itself would be among them
             self._say(tr(NO_ROOM_AT_ALL).format(word=word))
             return
@@ -1460,8 +1655,8 @@ class DictionaryPage(QWidget):
         configuration could not be written."""
         if change.what == 'respell':
             return self._store(functools.partial(word_lists.unspell, change.word, change.taken))
-        return self._undo_tell(change.word) and (change.taken is None
-                                                 or self._undo_quiet(change.taken))
+        return (change.stored or self._undo_tell(change.word)) and (change.taken is None
+                                                                    or self._undo_quiet(change.taken))
 
     def _undo_change(self, change):
         if change.what in ('respell', 'tell'):
@@ -1469,7 +1664,11 @@ class DictionaryPage(QWidget):
                 return False
         elif change.taken is not None and not self._undo_quiet(change.taken):
             return False
-        self.refresh(Change('undo', change.word, change.before, None))
+        if change.what == 'tell':
+            self.refresh(Change('untell', change.word, change.before, None))
+        else:
+            self.refresh(Change('undo', change.word, change.before,
+                                change.taken if change.what == 'block' else None))
         return True
 
     def add(self):
@@ -1515,7 +1714,8 @@ class DictionaryPage(QWidget):
         if self.answer.room is not None and self._can_count() \
                 and not ConfigManager.profile_setting(word_lists.HOTWORDS):
             words = [e.text for e in pd.suggest_vocabulary(
-                self.answer.entries, hotwords(), self._count, self._limit_of_words().cap, SUGGESTED).entries]
+                self.answer.entries, self._sent(hotwords()), self._count, self._limit_of_words().cap,
+                SUGGESTED).entries]
         self._suggested = words
         for button, word in zip(self.suggestion_buttons, self._suggested):
             button.setText(word)

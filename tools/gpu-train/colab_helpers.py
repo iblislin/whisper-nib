@@ -1374,22 +1374,20 @@ def install_text(paths, base_model, ggml_files, store=None):
     if not ggml_files:
         lines.append("        （本次沒有產生 ggml 檔 / no ggml file was produced）")
     lines += [
-        "   2. 複製到模型資料夾 / Copy it into the models folder:",
+        "   2. 放在你要一直保留它的地方，例如模型資料夾 / Put it where it can stay, for example in the models folder:",
         "        Windows:        %LOCALAPPDATA%\\WhisperNib\\models\\",
         "        Linux AppImage: ~/.config/WhisperNib-AppImage/models/",
         "        Linux 原始碼安裝 / source install: 「設定 › 模型」的「開啟資料夾」 / Open folder in Settings > Model",
-        "      檔名要以 ggml- 開頭、副檔名 .bin。資料夾裡「最新的」ggml-*.bin 會被使用。",
-        "      The name must start with ggml- and end with .bin; the NEWEST ggml-*.bin there is the one used.",
-        "      資料夾裡放了兩個檔案時，自己選一個：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，再按「套用」。",
-        "      With two files there, choose one yourself: Settings > Model, Browse at Model path, then Apply.",
-        "   3. 重新啟動 WhisperNib；「狀態」頁會顯示目前使用的模型。",
-        "      Restart WhisperNib; the Status page shows which model is in use.",
+        "   3. 選它：打開「設定 › 模型」，在「模型路徑」按「瀏覽」，選這個檔案，再按「套用」。",
+        "      Choose it: Settings > Model, Browse at Model path, choose the file, then Apply.",
+        "      只放進資料夾，程式不一定會用它。 / A file that only lies in the folder is not always used.",
+        "      「狀態」頁會顯示目前使用的模型。 / The Status page shows which model is in use.",
     ]
     lines += ["",
               "注意 / Note: 架構和起點那一輪相同（whisper-large-v3-turbo，4 層 decoder），同一種格式的檔案大小也一樣。",
-              "要換回原本的模型：把 ggml 檔移出模型資料夾，或把「模型路徑」改回原本的值，再重新啟動。",
+              "要換回原本的模型：在模型清單按原本那個模型的打勾鈕，或把「模型路徑」改回原本的值，再按「套用」。",
               "Same architecture (whisper-large-v3-turbo, a 4-layer decoder) as the round it started from, and the same file size in "
-              "the same format. To go back: move the ggml file out of the models folder, or set Model path back, and restart.",
+              "the same format. To go back: press the check mark of the former model in the list, or set Model path back, then Apply.",
               "這個模型可能記住你說過的句子，請不要公開。 It may have memorised sentences you said: do not publish it."]
     return "\n".join(lines)
 
