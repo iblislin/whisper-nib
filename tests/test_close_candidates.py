@@ -71,8 +71,9 @@ class Likes(hc.Ranker):
         return [sum(n for w, n in self.words.items() if w in t) for t in texts]
 
 
-def engine(ranker=None, close=STUCK, narrow=None, **more):
-    return hc.CandidateEngine(lexicon, lambda: ranker or Likes(), close=close, narrow=narrow or {}, **more)
+def engine(ranker=None, close=STUCK, narrow=None, always=None, **more):
+    return hc.CandidateEngine(lexicon, lambda: ranker or Likes(), close=close, narrow=narrow or {},
+                              always=always or {}, **more)
 
 
 def texts(found):
@@ -215,11 +216,12 @@ class List(unittest.TestCase):
                 self.assertEqual(sounds, ['homophone'] * min(same, 4))
                 self.assertEqual(len(likes.calls[-1]), 1 + min(same, 4) + close)
 
-    def test_the_app_offers_no_counted_exchange(self):
-        """They were judged on 2026-12-26 and did not pass; the narrow case did."""
+    def test_the_app_offers_no_counted_exchange_in_a_part_of_a_word(self):
+        """They were judged for row 0 on 2026-12-26 and did not pass. Since #543 they are there for the whole selection
+        only: `LastRows`."""
         with mock.patch('whispernib.personal_dictionary.default_dictionary'):
             app = hc.default_engine()
-        self.assertEqual((app.close, app.narrow), ({}, cs.NARROW))
+        self.assertEqual((app.close, app.narrow, app.always), ({}, cs.NARROW, cs.ALWAYS))
         # ㄕ written, ㄔ said (c / s): 書 for 出, one of the counted exchanges
         words = CEDICT + '書 书 [shu1] /book/\n看書 看书 [kan4 shu1] /to read/\n看 看 [kan4] /to look/\n'
         likes = Likes(看出=30.0)
@@ -321,10 +323,11 @@ class AmongTheRows(unittest.TestCase):
         for kept in (0, 1, 2, 3):
             words = ''.join(line + '\n' for line in RUN_TOGETHER.splitlines() if line[0] not in FUSED[kept:])
             now, before = self.rows(words=words), self.rows({}, words=words)
-            self.assertEqual([s.text for s in now if s.sound == 'close'], CLOSE[:kept], kept)
-            self.assertEqual(len(now), len(before))
+            # five rows are no fused ones: up to three more close words go behind them, where there is room (#543)
+            self.assertEqual([s.text for s in now[:len(before)] if s.sound == 'close'], CLOSE[:kept], kept)
+            self.assertEqual(texts(now[len(before):]), CLOSE[kept:][:min(3, 9 - len(before))])
             if not kept:
-                self.assertEqual(now, before, 'no fused row: nothing changes')
+                self.assertEqual(now[:len(before)], before, 'no fused row: none of them changes')
 
     def test_no_more_fused_rows_go_than_there_are_close_words(self):
         words = ''.join(line + '\n' for line in RUN_TOGETHER.splitlines() if line[:2] not in CLOSE)
@@ -399,9 +402,10 @@ class AmongTheRows(unittest.TestCase):
         self.assertEqual(now[:9], self.rows(words=extra, likes=likes))
         gone = [t for t in before[:9] if t not in texts(now[:9])]
         self.assertEqual(gone, FUSED[1:])
-        self.assertEqual(texts(now), [t for t in before[:9] if t not in gone] + CLOSE[:3] + before[9:] + gone)
+        self.assertEqual(texts(now), [t for t in before[:9] if t not in gone] + CLOSE[:3] + before[9:] + gone
+                         + CLOSE[3:], 'the fourth close word is the last row')
         self.assertEqual(texts(self.rows(words=extra, likes=likes, limit=len(before))),
-                         texts(now)[:len(before)], 'what is too long loses the fused rows')
+                         texts(now)[:len(before) - 1] + CLOSE[3:], 'what is too long loses the fused rows')
 
     def test_own_words_come_in_after_them(self):
         """#537: with three own words on the first page two of everybody's rows go to the next one, the last ones."""
@@ -414,7 +418,102 @@ class AmongTheRows(unittest.TestCase):
         rest = [s.text for s in found if s.sound != 'taught']
         self.assertEqual(rest, texts(alone), 'the order of everybody\'s list')
         self.assertEqual([s.text for s in found if s.sound == 'close' and 1 <= s.rank <= 9], CLOSE[:1])
-        self.assertEqual([s.text for s in found if s.sound == 'close' and s.rank > 9], CLOSE[1:3])
+        self.assertEqual([s.text for s in found if s.sound == 'close' and s.rank > 9], CLOSE[1:])
+
+
+EXCHANGED = """\
+書 书 [shu1] /book/
+叔 叔 [shu1] /uncle/
+輸 输 [shu1] /to lose/
+卡書 卡书 [ka3 shu1] /made up/
+卡叔 卡叔 [ka3 shu1] /made up/
+卡輸 卡输 [ka3 shu1] /made up/
+卡鼠 卡鼠 [ka3 shu3] /made up/
+"""
+
+
+class LastRows(unittest.TestCase):
+    """#543: for each selection up to three words of an exchanged sound are the last rows, behind all others."""
+    LIKES = dict(卡書=40.0, 卡叔=30.0, 卡輸=20.0, 卡鼠=10.0)
+    NEW = ['卡書', '卡叔', '卡輸', '卡鼠']       # best first; ㄕ for the ㄔ that is written
+
+    def ask(self, words='', always=cs.ALWAYS, at=(1, 3), text='門卡出了', likes=None, limit=27, narrow=None, **more):
+        made = hc.CandidateEngine(lambda: hc.Lexicon(hc.parse_cedict((CEDICT + EXCHANGED + words).splitlines())),
+                                  lambda: Likes(**(self.LIKES | (likes or {}))), narrow=narrow or {}, always=always, **more)
+        return made.suggest(text, *at, limit=limit)
+
+    WORD = '卡出 卡出 [ka3 chu1] /made up/\n'
+
+    def test_a_word_gets_them_as_its_last_rows_and_nothing_else_changes(self):
+        before, now = self.ask(self.WORD, {}), self.ask(self.WORD)
+        self.assertGreater(len(before), 3, 'control')
+        self.assertEqual(now[:len(before)], before)
+        self.assertEqual([(s.text, s.rank, s.sound) for s in now[len(before):]],
+                         [(w, len(before) + n, 'close') for n, w in enumerate(self.NEW[:3], 1)])
+
+    def test_one_character_too(self):
+        for at in ((2, 3), (2, 2)):
+            found = self.ask(at=at, likes={'書': 5.0})
+            self.assertEqual([s.text for s in found if s.sound == 'close'], ['書', '叔', '輸'], at)
+            self.assertNotIn(hc.CLOSE_RANK, [s.rank for s in found])
+
+    def test_no_word_selected_gives_them_row_0_as_well(self):
+        found = self.ask()
+        self.assertEqual([(s.text, s.rank) for s in found if s.sound == 'close'][-1], ('卡書', hc.CLOSE_RANK))
+        self.assertEqual([s.text for s in found if s.sound == 'close' and s.rank], self.NEW[1:])
+
+    def test_aspiration_and_the_exchanges_stand_in_one_order(self):
+        found = self.ask(narrow=cs.NARROW, likes={'卡住': 25.0})
+        self.assertEqual([s.text for s in found if s.sound == 'close'], ['卡叔', '卡住', '卡輸', '卡書'])
+
+    def test_aspiration_stays_out_when_a_word_is_selected(self):
+        found = self.ask(self.WORD, narrow=cs.NARROW, likes={'卡住': 99.0})
+        self.assertNotIn('卡住', texts(found))
+
+    # more than a page: 14 words of the same sound, and fused rows wherever the ranker puts them
+    MANY = WORD + ''.join(f'卡{c} 卡{c} [ka3 chu1] /made up/\n' for c in '甲乙丙丁戊己庚辛壬癸子丑寅卯') + RUN_TOGETHER
+
+    def test_a_full_list_loses_fused_rows_of_the_later_pages_first(self):
+        same = {f'卡{c}': 60.0 - n for n, c in enumerate('甲乙丙丁戊己庚辛壬癸子丑寅卯')}
+        for fused, gone in ((99.0, 0), (47.5, 3)):      # all on page 1; in the middle of page 2
+            likes = same | {t: fused for t in FUSED}
+            before = self.ask(self.MANY, {}, likes=likes, limit=20)
+            now = self.ask(self.MANY, likes=likes, limit=20)
+            self.assertEqual((len(before), len(now)), (20, 20), 'control: full')
+            self.assertEqual(now[:9], before[:9])
+            self.assertEqual(texts(now[17:]), self.NEW[:3])
+            lost = [s for s in before if s.text not in texts(now)]
+            self.assertEqual(len(lost), 3)
+            self.assertEqual(sum(s.sound == 'fused' for s in lost), gone, fused)
+            kept = [t for t in texts(before) if t not in texts(lost)]
+            self.assertEqual(texts(now[:17]), kept, 'the others keep their order')
+
+    def test_no_row_of_the_first_page_goes_for_them(self):
+        for limit in (1, 5, 9):
+            self.assertEqual(self.ask(self.MANY, limit=limit), self.ask(self.MANY, {}, limit=limit))
+
+    def test_a_word_of_the_person_does_not_give_way(self):
+        class Own(TermSource):
+            def terms(self):
+                return tuple(Term('咖' + c, 1.0, ('ka3 chu1',), 'user') for c in '楚褚杵儲廚')
+        found = self.ask(self.MANY, taught=Own(), limit=12)
+        self.assertEqual(sum(s.sound == 'taught' for s in found), 5)
+        self.assertEqual(texts(found[-2:-1]), self.NEW[:1], 'the only row that was free behind page 1')
+
+    def test_a_blocked_word_is_not_there(self):
+        class Blocked(TermSource):
+            def terms(self):
+                return ()
+
+            def blocked(self):
+                return frozenset({'卡書'})
+        self.assertEqual([s.text for s in self.ask(self.WORD, own=Blocked()) if s.sound == 'close'], self.NEW[1:])
+
+    def test_the_table_is_the_counted_one_both_ways(self):
+        self.assertEqual(set(cs.ALWAYS), {(p, a, b) for p, *pair in cs.PRICES for a, b in (pair, pair[::-1])})
+        self.assertEqual({e: cs.ALWAYS[e] for e in cs.PRICES}, cs.PRICES)
+        self.assertEqual({p for e, p in cs.ALWAYS.items() if e not in cs.PRICES}, {min(cs.PRICES.values())})
+        self.assertEqual(set(cs.ALWAYS) & set(cs.NARROW), set())
 
 
 def model():
@@ -440,10 +539,27 @@ class WithTheRealModel(unittest.TestCase):
         return self.engine.suggest(text, at, at + len(wrong))
 
     def test_the_sentences_of_the_issue(self):
-        """12 of 13. The issue wants all of them: the last one needs a price for tones, which helped no other
-        sentence, or more rows (0.6.0)."""
+        """All 13, since the last rows are there: 12 before, without 打開初音."""
         missing = [t for t in self.SENTENCES if '注音' not in texts(self.ask(t, '初音'))]
-        self.assertEqual(missing, ['打開初音'])
+        self.assertEqual(missing, [])
+
+    def test_the_exchanges_of_0_6_0(self):
+        """One sentence for each pair, both ways: the wrong text is no word."""
+        for text, wrong, right in (('請給我一個持例', '持例', '實例'), ('這張桌子的表面很書糙', '書糙', '粗糙'),
+                                   ('部門裡還有一個空薛', '空薛', '空缺'), ('比賽正式揭開去幕', '去幕', '序幕'),
+                                   ('山腳下有一個安靜的村弱', '村弱', '村落'), ('他顯蘭不知道會議改時間了', '顯蘭', '顯然'),
+                                   ('她剪了一頭躉髮', '躉髮', '短髮'), ('他的簡部受了傷', '簡部', '頸部'),
+                                   ('這些東西總購多少錢', '總購', '總共'), ('學校炯月開學', '炯月', '九月')):
+            self.assertIn(right, texts(self.ask(text, wrong)), text)
+
+    def test_a_wrong_word_that_is_a_word(self):
+        """輸入 heard as 出入: on the last rows, and page 1 and row 0 are as without the exchanges."""
+        text = '請出入密碼'
+        found = self.ask(text, '出入')
+        self.assertIn('輸入', [s.text for s in found if s.rank > 24])
+        without = hc.CandidateEngine(lambda: self.engine.lexicon, lambda: self.engine.ranker, always={})
+        self.assertEqual([s for s in found if s.rank <= 9],
+                         [s for s in without.suggest(text, 1, 3) if s.rank <= 9])
 
     def test_the_first_example_stays_on_row_0(self):
         for text in ('印表機的紙又卡出了', '他卡出了'):
