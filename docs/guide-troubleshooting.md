@@ -112,8 +112,11 @@ Intel 顯示晶片不必手動關閉 Flash attention，程式預設就關閉它�
 ### 更新失敗
 
 程式會繼續使用目前的版本。原因寫在「更新」頁。
-程式的步驟在 [`whispernib.log`](guide-files.md#記錄檔)，請找有 `updater:` 的行。
-Windows 安裝程式的步驟在 `logs\msiexec-update.log`。
+
+詳細的步驟在這兩個檔案：
+
+- 程式的步驟：[`whispernib.log`](guide-files.md#記錄檔)，請找有 `updater:` 的行。
+- Windows 安裝程式的步驟：`logs\msiexec-update.log`。
 
 ### 「檢查更新」是灰色的
 
