@@ -23,7 +23,9 @@ import urllib.request
 
 ACCEPT_WAIT_S = 30.0        # at most, when the request itself may take longer (a computer that stalls)
 LOOK_AGAIN_S, LOOK_AGAIN_MAX_S = 0.002, 0.1
-# Linux: before all processes are read, our server's own rows are read again, after each of these (15 ms in all).
+# Linux: before all processes are read, our server's own rows are read again, after each of these. That is 15 ms
+# of pauses; with the four looks themselves (about 6 ms each on a busy computer) all processes are read, and
+# NotOurServer or OwnerUnknown said, up to about 40 ms later than without them.
 # 7 of 100 looks came before the accept, and reading every process then cost 63 ms (#465); one more look of our
 # own was enough in each of 45 such looks of 300.
 SOON_PAUSES_S = (0.001, 0.002, 0.004, 0.008)
@@ -79,11 +81,20 @@ class OwnServer:
                 raise ConnectionError('whisper-server has ended')
             rows = ()
             try:
+                # net_connections() reads whoever has the pid now: is_running() compares the start time too
+                if self._holder is not None and not self._holder.is_running():
+                    self._holder = None
                 holder = self._holder or psutil.Process(self._proc.pid)
                 rows = holder.net_connections('tcp')
                 if any(_is_end(c, ends) for c in rows):
-                    self._holder = holder
-                    return
+                    same = holder.is_running()      # it was so while its rows were read
+                    # Our own pid is kept for us until poll() (here or on another thread) has reaped it
+                    if self._proc.poll() is not None:
+                        raise ConnectionError('whisper-server has ended')
+                    if same:
+                        self._holder = holder
+                        return
+                    self._holder, rows = None, ()
             except psutil.Error:
                 self._holder = None
             # It listens there, by the rows just read: the connection may only not be accepted yet. A script
@@ -92,12 +103,13 @@ class OwnServer:
             if soon and left > 0 and any(c.status == psutil.CONN_LISTEN and c.laddr[1] == port for c in rows):
                 time.sleep(min(soon.pop(0), left))
                 continue
-            soon = []
             pid = _holder_of(psutil, ends)
             if pid:
                 self._holder = self._ours(psutil, pid)
                 if self._holder is None:
                     raise NotOurServer(f'another program answers on port {port}')
+                if self._proc.poll() is not None:       # reaped meanwhile: its pid may be another program's
+                    raise ConnectionError('whisper-server has ended')
                 return
             if not self._listens(psutil, port):
                 raise NotOurServer(f'another program answers on port {port}')
@@ -109,6 +121,10 @@ class OwnServer:
     def end_children(self):
         """Ask the processes to end that our server's process started."""
         import psutil
+        # Once reaped, its pid may be another program's, whose children these would be; ours are then nobody's
+        # children by that pid. (On Windows the Popen handle keeps the pid from being used again.)
+        if psutil.POSIX and self._proc.poll() is not None:
+            return
         try:
             children = psutil.Process(self._proc.pid).children(recursive=True)
         except psutil.Error:

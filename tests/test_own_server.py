@@ -610,11 +610,15 @@ class Clock:
 
     def __init__(self):
         self.now, self.pauses, self.at_pause = 0.0, [], lambda: None
+        self.tick = 0.0         # what each look at the clock costs
 
     def monotonic(self):
-        return self.now
+        now = self.now
+        self.now += self.tick
+        return now
 
     def sleep(self, seconds):
+        assert seconds >= 0, 'time.sleep raises ValueError for this'
         self.pauses.append(seconds)
         assert len(self.pauses) < 1000, 'the check does not end'
         self.now += seconds
@@ -724,6 +728,102 @@ class LooksAgain(unittest.TestCase):
                     own_server.OwnServer(proc).check(self.connected(proc), wait_s=wait_s)
                 self.assertAlmostEqual(sum(self.clock.pauses), wait_s)
                 self.assertEqual(len(self.full), 1)
+
+    def test_looks_that_take_longer_than_the_wait_are_followed_by_no_pause(self):
+        proc = self.server()
+        self.clock.tick = 1.0
+        with self.assertRaises(own_server.OwnerUnknown):
+            own_server.OwnServer(proc).check(self.connected(proc), wait_s=0.5)
+        self.assertEqual((self.clock.pauses, len(self.full)), ([], 1))
+
+    def test_a_remembered_holder_that_has_ended_is_dropped(self):
+        proc, gone = self.server(), self.server()
+        own = own_server.OwnServer(proc)
+        own._holder = psutil.Process(gone.pid)
+        gone.kill()
+        gone.wait()
+        client = self.connected(proc)
+        self.accept(proc)
+        own.check(client, wait_s=600)
+        self.assertEqual((own._holder.pid, self.full), (proc.pid, []), 'our own rows, in the same round')
+
+    def holder_whose_pid_is_used_again(self, other, *running):
+        """What psutil gives for a remembered holder whose pid `other` has now: the rows of `other`, and
+        is_running() (which compares the start time) false, after `running`. A real pid cannot be chosen
+        without a namespace of its own, which GitHub's runner does not give."""
+        holder = mock.Mock()
+        holder.net_connections = psutil.Process(other.pid).net_connections
+        holder.is_running.side_effect = [*running, False]
+        return holder
+
+    def test_a_pid_that_another_program_has_now_is_not_taken_for_the_holder(self):
+        for accepts in ('before the check', 'in a pause'):
+            with self.subTest(accepts):
+                proc, other = self.server(), self.server()
+                own = own_server.OwnServer(proc)
+                own._holder = self.holder_whose_pid_is_used_again(other)
+                client = self.connected(other)
+                if accepts == 'before the check':
+                    self.accept(other)
+                    self.clock.at_pause = lambda: None
+                else:
+                    self.clock.at_pause = lambda other=other: self.accept(other)
+                with self.assertRaises(own_server.NotOurServer):
+                    own.check(client, wait_s=600)
+
+    def test_a_pid_that_is_used_again_while_its_rows_are_read(self):
+        proc, other = self.server(), self.server()
+        own = own_server.OwnServer(proc)
+        own._holder = self.holder_whose_pid_is_used_again(other, True)
+        client = self.connected(other)
+        self.accept(other)
+        with self.assertRaises(own_server.NotOurServer):
+            own.check(client, wait_s=600)
+        self.assertIsNone(own._holder)
+
+    def end(self, proc):
+        proc.kill()
+        proc.wait()         # reaped: from now on the pid may be anybody's
+
+    def test_our_server_reaped_while_its_rows_are_read(self):
+        proc = self.server()
+        client = self.connected(proc)
+        self.accept(proc)
+        read = psutil.Process.net_connections
+
+        def read_and_end(process, *args):
+            rows = read(process, *args)
+            self.end(proc)
+            return rows
+        # true: the pid can have gone to another program before psutil looked it up, which is "running" then
+        with mock.patch.object(psutil.Process, 'net_connections', read_and_end), \
+                mock.patch.object(psutil.Process, 'is_running', return_value=True), \
+                self.assertRaisesRegex(ConnectionError, 'has ended'):
+            own_server.OwnServer(proc).check(client, wait_s=600)
+
+    def test_our_server_reaped_while_all_processes_are_read(self):
+        proc = self.server()
+        own = own_server.OwnServer(proc)
+        client = self.connected(proc)
+        self.accept(proc)
+        ours = own._ours
+
+        def ours_and_end(*args):
+            process = ours(*args)
+            self.end(proc)
+            return process
+        with mock.patch.object(psutil.Process, 'net_connections', return_value=[]), \
+                mock.patch.object(own_server, '_holder_of', return_value=proc.pid), \
+                mock.patch.object(own, '_ours', ours_and_end), \
+                self.assertRaisesRegex(ConnectionError, 'has ended'):
+            own.check(client, wait_s=600)
+
+    def test_the_children_of_a_reaped_pid_are_not_ended(self):
+        proc = self.server()
+        self.end(proc)
+        with mock.patch.object(psutil, 'Process') as looked_up:
+            own_server.OwnServer(proc).end_children()
+        looked_up.assert_not_called()
 
     def test_a_process_that_does_not_listen_is_not_looked_at_again(self):
         # a script of the user's at the first connection, or our server while another program has its port
