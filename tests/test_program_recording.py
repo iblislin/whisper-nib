@@ -435,6 +435,8 @@ class TextWhileItRecords(RecordingCase):
         self.record_speech(recording)
         self.until(blocker.reached.is_set, 'the request')
         self.assertFalse(recording.holds_an_update(), 'the recording has a question of its own')
+        # the first question after an earlier test's kept recording may say 'dictation' a moment too long
+        self.until(lambda: update_blockers.find(app) == ['recording'], 'the writer of kept recordings')
         self.assertEqual(update_blockers.find(app), ['recording'])
         recording.stop()
         self.assertTrue(recording.holds_an_update())
