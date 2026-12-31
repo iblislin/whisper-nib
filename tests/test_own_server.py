@@ -13,6 +13,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import http.client
 import signal
 import socket
@@ -602,6 +603,174 @@ class OneConnection(unittest.TestCase):
         with self.assertRaises(ConnectionError) as caught:
             own_server.OwnServer(proc).check(self.connected(accept=True), wait_s=600)
         self.assertFalse(own_server.is_foreign(caught.exception))
+
+
+class Clock:
+    """own_server's time: it goes on only when the check pauses, and `at_pause` runs in each pause."""
+
+    def __init__(self):
+        self.now, self.pauses, self.at_pause = 0.0, [], lambda: None
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.pauses.append(seconds)
+        assert len(self.pauses) < 1000, 'the check does not end'
+        self.now += seconds
+        self.at_pause()
+
+
+# Listens on the port of argv[1] (0: any, then shared with nobody), and accepts one connection for each line it gets
+ACCEPTS_WHEN_TOLD = ('import socket, sys\n'
+                     'port = int(sys.argv[1])\n'
+                     's = socket.create_server(("127.0.0.1", port), reuse_port=bool(port))\n'
+                     'print(s.getsockname()[1], flush=True)\n'
+                     'kept = []\n'
+                     'while sys.stdin.readline():\n'
+                     '    kept.append(s.accept()[0])\n'
+                     '    print("taken", flush=True)\n')
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Linux names no process before the accept')
+class LooksAgain(unittest.TestCase):
+    """#465: our server's own rows are read again before all processes are."""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.full = []          # the pauses made before each reading of all processes
+        read = own_server._holder_of
+
+        def holder_of(*args):
+            self.full.append(list(self.clock.pauses))
+            answer = read(*args)
+            self.after_full()
+            return answer
+        self.after_full = lambda: None
+        for patcher in (mock.patch.object(own_server, 'time', self.clock),
+                        mock.patch.object(own_server, '_holder_of', holder_of)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def server(self, port=0):
+        proc = subprocess.Popen([sys.executable, '-c', ACCEPTS_WHEN_TOLD, str(port)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stdin.close)
+        proc.port = int(proc.stdout.readline())
+        return proc
+
+    def accept(self, proc):
+        proc.stdin.write(b'\n')
+        proc.stdin.flush()
+        self.assertEqual(proc.stdout.readline().strip(), b'taken')
+
+    def connected(self, proc):
+        client = socket.create_connection(('127.0.0.1', proc.port))
+        self.addCleanup(client.close)
+        return client
+
+    def test_a_server_that_accepts_a_moment_later_costs_no_reading_of_all_processes(self):
+        proc = self.server()
+
+        def at_pause():
+            if len(self.clock.pauses) == 2:
+                self.accept(proc)
+        self.clock.at_pause = at_pause
+        own_server.OwnServer(proc).check(self.connected(proc), wait_s=600)
+        self.assertEqual(self.clock.pauses, list(own_server.SOON_PAUSES_S[:2]))
+        self.assertEqual(self.full, [])
+
+    def test_one_that_accepts_later_is_found_as_before(self):
+        proc = self.server()
+        self.after_full = lambda: self.accept(proc)
+        own_server.OwnServer(proc).check(self.connected(proc), wait_s=600)
+        self.assertEqual(self.full, [list(own_server.SOON_PAUSES_S)])
+        self.assertEqual(self.clock.pauses, [*own_server.SOON_PAUSES_S, own_server.LOOK_AGAIN_S])
+
+    def test_other_systems_read_all_processes_at_once(self):
+        proc = self.server()
+        self.after_full = lambda: self.accept(proc)
+        with mock.patch.object(psutil, 'LINUX', False):
+            own_server.OwnServer(proc).check(self.connected(proc), wait_s=600)
+        self.assertEqual(self.full, [[]])
+
+    def test_a_server_that_is_given_up_meanwhile(self):
+        proc = self.server()
+        own = own_server.OwnServer(proc)
+        self.clock.at_pause = own.give_up
+        with self.assertRaisesRegex(ConnectionError, 'has ended'):
+            own.check(self.connected(proc), wait_s=600)
+        self.assertEqual((len(self.clock.pauses), self.full), (1, []))
+
+    def test_a_server_that_ends_meanwhile(self):
+        proc = self.server()
+
+        def at_pause():
+            proc.kill()
+            proc.wait()
+        self.clock.at_pause = at_pause
+        with self.assertRaisesRegex(ConnectionError, 'has ended'):
+            own_server.OwnServer(proc).check(self.connected(proc), wait_s=600)
+        self.assertEqual((len(self.clock.pauses), self.full), (1, []))
+
+    def test_a_wait_shorter_than_the_looks(self):
+        for wait_s in (0.0, 0.005):
+            with self.subTest(wait_s):
+                proc = self.server()
+                self.clock.now, self.clock.pauses, self.full = 0.0, [], []
+                with self.assertRaises(own_server.OwnerUnknown):
+                    own_server.OwnServer(proc).check(self.connected(proc), wait_s=wait_s)
+                self.assertAlmostEqual(sum(self.clock.pauses), wait_s)
+                self.assertEqual(len(self.full), 1)
+
+    def test_a_process_that_does_not_listen_is_not_looked_at_again(self):
+        # a script of the user's at the first connection, or our server while another program has its port
+        proc = self.server()            # it listens, but not there
+        foreign = Foreign(self)
+        self.send_to(foreign, own_server.OwnServer(proc))
+        self.assertEqual(self.full, [[]])
+        foreign.end()
+        self.assertEqual(foreign.received, [])
+
+    def test_another_program_beside_our_server_gets_nothing(self):
+        foreign = Foreign(self, share=True)
+        proc = self.server(foreign.port)
+        taking = threading.Thread(target=self.accept_all, args=(proc,))
+        own = own_server.OwnServer(proc)
+        with mock.patch.object(own_server, 'time', time):       # the two accept in their own time
+            taking.start()
+            try:
+                for _ in range(64):                             # the system deals the connections out
+                    self.full = []
+                    try:
+                        self.send_to(foreign, own)
+                        break
+                    except AssertionError:
+                        pass                                    # this one came to our server
+                else:
+                    self.fail('no connection came to the other program')
+            finally:
+                proc.kill()
+                taking.join()
+        self.assertGreaterEqual(len(self.full), 1, 'not before all processes were read')
+        foreign.end()
+        self.assertEqual(foreign.received, [])
+
+    def accept_all(self, proc):
+        with contextlib.suppress(OSError):
+            while True:
+                proc.stdin.write(b'\n')
+                proc.stdin.flush()
+                if not proc.stdout.readline():
+                    return
+
+    def send_to(self, foreign, own):
+        connection = own_server.Connection('127.0.0.1', foreign.port, own=lambda: own, timeout=30)
+        self.addCleanup(connection.close)
+        with self.assertRaises(own_server.NotOurServer):
+            connection.request('POST', '/inference', b'sound')
 
 
 if __name__ == '__main__':

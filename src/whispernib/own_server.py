@@ -23,6 +23,10 @@ import urllib.request
 
 ACCEPT_WAIT_S = 30.0        # at most, when the request itself may take longer (a computer that stalls)
 LOOK_AGAIN_S, LOOK_AGAIN_MAX_S = 0.002, 0.1
+# Linux: before all processes are read, our server's own rows are read again, after each of these (15 ms in all).
+# 7 of 100 looks came before the accept, and reading every process then cost 63 ms (#465); one more look of our
+# own was enough in each of 45 such looks of 300.
+SOON_PAUSES_S = (0.001, 0.002, 0.004, 0.008)
 
 
 class NotOurServer(ConnectionError):
@@ -68,16 +72,27 @@ class OwnServer:
         port = ends[0][1]
         until = time.monotonic() + wait_s
         pause = LOOK_AGAIN_S
+        # only Linux is known to name no process before the accept
+        soon = list(SOON_PAUSES_S) if psutil.LINUX else []
         while True:
             if self._given_up or self._proc.poll() is not None:
                 raise ConnectionError('whisper-server has ended')
+            rows = ()
             try:
                 holder = self._holder or psutil.Process(self._proc.pid)
-                if any(_is_end(c, ends) for c in holder.net_connections('tcp')):
+                rows = holder.net_connections('tcp')
+                if any(_is_end(c, ends) for c in rows):
                     self._holder = holder
                     return
             except psutil.Error:
                 self._holder = None
+            # It listens there, by the rows just read: the connection may only not be accepted yet. A script
+            # that started the server has no such row (and at the first connection its child is not known).
+            left = until - time.monotonic()
+            if soon and left > 0 and any(c.status == psutil.CONN_LISTEN and c.laddr[1] == port for c in rows):
+                time.sleep(min(soon.pop(0), left))
+                continue
+            soon = []
             pid = _holder_of(psutil, ends)
             if pid:
                 self._holder = self._ours(psutil, pid)
