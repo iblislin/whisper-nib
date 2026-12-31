@@ -373,11 +373,12 @@ class ButtonGroup(QWidget):
 
 
 class LabeledButton(FomanticLabeledButton):
-    """`ui labeled button`, a text and no icon, whose label has a Fomantic `colour`. Its `clicked` comes
-    for a click on the label too; `button.clicked` for the button alone."""
+    """`ui labeled button` whose label may have a Fomantic `colour`. Its `clicked` comes for a click on the label
+    too (unless `label_link=False`); `button.clicked` for the button alone. `icon` (a fomantic-qt name), `size` and
+    `add_button` are fomantic-qt's: the page control (page_control.py) is an icon alone on each side of a number."""
 
-    def __init__(self, text='', label='', colour=None, parent=None):
-        super().__init__(text, label, 'default', parent)
+    def __init__(self, text='', label='', colour=None, parent=None, *, icon=None, label_link=True, size='medium'):
+        super().__init__(text, label, 'default', parent, icon=icon, label_link=label_link, size=size)
         if colour is not None:
             self.label_widget.variant['colour'] = colour    # (the library has no argument for it)
 

@@ -11,9 +11,10 @@ Its size and its font are those of the library's `mini`, which follows the font 
 It never takes the keyboard. A turn of the wheel over it goes on to its parent; a click on the number or on a
 disabled arrow goes nowhere.
 """
-from fomantic_qt.button import LabeledButton
 from PySide6.QtCore import QCoreApplication, QSize, Qt, Signal
 from PySide6.QtWidgets import QWidget
+
+from .buttons import LabeledButton
 
 FIGURE_SPACE = '\u2007'     # about as wide as a digit
 
