@@ -221,6 +221,9 @@ CI 用 sanitizer 建置與很小的合成模型跑同樣的測試；本機的指
 server 的 `/inference` 與原版逐 token 相同、以及 HTTP 的額外時間，用 `tools/streaming-d/wcpp_server.py` 的 `infer`／`compare` 與
 `stream` 量。
 
+兩個 server 的文字與時間是否逐 byte 相同（#465），用同一個工具的 `clips`、`record`、`compare`。
+做法與顯示卡的判斷規則寫在工具開頭的說明。
+
 adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `adapter.pt` 轉出，檔內記錄它適用的 ggml 檔的指紋
 （encoder 第 0 層與第 31 層 query 權重的 FNV-1a 64），載入到別的底模會被拒絕。「放開按鍵後 adapter 關掉的離線結果與
 原版 v1.9.6 逐 token 相同」的比對見 `docs/research/streaming-whispercpp-189.md`。
