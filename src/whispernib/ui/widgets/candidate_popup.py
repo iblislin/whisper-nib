@@ -105,7 +105,7 @@ class CandidateList(QWidget):
         self._gap_px = tokens.px(APART_EM, self._base_px)
 
         self._control_gap_px = tokens.px(CONTROL_GAP_EM, self._base_px)
-        self._control = PageControl(self._note_font, self)
+        self._control = PageControl(self)
         self._control.hide()
         self._control.turned.connect(self.turn)
 

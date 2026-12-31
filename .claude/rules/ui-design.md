@@ -872,7 +872,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   correction (maintainer, 2026-12-29); when that text was corrected more often to the word on row 1, it begins on row 1. From row 1, one step of the arrow keys towards the word is 0. **More than nine words are pages** (#537, maintainer 2026-12-29; at
   most 27 beside row 0): PageDown and PageUp, Right and Left (never with Shift, and only with two pages or more; after Esc
   they move the caret), the wheel over the list and the arrows of 「‹ 1/3 ›」, which stands on a line of its own farthest from
-  the word (`ui/widgets/page_control.py`; its look is provisional). "Next" is always the less likely words, and at the ends
+  the word (`ui/widgets/page_control.py`: fomantic-qt's `ui mini labeled button` with an icon button on each side of the label). "Next" is always the less likely words, and at the ends
   nothing happens. Row 0 is the same on each page, the digits begin at 1, the highlight goes to row 1, and the box keeps its
   place and size. A turn never picks or highlights what the pointer happens to stand on. With little room the pages get
   shorter; a row 0 that only sounds close goes first, a word of the person stays. A digit without a
