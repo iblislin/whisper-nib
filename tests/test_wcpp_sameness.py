@@ -38,7 +38,7 @@ def run(**change):
         SEGMENTS: ['ok', [[0.0, 1.5, ' one two'], [1.5, 2.25, ' three']]],
         PREVIEW: ['ok', [[64000, [['block', 0, 1]], '', ' one'], [96000, [['block', 0, 2]], ' one', ' two']]],
     }
-    meta = {'tree': 't', 'models': {'model': 'm'}, 'device': 'CPU', 'chunk_samples': 1600,
+    meta = {'tree': 't', 'processor': 'x', 'models': {'model': 'm'}, 'device': 'CPU', 'chunk_samples': 1600,
             'requests': {'p': {'text': [['language', 'zh']], 'segments': [['language', 'zh']]}},
             'server_flags': ['-t', '8'], 'preview_flags': ['-t', '8'],
             'clips': {'a': {'sha256': 'c', 'seconds': 6.0}}}
@@ -120,7 +120,7 @@ class Reference(unittest.TestCase):
         self.assertEqual(tool.refusal(run(), run(meta={'tree': 'other'})), [])
 
     def test_another_model_or_other_options(self):
-        for name, value in (('models', {'model': 'x'}), ('device', 'card'), ('requests', {}),
+        for name, value in (('models', {'model': 'x'}), ('device', 'card'), ('processor', 'y'), ('requests', {}),
                             ('server_flags', ['-t', '4']), ('preview_flags', None), ('chunk_samples', 800),
                             ('clips', {'a': {'sha256': 'x', 'seconds': 6.0}})):
             self.assertEqual(tool.refusal(run(), run(meta={name: value})), [name])

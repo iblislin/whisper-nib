@@ -7,13 +7,13 @@ what does HTTP cost the streaming preview? And (#465) do two servers give the sa
           the clips of the sameness run, built the same way every time from whisper.cpp's samples/jfk.wav (public
           domain) and ten Common Voice 17.0 zh-TW clips (CC0; the numbers are in VOICES below): joins with pauses,
           speech of over 30 s, noise, two voices at once, faster speech, tones, long noise, one piece repeated.
-          No clip is without speech. 15 clips, 136 items with the preview.
+          No clip is without speech. 15 clips, 135 items with the preview.
   record  --server BIN --model M --vad V --list clips.tsv --out ref.json [--repeat N]
           the reference of one server: for every clip and every option set of PROFILES the dictation text and the
           transcript segments (start, end, text); with --adapter the preview's committed and provisional text after
           every step. The request fields and the server's command line come from the program's own code. The file
           says what it was made with: tree of the build (fork.txt beside the server, or --tree), sha256 of the
-          models and clips, device, options. Nothing is written when an item failed or gave no text.
+          models and clips, device and processor, options. Nothing is written when an item failed or gave no text.
   compare --ref ref.json (--server BIN ... | --results other.json)     or  --old BIN --server BIN ...
           one line for each item that differs: the first place, both sides as hashes (--show-text: as they are),
           then the counts. Exit 0 only when every item that was expected was compared and is equal. A failed
@@ -50,6 +50,7 @@ import http.client
 import io
 import json
 import os
+import platform
 import signal
 import socket
 import statistics
@@ -309,7 +310,7 @@ PROFILES = {
 }
 PREVIEW_MIN_S = 4.5         # the first preview step needs 4.03 s of sound
 PREVIEW_CHUNK = SAMPLE_RATE // 10
-MUST_MATCH = ('models', 'device', 'requests', 'server_flags', 'preview_flags', 'clips', 'chunk_samples')
+MUST_MATCH = ('models', 'device', 'processor', 'requests', 'server_flags', 'preview_flags', 'clips', 'chunk_samples')
 
 
 def noise_at(speech, snr_db, seed):
@@ -498,6 +499,15 @@ def expected_keys(meta):
     return keys
 
 
+def processor():
+    """The processor's name: the build picks its code by it, so another one is another device."""
+    try:
+        with open('/proc/cpuinfo', encoding='utf-8') as f:
+            return next(line.split(':', 1)[1].strip() for line in f if line.startswith('model name'))
+    except (OSError, StopIteration):
+        return platform.processor()
+
+
 def device_of(backend, server, opts):
     log = backend.DeviceLog()
     for line in server.log().splitlines():
@@ -514,7 +524,7 @@ def run_server(a, binary, clips):
     first = next(iter(opts.values()))
     vocabulary = tokens.vocabulary_for(first['model_path'])
     models = {'model': sha256_of(a.model), 'vad': sha256_of(a.vad)}
-    meta = {'tree': tree, 'models': models, 'chunk_samples': PREVIEW_CHUNK, 'preview_flags': None,
+    meta = {'tree': tree, 'processor': processor(), 'models': models,'chunk_samples': PREVIEW_CHUNK, 'preview_flags': None,
             'clips': {n: {'sha256': hashlib.sha256(pcm.tobytes()).hexdigest(),
                           'seconds': round(len(pcm) / SAMPLE_RATE, 2)} for n, pcm in clips}}
     results, requests = {}, {}
