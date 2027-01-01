@@ -1563,27 +1563,43 @@ class Suite:
         r = e.feed(clip[:0])
         c.same((r.get('committed'), r.get('provisional')), (last['committed'], last['provisional']),
                'half of the sound feeds nothing')
-        # gone before its steps: its feed has its sound and waits for the lock behind a long one, then its caller
-        # leaves; the first decoder pass after it gets the lock sees that. (A caller that leaves after a fixed sleep
-        # during a long feed was found gone or not by the speed of the runner: asan on GitHub, run 53170750417.)
-        take = e.op('begin')['take']
-        t = self.running(e, long)
-        with e.connect() as k:
-            k.sendall(frame({'op': 'feed', 'take': take, 'samples': 5 * SAMPLE_RATE}, clip[:5 * SAMPLE_RATE]))
-            time.sleep(0.3 * self.a.slow)
-            c(t.is_alive(), 'the long feed still runs when the caller of the second one leaves (control)')
-        t0 = time.monotonic()
-        t.join(120 * self.a.slow)
-        c.same((t.box.get('reply') or {}).get('status'), 'ok', 'the long feed itself is answered')
-        end = time.monotonic() + 60 * self.a.slow
-        while 'the caller left: its feed was given up' not in e.log() and time.monotonic() < end:
-            time.sleep(0.02)
-        r = e.feed(clip[:0])
-        c.same(r.get('code'), 'cancelled', 'a caller that leaves during its feed ends the take')
-        self.leave_ms = round(1000 * (time.monotonic() - t0))
-        c('the caller left: its feed was given up, the take is over' in e.log(), 'the log says it')
-        c.same(e.op('begin').get('status'), 'ok', 'begin after a caller left')
-        c.same(self.play(e, clip)[0], steps, 'the text after a caller left')
+        self.preview_caller_leaves(clip, steps)
+
+    def preview_caller_leaves(self, clip, steps):
+        """A caller that leaves while its feed waits for the lock: the first decoder pass after it gets the lock sees
+        that, and the take is over. The feed before it holds the lock in a build for the tests' pause after its steps,
+        so the moment does not depend on the runner's speed (a fixed sleep during a long feed did: asan on GitHub, runs
+        53170750417 and 53176425766)."""
+        c, slow = self.check, self.a.slow
+        if not self.testing_build():
+            c.skip('a caller that leaves during its feed', 'not a build for the tests')
+            return
+        env = {'WHISPERNIB_ENGINE_TEST_AFTER_STEPS_MS': str(int(3000 * slow))}
+        with self.engine('api-leave', adapter=self.a.adapter, env=env) as e:
+            take = e.op('begin')['take']
+            box = {}
+            t = threading.Thread(target=lambda: box.update(r=e.feed(clip[:5 * SAMPLE_RATE], take)))
+            t.start()
+            end = time.monotonic() + 60 * slow
+            while 'test: a pause after the steps' not in e.log() and time.monotonic() < end and t.is_alive():
+                time.sleep(0.01)
+            with e.connect() as k:
+                k.sendall(frame({'op': 'feed', 'take': take, 'samples': 5 * SAMPLE_RATE}, clip[:5 * SAMPLE_RATE]))
+                time.sleep(0.2 * slow)
+                c(t.is_alive() and 'test: a pause after the steps' in e.log(),
+                  'the first feed holds the lock when the caller of the second one leaves (control)')
+            t0 = time.monotonic()
+            t.join(120 * slow)
+            c.same(box.get('r', {}).get('status'), 'ok', 'the first feed itself is answered')
+            end = time.monotonic() + 60 * slow
+            while 'the caller left: its feed was given up' not in e.log() and time.monotonic() < end:
+                time.sleep(0.02)
+            r = e.feed(clip[:0], take)
+            c.same(r.get('code'), 'cancelled', 'a caller that leaves during its feed ends the take')
+            self.leave_ms = round(1000 * (time.monotonic() - t0))
+            c('the caller left: its feed was given up, the take is over' in e.log(), 'the log says it')
+            c.same(e.op('begin').get('status'), 'ok', 'begin after a caller left')
+            c.same(self.play(e, clip)[0], steps, 'the text after a caller left')
 
     def preview_concurrent(self, e, long, rest):
         """A recognition beside a feed: neither waits for the other (they have a compute queue each, patch 0032), and
@@ -1842,7 +1858,9 @@ def main():
             print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
         s.sanitizers()
         print(json.dumps({'engine_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed,
-                          'feed_ended_after_cancel_ms': s.cancel_ms, 'feed_ended_after_disconnect_ms': s.leave_ms,
+                          # the second: from the caller's leaving until the take is seen over, with the first feed's
+                          # test pause of 3 s x slow in it
+                          'feed_ended_after_cancel_ms': s.cancel_ms, 'take_over_after_leave_ms': s.leave_ms,
                           'threads': s.threads, **s.alloc}))
         return 1 if s.check.failed else 0
 
