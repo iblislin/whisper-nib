@@ -779,8 +779,9 @@ offered to the status page as the fact `last_api_timing`.
   `updater.hard_exit` then ends the process without Qt teardown, so the icon is taken away here.
 - `_announce_update(host)` (#250, module function, after the timing line `tray shown`, through
   `_run_logged`): nothing without an `update_controller`; otherwise `update_toast.clear_old()` and
-  `_say_ready = update_controller.announce_outcome(loading=<not use_api>) and <not use_api>`. When
-  the first engine is then in place without an error, `update_controller.tell_ready()`, once.
+  `_say_ready = update_controller.announce_outcome(loading=<not use_api>)`, also with the API
+  (#575: other notices of the start replace the first one). When the first engine is then in place
+  without an error, `update_controller.tell_ready()`, once; it says the update again.
 - `preserve_model()`: `models.preserve_bundled_model(models.configured_model_path(<model_options
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.

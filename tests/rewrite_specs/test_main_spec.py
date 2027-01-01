@@ -877,11 +877,12 @@ class EngineLoadSpec(Base):
 
     def test_after_an_update_it_says_when_one_can_dictate(self):
         # #250: said at the tray icon that the model loads, so the end of that is said too, once,
-        # and not after a load that failed; with the API nothing is loaded
+        # and not after a load that failed. Also with the API, where nothing is loaded (#575): the
+        # notice at the tray icon is replaced by the next one of the start
         from whispernib import update_toast
         for use_api, told, error, ready in (
                 (False, True, None, 1), (False, True, RuntimeError('no GPU'), 0),
-                (False, False, None, 0), (True, True, None, 0)):
+                (False, False, None, 0), (True, True, None, 1), (True, False, None, 0)):
             with self.subTest(use_api=use_api, told=told, error=error):
                 self.set('model_options.use_api', use_api)
                 controller = mock.Mock(name='controller')
