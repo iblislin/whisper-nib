@@ -2,9 +2,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 #
-# Build the fork of whisper.cpp with sanitizers and run its server test and API tests (#269,
-# docs/whispercpp-backend.md). CI does it when the fork or its test changes (.github/workflows/
-# native-sanitizers.yml):
+# Build the fork of whisper.cpp with sanitizers and run its server test and API tests (#269), and whispernib-engine
+# (engine/, #465) on it with tests/engine_suite.py (docs/whispercpp-backend.md). CI does it when one of them changes
+# (.github/workflows/native-sanitizers.yml):
 #
 #   tools/native-sanitizers.sh asan|tsan [--control] [--work DIR] [--source DIR] [--jobs N] [--python PYTHON]
 #
@@ -12,7 +12,9 @@
 #   tsan          ThreadSanitizer
 #   --control     build a fork with one fault put back, and succeed only when the sanitizer reports it:
 #                 asan without patch 0014 (a use after free of stock v1.9.6) and with q8_0 tiles that write one
-#                 column too far, tsan with a `begin` route that takes no lock (a data race)
+#                 column too far, tsan with a `begin` route that takes no lock (a data race). And an engine with one
+#                 fault: asan reads the sound into one sample less than it has (a heap buffer overflow), tsan puts
+#                 work into the compute queue without its lock (a data race)
 #   --work DIR    the source, the build, the model and the logs. Default: a new temporary folder
 #   --source DIR  a whisper.cpp clone that has the pinned commit, instead of a download from GitHub. Not changed
 #   --jobs N      parallel compiler processes. Default: all cores
@@ -29,7 +31,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-usage() { sed -n '9,20p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+usage() { sed -n '9,22p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 kind="${1:-}"; [ $# -eq 0 ] || shift
 control='' work='' source='' jobs="$(nproc)" python=python3
 while [ $# -gt 0 ]; do
@@ -117,6 +119,28 @@ ninja -C "$work/build" -j "$jobs" whisper-server whisper-stream-encode whisper-s
     || { tail -n 60 "$work/build.log" >&2; exit 1; }
 echo "built in $((SECONDS - start)) s"
 
+# The engine, built on the same libraries. Its fault of --control goes into a copy of engine/, never the checkout.
+step 'whispernib-engine'
+engine_src="$REPO/engine"
+if [ -n "$control" ]; then
+    rm -rf "$work/engine-src"; cp -r "$REPO/engine" "$work/engine-src"; engine_src="$work/engine-src"
+    if [ "$kind" = asan ]; then
+        step 'control: the engine reads the sound into one sample less'
+        sed -i 's/std::vector<std::int16_t> sound(q.samples);/std::vector<std::int16_t> sound(q.samples - 1);/' "$engine_src/src/main.cpp"
+        engine_wanted='AddressSanitizer: heap-buffer-overflow'
+    else
+        step 'control: the compute queue takes work without its lock'
+        sed -i '/void compute_queue::run(/,/tasks.push_back/s/std::lock_guard<std::mutex> lock(mutex);/;/' "$engine_src/src/recognizer.cpp"
+        engine_wanted='ThreadSanitizer: data race'
+    fi
+    [ "$(diff -r "$REPO/engine" "$engine_src" | grep -c '^[<>]')" = 2 ] || die 'the fault of the engine was not put in'
+fi
+cmake -S "$engine_src" -B "$work/engine-build" -G Ninja -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_CXX_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" \
+    -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$work/build" > "$work/engine-cmake.log" \
+    || { tail -n 30 "$work/engine-cmake.log" >&2; exit 1; }
+ninja -C "$work/engine-build" > "$work/engine-build.log" || { tail -n 60 "$work/engine-build.log" >&2; exit 1; }
+
 step 'the products of q8_0 weights'
 g++ -std=c++17 -O1 -g1 -fno-omit-frame-pointer $flags -I "$src/ggml/include" "$REPO/tools/whispercpp-q8-tiles/q8_tiles.cpp" \
     -o "$work/q8_tiles" -Wl,--start-group $(find "$work/build" -name 'libggml*.a') -Wl,--end-group -lpthread -ldl
@@ -154,12 +178,32 @@ fi
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"
 [ -z "$reports" ] || printf 'reports:\n%s\n' "$reports"
 
+# the engine's test (#465): the cases that its control needs, or all of them
+step 'the engine test'
+rm -rf "$work/logs/engine"; engine_status=0; start=$SECONDS
+engine_cases=()
+[ -z "$control" ] || engine_cases=(--only info queue same_text)
+"$python" "$REPO/tests/engine_suite.py" --engine "$work/engine-build/whispernib-engine" --model "$work/model/model.bin" \
+    --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --clip "$work/model/clip.wav" \
+    --server "$work/build/bin/whisper-server" --utf8-test "$work/engine-build/whispernib-engine-utf8-test" \
+    --logs "$work/logs/engine" --slow 10 "${engine_cases[@]}" || engine_status=$?
+echo "engine test: exit $engine_status after $((SECONDS - start)) s"
+engine_reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/engine/*.log | sort | uniq -c || true)"
+[ -z "$engine_reports" ] || printf 'engine reports:\n%s\n' "$engine_reports"
+
 if [ -n "$control" ]; then
     grep -q "$wanted" <<< "$reports" || die "the control has no report of '$wanted'"
     [ "$status" != 0 ] || die 'the server test passed in spite of the report'
     echo 'control: the fault was reported'
+    grep -q "$engine_wanted" <<< "$engine_reports" || die "the engine's control has no report of '$engine_wanted'"
+    grep -qE '(main|recognizer)\.cpp' <(grep -h -A40 "$engine_wanted" "$work"/logs/engine/*.log) \
+        || die "the engine's report does not name the engine's code"
+    [ "$engine_status" != 0 ] || die 'the engine test passed in spite of the report'
+    echo "control: the engine's fault was reported"
     exit 0
 fi
+[ "$engine_status" = 0 ] || status=1
+[ -z "$engine_reports" ] || { status=1; for log in "$work"/logs/engine/*.log; do grep -HE -m1 -A60 '==ERROR: |WARNING: ThreadSanitizer|runtime error: ' "$log" || true; done | head -n 200; }
 [ -z "$reports" ] || { status=1; for log in "$work"/logs/*.log; do grep -HE -m1 -A60 '==ERROR: |WARNING: ThreadSanitizer|runtime error: ' "$log" || true; done | head -n 200; }
 
 step 'the API tests'

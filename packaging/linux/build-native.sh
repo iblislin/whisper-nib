@@ -8,6 +8,8 @@
 #
 #   OUT/whisper.cpp/  whisper-server, libwhisper, libggml*, one libggml-cpu-<variant>.so per
 #                     instruction set, libggml-vulkan.so, libgomp, samples/jfk.wav, LICENSE.
+#                     Also whispernib-engine (engine/, #465), on the same libraries; build-app.sh does not
+#                     take it yet, step 5 of #465 puts it into the packages.
 #                     It is the FORK: whisper.cpp $WHISPER_CPP_TAG plus packaging/whisper.cpp/patches
 #                     (#168, #208), checked against WHISPER_CPP_PATCHED_TREE of pins.env; fork.txt
 #                     says which. The patches' test programs (`--api-test`, run by hand before a
@@ -78,8 +80,16 @@ build_whispercpp() {
     cmake --build "$build" --config Release -j "$JOBS" --target whisper-server ggml-vulkan \
         $(cmake --build "$build" --target help | sed -n 's/^\.\.\. \(ggml-cpu-[a-z0-9_]*\)$/\1/p' | grep -v feats)
 
+    # whispernib-engine (#465) on the libraries just built. Not in the AppImage yet: build-app.sh copies
+    # whisper-server and the libraries by name; step 5 of #465 adds it there, and engine/ to the cache keys
+    cmake -S "$REPO/engine" -B "$src/build-engine" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$build" \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+    cmake --build "$src/build-engine" --config Release -j "$JOBS" --target whispernib-engine
+
     rm -rf "$out"; mkdir -p "$out/samples"
-    cp "$build/bin/whisper-server" "$out/"
+    cp "$build/bin/whisper-server" "$src/build-engine/whispernib-engine" "$out/"
     printf '%s\n' "$fork" > "$out/fork.txt"
     # the real files under their SONAMEs: no symlink chains in the image
     local lib soname
@@ -91,8 +101,8 @@ build_whispercpp() {
     cp -L "$(gcc -print-file-name=libgomp.so.1)" "$out/libgomp.so.1"
     cp "$src/samples/jfk.wav" "$out/samples/jfk.wav"
     cp "$src/LICENSE" "$out/LICENSE"
-    strip --strip-unneeded "$out/whisper-server" "$out"/lib*.so*
-    for lib in "$out/whisper-server" "$out"/libggml*.so* "$out"/libwhisper.so*; do
+    strip --strip-unneeded "$out/whisper-server" "$out/whispernib-engine" "$out"/lib*.so*
+    for lib in "$out/whisper-server" "$out/whispernib-engine" "$out"/libggml*.so* "$out"/libwhisper.so*; do
         patchelf --set-rpath '$ORIGIN' "$lib"
     done
     [ -f "$out/libggml-cpu-x64.so" ] || die 'no baseline libggml-cpu-x64.so'

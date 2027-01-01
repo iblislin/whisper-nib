@@ -1,6 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-# The fork of whisper.cpp under the sanitizers (#269): its server test and its API tests on two builds,
+# The fork of whisper.cpp under the sanitizers (#269): its server test and its API tests on two builds, and
+# whispernib-engine (engine/, #465) on each with tests/engine_suite.py,
 #
 #   asan   AddressSanitizer, LeakSanitizer, UndefinedBehaviorSanitizer
 #   tsan   ThreadSanitizer, with ggml's own thread pool (GGML_OPENMP=OFF)
@@ -38,6 +39,9 @@ on:
       - tests/local_engine_bridge.py
       - tests/contract/server_suite.py
       - src/whispernib/model_details.py
+      # the engine (#465) and its test
+      - engine/**
+      - tests/engine_suite.py
       - .github/workflows/native-sanitizers.yml
   workflow_dispatch:
     inputs:

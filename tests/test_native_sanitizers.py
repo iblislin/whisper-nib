@@ -168,6 +168,16 @@ class TheScript(unittest.TestCase):
         tiles = [p for p in os.listdir(patches) if 'multiply-q8_0-weights-in-tiles' in p]
         self.assertEqual(read(os.path.join(patches, tiles[0])).count('(char *)dst->data + ir0*nb1,'), 1)
 
+    def test_the_engine_controls_still_fit_the_engine(self):
+        # asan: the sound is read into one sample less; tsan: the queue's lock in run() is taken out. Both seds must
+        # find exactly one place (the script also dies when the copy does not differ in one line)
+        main = read(os.path.join(REPO, 'engine', 'src', 'main.cpp'))
+        self.assertEqual(main.count('std::vector<std::int16_t> sound(q.samples);'), 1)
+        queue = read(os.path.join(REPO, 'engine', 'src', 'recognizer.cpp'))
+        run = queue[queue.index('void compute_queue::run('):]
+        run = run[:run.index('tasks.push_back')]
+        self.assertEqual(run.count('std::lock_guard<std::mutex> lock(mutex);'), 1)
+
     def test_the_tiles_are_built_in(self):
         # without the switch the products would be computed the old way, and the run would say nothing about the tiles
         self.assertIn('-DGGML_LLAMAFILE=ON', read(SCRIPT))
@@ -203,7 +213,9 @@ class TheWorkflow(unittest.TestCase):
                 # what the server test's "tokens" case reads (#294)
                 'tests/fixtures/whispercpp_token_ids.json', 'assets/whisper-tokenizer.json', 'assets/whisper-tokens.bin',
                 # what the bridge asks, and where the engine's answer comes from (#383)
-                'tests/contract/server_suite.py', 'src/whispernib/model_details.py'}
+                'tests/contract/server_suite.py', 'src/whispernib/model_details.py',
+                # the engine that is built and tested on the fork (#465)
+                'engine/**'}
         used |= set(re.findall(r'\$REPO/((?:tools/streaming-d|tests)/\w+\.py|tools/whispercpp-q8-tiles/\w+\.cpp)', script))
         self.assertEqual(set(paths), used)
         for path in paths:
