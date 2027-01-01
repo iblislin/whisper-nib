@@ -26,6 +26,8 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     http_500_while path: http_500 only while that file exists
     http_error    [status, body]: what those requests get instead of the 500 of v1.9.6
     reply         str: body for response_format=text (default two segment lines)
+    char_probs    the "char_probs" of a response_format=json reply to char_probs=true (patch 0047,
+                  whose `text` is `reply`); without it the field is ignored, as by a stock server
     segments      list[[start, end, text]]: the segments of a response_format=verbose_json reply,
                   in the shape of whisper-server v1.9.6 (seconds; no start/end when the request
                   says no_timestamps=true; language probabilities unless the request carries
@@ -432,6 +434,12 @@ def main():
                            'application/json')
                 return
             reply = control.get('reply', ' 第一段\n 第二段\n')
+            if fields.get('response_format') == 'json':
+                body = {'text': reply}
+                if fields.get('char_probs') == 'true' and 'char_probs' in control:
+                    body['char_probs'] = control['char_probs']
+                self._send(200, json.dumps(body, ensure_ascii=False), 'application/json')
+                return
             if control.get('print_segments'):
                 sys.stdout.write(f'[00:00:00.000 --> 00:00:01.000]  {reply.strip()}\n')
                 sys.stdout.flush()

@@ -1037,6 +1037,45 @@ class TimedRequests(FakeServerCase):
         self.assertEqual(b.restarts, 0)
 
 
+class Certainty(FakeServerCase):
+    """#568: transcribe_chars() asks for char_probs only of a server that names it (patch 0047)."""
+
+    OURS = '{"status":"ok","features":["start_prompt","char_probs"]}'
+    REPLY = ' 甲乙\n 丙\n'
+    PROBS = [0.9, 0.8, None, None, 0.7, 0.6, None]
+
+    def test_the_numbers_stand_beside_the_text_without_the_line_breaks(self):
+        b = self.backend(prompt_tokens=7, health=self.OURS, reply=self.REPLY, char_probs=self.PROBS)
+        self.assertEqual(b.transcribe_chars(SILENCE), (' 甲乙 丙', [0.9, 0.8, None, 0.7, 0.6]))
+        sent = self.requests()[-1]['fields']
+        self.assertEqual((sent['response_format'], sent['char_probs']), ('json', 'true'))
+
+    def test_transcribe_does_not_ask(self):
+        b = self.backend(prompt_tokens=7, health=self.OURS, reply=self.REPLY, char_probs=self.PROBS)
+        self.assertEqual(b.transcribe(SILENCE), ' 甲乙 丙')
+        sent = self.requests()[-1]['fields']
+        self.assertEqual(sent['response_format'], 'text')
+        self.assertNotIn('char_probs', sent)
+
+    def test_a_server_that_does_not_name_the_field_gets_the_request_of_transcribe(self):
+        b = self.backend(prompt_tokens=7, reply=self.REPLY, char_probs=self.PROBS)
+        text = b.transcribe(SILENCE)
+        self.assertEqual(b.transcribe_chars(SILENCE), (text, None))
+        plain, asked = (r['fields'] for r in self.requests()[-2:])
+        self.assertEqual(asked, plain)
+
+    def test_a_list_that_does_not_fit_the_text_is_none(self):
+        for probs in ([0.9], self.PROBS[:-1] + ['0.5'], None):
+            with self.subTest(probs=probs):
+                b = self.backend(prompt_tokens=7, health=self.OURS, reply=self.REPLY, char_probs=probs)
+                self.assertEqual(b.transcribe_chars(SILENCE), (' 甲乙 丙', None))
+
+    def test_an_answer_that_is_no_json_is_an_error(self):
+        for body in ('甲乙', '[]', '{"text": 1}'):
+            with self.subTest(body=body), self.assertRaises(wcpp.WhisperCppError):
+                wcpp.text_and_probabilities_from_json(body)
+
+
 class TranscriptionWiring(unittest.TestCase):
     """transcribe_local / create_local_model dispatch on model_options.local.backend."""
 

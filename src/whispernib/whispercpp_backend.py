@@ -888,6 +888,7 @@ def max_context_for(prompt, prompt_tokens, condition_on_previous_text=False):
 
 RESPONSE_TEXT = 'text'
 RESPONSE_VERBOSE_JSON = 'verbose_json'
+RESPONSE_JSON = 'json'      # with char_probs (transcribe_chars); its text is that of 'text'
 
 
 def build_request_fields(opts, prompt_tokens, response_format=RESPONSE_TEXT):
@@ -978,6 +979,30 @@ def text_from_response(body):
     faster-whisper's segments are in transcribe_local and as the iOS app does.
     """
     return body.replace('\r\n', '\n').replace('\n', '')
+
+
+def text_and_probabilities_from_json(body):
+    """
+    The reply of response_format=json with char_probs=true (patch 0047): (text, probabilities). The text is
+    the one text_from_response() gives for the same request, and `probabilities` is cut with it: one number
+    or None for each of its characters. None as a whole when the reply has no such list of the right length.
+
+    Raises:
+        WhisperCppError: the body is not a JSON object with a text.
+    """
+    try:
+        data = json.loads(body)
+        text = data['text']
+    except (ValueError, KeyError, TypeError) as e:
+        raise WhisperCppError(f'whisper-server did not answer json with a text ({type(e).__name__})') from e
+    if not isinstance(text, str):
+        raise WhisperCppError('whisper-server did not answer json with a text')
+    given = data.get('char_probs')
+    if not (isinstance(given, list) and len(given) == len(text)
+            and all(p is None or type(p) in (int, float) for p in given)):
+        return text_from_response(text), None
+    kept = [i for i, c in enumerate(text) if c != '\n' and not (c == '\r' and text[i + 1:i + 2] == '\n')]
+    return ''.join(text[i] for i in kept), [given[i] for i in kept]
 
 
 def segments_from_verbose_json(body):
@@ -1873,8 +1898,22 @@ class WhisperCppBackend:
         """
         return self._request(audio, sample_rate, RESPONSE_VERBOSE_JSON)
 
-    def _request(self, audio, sample_rate, response_format):
-        """One transcription request with the restart logic; the reply parsed per format."""
+    def transcribe_chars(self, audio, sample_rate=16000):
+        """
+        transcribe() with the recogniser's certainty beside the text (#568): (text, probabilities).
+        `probabilities` has, for each character of `text`, the lowest probability of the tokens that wrote
+        it, or None where the server does not know it. It is None as a whole when the server does not give
+        them (a stock or an older one: its GET /health does not name `char_probs`), and the request is then
+        the one of transcribe().
+
+        Raises:
+            WhisperCppError: as transcribe(), or when a server that gives them does not answer JSON.
+        """
+        return self._request(audio, sample_rate, RESPONSE_TEXT, certainty=True)
+
+    def _request(self, audio, sample_rate, response_format, certainty=False):
+        """One transcription request with the restart logic; the reply parsed per format.
+        `certainty` (with RESPONSE_TEXT): (text, probabilities or None) instead of the text."""
         wav = wav_bytes(audio, sample_rate)
         seconds = len(audio) / float(sample_rate or 16000)
         ending, self.stream_ending = self.stream_ending, None
@@ -1891,7 +1930,11 @@ class WhisperCppBackend:
                     if not self.server.alive():
                         raise ConnectionError(f'whisper-server is not running (exit code '
                                               f'{getattr(self.server.proc, "returncode", None)})')
-                    fields = build_request_fields(self.opts, self.prompt_tokens, response_format)
+                    asked = certainty and 'char_probs' in self.features     # the server running now
+                    fields = build_request_fields(self.opts, self.prompt_tokens,
+                                                  RESPONSE_JSON if asked else response_format)
+                    if asked:
+                        fields.append(('char_probs', 'true'))
                     t0 = time.monotonic()
                     progress = transcribe_progress.current()
                     reporting = progress is not None and progress.active
@@ -1911,9 +1954,12 @@ class WhisperCppBackend:
                         size = (f'{len(result)} segments, '
                                 f'{sum(len(text.strip()) for _, _, text in result)} chars')
                     else:
-                        result = text_from_response(body)
+                        result, probabilities = (text_and_probabilities_from_json(body) if asked
+                                                 else (text_from_response(body), None))
                         size = f'{len(result.strip())} chars'
                         self._note_take(seconds, time.monotonic() - t0)
+                        if certainty:
+                            result = result, probabilities
                     self.server_log.event(f'request {n}: {seconds:.1f} s audio -> {size} '
                                           f'in {time.monotonic() - t0:.2f} s on {self.vendor}')
                     return result
