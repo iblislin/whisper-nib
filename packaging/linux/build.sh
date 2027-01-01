@@ -55,6 +55,8 @@ cache="$(cd "$cache" && pwd)"
 
 # The native parts are a function of these files alone (and not of the pins only the app uses).
 key="$({ cat "$LINUX_DIR"/{Dockerfile,common.sh,build-native.sh} "$REPO"/packaging/whisper.cpp/patches/0*.patch
+         # whispernib-engine (#465) is built with them: a changed engine must not come from an old cache
+         find "$REPO/engine" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat
          grep -vE '^(#|$|PYTHON_|VAD_|SMOKE_|APPIMAGE)' "$LINUX_DIR/pins.env"
          echo "$apt_base"; } | sha256sum | cut -c1-16)"
 native="$cache/native-$key"

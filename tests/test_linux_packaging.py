@@ -303,6 +303,9 @@ class Workflow(unittest.TestCase):
         hashed = re.search(r'cat "\$LINUX_DIR"/\{([^}]+)\}', read('packaging', 'linux', 'build.sh')).group(1)
         wanted = {f'packaging/linux/{name}' for name in hashed.split(',') + ['pins.env', 'build.sh']}
         wanted.add('packaging/whisper.cpp/patches/*.patch')
+        # whispernib-engine (#465) is a native part too; build.sh hashes the whole folder
+        wanted.add('engine/**')
+        self.assertIn('find "$REPO/engine" -type f', read('packaging', 'linux', 'build.sh'))
         self.assertEqual(set(files), wanted)
         # the base image is pinned by digest inside one of them
         self.assertRegex(read('packaging', 'linux', 'Dockerfile'), r'(?m)^FROM \S+@sha256:[0-9a-f]{64}$')
