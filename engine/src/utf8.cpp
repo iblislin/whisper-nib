@@ -77,4 +77,15 @@ std::string valid_utf8(const std::string & in, std::vector<code_point> * points)
     return out;
 }
 
+std::string keep_last(const std::string & text, std::size_t limit) {
+    if (text.size() <= limit) {
+        return text;
+    }
+    size_t cut = text.size() - limit;
+    while (cut < text.size() && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) {
+        ++cut;
+    }
+    return text.substr(cut);
+}
+
 }  // namespace engine

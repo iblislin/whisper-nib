@@ -42,8 +42,8 @@ tests. A model path longer than 900 bytes is refused (exit 2): the library would
 
 | Exit code | Meaning |
 |---|---|
-| 0 | ended in order after SIGTERM or SIGINT |
-| 1 | a second signal: ended at once |
+| 0 | ended in order after SIGTERM, SIGINT or SIGHUP |
+| 1 | a second signal, or SIGQUIT: ended at once |
 | 2 | wrong command line |
 | 3 | the model cannot be loaded |
 | 5 | the folder: missing, not a folder, not ours, or not 0700 |
@@ -51,6 +51,14 @@ tests. A model path longer than 900 bytes is refused (exit 2): the library would
 | 7 | the path is taken: draw a new name |
 | 8 | standard input ended |
 | 9 | the socket cannot be made for another reason |
+| 10 | memory ran out before `ready` |
+
+**The end.** The program waits 1.0 s after SIGTERM, then kills. So the first SIGTERM (or SIGINT, SIGHUP) gives up
+a running recognition at the library's next check, tells a caller `stopping`, and an answer that is still being
+written gets at most 100 ms more. The second signal and SIGQUIT end the engine at once. At every end the engine
+removes its socket file, also at once (in the signal handler); only SIGKILL leaves it. A socket file already at the
+path, also a dead one of an earlier engine, is "taken" (exit 7): the program draws a new name, and removes the old
+folders of dead engines.
 
 Every caller's user is compared with the engine's (`SO_PEERCRED`). A caller of another user is closed without a word.
 
@@ -58,6 +66,17 @@ A build for the tests (`-DWHISPERNIB_ENGINE_TESTING=ON`, off by default; `tools/
 also reads `WHISPERNIB_ENGINE_TEST_PEER_UID`, the user that is expected, so that the tests can see the refusal. Such a
 build says so in `info` (`"testing": true`) and in `--version`. The shipped build does not hold the name at all:
 `packaging/linux/build-native.sh` stops when `strings` finds it.
+
+## For the client (step 4)
+
+- **Connect.** The engine listens with the system's longest queue (`SOMAXCONN`). A Python socket with a timeout
+  connects without blocking and gets `EAGAIN` at once when the queue is full (measured with the old queue of 64: 122 of
+  200 callers at once). Retry on `EAGAIN` / `ECONNREFUSED` after a short sleep within the caller's own deadline, or
+  connect blocking and set the timeout after.
+- **Send, then read.** The engine may answer a refusal before it has read the whole request (more sound than said,
+  a wrong header) and close. `sendall` then fails with `EPIPE`, but the answer is there: read it after a failed send.
+- **Do not shut down the writing side.** The engine takes a closed writing side as "the caller has gone", as
+  whisper-server did, and gives the recognition up.
 
 ## Protocol
 
@@ -87,10 +106,12 @@ The engine goes on for the other callers after each of them.
 | Pause of a caller inside a request, or while its answer is sent | 10 s | the program writes a request in one go; a pause of seconds is a caller that stands still. The recognition itself does not count |
 | Whole request | the pause plus its bytes at 16 MiB/s | a caller that sends a byte every few seconds would hold a connection for ever |
 | Header | 1 MiB | fits two prompts of 64 KiB written as `\u` escapes |
-| Sound | 1 to 24 h of samples | whisper-server's limit (patch 0037); whisper_full counts in an int |
+| Sound | 1 to 24 h of samples | the program's longest: a dictation of `recording_options.max_duration` (at most 1 h, or no limit when it is 0); transcripts send pieces of at most 10 s (`segmenter.MAX_SENTENCE_S`). 24 h is whisper-server's limit (patch 0037) and about two thirds of what whisper_full's int counts |
 | `prompt`, `start_prompt` | the last 64 KiB are used | the decoder takes only their last tokens (patches 0037, 0039). The log says it once for each field |
 
-Every length is checked before memory is taken for it.
+Every length is checked before memory is taken for it. The sound is read in pieces of 1 MiB and kept as floats
+only: memory grows with the bytes that really come, never with what a header claims. Memory that runs out during a
+request (reading, recognising, answering) is the answer `failed` with `memory ran out`; the engine goes on.
 
 ### `info`
 

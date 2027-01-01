@@ -7,6 +7,8 @@
 #include "transport.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cerrno>
 #include <cstring>
 #include <thread>
@@ -57,6 +59,16 @@ bool stop_signal::is_set() const {
     pollfd p{read_fd, POLLIN, 0};
     return poll(&p, 1, 0) > 0;
 }
+
+// The bound path, for the life-line's thread and the signal handler: a fixed buffer that lives as long as the
+// process, so that neither reads memory that main's end frees
+struct removable_path {
+    char path[MAX_SOCKET_PATH + 1] = {};
+    dev_t dev = 0;
+    ino_t ino = 0;
+    std::atomic<bool> set{false};
+};
+removable_path removable;
 
 struct unix_socket {
     int fd = -1;
@@ -112,7 +124,7 @@ public:
         const char * p = static_cast<const char *>(buf);
         size_t sent = 0;
         while (sent < n) {
-            const io_result r = wait(POLLOUT, deadline, false);   // an answer goes out also while the engine ends
+            const io_result r = wait(POLLOUT, deadline, false);   // an answer goes out also while the engine ends,
             if (r != io_result::ok) {
                 return r;
             }
@@ -147,24 +159,33 @@ public:
     }
 
 private:
-    // until `fd` is ready for `events`: no longer than the pause limit, not past the deadline, and, with `stoppable`,
-    // not after the engine began to end
+    // until `fd` is ready for `events`: no longer than the pause limit and not past the deadline. A read
+    // (`stoppable`) ends when the engine begins to end; a write then gets at most WRITE_AFTER_STOP_MS more, so that a
+    // caller that does not read its answer cannot hold the end up
     io_result wait(short events, clock::time_point deadline, bool stoppable) {
+        bool shortened = false;
         for (;;) {
+            if (!stoppable && !shortened && stop_is_set()) {
+                deadline = std::min(deadline, clock::now() + std::chrono::milliseconds(WRITE_AFTER_STOP_MS));
+                shortened = true;
+            }
             const int ms = ms_until(deadline, io_limit_ms);
             if (ms == 0) {
                 return io_result::timed_out;
             }
             pollfd p[2] = {{fd, events, 0}, {stop_fd, POLLIN, 0}};
-            const int r = poll(p, stoppable ? 2 : 1, ms);
+            const int r = poll(p, shortened ? 1 : 2, ms);
             if (r < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
                 return io_result::failed;
             }
-            if (stoppable && p[1].revents) {
-                return io_result::stopped;
+            if (!shortened && p[1].revents) {
+                if (stoppable) {
+                    return io_result::stopped;
+                }
+                continue;                        // the deadline is shortened above
             }
             if (r == 0) {
                 return io_result::timed_out;     // the pause limit, or the deadline
@@ -173,6 +194,11 @@ private:
                 return io_result::ok;            // also an error or a hang-up: recv() or send() says which
             }
         }
+    }
+
+    bool stop_is_set() const {
+        pollfd p{stop_fd, POLLIN, 0};
+        return poll(&p, 1, 0) > 0;
     }
 
     const int fd;
@@ -215,6 +241,13 @@ public:
                 close(c);
                 continue;
             }
+#ifdef WHISPERNIB_ENGINE_TESTING
+            // a build for the tests: a small send buffer, so that a caller that does not read fills it soon
+            if (const char * size = std::getenv("WHISPERNIB_ENGINE_TEST_SNDBUF")) {
+                const int n = atoi(size);
+                setsockopt(c, SOL_SOCKET, SO_SNDBUF, &n, sizeof(n));
+            }
+#endif
             return std::make_unique<unix_connection>(c, stop_fd, io_limit_ms);
         }
     }
@@ -252,7 +285,14 @@ int check_socket_path(const std::string & path, std::string & why) {
         why = "the socket's folder " + folder + " is not a folder (a link is not taken)";
         return EXIT_FOLDER;
     }
-    if (st.st_uid != geteuid()) {
+    uid_t owner = geteuid();
+#ifdef WHISPERNIB_ENGINE_TESTING
+    // a build for the tests: the user that must own the folder (the tests cannot make a folder of another user)
+    if (const char * test_owner = std::getenv("WHISPERNIB_ENGINE_TEST_OWNER_UID")) {
+        owner = (uid_t) strtoul(test_owner, nullptr, 10);
+    }
+#endif
+    if (st.st_uid != owner) {
         why = "the socket's folder " + folder + " belongs to another user";
         return EXIT_FOLDER;
     }
@@ -286,6 +326,12 @@ int bind_unix(const std::string & path, unix_socket ** out, std::string & why) {
     const mode_t old_mask = umask(0177);
     const int bound = bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
     const int bind_errno = errno;
+#ifdef WHISPERNIB_ENGINE_TESTING
+    // a build for the tests: a pause between bind and chmod, in which a test can see the socket's first mode
+    if (const char * pause = std::getenv("WHISPERNIB_ENGINE_TEST_BIND_PAUSE_MS")) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(atoi(pause)));
+    }
+#endif
     umask(old_mask);
     if (bound != 0) {
         close(fd);
@@ -293,21 +339,26 @@ int bind_unix(const std::string & path, unix_socket ** out, std::string & why) {
         return bind_errno == EADDRINUSE ? EXIT_TAKEN : EXIT_SOCKET;
     }
     struct stat st{};
-    if (chmod(path.c_str(), 0600) != 0 || lstat(path.c_str(), &st) != 0 || listen(fd, 64) != 0) {
+    if (chmod(path.c_str(), 0600) != 0 || lstat(path.c_str(), &st) != 0 || listen(fd, SOMAXCONN) != 0) {
         why = std::string("the socket: ") + strerror(errno);
         unlink(path.c_str());
         close(fd);
         return EXIT_SOCKET;
     }
     *out = new unix_socket{fd, path, st.st_dev, st.st_ino};
+    memcpy(removable.path, path.c_str(), path.size() + 1);
+    removable.dev = st.st_dev;
+    removable.ino = st.st_ino;
+    removable.set.store(true);
     return EXIT_OK;
 }
 
-void unlink_socket(const unix_socket * s) {
+void unlink_socket_now() {
     struct stat st{};
-    // only our own: after a takeover of the path the other one stays
-    if (s != nullptr && lstat(s->path.c_str(), &st) == 0 && st.st_dev == s->dev && st.st_ino == s->ino) {
-        unlink(s->path.c_str());
+    // only our own: after a takeover of the path the other one stays. lstat and unlink are async-signal-safe
+    if (removable.set.load() && lstat(removable.path, &st) == 0 && st.st_dev == removable.dev &&
+        st.st_ino == removable.ino) {
+        unlink(removable.path);
     }
 }
 
@@ -315,7 +366,7 @@ void remove_socket(unix_socket * s) {
     if (s == nullptr) {
         return;
     }
-    unlink_socket(s);
+    unlink_socket_now();
     close(s->fd);
     delete s;
 }

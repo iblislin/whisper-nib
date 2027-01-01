@@ -28,6 +28,14 @@ constexpr int IO_LIMIT_MS = 10000;
 // on this computer passes many times over (24 h of sound, 2.6 GiB, then gets 175 s).
 constexpr std::size_t MIN_BYTES_PER_S = 16u << 20;
 
+// While the engine ends, an answer that is being written gets this much more time: the program waits 1.0 s after
+// SIGTERM and then kills, and a caller that does not read must not use that second up.
+constexpr int WRITE_AFTER_STOP_MS = 100;
+
+// The sound is read in pieces of this size and kept as floats only: memory grows with the bytes that really come,
+// never with what a header claims.
+constexpr std::size_t SOUND_PIECE_BYTES = 1u << 20;
+
 // The JSON header of a request. Its longest fields are prompt and start_prompt, of which only the last 64 KiB are
 // used (MAX_PROMPT_BYTES); written as \u escapes they are at most 6 times as long. So 1 MiB holds every request
 // whose prompts are cut, and a longer header is refused before it is read.
@@ -68,6 +76,7 @@ enum exit_code : int {
     EXIT_TAKEN         = 7,   // something is at the socket's path already
     EXIT_LIFELINE      = 8,   // standard input ended: the program is gone
     EXIT_SOCKET        = 9,   // the socket cannot be made for another reason
+    EXIT_MEMORY        = 10,  // memory ran out before `ready`
 };
 
 // One line on stderr, "whispernib-engine: ...". Never the text or the sound of a request.

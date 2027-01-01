@@ -73,7 +73,8 @@ int check_socket_path(const std::string & path, std::string & why);
 struct unix_socket;   // the bound socket, removed again by remove_socket()
 int bind_unix(const std::string & path, unix_socket ** out, std::string & why);
 void remove_socket(unix_socket * s);       // after every listener and connection is gone
-void unlink_socket(const unix_socket * s);  // only the path, from any thread (the life-line's end)
+// Removes the bound path if it is still ours: from any thread and from a signal handler (async-signal-safe)
+void unlink_socket_now();
 
 // peer_uid: the user every caller must be (the engine's own, see main.cpp); io_limit_ms: the pause limit.
 std::unique_ptr<listener> make_unix_listener(unix_socket * s, const stop_signal & stop, unsigned peer_uid,

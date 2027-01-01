@@ -23,4 +23,8 @@ struct code_point {
 // was made of (a U+FFFD stands for the invalid bytes it replaces).
 std::string valid_utf8(const std::string & in, std::vector<code_point> * points = nullptr);
 
+// The last `limit` bytes of `text` at most, starting at the start of a UTF-8 character (patches 0037, 0039: a prompt
+// keeps its end). A continuation byte is never the first byte of the result.
+std::string keep_last(const std::string & text, std::size_t limit);
+
 }  // namespace engine

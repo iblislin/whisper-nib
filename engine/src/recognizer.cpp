@@ -14,6 +14,8 @@
 #include "whisper.h"
 
 #include <cfloat>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <system_error>
 
@@ -75,6 +77,12 @@ bool recognizer::load(const model_options & o) {
     cparams.use_gpu    = o.use_gpu;
     cparams.gpu_device = o.gpu_device;
     cparams.flash_attn = o.flash_attn;
+#ifdef WHISPERNIB_ENGINE_TESTING
+    if (std::getenv("WHISPERNIB_ENGINE_TEST_DUMP_PARAMS")) {
+        log_line("params use_gpu=%d gpu_device=%d flash_attn=%d dtw_token_timestamps=%d", cparams.use_gpu ? 1 : 0,
+                 cparams.gpu_device, cparams.flash_attn ? 1 : 0, cparams.dtw_token_timestamps ? 1 : 0);
+    }
+#endif
     ctx = whisper_init_from_file_with_params(o.model.c_str(), cparams);
     return ctx != nullptr;
 }
@@ -115,6 +123,44 @@ json device_of(const model_options & o) {
     }
     return d;
 }
+
+#ifdef WHISPERNIB_ENGINE_TESTING
+// A build for the tests: every member of whisper_full_params, so that tests/engine_suite.py (case params) can hold
+// each against the table of README.md without a long comparison of texts. Lengths of the prompts, never their text.
+void dump_params(const whisper_full_params & w) {
+    const auto b = [](bool x) { return x ? 1 : 0; };
+    log_line("params strategy=%d n_threads=%d n_max_text_ctx=%d offset_ms=%d duration_ms=%d translate=%d no_context=%d "
+             "no_timestamps=%d single_segment=%d print_special=%d print_progress=%d print_realtime=%d "
+             "print_timestamps=%d", (int) w.strategy, w.n_threads, w.n_max_text_ctx, w.offset_ms, w.duration_ms,
+             b(w.translate), b(w.no_context), b(w.no_timestamps), b(w.single_segment), b(w.print_special),
+             b(w.print_progress), b(w.print_realtime), b(w.print_timestamps));
+    log_line("params token_timestamps=%d thold_pt=%.9g thold_ptsum=%.9g max_len=%d split_on_word=%d max_tokens=%d "
+             "debug_mode=%d audio_ctx=%d tdrz_enable=%d suppress_regex=%d", b(w.token_timestamps), (double) w.thold_pt,
+             (double) w.thold_ptsum, w.max_len, b(w.split_on_word), w.max_tokens, b(w.debug_mode), w.audio_ctx,
+             b(w.tdrz_enable), w.suppress_regex ? 1 : 0);
+    log_line("params initial_prompt_bytes=%zu carry_initial_prompt=%d prompt_tokens=%d prompt_n_tokens=%d "
+             "start_prompt_bytes=%zu language=%.16s detect_language=%d suppress_blank=%d suppress_nst=%d",
+             w.initial_prompt ? strlen(w.initial_prompt) : (size_t) 0, b(w.carry_initial_prompt),
+             w.prompt_tokens ? 1 : 0, w.prompt_n_tokens, w.start_prompt ? strlen(w.start_prompt) : (size_t) 0,
+             w.language ? w.language : "(null)", b(w.detect_language), b(w.suppress_blank), b(w.suppress_nst));
+    log_line("params temperature=%.9g max_initial_ts=%.9g length_penalty=%.9g temperature_inc=%.9g "
+             "entropy_thold=%.9g logprob_thold=%.9g no_speech_thold=%.9g best_of=%d beam_size=%d patience=%.9g",
+             (double) w.temperature, (double) w.max_initial_ts, (double) w.length_penalty, (double) w.temperature_inc,
+             (double) w.entropy_thold, (double) w.logprob_thold, (double) w.no_speech_thold, w.greedy.best_of,
+             w.beam_search.beam_size, (double) w.beam_search.patience);
+    log_line("params new_segment_callback=%d progress_callback=%d encoder_begin_callback=%d abort_callback=%d "
+             "logits_filter_callback=%d grammar_rules=%d n_grammar_rules=%zu i_start_rule=%zu grammar_penalty=%.9g",
+             w.new_segment_callback ? 1 : 0, w.progress_callback ? 1 : 0, w.encoder_begin_callback ? 1 : 0,
+             w.abort_callback ? 1 : 0, w.logits_filter_callback ? 1 : 0, w.grammar_rules ? 1 : 0, w.n_grammar_rules,
+             w.i_start_rule, (double) w.grammar_penalty);
+    log_line("params vad=%d vad_model_path_bytes=%zu vad_threshold=%.9g vad_min_speech_duration_ms=%d "
+             "vad_min_silence_duration_ms=%d vad_max_speech_duration_s=%.9g vad_speech_pad_ms=%d vad_samples_overlap=%.9g",
+             b(w.vad), w.vad_model_path ? strlen(w.vad_model_path) : (size_t) 0, (double) w.vad_params.threshold,
+             w.vad_params.min_speech_duration_ms, w.vad_params.min_silence_duration_ms,
+             (double) w.vad_params.max_speech_duration_s, w.vad_params.speech_pad_ms,
+             (double) w.vad_params.samples_overlap);
+}
+#endif
 
 struct progress_data {
     int prev = 0;
@@ -239,6 +285,11 @@ json recognizer::transcribe(const request & r, const std::vector<float> & pcm, c
     w.abort_callback = [](void * data) { return (*static_cast<const std::function<bool()> *>(data))(); };
     w.abort_callback_user_data = const_cast<std::function<bool()> *>(&gone);
 
+#ifdef WHISPERNIB_ENGINE_TESTING
+    if (std::getenv("WHISPERNIB_ENGINE_TEST_DUMP_PARAMS")) {
+        dump_params(w);
+    }
+#endif
     if (gone()) {               // it left while it waited for its turn
         aborted = true;
         return {};

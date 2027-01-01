@@ -12,6 +12,7 @@
 #include "ggml-backend.h"
 #include "whisper.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,13 +42,16 @@ void log_line(const char * fmt, ...) {
 namespace {
 
 // A signal comes in the middle of anything, on any thread: the handler takes no lock and no memory, and prints
-// nothing (patch 0045). The first one writes one byte to a pipe, and a thread of its own ends the engine in order;
-// a signal that comes before that thread runs is not lost. The second one ends the engine at once.
+// nothing (patch 0045). The first SIGTERM, SIGINT or SIGHUP writes one byte to a pipe, and a thread of its own ends
+// the engine in order; a signal that comes before that thread runs is not lost. The second one, and SIGQUIT, end the
+// engine at once and remove the socket file.
 std::atomic_flag terminating = ATOMIC_FLAG_INIT;
 int signal_pipe[2] = {-1, -1};
 
 extern "C" void on_signal(int signal) {
-    if (terminating.test_and_set()) {
+    if (signal == SIGQUIT || terminating.test_and_set()) {
+        // SIGQUIT and a second SIGTERM, SIGINT or SIGHUP: at once, the socket file with it (async-signal-safe)
+        unlink_socket_now();
         std::_Exit(EXIT_SECOND_SIGNAL);
     }
     const int saved = errno;
@@ -77,7 +82,7 @@ void usage(FILE * out, const char * name) {
         "\n"
         "Standard input must stay open: its end ends the engine at once. `ready` on standard error says that the\n"
         "socket answers. Exit codes: 0 after a signal, 1 a second signal, 2 usage, 3 model, 5 folder, 6 path,\n"
-        "7 the path is taken, 8 standard input ended, 9 the socket.\n",
+        "7 the path is taken, 8 standard input ended, 9 the socket, 10 memory.\n",
         name, MAX_SOCKET_PATH, IO_LIMIT_MS);
 }
 
@@ -174,7 +179,6 @@ struct engine_state {
     recognizer model;
     compute_queue compute;
     int io_limit_ms = IO_LIMIT_MS;
-    std::atomic<const unix_socket *> socket{nullptr};
 };
 engine_state * the_engine = nullptr;
 
@@ -211,7 +215,7 @@ void read_failed(connection & c, io_result r, const char * part, int limit_ms) {
 }
 
 // One connection: one request, one answer.
-void serve(engine_state & e, connection & c) {
+void serve_request(engine_state & e, connection & c) {
     const auto start = clock::now();
     const auto limit = std::chrono::milliseconds(e.io_limit_ms);
     unsigned char length[4];
@@ -255,23 +259,41 @@ void serve(engine_state & e, connection & c) {
         body["field"] = "vad";
         return answer(c, body, e.io_limit_ms);
     }
-    // the sound: its length is checked (parse_request), and only then is memory taken
-    std::vector<std::int16_t> sound(q.samples);
+    // The sound, read in pieces and kept as floats only (as whisper-server reads a 16 bit WAV: miniaudio's s16 to
+    // f32 is x * 2^-15, exact). Memory follows the bytes that really come, never what the header claims.
+    std::vector<float> pcm;
+    std::vector<std::int16_t> piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));
     const std::size_t bytes = q.samples * sizeof(std::int16_t);
-    r = c.read_exact(sound.data(), bytes, clock::now() + limit + std::chrono::milliseconds(1000ull * bytes / MIN_BYTES_PER_S));
-    if (r != io_result::ok) {
-        return read_failed(c, r, "sound", e.io_limit_ms);
+    const auto sound_deadline = clock::now() + limit + std::chrono::milliseconds(1000ull * bytes / MIN_BYTES_PER_S);
+    for (std::size_t done = 0; done < q.samples;) {
+        const std::size_t n = std::min<std::size_t>(SOUND_PIECE_BYTES / sizeof(std::int16_t), q.samples - done);
+        r = c.read_exact(piece.data(), n * sizeof(std::int16_t), sound_deadline);
+        if (r != io_result::ok) {
+            return read_failed(c, r, "sound", e.io_limit_ms);
+        }
+#ifdef WHISPERNIB_ENGINE_TESTING
+        // a build for the tests: memory "runs out" beyond this many samples, as a full machine would
+        if (const char * most = std::getenv("WHISPERNIB_ENGINE_TEST_FAIL_ALLOC_SAMPLES")) {
+            if (done + n > std::strtoull(most, nullptr, 10)) {
+                throw std::bad_alloc();
+            }
+        }
+#endif
+        pcm.resize(done + n);
+        for (std::size_t i = 0; i < n; ++i) {
+            pcm[done + i] = (float) piece[i] * 0.000030517578125f;
+        }
+        done += n;
     }
     if (c.more_waiting()) {
         log_line("refused: more bytes than the header says");
         return answer(c, error_answer("bad_request", "more bytes came than the header says"), e.io_limit_ms);
     }
-    // as whisper-server reads a 16 bit WAV (miniaudio's s16 to f32: x * 2^-15, exact)
-    std::vector<float> pcm(q.samples);
-    for (std::size_t i = 0; i < q.samples; ++i) {
-        pcm[i] = (float) sound[i] * 0.000030517578125f;
+#ifdef WHISPERNIB_ENGINE_TESTING
+    if (std::getenv("WHISPERNIB_ENGINE_TEST_DUMP_PARAMS") && !pcm.empty()) {
+        log_line("params sample0=%.9g", (double) pcm[0]);     // the scale of the sound, for the suite's params case
     }
-    std::vector<std::int16_t>().swap(sound);
+#endif
 
     json result;
     bool aborted = false;
@@ -286,6 +308,26 @@ void serve(engine_state & e, connection & c) {
         return;
     }
     answer(c, result, e.io_limit_ms);
+}
+
+// serve_request, where running out of memory anywhere, also in the recognition, is an answer and not the end
+void serve(engine_state & e, connection & c) {
+    const char * why = nullptr;
+    try {
+        serve_request(e, c);
+        return;
+    } catch (const std::bad_alloc &) {
+        why = "memory ran out";
+    } catch (const std::exception & x) {
+        log_line("error: %s", x.what());
+        why = "an error in the engine";
+    }
+    log_line("error: a request failed: %s", why);
+    try {
+        answer(c, error_answer("failed", why), e.io_limit_ms);
+    } catch (const std::exception &) {
+        // not even the answer fits: the connection is closed without one
+    }
 }
 
 }  // namespace
@@ -310,8 +352,9 @@ int main(int argc, char ** argv) {
     struct sigaction action{};
     action.sa_handler = on_signal;
     sigemptyset(&action.sa_mask);
-    sigaction(SIGINT, &action, nullptr);
-    sigaction(SIGTERM, &action, nullptr);
+    for (int signal : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) {
+        sigaction(signal, &action, nullptr);
+    }
 
     // never freed: the life-line's thread may read it up to the last moment
     the_engine = new engine_state;
@@ -337,7 +380,7 @@ int main(int argc, char ** argv) {
                 continue;
             }
             log_line("standard input ended: ending at once");
-            unlink_socket(e.socket.load());
+            unlink_socket_now();       // a fixed buffer: nothing that main's end frees
             std::_Exit(EXIT_LIFELINE);
         }
     }).detach();
@@ -350,7 +393,14 @@ int main(int argc, char ** argv) {
     }
 
     ggml_backend_load_all();
-    if (!e.model.load(cl.model)) {
+    bool loaded = false;
+    try {
+        loaded = e.model.load(cl.model);
+    } catch (const std::bad_alloc &) {
+        log_line("error: memory ran out while the model was loaded");
+        std::_Exit(EXIT_MEMORY);
+    }
+    if (!loaded) {
         log_line("error: the model cannot be loaded");
         std::_Exit(EXIT_MODEL);
     }
@@ -365,7 +415,6 @@ int main(int argc, char ** argv) {
         log_line("error: %s", why.c_str());
         std::_Exit(rc);
     }
-    e.socket.store(sock);
 
     // the user every caller must be: the engine's own. Only a build for the tests (WHISPERNIB_ENGINE_TESTING) reads a
     // switch that makes this user a stranger, so that the tests, which run as one user, can see the refusal
@@ -394,7 +443,6 @@ int main(int argc, char ** argv) {
     (void) !write(signal_pipe[1], &no_signal, 1);
     signal_waiter.join();
     callers.reset();
-    e.socket.store(nullptr);
     remove_socket(sock);
     e.model.print_timings();
     e.model.unload();

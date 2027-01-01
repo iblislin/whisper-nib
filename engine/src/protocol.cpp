@@ -3,6 +3,7 @@
 #include "protocol.h"
 
 #include "engine.h"
+#include "utf8.h"
 #include "whisper.h"
 
 #include "json.hpp"
@@ -31,11 +32,7 @@ void keep_last_bytes(std::string & text, const char * name, std::atomic<bool> & 
     if (text.size() <= MAX_PROMPT_BYTES) {
         return;
     }
-    size_t cut = text.size() - MAX_PROMPT_BYTES;
-    while (cut < text.size() && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) {
-        ++cut;
-    }
-    text.erase(0, cut);
+    text = keep_last(text, MAX_PROMPT_BYTES);
     if (!said.exchange(true)) {
         log_line("warning: a %s is longer than %zu bytes: its last %zu bytes are used", name, MAX_PROMPT_BYTES,
                  MAX_PROMPT_BYTES);
