@@ -54,7 +54,7 @@ PROGRAM = {'op': 'transcribe', 'format': 'text', 'language': 'zh', 'temperature'
 VAD = {'vad': True, 'vad_threshold': 0.5, 'vad_min_speech_duration_ms': 0, 'vad_min_silence_duration_ms': 2000,
        'vad_speech_pad_ms': 400}
 _TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
-CASES = ('start', 'info', 'broken', 'fuzz', 'cut', 'rights', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
+CASES = ('start', 'info', 'broken', 'fuzz', 'cut', 'rights', 'rules_of_test_builds', 'memory', 'ending', 'params', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
          'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'char_probs_rule', 'utf8',
          'same_text')
 
@@ -79,7 +79,7 @@ class Engine:
     """One engine: its own 0700 folder, standard input a pipe, the log in a file."""
 
     def __init__(self, suite, name, model=None, vad='default', extra=(), env=None, folder=None, path=None,
-                 wait=True, engine=None):
+                 wait=True, engine=None, preexec=None):
         self.suite = suite
         self.folder = folder or tempfile.mkdtemp(prefix='eng-', dir=suite.sockets)
         if folder is None:
@@ -93,7 +93,7 @@ class Engine:
         if vad:
             cmd += ['-vm', vad]
         self.proc = subprocess.Popen(cmd + list(extra), stdin=subprocess.PIPE, stdout=self._log,
-                                     stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
+                                     stderr=subprocess.STDOUT, env={**os.environ, **(env or {})}, preexec_fn=preexec)
         self.up = self.wait_ready() if wait else None
 
     def wait_ready(self, limit=120):
@@ -182,6 +182,10 @@ class Checks:
 
     def same(self, got, want, what):
         self(got == want, what, got if len(repr(got)) < 400 else f'{len(repr(got))} characters')
+
+    def skip(self, what, why):
+        """A part that does not run, with the reason: printed, never counted as passed."""
+        print(f'SKIP {what}: {why}', flush=True)
 
 
 class Suite:
@@ -421,6 +425,34 @@ class Suite:
                     time.sleep(0.6 * limit)
                 got = read_answer(k)
                 c.same(got.get('status') if isinstance(got, dict) else got, 'ok', 'a pause shorter than the limit after each part')
+            # a header sent one byte at a time, each within the pause limit: the header's own deadline ends it while
+            # the caller is still sending
+            import select
+            t0 = time.monotonic()
+            capped = False
+            with e.connect() as k:
+                got = b''
+                try:
+                    k.sendall(whole[:4])         # the length at once: it is the header's deadline that is meant
+                    for i in range(4, 4 + n):
+                        if select.select([k], [], [], 0)[0]:
+                            break                # the engine has answered
+                        k.sendall(whole[i:i + 1])
+                        time.sleep(0.3 * limit)
+                        if time.monotonic() - t0 > 5 * limit:
+                            capped = True
+                            break
+                except (BrokenPipeError, ConnectionResetError):
+                    pass                # the engine gave up first: its answer is still there to read
+                took = time.monotonic() - t0
+                try:
+                    got = read_answer(k)
+                except ConnectionResetError:
+                    got = 'reset'
+            r = got if isinstance(got, dict) else answer_of(got) if isinstance(got, bytes) else None
+            c(r is not None and r.get('code') == 'timeout' and not capped and took < 3 * limit,
+              'a header a byte at a time: timeout by its own deadline, while it still comes',
+              (got if not isinstance(got, bytes) else got[:60], round(took, 1), capped))
             # but short pauses that add up beyond the limit inside one part are not: a byte now and then holds no
             # connection for ever
             t0 = time.monotonic()
@@ -440,6 +472,218 @@ class Suite:
             c(r is not None and r.get('code') == 'timeout', 'short pauses that add up: timeout', got if not isinstance(got, bytes) else got[:100])
             c(time.monotonic() - t0 < 3 * limit + 3 * self.a.slow, 'short pauses that add up: ended soon', round(time.monotonic() - t0, 2))
             self.alive(e, 'cuts')
+
+    def testing_build(self):
+        with self.engine('probe-testing') as e:
+            return bool(e.ask({'op': 'info'}).get('testing'))
+
+    def rss_kb(self, pid):
+        with open(f'/proc/{pid}/status') as f:
+            return next(int(line.split()[1]) for line in f if line.startswith('VmRSS:'))
+
+    def case_memory(self):
+        """Memory for the sound follows the bytes that come, not the header's claim; running out is an answer."""
+        c, slow = self.check, self.a.slow
+        with self.engine('memory', extra=['--io-limit-ms', str(int(3000 * slow))]) as e:
+            before = self.rss_kb(e.proc.pid)
+            held = []
+            claim = 30 * 60 * SAMPLE_RATE           # 30 min: 115 MB of floats each, were it taken on the claim
+            for _ in range(K):
+                k = e.connect()
+                k.sendall(frame({**PROGRAM, 'samples': claim}, np.zeros(SAMPLE_RATE, dtype=np.int16)))
+                held.append(k)
+            time.sleep(1.0 * slow)
+            grown = self.rss_kb(e.proc.pid) - before
+            c(grown < 64 * 1024, f'{K} headers of 30 min and 1 s of sound: memory for what came only', f'{grown} kB')
+            for k in held:
+                k.close()
+        if not self.testing_build():
+            c.skip('memory that runs out', 'not a build for the tests')
+            return
+        with self.engine('memory-out', env={'WHISPERNIB_ENGINE_TEST_FAIL_ALLOC_SAMPLES': '1000'}) as e:
+            r = e.transcribe(self.short[:2000])
+            c.same((r.get('status'), r.get('code'), r.get('error')), ('error', 'failed', 'memory ran out'),
+                   'memory that runs out in a request: an answer')
+            c.same(e.transcribe(self.short[:800]).get('status'), 'ok', 'and the engine goes on')
+            c.same(e.proc.poll(), None, 'it lives')
+
+    def case_ending(self):
+        """The end within the program's second: no wait for a caller that does not read, the socket file goes at
+        every end, a dead file at the path is a taken path."""
+        c, slow = self.check, self.a.slow
+        testing = self.testing_build()
+        long = np.resize(self.clip, 120 * SAMPLE_RATE)
+        big = {**PROGRAM, 'char_probs': True, 'beam_size': 1, 'best_of': 1, 'samples': len(long)}
+        if not testing:
+            c.skip('a caller that does not read', 'not a build for the tests (needs a small send buffer)')
+        else:
+            env = {'WHISPERNIB_ENGINE_TEST_SNDBUF': '4096'}
+            for when in ('SIGTERM', 'write limit'):
+                limit = 30.0 if when == 'SIGTERM' else 1.0 * slow
+                with self.engine('ending-' + when.replace(' ', '-'), env=env,
+                                 extra=['--io-limit-ms', str(int(1000 * limit))]) as e:
+                    t0 = time.monotonic()
+                    size = len(json.dumps(e.ask(big, long, timeout=300)))
+                    took = time.monotonic() - t0
+                    c(size > 12000, f'{when}: the answer is larger than the send buffer (control)', size)
+                    k = e.connect(600)
+                    k.sendall(frame(big, long))
+                    time.sleep(2 * took + 1.0 * slow)      # the recognition is over, the answer waits for us
+                    if when == 'SIGTERM':
+                        t0 = time.monotonic()
+                        e.proc.send_signal(signal.SIGTERM)
+                        try:
+                            code = e.proc.wait(60 * slow)
+                        except subprocess.TimeoutExpired:
+                            code = 'still there'
+                        took_end = time.monotonic() - t0
+                        c.same(code, EXIT['ok'], 'SIGTERM with an answer nobody reads: in order')
+                        c(took_end < 0.9 * slow, 'and within the program\'s second', round(took_end, 2))
+                    else:
+                        time.sleep(limit + 2.0 * slow)
+                        got = b''
+                        k.settimeout(5)
+                        try:
+                            while part := k.recv(1 << 16):
+                                got += part
+                        except OSError:
+                            pass
+                        n = struct.unpack('<I', got[:4])[0] if len(got) >= 4 else -1
+                        c(0 < len(got) < 4 + n, 'a caller that does not read is cut off after the limit', (len(got), n))
+                    k.close()
+        # the socket file goes at every end
+        for name, signals, want in (('second-sigterm', (signal.SIGTERM, signal.SIGTERM), EXIT['second']),
+                                    ('sighup', (signal.SIGHUP,), EXIT['ok']),
+                                    ('sigquit', (signal.SIGQUIT,), EXIT['second'])):
+            with self.engine('ending-' + name) as e:
+                k = e.connect(600)
+                k.sendall(frame({**PROGRAM, 'samples': len(long), 'beam_size': 5}, long))
+                end = time.monotonic() + 30 * slow
+                while 'transcribe:' not in e.log() and time.monotonic() < end:
+                    time.sleep(0.01)
+                for sig in signals:
+                    e.proc.send_signal(sig)
+                    time.sleep(0.002)
+                try:
+                    code = e.proc.wait(30 * slow)
+                except subprocess.TimeoutExpired:
+                    code = 'still there'
+                c.same(code, want, f'{name} during a recognition: exit code')
+                c(not os.path.exists(e.path), f'{name}: the socket file is gone')
+                k.close()
+        # a dead socket file at the path (an engine killed before): the path is taken, the program draws a new one
+        folder = tempfile.mkdtemp(prefix='dead-', dir=self.sockets)
+        os.chmod(folder, 0o700)
+        path = os.path.join(folder, 'e.sock')
+        dead = socket.socket(socket.AF_UNIX)
+        dead.bind(path)
+        dead.close()
+        e = self.engine('ending-dead-file', folder=folder, path=path, wait=False)
+        try:
+            code = e.proc.wait(60 * slow)
+        except subprocess.TimeoutExpired:
+            code = 'still there'
+        e.stop()
+        c.same(code, EXIT['taken'], 'a dead socket file at the path: exit 7, taken')
+        c(os.path.exists(path), 'the dead file is not the engine\'s to remove')
+
+    def case_rules_of_test_builds(self):
+        """What only a build for the tests can show: the folder's owner, the socket's first mode."""
+        c, slow = self.check, self.a.slow
+        if not self.testing_build():
+            c.skip('owner and first mode', 'not a build for the tests')
+            return
+        e = self.engine('owner', env={'WHISPERNIB_ENGINE_TEST_OWNER_UID': str(os.getuid() + 1)}, wait=False)
+        try:
+            code = e.proc.wait(60 * slow)
+        except subprocess.TimeoutExpired:
+            code = 'still there'
+        e.stop()
+        c.same(code, EXIT['folder'], 'a folder of another user: exit 5')
+        c('belongs to another user' in e.log(), 'the log says why', e.log()[-200:])
+        # the socket is 0600 from its first moment, also under umask 0: watched during a pause after bind
+        e = Engine(self, 'umask', env={'WHISPERNIB_ENGINE_TEST_BIND_PAUSE_MS': str(int(1500 * slow))}, wait=False,
+                   preexec=lambda: os.umask(0))
+        modes = set()
+        end = time.monotonic() + 120 * slow
+        while time.monotonic() < end and e.proc.poll() is None and 'ready' not in e.log():
+            try:
+                modes.add(os.lstat(e.path).st_mode & 0o777)
+            except FileNotFoundError:
+                pass
+            time.sleep(0.005)
+        e.stop()
+        c.same(modes, {0o600}, 'the socket\'s mode from its first moment, under umask 0')
+
+    def case_params(self):
+        """Every member of whisper_full_params for the program's requests, against README's table (a build for the
+        tests prints them): a changed default is red without a long comparison of texts."""
+        c = self.check
+        if not self.testing_build():
+            c.skip('params', 'not a build for the tests')
+            return
+        fixed = {'strategy': None, 'offset_ms': '0', 'duration_ms': '0', 'translate': '0', 'no_context': '1',
+                 'no_timestamps': '0', 'single_segment': '0', 'print_special': '0', 'print_progress': '1',
+                 'print_realtime': '0', 'print_timestamps': '1', 'thold_pt': '0.00999999978', 'thold_ptsum': '0.00999999978',
+                 'max_len': '60', 'split_on_word': '0', 'max_tokens': '0', 'debug_mode': '0', 'audio_ctx': '0',
+                 'tdrz_enable': '0', 'suppress_regex': '0', 'prompt_tokens': '0', 'prompt_n_tokens': '0',
+                 'detect_language': '0', 'suppress_blank': '1', 'max_initial_ts': '1', 'length_penalty': '-1',
+                 'entropy_thold': '2.4000001', 'logprob_thold': '-1', 'no_speech_thold': '0.600000024', 'patience': '-1',
+                 'new_segment_callback': '0', 'progress_callback': '1', 'encoder_begin_callback': '0',
+                 'abort_callback': '1', 'logits_filter_callback': '0', 'grammar_rules': '0', 'n_grammar_rules': '0',
+                 'i_start_rule': '0', 'grammar_penalty': '100', 'vad_max_speech_duration_s': '3.40282347e+38',
+                 'vad_samples_overlap': '0.100000001', 'n_threads': '2'}
+        prompt, start = PROGRAM['prompt'], ' 以下是繁體中文的句子。'
+        vad = self.a.vad
+        requests = [
+            ('dictation', {**PROGRAM, 'start_prompt': start, **VAD},
+             {'strategy': '1', 'n_max_text_ctx': '224', 'token_timestamps': '0', 'initial_prompt_bytes': str(len(prompt.encode())),
+              'carry_initial_prompt': '1', 'start_prompt_bytes': str(len(start.encode())), 'language': 'zh',
+              'suppress_nst': '1', 'temperature': '0', 'temperature_inc': '0.200000003', 'best_of': '5', 'beam_size': '5',
+              'vad': '1', 'vad_model_path_bytes': str(len(vad.encode())), 'vad_threshold': '0.5',
+              'vad_min_speech_duration_ms': '0', 'vad_min_silence_duration_ms': '2000', 'vad_speech_pad_ms': '400'}),
+            ('transcript', {**{k: v for k, v in PROGRAM.items() if k != 'prompt'}, 'format': 'segments', 'language': 'auto',
+                            'max_context': 0, 'suppress_nst': False},
+             {'strategy': '1', 'n_max_text_ctx': '0', 'token_timestamps': '1', 'initial_prompt_bytes': '0',
+              'carry_initial_prompt': '0', 'start_prompt_bytes': '0', 'language': 'auto', 'suppress_nst': '0',
+              'temperature': '0', 'temperature_inc': '0.200000003', 'best_of': '5', 'beam_size': '5', 'vad': '0',
+              'vad_model_path_bytes': str(len(vad.encode())), 'vad_threshold': '0.5', 'vad_min_speech_duration_ms': '250',
+              'vad_min_silence_duration_ms': '100', 'vad_speech_pad_ms': '30'}),
+            ('prompt count', {'op': 'transcribe', 'language': 'zh', 'prompt': 'abc', 'max_context': 2, 'beam_size': 1,
+                              'best_of': 1, 'temperature': 0.0, 'temperature_inc': 0.0, 'vad': False},
+             {'strategy': '0', 'n_max_text_ctx': '2', 'token_timestamps': '0', 'initial_prompt_bytes': '3',
+              'carry_initial_prompt': '1', 'start_prompt_bytes': '0', 'language': 'zh', 'suppress_nst': '0',
+              'temperature': '0', 'temperature_inc': '0', 'best_of': '1', 'beam_size': '1', 'vad': '0',
+              'vad_model_path_bytes': str(len(vad.encode())), 'vad_threshold': '0.5', 'vad_min_speech_duration_ms': '250',
+              'vad_min_silence_duration_ms': '100', 'vad_speech_pad_ms': '30'}),
+        ]
+        pcm = self.short[:SAMPLE_RATE].copy()
+        pcm[0] = 16384
+        with self.engine('params', env={'WHISPERNIB_ENGINE_TEST_DUMP_PARAMS': '1'}) as e:
+            loaded = dict(kv.split('=', 1) for kv in re.search(r'params (use_gpu=.*)', e.log()).group(1).split())
+            c.same(loaded, {'use_gpu': '0', 'gpu_device': '0', 'flash_attn': '1', 'dtw_token_timestamps': '0'},
+                   'whisper_context_params')
+            for name, header, want in requests:
+                before = len(e.log())
+                r = e.ask({**header, 'samples': len(pcm)}, pcm)
+                c.same(r.get('status'), 'ok', f'{name}: answered')
+                got = {}
+                for line in re.findall(r'whispernib-engine: params (.*)', e.log()[before:]):
+                    got.update(kv.split('=', 1) for kv in line.split())
+                expected = {**fixed, **want}
+                c.same(len([k for k in got if k != 'sample0']), 59, f'{name}: every member printed (control)')
+                wrong = {k: (got.get(k), v) for k, v in expected.items() if v is not None and got.get(k) != v}
+                c.same(wrong, {}, f'{name}: every member as the table says')
+                c.same(got.get('sample0'), '0.5', f'{name}: a sample of 16384 is 0.5 (the scale 2^-15)')
+        # an English-only model is told English, whatever the request says
+        en = os.path.join(self.tmp, 'english-only.bin')
+        vocabulary = tiny_model.read_vocabulary(os.path.join(os.path.dirname(self.a.vad), 'for-tests-ggml-tiny.en.bin'))
+        tiny_model.write_model(en, vocabulary, 9)
+        with self.engine('params-en', model=en, env={'WHISPERNIB_ENGINE_TEST_DUMP_PARAMS': '1'}) as e:
+            before = len(e.log())
+            c.same(e.ask({**PROGRAM, 'samples': len(pcm)}, pcm).get('status'), 'ok', 'English-only: answered')
+            c(re.search(r'params .*language=en ', e.log()[before:]) is not None, 'English-only model: the language is en',
+              re.findall(r'language=\S+', e.log()[before:]))
 
     def case_fuzz(self):
         """Headers made at random from fixed seeds, above all long texts in every field: each gets an answer or a
@@ -933,6 +1177,23 @@ class Suite:
         c.same(python, 0, "utf8.cpp against Python's replace")
         c.same(json_hpp, 0, "utf8.cpp against json.hpp's replace")
         c.same(spans, 0, 'the byte spans cover the input, one for each code point')
+        # a prompt's last 64 KiB begin at the start of a character (patches 0037, 0039), never inside one
+        cases, limit = [], 65536
+        for tail in ('', 'é', '語', '😀', 'a語'):
+            for extra in range(0, 5):
+                text = ('x' * extra + '語' * 30000 + tail).encode()
+                cases.append(text)
+        lines = ''.join(f'cut {limit} {t.hex()}\n' for t in cases)
+        out = subprocess.run([self.a.utf8_test], input=lines, capture_output=True, text=True, check=True).stdout.split()
+        wrong = 0
+        for text, got in zip(cases, out):
+            got = b'' if got == '-' else bytes.fromhex(got)
+            cut = len(text) - limit
+            while cut > 0 and (text[cut] & 0xC0) == 0x80:
+                cut += 1
+            wrong += got != text[max(cut, 0):]
+        c.same((len(out), wrong), (len(cases), 0), 'a prompt longer than 64 KiB keeps its end from a character\'s start')
+        c(any((t[len(t) - limit] & 0xC0) == 0x80 for t in cases if len(t) > limit), 'some cuts fall inside a character (control)')
 
     def case_same_text(self):
         """A few requests as the program sends them: the engine's text and segments are whisper-server's (the full

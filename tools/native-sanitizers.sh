@@ -13,7 +13,7 @@
 #   --control     build a fork with one fault put back, and succeed only when the sanitizer reports it:
 #                 asan without patch 0014 (a use after free of stock v1.9.6) and with q8_0 tiles that write one
 #                 column too far, tsan with a `begin` route that takes no lock (a data race). And an engine with one
-#                 fault: asan reads the sound into one sample less than it has (a heap buffer overflow), tsan puts
+#                 fault: asan reads each piece of sound into one sample less than it has (a heap buffer overflow), tsan puts
 #                 work into the compute queue without its lock (a data race)
 #   --work DIR    the source, the build, the model and the logs. Default: a new temporary folder
 #   --source DIR  a whisper.cpp clone that has the pinned commit, instead of a download from GitHub. Not changed
@@ -125,8 +125,8 @@ engine_src="$REPO/engine"
 if [ -n "$control" ]; then
     rm -rf "$work/engine-src"; cp -r "$REPO/engine" "$work/engine-src"; engine_src="$work/engine-src"
     if [ "$kind" = asan ]; then
-        step 'control: the engine reads the sound into one sample less'
-        sed -i 's/std::vector<std::int16_t> sound(q.samples);/std::vector<std::int16_t> sound(q.samples - 1);/' "$engine_src/src/main.cpp"
+        step 'control: the engine reads a piece of sound into one sample less'
+        sed -i 's|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t) - 1);|' "$engine_src/src/main.cpp"
         engine_wanted='AddressSanitizer: heap-buffer-overflow'
     else
         step 'control: the compute queue takes work without its lock'

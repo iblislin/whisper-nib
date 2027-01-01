@@ -169,10 +169,10 @@ class TheScript(unittest.TestCase):
         self.assertEqual(read(os.path.join(patches, tiles[0])).count('(char *)dst->data + ir0*nb1,'), 1)
 
     def test_the_engine_controls_still_fit_the_engine(self):
-        # asan: the sound is read into one sample less; tsan: the queue's lock in run() is taken out. Both seds must
+        # asan: a piece of the sound is read into one sample less; tsan: the queue's lock in run() is taken out. Both seds must
         # find exactly one place (the script also dies when the copy does not differ in one line)
         main = read(os.path.join(REPO, 'engine', 'src', 'main.cpp'))
-        self.assertEqual(main.count('std::vector<std::int16_t> sound(q.samples);'), 1)
+        self.assertEqual(main.count('piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));'), 1)
         queue = read(os.path.join(REPO, 'engine', 'src', 'recognizer.cpp'))
         run = queue[queue.index('void compute_queue::run('):]
         run = run[:run.index('tasks.push_back')]
