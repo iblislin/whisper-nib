@@ -1,0 +1,926 @@
+# Copyright 2027 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""The test of whispernib-engine (engine/, #465 step 2) against the real program, with a tiny synthetic model.
+
+  engine_suite.py --engine BIN --model model.bin --vad silero.bin --clip clip.wav [--server whisper-server]
+                  [--utf8-test BIN] [--only CASE ...] [--logs DIR] [--slow F]
+
+--engine      engine/'s build, in a folder with its libraries (ggml loads its CPU code from the program's folder)
+--model       tools/streaming-d/tiny_model.py's model.bin; --clip its clip.wav; --vad whisper.cpp's test Silero model
+--server      whisper-server of the same tree: the cases that compare the engine with it (char_probs, same_text)
+--utf8-test   whispernib-engine-utf8-test of the same build (case utf8)
+--slow        factor on the waits, for a sanitizer build
+
+Exit 0 only if every check passed. tools/native-sanitizers.sh runs it on builds with -fsanitize=address,undefined and
+thread; their reports go to the engine's log, which the last check reads. The client below is the tests' own; the
+program's is step 4 of #465. The protocol is engine/README.md.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'tools', 'streaming-d'))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+import tiny_model  # noqa: E402
+from wcpp_server import SAMPLE_RATE, Server, multipart, read_audio, wav_bytes  # noqa: E402
+from wcpp_server_test import TOKENIZER, model_with_the_vocabulary  # noqa: E402
+
+from whispernib import whispercpp_tokens  # noqa: E402
+
+TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
+MAX_HEADER = 1 << 20
+MAX_SAMPLES = 24 * 3600 * SAMPLE_RATE
+K = 4                                                   # engine.h CONNECTIONS
+EXIT = {'ok': 0, 'second': 1, 'usage': 2, 'model': 3, 'folder': 5, 'path': 6, 'taken': 7, 'lifeline': 8}
+# the request as the program sends a dictation (whispercpp_backend.build_request_fields), without the sound's length
+PROGRAM = {'op': 'transcribe', 'format': 'text', 'language': 'zh', 'temperature': 0.0, 'temperature_inc': 0.2,
+           'beam_size': 5, 'best_of': 5, 'suppress_nst': True, 'max_context': 224,
+           'prompt': 'WhisperNib、whisper.cpp、GitHub、Linux。', 'vad': False}
+VAD = {'vad': True, 'vad_threshold': 0.5, 'vad_min_speech_duration_ms': 0, 'vad_min_silence_duration_ms': 2000,
+       'vad_speech_pad_ms': 400}
+_TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
+CASES = ('start', 'info', 'broken', 'cut', 'rights', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
+         'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'utf8', 'same_text')
+
+
+def frame(header, pcm=None):
+    body = json.dumps(header, ensure_ascii=False).encode() if isinstance(header, dict) else header
+    return struct.pack('<I', len(body)) + body + (b'' if pcm is None else np.asarray(pcm, dtype='<i2').tobytes())
+
+
+def read_answer(k):
+    """One answer of the socket `k`: the parsed JSON, or what came instead (bytes, 'closed')."""
+    data = b''
+    while len(data) < 4 or len(data) < 4 + struct.unpack('<I', data[:4])[0]:
+        part = k.recv(1 << 20)
+        if not part:
+            return data or 'closed'
+        data += part
+    return json.loads(data[4:4 + struct.unpack('<I', data[:4])[0]])
+
+
+class Engine:
+    """One engine: its own 0700 folder, standard input a pipe, the log in a file."""
+
+    def __init__(self, suite, name, model=None, vad='default', extra=(), env=None, folder=None, path=None,
+                 wait=True, engine=None):
+        self.suite = suite
+        self.folder = folder or tempfile.mkdtemp(prefix='eng-', dir=suite.sockets)
+        if folder is None:
+            os.chmod(self.folder, 0o700)
+        self.path = path or os.path.join(self.folder, 'e.sock')
+        self.log_path = os.path.join(suite.tmp, name + '.log')
+        suite.logs.append(self.log_path)
+        self._log = open(self.log_path, 'wb')
+        cmd = [engine or suite.a.engine, '--socket', self.path, '-m', model or suite.a.model, '-t', '2', '-ng']
+        vad = suite.a.vad if vad == 'default' else vad
+        if vad:
+            cmd += ['-vm', vad]
+        self.proc = subprocess.Popen(cmd + list(extra), stdin=subprocess.PIPE, stdout=self._log,
+                                     stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
+        self.up = self.wait_ready() if wait else None
+
+    def wait_ready(self, limit=120):
+        end = time.monotonic() + limit * self.suite.a.slow
+        while time.monotonic() < end and self.proc.poll() is None:
+            if 'whispernib-engine: ready' in self.log():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def log(self):
+        with open(self.log_path, encoding='utf-8', errors='replace') as f:
+            return f.read()
+
+    def connect(self, timeout=60):
+        k = socket.socket(socket.AF_UNIX)
+        k.settimeout(timeout * self.suite.a.slow)
+        k.connect(self.path)
+        return k
+
+    def ask(self, header, pcm=None, timeout=120):
+        with self.connect(timeout) as k:
+            k.sendall(frame(header, pcm))
+            return read_answer(k)
+
+    def transcribe(self, pcm, **fields):
+        return self.ask({**PROGRAM, **fields, 'samples': len(pcm)}, pcm)
+
+    def raw(self, data, wait=2):
+        """What comes back for the bytes `data`, until the engine closes or `wait` s are over."""
+        out = b''
+        with self.connect() as k:
+            k.settimeout(wait * self.suite.a.slow)
+            try:
+                k.sendall(data)
+                while part := k.recv(1 << 16):
+                    out += part
+            except (ConnectionResetError, BrokenPipeError):
+                pass
+            except TimeoutError:
+                out += b'(still open)'
+        return out
+
+    def stop(self, wait=60):
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                self.proc.wait(wait * self.suite.a.slow)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        self._log.close()
+        return self.proc.returncode
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stop()
+
+
+def answer_of(data):
+    """The JSON of one answer in `data` (bytes from raw()), else None."""
+    if not isinstance(data, bytes) or len(data) < 4:
+        return None
+    n = struct.unpack('<I', data[:4])[0]
+    if len(data) < 4 + n:
+        return None
+    try:
+        return json.loads(data[4:4 + n])
+    except ValueError:
+        return None
+
+
+class Checks:
+    def __init__(self):
+        self.n = self.failed = 0
+
+    def __call__(self, ok, what, got=None):
+        self.n += 1
+        if not ok:
+            self.failed += 1
+            print(f'FAIL {what}' + (f': got {got!r}' if got is not None else ''), flush=True)
+
+    def same(self, got, want, what):
+        self(got == want, what, got if len(repr(got)) < 400 else f'{len(repr(got))} characters')
+
+
+class Suite:
+    def __init__(self, a, tmp):
+        self.a, self.tmp, self.check, self.logs = a, tmp, Checks(), []
+        # a short folder for the sockets: a path has at most 107 bytes
+        self.sockets = tempfile.mkdtemp(prefix='wne-')
+        self.clip = read_audio(a.clip)
+        self.short = self.clip[:3 * SAMPLE_RATE]
+
+    def engine(self, name, **kw):
+        return Engine(self, name, **kw)
+
+    def refused(self, e, data, field, what, **kw):
+        """The bytes `data` get a bad_request naming `field`, the connection ends, and the engine goes on."""
+        c = self.check
+        got = e.raw(data, **kw)
+        r = answer_of(got)
+        c(isinstance(r, dict) and r.get('status') == 'error' and r.get('code') == 'bad_request'
+          and r.get('field', '') == field and not got.endswith(b'(still open)'), what, got[:300])
+        return r
+
+    def alive(self, e, what):
+        r = e.ask({'op': 'info'})
+        self.check(isinstance(r, dict) and r.get('status') == 'ok', f'{what}: the engine answers afterwards', r)
+
+    # -- cases -----------------------------------------------------------------------------------
+
+    def case_start(self):
+        """The socket's folder and path, the exit codes, `ready`."""
+        c, slow = self.check, self.a.slow
+
+        def start(name, **kw):
+            e = self.engine(name, wait=False, **kw)
+            try:
+                code = e.proc.wait(120 * slow)
+            except subprocess.TimeoutExpired:
+                code = 'still running'
+            e.stop()
+            return code, e.log()
+
+        base = tempfile.mkdtemp(prefix='wnf-')
+        os.chmod(base, 0o700)
+        missing = os.path.join(base, 'missing')
+        plain = os.path.join(base, 'file')
+        open(plain, 'w').close()
+        link = os.path.join(base, 'link')
+        real = os.path.join(base, 'real')
+        os.mkdir(real, 0o700)
+        os.symlink(real, link)
+        cases = [('missing folder', missing, EXIT['folder'], 'No such file'), ('not a folder', plain, EXIT['folder'], None),
+                 ('a link to a folder', link, EXIT['folder'], None)]
+        for mode in (0o755, 0o750, 0o711, 0o1700, 0o600):
+            d = os.path.join(base, f'mode-{mode:o}')
+            os.mkdir(d)
+            os.chmod(d, mode)
+            cases.append((f'a folder of mode {mode:04o}', d, EXIT['folder'], f'{mode:04o}'))
+        for what, folder, want, says in cases:
+            code, log = start('start-' + what.replace(' ', '-'), folder=folder, path=os.path.join(folder, 'x.sock'))
+            c.same(code, want, f'{what}: exit code')
+            c(says is None or says in log, f'{what}: the log says why', log[-300:])
+            c('ready' not in log and 'whisper_init' not in log, f'{what}: refused before the model is loaded', log[-300:])
+        for mode in (0o755, 0o750, 0o711, 0o1700, 0o600):
+            os.chmod(os.path.join(base, f'mode-{mode:o}'), 0o700)
+        ok = os.path.join(base, 'real')
+        long_path = ok + '/' + 'x' * (108 - len(ok) - 1)
+        c.same(len(long_path.encode()), 108, 'a path of 108 bytes (control of the case)')
+        c.same(start('start-long', folder=ok, path=long_path)[0], EXIT['path'], 'a path of 108 bytes')
+        c.same(start('start-relative', folder=ok, path='x.sock')[0], EXIT['path'], 'a relative path')
+        taken = os.path.join(ok, 'taken')
+        open(taken, 'w').close()
+        c.same(start('start-taken', folder=ok, path=taken)[0], EXIT['taken'], 'something at the path')
+        os.remove(taken)
+        c.same(start('start-usage', extra=['--nothing'])[0], EXIT['usage'], 'an unknown option')
+        bad_model = os.path.join(base, 'bad.bin')
+        with open(bad_model, 'wb') as f:
+            f.write(b'not a model' * 100)
+        c.same(start('start-model', model=bad_model)[0], EXIT['model'], 'a file that is no model')
+        # 107 bytes is allowed
+        path107 = ok + '/' + 'y' * (107 - len(ok) - 1)
+        with self.engine('start-107', folder=ok, path=path107) as e:
+            c(e.up, 'a path of 107 bytes')
+            st = os.lstat(path107)
+            c.same((stat.S_ISSOCK(st.st_mode), st.st_mode & 0o777), (True, 0o600), 'the socket, mode 0600')
+            m = re.search(r'whispernib-engine: ready pid=(\d+) protocol=(\d+)', e.log())
+            c(m and int(m[1]) == e.proc.pid and m[2] == '1', '`ready` names the pid and the protocol', e.log()[-200:])
+            c(e.log().index('whisper_init') < e.log().index('ready'), '`ready` comes after the model')
+            c.same(e.stop(), EXIT['ok'], 'exit code after SIGTERM')
+            c(not os.path.exists(path107), 'the socket is removed at the end')
+
+    def case_info(self):
+        c = self.check
+        with self.engine('info') as e:
+            r = e.ask({'op': 'info'})
+            c.same((r.get('status'), r.get('protocol'), r.get('engine')), ('ok', 1, 'whispernib-engine'), 'info')
+            c.same(r.get('features'), ['start_prompt', 'char_probs'], 'info names the fields that whisper.cpp has not')
+            c.same((r['model']['multilingual'], r['device']['use_gpu'], r['vad_model'], r['parallel']), (True, False, True, 1),
+                   'info: model, device, voice detection, parallel')
+            self.refused(e, frame({'op': 'info', 'samples': 0}), 'samples', 'info takes no other field')
+
+    def case_broken(self):
+        """Every length, type and range; the engine answers each with bad_request and goes on (patch 0036's rule)."""
+        c, e = self.check, self.engine('broken', extra=['--io-limit-ms', str(int(1000 * self.a.slow))])
+        with e:
+            for n, what in ((0, 0), (1, 1), (MAX_HEADER + 1, 'MAX + 1'), (0xFFFFFFFF, '2^32 - 1')):
+                got = e.raw(struct.pack('<I', n) + b'{}')
+                r = answer_of(got)
+                c(r and r.get('code') == 'bad_request' and 'length' in r.get('error', ''), f'a header of length {what}', got[:200])
+            c('whisper_full' not in e.log(), 'nothing was computed (control: the log is read)', e.log()[-200:])
+            for data, what in ((b'{', 'no JSON'), (b'[1, 2]', 'an array'), (b'"info"', 'a string'), (b'{"op": "info"} x', 'JSON and more'),
+                               (b'{"op": "in\xff"}', 'not UTF-8'), (b'{"op": NaN}', 'NaN'), (b'\0' * 16, 'zeros'),
+                               (b'{"op": "transcribe", "samples": 10, "temperature": Infinity}', 'Infinity')):
+                self.refused(e, frame(data), '', f'header: {what}')
+            self.refused(e, frame(b'{"op": "info", "op": "info"}'), 'op', 'a key twice')
+            self.refused(e, frame({'op': 'load'}), 'op', 'an unknown operation')
+            self.refused(e, frame({}), 'op', 'no operation')
+            self.refused(e, frame({'op': 1}), 'op', 'an operation that is no string')
+            self.refused(e, frame({**PROGRAM, 'samples': 10, 'response_format': 'text'}), 'response_format', 'an unknown field')
+            for field in ('no_timestamps', 'carry_initial_prompt', 'translate', 'diarize', 'offset_t', 'max_len'):
+                self.refused(e, frame({**PROGRAM, 'samples': 10, field: False}), field, f'{field}: not a field of the engine')
+            for value, what in ((0, '0'), (-1, '-1'), (MAX_SAMPLES + 1, '24 h + 1'), (2**64, '2^64'), (1.5, '1.5'),
+                                ('10', 'a string'), (None, 'null'), (True, 'true')):
+                self.refused(e, frame({**PROGRAM, 'samples': value}), 'samples', f'samples {what}')
+            self.refused(e, frame({k: v for k, v in PROGRAM.items()}), 'samples', 'no samples')
+            # one wrong type and the ranges of every field
+            types = {'format': 1, 'language': 1, 'temperature': 'x', 'temperature_inc': True, 'beam_size': 1.5,
+                     'best_of': '5', 'suppress_nst': 'true', 'max_context': 2.0, 'prompt': 5, 'start_prompt': None,
+                     'vad': 1, 'vad_threshold': [], 'vad_min_speech_duration_ms': 1.5, 'vad_min_silence_duration_ms': {},
+                     'vad_speech_pad_ms': False, 'char_probs': 0}
+            for field, value in types.items():
+                self.refused(e, frame({**PROGRAM, 'samples': 10, field: value}), field, f'{field} of a wrong type')
+            ranges = {
+                'format': ('json', 'verbose_json', ''), 'language': ('xx', '', 'AUTO'),
+                'temperature': (-0.1, 1.1, 1e300), 'temperature_inc': (-0.1, 1.1, 0.009),
+                'beam_size': (-2, 9, 2**31), 'best_of': (-2, 9, 2**63), 'max_context': (-2, 2**31),
+                'vad_threshold': (-0.1, 1.1, -1e300), 'vad_min_speech_duration_ms': (-1, 60001),
+                'vad_min_silence_duration_ms': (-1, 60001), 'vad_speech_pad_ms': (-1, 60001, 2**31 - 1),
+            }
+            for field, values in ranges.items():
+                for value in values:
+                    before = len(e.log())
+                    self.refused(e, frame({**PROGRAM, 'samples': 10, field: value}), field, f'{field}={value!r}')
+                    c(f'refused: {field} ' in e.log()[before:], f'{field}={value!r}: the log names it')
+            self.refused(e, frame({**PROGRAM, 'samples': 10, 'prompt': 'a\0b'}), 'prompt', 'a zero character in a prompt')
+            taken = {'temperature': (0, 1, 0.5), 'temperature_inc': (0, 0.01, 1), 'beam_size': (-1, 0, 1, 8),
+                     'best_of': (-1, 0, 8), 'max_context': (-1, 0, 1, 2, 224, 2**31 - 1), 'vad_threshold': (0, 1),
+                     'vad_min_speech_duration_ms': (0, 60000), 'vad_speech_pad_ms': (0, 60000), 'language': ('auto', 'en', 'zh')}
+            for field, values in taken.items():
+                for value in values:
+                    r = e.transcribe(self.short[:SAMPLE_RATE // 2], **{field: value})
+                    c.same(r.get('status') if isinstance(r, dict) else r, 'ok', f'{field}={value!r} is taken')
+            # less sound than said: the pause limit ends it, with a word
+            t0 = time.monotonic()
+            got = e.raw(frame({**PROGRAM, 'samples': 100}, np.zeros(50)), wait=10)
+            took = time.monotonic() - t0
+            r = answer_of(got)
+            c(r and r.get('code') == 'timeout', 'less sound than said: timeout', got[:200])
+            c(0.9 * self.a.slow <= took < 5 * self.a.slow, 'less sound than said: after the pause limit', round(took, 2))
+            # more than said: refused before anything is computed
+            before = e.log().count('transcribe:')
+            self.refused(e, frame({**PROGRAM, 'samples': 100}, np.zeros(150)), '', 'more sound than said')
+            c.same(e.log().count('transcribe:'), before, 'more sound than said: nothing was computed')
+            # garbage: whatever it is, an answer or a closed connection, and the engine goes on
+            rnd = random.Random(465)
+            for i in range(30):
+                data = bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 200)))
+                got = e.raw(data, wait=3)
+                c(not got.endswith(b'(still open)'), f'garbage {i}: the connection ends', got[:100])
+            self.alive(e, 'garbage')
+            r = e.transcribe(self.short)
+            c.same(r.get('status'), 'ok', 'the request as the program sends it, after all that')
+
+    def case_cut(self):
+        """A request cut at every boundary, and silence after each part: the connection ends after the pause limit,
+        the engine goes on. The time of a recognition does not count."""
+        c, limit = self.check, 1.0 * self.a.slow
+        with self.engine('cut', extra=['--io-limit-ms', str(int(1000 * limit))]) as e:
+            pcm = self.short[:SAMPLE_RATE]
+            whole = frame({**PROGRAM, 'samples': len(pcm)}, pcm)
+            n = struct.unpack('<I', whole[:4])[0]
+            places = {'in the length': 2, 'after the length': 4, 'in the header': 4 + n // 2, 'after the header': 4 + n,
+                      'in the sound': 4 + n + 1000, 'before the last byte': len(whole) - 1}
+            for where, at in places.items():
+                # closed there
+                with e.connect() as k:
+                    k.sendall(whole[:at])
+                    k.shutdown(socket.SHUT_WR)
+                    got = read_answer(k)
+                c(got == 'closed' or (isinstance(got, dict) and got.get('status') == 'error'), f'closed {where}', got)
+                # silent there
+                t0 = time.monotonic()
+                got = e.raw(whole[:at], wait=10)
+                took = time.monotonic() - t0
+                r = answer_of(got)
+                c(r is not None and r.get('code') == 'timeout' and not got.endswith(b'(still open)'), f'silent {where}: timeout', got[:100])
+                c(0.9 * limit <= took < limit + 3 * self.a.slow, f'silent {where}: after the pause limit', round(took, 2))
+            t0 = time.monotonic()
+            got = e.raw(b'', wait=10)
+            took = time.monotonic() - t0
+            r = answer_of(got)
+            c(r is not None and r.get('code') == 'timeout' and 0.9 * limit <= took < limit + 3 * self.a.slow,
+              'a connection that says nothing is told and closed after the limit', (got[:100], took))
+            # a request whose recognition takes longer than the limit is answered
+            long = np.resize(self.clip, 40 * SAMPLE_RATE)
+            t0 = time.monotonic()
+            r = e.transcribe(long, beam_size=5)
+            took = time.monotonic() - t0
+            c.same(r.get('status') if isinstance(r, dict) else r, 'ok', 'a recognition longer than the pause limit')
+            c(took > limit, 'it did take longer than the limit (else this proves nothing)', round(took, 2))
+            # pauses shorter than the limit between the parts are waited out
+            with e.connect() as k:
+                for part in (whole[:4], whole[4:4 + n], whole[4 + n:]):
+                    k.sendall(part)
+                    time.sleep(0.6 * limit)
+                got = read_answer(k)
+                c.same(got.get('status') if isinstance(got, dict) else got, 'ok', 'a pause shorter than the limit after each part')
+            # but short pauses that add up beyond the limit inside one part are not: a byte now and then holds no
+            # connection for ever
+            t0 = time.monotonic()
+            with e.connect() as k:
+                k.sendall(whole[:4 + n])
+                try:
+                    for i in range(4 + n, len(whole), 1000):
+                        k.sendall(whole[i:i + 1000])
+                        time.sleep(0.3 * limit)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                try:
+                    got = read_answer(k)
+                except ConnectionResetError:
+                    got = 'reset'
+            r = got if isinstance(got, dict) else answer_of(got) if isinstance(got, bytes) else None
+            c(r is not None and r.get('code') == 'timeout', 'short pauses that add up: timeout', got if not isinstance(got, bytes) else got[:100])
+            c(time.monotonic() - t0 < 3 * limit + 3 * self.a.slow, 'short pauses that add up: ended soon', round(time.monotonic() - t0, 2))
+            self.alive(e, 'cuts')
+
+    def case_rights(self):
+        c = self.check
+        with self.engine('rights', env={'WHISPERNIB_ENGINE_TEST_PEER_UID': str(os.getuid() + 1)}) as e:
+            got = e.raw(frame({'op': 'info'}), wait=5)
+            c.same(got, b'', 'a caller of another user gets nothing')
+            c(f'refused a caller of another user (uid {os.getuid()})' in e.log(), 'the log says it')
+        with self.engine('rights-control') as e:
+            c.same(e.ask({'op': 'info'}).get('status'), 'ok', 'control: this user is answered')
+            c.same(oct(os.stat(e.folder).st_mode & 0o777), '0o700', 'control: the folder of the test is 0700')
+
+    def case_connections(self):
+        """K connections at once; the next one waits until one ends. A silent one ends after the pause limit."""
+        c, slow = self.check, self.a.slow
+        limit = 4.0 * slow
+        with self.engine('connections', extra=['--io-limit-ms', str(int(1000 * limit))]) as e:
+            for held in (K - 1, K):
+                silent = [e.connect() for _ in range(held)]
+                time.sleep(0.2 * slow)              # taken by the engine's threads
+                box = {}
+
+                def ask():
+                    t0 = time.monotonic()
+                    box['r'] = e.ask({'op': 'info'})
+                    box['t'] = time.monotonic() - t0
+                t = threading.Thread(target=ask)
+                t.start()
+                t.join(1.0 * slow)
+                if held < K:
+                    c(not t.is_alive() and box.get('r', {}).get('status') == 'ok', f'{held} silent: the next is answered at once', box)
+                else:
+                    c(t.is_alive(), f'{held} silent: the next one waits')
+                    silent.pop().close()
+                    t.join(2.0 * slow)
+                    c(not t.is_alive() and box.get('r', {}).get('status') == 'ok', 'one of them closes: the waiting one is answered', box)
+                for k in silent:
+                    k.close()
+                t.join(limit + 5 * slow)
+            # the pause limit frees a connection held by a silent caller
+            silent = [e.connect() for _ in range(K)]
+            t0 = time.monotonic()
+            r = e.ask({'op': 'info'}, timeout=limit + 10)
+            took = time.monotonic() - t0
+            c.same(r.get('status'), 'ok', 'K silent callers: the next is answered once the limit ends one')
+            c(0.8 * limit <= took < limit + 3 * slow, 'after the pause limit', round(took, 2))
+            for k in silent:
+                got = b''
+                try:
+                    got = k.recv(1 << 16)
+                except OSError:
+                    pass
+                c(answer_of(got) and answer_of(got).get('code') == 'timeout', 'a silent caller is told', got[:100])
+                k.close()
+
+    def case_lifeline(self):
+        """The end of standard input ends the engine at once, also in the middle of a recognition."""
+        c, slow = self.check, self.a.slow
+        for busy in (False, True):
+            with self.engine(f'lifeline-{busy}') as e:
+                if busy:
+                    long = np.resize(self.clip, 120 * SAMPLE_RATE)
+                    k = e.connect(600)
+                    k.sendall(frame({**PROGRAM, 'samples': len(long), 'beam_size': 5}, long))
+                    end = time.monotonic() + 30 * slow
+                    while 'transcribe:' not in e.log() and time.monotonic() < end:
+                        time.sleep(0.01)
+                    time.sleep(0.3 * slow)
+                    c(e.proc.poll() is None and 'transcribe:' in e.log(), 'a recognition runs (control)')
+                t0 = time.monotonic()
+                e.proc.stdin.close()
+                e.proc.stdin = None
+                try:
+                    code = e.proc.wait(10 * slow)
+                except subprocess.TimeoutExpired:
+                    code = 'still running'
+                took = time.monotonic() - t0
+                c.same(code, EXIT['lifeline'], f'standard input closed{" during a recognition" if busy else ""}: exit code')
+                c(took < 1.0 * slow, 'at once', round(took, 3))
+                c(not os.path.exists(e.path), 'the socket is removed')
+                if busy:
+                    k.close()
+
+    def case_signals(self):
+        """Patch 0045: the first SIGTERM ends the engine in order, a second one at once; none is lost."""
+        c, slow = self.check, self.a.slow
+        # at once after the start, while the model loads
+        e = self.engine('signals-loading', wait=False)
+        time.sleep(0.05)
+        e.proc.send_signal(signal.SIGTERM)
+        try:
+            code = e.proc.wait(60 * slow)
+        except subprocess.TimeoutExpired:
+            code = 'still running'
+        c.same(code, EXIT['ok'], 'a signal while the model loads is not lost')
+        c('ready' not in e.log(), 'it never said ready')
+        e.stop()
+        for ms in (0, 5, 15, 30, 60):
+            with self.engine(f'signals-{ms}') as e:
+                e.proc.send_signal(signal.SIGTERM)
+                time.sleep(ms / 1000)
+                if e.proc.poll() is None:
+                    e.proc.send_signal(signal.SIGTERM)
+                try:
+                    code = e.proc.wait(5 * slow)
+                except subprocess.TimeoutExpired:
+                    code = 'still there'
+                c(code in (0, 1), f'two signals, {ms} ms apart: it ends by itself', code)
+        long = np.resize(self.clip, 120 * SAMPLE_RATE)
+        for second in (False, True):
+            with self.engine(f'signals-busy-{second}') as e:
+                k = e.connect(600)
+                k.sendall(frame({**PROGRAM, 'samples': len(long), 'beam_size': 5}, long))
+                end = time.monotonic() + 30 * slow
+                while 'transcribe:' not in e.log() and time.monotonic() < end:
+                    time.sleep(0.01)
+                time.sleep(0.3 * slow)
+                t0 = time.monotonic()
+                e.proc.send_signal(signal.SIGTERM)
+                if second:
+                    time.sleep(0.005)
+                    e.proc.send_signal(signal.SIGTERM)
+                try:
+                    code = e.proc.wait(10 * slow)
+                except subprocess.TimeoutExpired:
+                    code = 'still there'
+                took = time.monotonic() - t0
+                if second:
+                    c.same(code, EXIT['second'], 'a second signal during a recognition: at once')
+                else:
+                    c.same(code, EXIT['ok'], 'a signal during a recognition: ends in order')
+                    got = read_answer(k)
+                    c(isinstance(got, dict) and got.get('code') == 'stopping', 'the caller is told', got)
+                    c('a recognition was given up' in e.log(), 'the recognition was given up, not finished')
+                c(took < 5 * slow, 'soon', round(took, 2))
+                k.close()
+
+    def case_two(self):
+        """Two engines at once, in one folder; a third one at a path that is taken."""
+        c = self.check
+        with self.engine('two-a') as a:
+            with self.engine('two-b', folder=a.folder, path=os.path.join(a.folder, 'b.sock')) as b:
+                c(a.up and b.up, 'two engines start')
+                ra, rb = a.transcribe(self.short), b.transcribe(self.short)
+                c(ra.get('status') == rb.get('status') == 'ok' and ra == rb, 'both answer, the same', (ra, rb))
+                third = self.engine('two-c', folder=a.folder, path=a.path, wait=False)
+                c.same(third.proc.wait(60 * self.a.slow), EXIT['taken'], 'a third at the path of the first: taken')
+                third.stop()
+                c.same(a.ask({'op': 'info'}).get('status'), 'ok', 'the first one still answers')
+
+    def case_queue(self):
+        """First come, first served, one recognition at a time; one whose caller leaves is given up, also while it
+        waits (whisper-server's rule, patch 0032)."""
+        c, slow = self.check, self.a.slow
+        left = 'the caller left: its recognition was given up'
+        with self.engine('queue') as e:
+            long = np.resize(self.clip, 120 * SAMPLE_RATE)
+            gone = [e.connect(600), e.connect(600)]
+            for k in gone:                          # one that runs, and one that waits behind it
+                k.sendall(frame({**PROGRAM, 'samples': len(long), 'beam_size': 5}, long))
+                time.sleep(0.3 * slow)
+            answered = []
+
+            def ask(name):
+                answered.append((name, e.transcribe(self.short).get('status')))
+            t = threading.Thread(target=ask, args=('a',))
+            t.start()
+            time.sleep(0.3 * slow)
+            c.same(e.ask({'op': 'info'}).get('status'), 'ok', 'info is answered while recognitions wait')
+            u = threading.Thread(target=ask, args=('b',))
+            u.start()
+            time.sleep(0.3 * slow)
+            c.same(answered, [], 'all of them wait (else the case proves nothing)')
+            for k in gone:
+                k.close()
+            t.join(120 * slow)
+            u.join(120 * slow)
+            c.same(answered, [('a', 'ok'), ('b', 'ok')], 'first come, first served')
+            end = time.monotonic() + 10 * slow
+            while e.log().count(left) < 2 and time.monotonic() < end:
+                time.sleep(0.05)
+            c.same(e.log().count(left), 2, 'the recognitions of the callers that left are given up')
+
+    def case_threads(self):
+        """Patch 0032: every recognition computes on a thread that ends with it, so their number does not grow."""
+        c = self.check
+        with self.engine('threads') as e:
+            def threads():
+                counts = []
+                for _ in range(20):
+                    counts.append(len(os.listdir(f'/proc/{e.proc.pid}/task')))
+                    time.sleep(0.01)
+                return min(counts)
+            seen = []
+            for _ in range(6):
+                c.same(e.transcribe(self.short).get('status'), 'ok', 'a recognition')
+                seen.append(threads())
+            c(max(seen) == seen[0], 'the number of threads does not grow with the requests', seen)
+
+    def case_fields(self):
+        """A prompt or start_prompt above 64 KiB: its last 64 KiB are used, cut at the start of a character (patches
+        0037, 0039); the log says it once and holds none of it."""
+        c = self.check
+        words = '、'.join(f'專有名詞{i:05d}號' for i in range(6000))
+        data = words.encode()
+        cut = len(data) - 65536
+        c((data[cut] & 0xC0) == 0x80, 'the cut falls inside a character (else this part proves nothing)', cut)
+        while (data[cut] & 0xC0) == 0x80:
+            cut += 1
+        last = data[cut:].decode()
+        with self.engine('fields') as e:
+            for field, line in (('prompt', 'a prompt is longer'), ('start_prompt', 'a start_prompt is longer')):
+                def ask(text):
+                    return e.transcribe(self.short, format='segments', **{field: text})
+                before = len(e.log())
+                long_answer = ask(words)
+                c.same(long_answer.get('status'), 'ok', f'a {field} of {len(data)} bytes')
+                c.same(long_answer, ask(last), f'a long {field} gives the answer of its last 64 KiB alone')
+                c(ask(words.split('、')[0]) != long_answer, f'{field}: a short one gives another answer (control)')
+                c.same(e.log()[before:].count(line), 1, f'{field}: the log says it once')
+                ask(words)
+                c.same(e.log()[before:].count(line), 1, f'{field}: and not again')
+                c(words[:20] not in e.log() and last[-20:] not in e.log(), f'{field}: the log holds none of it')
+            plain = {k: v for k, v in PROGRAM.items() if k != 'prompt'}
+            a = e.ask({**plain, 'samples': len(self.short)}, self.short)
+            b = e.ask({**plain, 'prompt': '', 'samples': len(self.short)}, self.short)
+            c.same(a, b, 'an empty prompt is no prompt')
+            # an English-only model is told English (whisper-server's rule): the tiny model is multilingual, so only
+            # the request is checked here; design.md section 7
+            c.same(e.transcribe(self.short, language='auto').get('status'), 'ok', 'language auto')
+
+    def case_tokens(self):
+        """The engine cuts a prompt into as many tokens as the program counts (patch 0016, as wcpp_server_test)."""
+        c = self.check
+        with open(TOKEN_TABLE, encoding='utf-8') as f:
+            cases = json.load(f)['cases']
+        model = os.path.join(self.tmp, 'tokens-model.bin')
+        model_with_the_vocabulary(self.a.model, model)
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        silence = np.zeros(SAMPLE_RATE, dtype=np.int16)
+        with self.engine('tokens', model=model) as e:
+            c('whisper_model_load: prompt tokenizer = bpe' in e.log(), 'the engine says how it cuts a prompt')
+            asked, wrong = 0, []
+            for text, ids in cases:
+                want = whispercpp_tokens.count_tokens(vocabulary, text)
+                if want < 2:
+                    continue
+                before = len(e.log())
+                r = e.ask({'op': 'transcribe', 'samples': len(silence), 'language': 'zh', 'prompt': text, 'max_context': 2,
+                           'beam_size': 1, 'best_of': 1, 'temperature': 0.0, 'temperature_inc': 0.0, 'vad': False}, silence)
+                found = _TOO_LONG.search(e.log()[before:])
+                got = int(found.group(1)) if r.get('status') == 'ok' and found else None
+                asked += 1
+                if got != want:
+                    wrong.append((text[:40], got, want))
+            c(asked > 30, 'prompts were counted', asked)
+            c.same(wrong, [], "the engine's counts and the program's")
+
+    def case_start_prompt(self):
+        """start_prompt (#315): the first window reads it behind the prompt, no later one does. The tiny model's text
+        is another one for each length of a prompt, so equal texts mean prompts of equal length. Unlike
+        wcpp_server_test's case the time stamps stay on: the engine has no no_timestamps."""
+        c = self.check
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)
+        words, start = PROGRAM['prompt'], ' 你好，今天。'
+        model = os.path.join(self.tmp, 'start-prompt-model.bin')
+        model_with_the_vocabulary(self.a.model, model)
+        vocabulary = whispercpp_tokens.read_vocabulary(model)
+        count = lambda text: whispercpp_tokens.count_tokens(vocabulary, text)   # noqa: E731
+        only_prompt = count(words) + 1
+
+        def ask(e, prompt, start=None, **more):
+            # no fallback: a retry at 0.6 reads no prompt at all, and the tiny model's first try can fail its
+            # thresholds. The text format has one line for each window (the tiny model writes no time stamps)
+            fields = dict(PROGRAM, format='text', temperature_inc=0.0, prompt=prompt, **more)
+            if start is not None:
+                fields['start_prompt'] = start
+            r = e.ask({**fields, 'samples': len(pcm)}, pcm)
+            c.same(r.get('status'), 'ok', 'a request of 40 s')
+            return r.get('text', '').split('\n')[:-1]
+
+        with self.engine('start-prompt', model=model) as e:
+            for room in (224, only_prompt):
+                c.same(ask(e, words, '', max_context=room), ask(e, words, max_context=room), f'an empty field is no field ({room})')
+            plain = ask(e, words, max_context=only_prompt)
+            both = ask(e, words, start, max_context=only_prompt)
+            joined = ask(e, words + start, max_context=224)
+            c.same((len(plain), len(both)), (2, 2), 'two windows (control)')
+            c(plain[0] != both[0], 'the field changes the first window')
+            c.same(both[0], joined[0], 'the first window reads the prompt and then the field, whatever max_context is')
+            c.same(both[1:], plain[1:], 'the later windows do not read the field')
+            before = len(e.log())
+            ask(e, words, start * 60, max_context=only_prompt)
+            found = re.search(r'start prompt is cut to its last (\d+) of (\d+) tokens', e.log()[before:])
+            c.same(found and (int(found[1]), int(found[2])), (223 - count(words), count(start * 60)),
+                   'a long one keeps its end, in what the prompt leaves of 223 tokens')
+
+    def case_detection(self):
+        """Patch 0028 through the engine: the voice detection hears the 64 samples before each window."""
+        c = self.check
+        vad = os.path.join(self.tmp, 'detection-vad.bin')
+        tiny_model.write_voice_detection(vad, always=False)
+        pcm = np.zeros(6 * SAMPLE_RATE, dtype=np.int16)
+        first, last = 50, 130
+        for window in range(first, last + 1):
+            pcm[512 * window + 448:512 * (window + 1)] = 16000
+        with self.engine('detection', vad=vad) as e:
+            r = e.ask({'op': 'transcribe', 'samples': len(pcm), 'beam_size': 1, 'best_of': 1, 'temperature_inc': 0.0,
+                       'vad': True, 'vad_min_silence_duration_ms': 100, 'vad_speech_pad_ms': 0}, pcm)
+            c.same(r.get('status'), 'ok', 'a request with the voice detection')
+            kept = [(float(a), float(b)) for a, b in re.findall(r'Including segment \d+: ([\d.]+) - ([\d.]+)', e.log())]
+        want = [(512 * (first + 1) / SAMPLE_RATE, 512 * (last + 2) / SAMPLE_RATE)]
+        c(len(kept) == 1 and max(abs(x - y) for x, y in zip(kept[0], want[0])) < 0.05,
+          'the windows after a loud end are speech', (kept, want))
+        with self.engine('detection-none', vad=None) as e:
+            self.refused(e, frame({**PROGRAM, **VAD, 'samples': 10}, np.zeros(10)), 'vad', 'vad without a voice detection model')
+
+    def case_windows(self):
+        """Patch 0029 through the engine: after the voice detection a window that stops early begins the next one
+        where the text ended."""
+        c = self.check
+        vocabulary = tiny_model.read_vocabulary(self.a.model)
+        begin = 50364 + (vocabulary[0] >= 51866)
+        words = [(t, None) for t in range(6000, 6010)]
+        vad = os.path.join(self.tmp, 'windows-vad.bin')
+        tiny_model.write_voice_detection(vad, always=True)
+        pcm = np.resize(self.clip, 40 * SAMPLE_RATE)
+        fields = {**PROGRAM, **VAD, 'format': 'segments', 'prompt': '', 'max_context': 0, 'temperature_inc': 0.0}
+        for name, said, ends in (('early', [(begin, None), *words, (begin + 900, None)], 18.0),
+                                 ('no-end', [(begin, None), *words, (tiny_model.END_OF_TEXT, begin + 1350)], 27.0)):
+            model = os.path.join(self.tmp, f'windows-{name}.bin')
+            tiny_model.write_model(model, vocabulary, 7, said)
+            with self.engine('windows-' + name, model=model, vad=vad) as e:
+                for detection, want in ((True, [0.0, ends]), (False, [0.0, 30.0])):
+                    r = e.ask({**fields, 'vad': detection, 'samples': len(pcm)}, pcm)
+                    begins = [round(x['start'], 1) for x in r.get('segments', [])]
+                    c.same(begins, want, f'{name}: where the windows begin, detection {detection}')
+
+    def case_char_probs(self):
+        """char_probs: one number for each code point, the lowest probability of the tokens that hold bytes of it. A
+        character of three tokens gets one number; the tokens' own probabilities come from whisper-server's
+        verbose_json (with --server)."""
+        c = self.check
+        with open(TOKENIZER, encoding='utf-8') as f:
+            vocab = json.load(f)['model']['vocab']
+        printable = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+        others = [b for b in range(256) if b not in printable]
+        to_byte = {chr(b): b for b in printable} | {chr(256 + i): b for i, b in enumerate(others)}
+        byte_token = {}
+        for token, i in vocab.items():
+            raw = bytes(to_byte[ch] for ch in token)
+            if len(raw) == 1:
+                byte_token[raw[0]] = i
+        ni = '你'.encode()                              # three bytes, three tokens
+        t1, t2, t3 = (byte_token[b] for b in ni)
+        ascii_a, ascii_b = byte_token[ord('A')], byte_token[ord('b')]
+        vocabulary = tiny_model.read_vocabulary(self.a.model)
+        results = {}
+        for name, said in (('first', [(ascii_a, None), (t1, ascii_b), (t2, None), (t3, None), (ascii_b, None)]),
+                           ('middle', [(ascii_a, None), (t1, None), (t2, ascii_b), (t3, None), (ascii_b, None)])):
+            base = os.path.join(self.tmp, f'probs-{name}-base.bin')
+            model = os.path.join(self.tmp, f'probs-{name}.bin')
+            tiny_model.write_model(base, vocabulary, 7, said)
+            model_with_the_vocabulary(base, model)
+            fields = {'op': 'transcribe', 'language': 'en', 'beam_size': 1, 'best_of': 1, 'temperature_inc': 0.0,
+                      'char_probs': True}
+            with self.engine('probs-' + name, model=model) as e:
+                seg = e.ask({**fields, 'format': 'segments', 'samples': len(self.short)}, self.short)
+                text = e.ask({**fields, 'format': 'text', 'samples': len(self.short)}, self.short)
+                plain = e.ask({**{k: v for k, v in fields.items() if k != 'char_probs'}, 'format': 'text',
+                               'samples': len(self.short)}, self.short)
+            rows = seg.get('segments', [])
+            c(rows and rows[0]['text'].startswith('A你b'), f'{name}: the text holds the split character (control)',
+              [r['text'] for r in rows])
+            for r in rows:
+                c.same(len(r['char_probs']), len(r['text']), f'{name}: one number for each code point of a segment')
+            c.same(len(text.get('char_probs', [])), len(text.get('text', '')), f'{name}: text: one for each code point')
+            c(all(p is None for ch, p in zip(text['text'], text['char_probs']) if ch == '\n'), f'{name}: text: null at a line break')
+            c(all(p is not None for ch, p in zip(text['text'], text['char_probs']) if ch != '\n'), f'{name}: text: a number elsewhere')
+            c.same(plain.get('text'), text.get('text'), f'{name}: char_probs does not change the text')
+            c('char_probs' not in plain, f'{name}: not there unless asked')
+            results[name] = rows[0]['char_probs'][:3] if rows else None
+            if self.a.server:
+                log = os.path.join(self.tmp, f'probs-{name}-server.log')
+                self.logs.append(log)
+                with Server(self.a.server, model, log, extra=['-t', '2', '-ng']) as s:
+                    status, v = s.infer(self.short, [('response_format', 'verbose_json'), ('language', 'en'),
+                                                     ('beam_size', '1'), ('best_of', '1'), ('temperature_inc', '0.00')])
+                c.same(status, 200, f'{name}: whisper-server answers (control)')
+                words = v['segments'][0]['words']
+                c.same([w['word'] for w in words[:3]], ['A', '你', 'b'], f'{name}: whisper-server joins the split character')
+                p_a, p_first, p_b = (w['probability'] for w in words[:3])
+                got = rows[0]['char_probs'][:3]
+                c.same((got[0], got[2]), (p_a, p_b), f'{name}: a character of one token has its probability')
+                if name == 'first':
+                    c.same(got[1], p_first, 'first: the lowest of the three is the first token\'s')
+                else:
+                    c(got[1] < p_first, 'middle: the lowest is below the first token\'s (not simply the first)', (got[1], p_first))
+        c(results.get('first') and results.get('middle') and results['first'][1] != results['middle'][1],
+          'the two models differ in the split character (control)', results)
+
+    def case_utf8(self):
+        """utf8.cpp against the program's decoding (Python's "replace") and json.hpp's replacement."""
+        c = self.check
+        if not self.a.utf8_test:
+            c(False, 'utf8: --utf8-test is needed')
+            return
+        rnd = random.Random(568)
+        samples = [b'', b'abc', '你好'.encode(), '你好'.encode()[:4], b'\xe4\xbd', b'\xed\xa0\x80', b'\xf4\x90\x80\x80',
+                   b'\xc0\xaf', b'\xe0\x80\xaf', b'\xf0\x8f\xbf\xbf', b'\x80\x80', b'\xff', b'a\xe4b', '😀'.encode()[:3] + b'x']
+        alphabet = [0x00, 0x41, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xed, 0xee,
+                    0xef, 0xf0, 0xf1, 0xf4, 0xf5, 0xff]
+        samples += [bytes(rnd.choice(alphabet) for _ in range(rnd.randrange(1, 12))) for _ in range(3000)]
+        samples += [os.urandom(rnd.randrange(1, 40)) for _ in range(1000)]
+        text = ''.join((s.hex() or '-') + '\n' for s in samples)
+        out = subprocess.run([self.a.utf8_test], input=text, capture_output=True, text=True, check=True).stdout.splitlines()
+        c.same(len(out), len(samples), 'an answer for each input')
+        python = json_hpp = spans = 0
+        for s, line in zip(samples, out):
+            ours, theirs, where = line.split(' ')
+            ours = bytes.fromhex(ours) if ours != '-' else b''
+            theirs = bytes.fromhex(theirs) if theirs != '-' else b''
+            python += ours != s.decode('utf-8', 'replace').encode()
+            json_hpp += ours != theirs
+            points = [] if where == '-' else [tuple(map(int, x.split(':'))) for x in where.split(',')]
+            spans += (len(points) != len(ours.decode()) or sum(n for _, n in points) != len(s)
+                      or any(a + n != b for (a, n), (b, _) in zip(points, points[1:])))
+        c.same(python, 0, "utf8.cpp against Python's replace")
+        c.same(json_hpp, 0, "utf8.cpp against json.hpp's replace")
+        c.same(spans, 0, 'the byte spans cover the input, one for each code point')
+
+    def case_same_text(self):
+        """A few requests as the program sends them: the engine's text and segments are whisper-server's (the full
+        run is tools/streaming-d/wcpp_server.py's sameness tool, #465 step 2's report)."""
+        c = self.check
+        if not self.a.server:
+            c(False, 'same_text: --server is needed')
+            return
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whispernib import whispercpp_backend as backend
+        forms = {'text': ('text', 'text'), 'segments': ('verbose_json', 'segments')}
+        sounds = {'short': self.short, 'long': np.resize(self.clip, 40 * SAMPLE_RATE)}
+        server_fields = [('language', 'zh'), ('temperature', '0.00'), ('temperature_inc', '0.20'), ('beam_size', '5'),
+                         ('best_of', '5'), ('no_timestamps', 'false'), ('suppress_nst', 'true'), ('max_context', '224'),
+                         ('prompt', PROGRAM['prompt']), ('carry_initial_prompt', 'true'),
+                         ('no_language_probabilities', 'true')]
+        # with the voice detection the synthetic clip is speech only at a low threshold (as in wcpp_server_test)
+        detection = {'off': [('vad', 'false')],
+                     'on': [('vad', 'true'), ('vad_threshold', '0.1'), ('vad_min_speech_duration_ms', '0'),
+                            ('vad_min_silence_duration_ms', '2000'), ('vad_speech_pad_ms', '400')]}
+        old = {}
+        log = os.path.join(self.tmp, 'same-server.log')
+        self.logs.append(log)
+        with Server(self.a.server, self.a.model, log, vad=self.a.vad, extra=['-t', '2', '-ng']) as s:
+            for (name, pcm) in sounds.items():
+                for vad, more in detection.items():
+                    for kind, (rf, _) in forms.items():
+                        body, ctype = multipart([('response_format', rf), *server_fields, *more], wav_bytes(pcm))
+                        status, raw = s.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+                        old[name, vad, kind] = (backend.text_from_response(raw) if kind == 'text' else
+                                                [list(x) for x in backend.segments_from_verbose_json(json.dumps(raw))])
+        with self.engine('same') as e:
+            for (name, pcm) in sounds.items():
+                for vad, more in detection.items():
+                    fields = {k: (v == 'true' if v in ('true', 'false') else float(v) if k == 'vad_threshold' else int(v))
+                              for k, v in more}
+                    for kind, (_, fmt) in forms.items():
+                        r = e.transcribe(pcm, **fields, format=fmt)
+                        new = (backend.text_from_response(r['text']) if kind == 'text' else
+                               [[s['start'], s['end'], s['text']] for s in r['segments']])
+                        what = f'{name}, detection {vad}, {kind}'
+                        c.same(new, old[name, vad, kind], f'{what}: the engine and whisper-server')
+                        c(any(x.strip() for x in ([new] if kind == 'text' else [s[2] for s in new])),
+                          f'{what}: there is a text (control)')
+
+    def sanitizers(self):
+        reports = 0
+        for path in self.logs:
+            if os.path.exists(path):
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    reports += len(re.findall(r'==ERROR: |WARNING: ThreadSanitizer|runtime error: ', f.read()))
+        self.check.same(reports, 0, 'no sanitizer reports in the logs')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for k in ('--engine', '--model', '--vad', '--clip'):
+        p.add_argument(k, required=True)
+    p.add_argument('--server')
+    p.add_argument('--utf8-test')
+    p.add_argument('--only', nargs='+', choices=CASES)
+    p.add_argument('--slow', type=float, default=1.0)
+    p.add_argument('--logs')
+    a = p.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        if a.logs:
+            os.makedirs(a.logs, exist_ok=True)
+            tmp = a.logs
+        s = Suite(a, tmp)
+        for case in a.only or CASES:
+            n, t0 = s.check.n, time.monotonic()
+            getattr(s, 'case_' + case)()
+            print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
+        s.sanitizers()
+        print(json.dumps({'engine_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed}))
+        return 1 if s.check.failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
