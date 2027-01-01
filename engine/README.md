@@ -105,7 +105,7 @@ The engine goes on for the other callers after each of them.
 
 | What | Limit | Why |
 |---|---|---|
-| Connections served at once | 4 | the Windows pipe needs a fixed pool of instances (step 0, trial 6). The fifth caller waits |
+| Connections served at once | 8 | the Windows pipe needs a fixed pool of instances (step 0, trial 6); 8 is whisper-server's smallest pool of caller threads: a transcript's pieces, a dictation, a feed, its cancel and an `info` at once. The ninth caller waits |
 | Pause of a caller inside a request, or while its answer is sent | 10 s | the program writes a request in one go; a pause of seconds is a caller that stands still. The recognition itself does not count |
 | Whole request | the pause plus its bytes at 16 MiB/s | a caller that sends a byte every few seconds would hold a connection for ever |
 | Header | 1 MiB | fits two prompts of 64 KiB written as `\u` escapes |
@@ -214,9 +214,9 @@ whisper-server's HTTP answers, for step 4: 200 is `ok`; 400 `bad_request`; 409 `
 pool (patch 0032): a `feed` never waits behind a `transcribe`, and neither behind the other. Each feed computes on a
 thread that ends with it. `begin`, `reset` and `feed` hold the preview's lock while they work, so two feeds run one
 after the other; `cancel` and `info` never wait for it. `transcribe` never takes it: it uses the context's own state,
-which the stream never touches. Measured (tiny model, `-t 2`, release build): 10 threads at rest, 12 with a feed
-beside a recognition, 10 again after. A connection is one of the 4 places: a feed, its cancel, a dictation and an
-`info` fit at once.
+which the stream never touches. Measured (tiny model, `-t 2`, release build): 14 threads at rest (8 of them wait for
+callers), 16 with a feed beside a recognition, 14 again after. A connection is one of the 8 places; with four
+recognitions held (one computes, three wait for it) a cancel is still answered at once.
 
 **Ends.**
 
@@ -234,7 +234,9 @@ reads (`whispercpp_preview.StartupLog`): `whispernib-stream: allocating STEP` an
 `inference` (a recognition with a beam of 5 on silence, which makes room before the stream takes memory), `adapter`,
 `stream`, `buffers`, `warmup`; then `whispernib-stream: ready`, or `whispernib-stream: failed CODE STEP: TEXT`. Only
 then comes `whispernib-engine: ready`. A stream that cannot be made leaves the engine running without a preview;
-a failed `model` is exit 3, a failed `inference` exit 4.
+a failed `model` is exit 3, a failed `inference` exit 4. A signal during the start is seen between its steps and by
+the library's abort callbacks (the first recognition, the warmup's decoder): the engine ends with exit 0 at the next
+of them, without a failure line. A step itself (loading the adapter, making the stream) cannot be interrupted.
 
 **Differences from whisper-server**, each on purpose:
 

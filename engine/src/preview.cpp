@@ -42,7 +42,7 @@ json failed(int rc) {
 
 // whisper_full makes its self-attention cache larger at the first request with a beam. It is done before the stream
 // takes memory, so that a failure shows at the start and not in the first dictation (whisper-server's start_inference).
-bool start_inference(whisper_context * ctx) {
+bool start_inference(whisper_context * ctx, const std::function<bool()> & stopping) {
     preview::log_step("allocating", "inference");
     const std::vector<float> silence(WHISPER_SAMPLE_RATE, 0.0f);
     whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
@@ -51,10 +51,16 @@ bool start_inference(whisper_context * ctx) {
     wp.beam_search.beam_size = INFERENCE_BEAMS;
     wp.greedy.best_of        = INFERENCE_BEAMS;
     wp.temperature_inc       = 0.0f;
+    // the engine may be told to end meanwhile: whisper_full asks between its graphs
+    wp.abort_callback = [](void * data) { return (*static_cast<const std::function<bool()> *>(data))(); };
+    wp.abort_callback_user_data = const_cast<std::function<bool()> *>(&stopping);
     int rc = -1;
     try {
         rc = whisper_full(ctx, wp, silence.data(), (int) silence.size());
     } catch (...) {
+    }
+    if (rc != 0 && stopping()) {
+        return true;                // ended, not failed: main.cpp sees the stop and exits 0
     }
     if (rc != 0) {
         preview::log_failed(WHISPER_STREAM_ERR_MEMORY, "inference", "whisper_full failed");
@@ -98,23 +104,35 @@ void preview::cancel_up_to(std::int64_t t) {
     }
 }
 
-bool preview::start(whisper_context * ctx, const preview_options & o) {
+bool preview::start(whisper_context * ctx, const preview_options & o, const std::function<bool()> & stopping) {
     options = o;
     if (!enabled()) {
         return true;
     }
-    if (!start_inference(ctx)) {
+    if (!start_inference(ctx, stopping)) {
         return false;
     }
+    if (stopping()) {
+        return true;
+    }
+    starting = &stopping;           // the stream's abort callback (warmup) asks it too
+    struct starting_guard {
+        const std::function<bool()> *& slot;
+        ~starting_guard() { slot = nullptr; }
+    } clear{starting};
     std::lock_guard<std::mutex> lock(stream_mutex);
     const char * step = "adapter";
     int rc = WHISPER_STREAM_OK;
     try {
-        rc = allocate(ctx, step);
+        rc = allocate(ctx, step, stopping);
     } catch (const std::bad_alloc &) {
         rc = WHISPER_STREAM_ERR_MEMORY;
     } catch (...) {
         rc = WHISPER_STREAM_ERR_COMPUTE;
+    }
+    if (rc != WHISPER_STREAM_OK && stopping()) {
+        release();                  // the engine ends: no failure line (whisper-server dies at once there)
+        return true;
     }
     if (rc != WHISPER_STREAM_OK) {
         release();
@@ -138,10 +156,24 @@ bool preview::start(whisper_context * ctx, const preview_options & o) {
     return true;
 }
 
-int preview::allocate(whisper_context * ctx, const char *& step) {
+int preview::allocate(whisper_context * ctx, const char *& step, const std::function<bool()> & stopping) {
     int rc = WHISPER_STREAM_OK;
+    // between the steps: the engine may have been told to end (a step of a large model takes seconds)
+    const auto next = [&](const char * name) {
+#ifdef WHISPERNIB_ENGINE_TESTING
+        // a build for the tests: a pause before each step, in which a test sends SIGTERM (case api)
+        if (const char * pause = std::getenv("WHISPERNIB_ENGINE_TEST_START_PAUSE_MS")) {
+            log_line("test: a pause before the step %s", name);
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(pause)));
+        }
+#endif
+        step = name;
+        return !stopping();
+    };
 
-    step = "adapter";
+    if (!next("adapter")) {
+        return WHISPER_STREAM_ERR_ABORTED;
+    }
     log_step("allocating", step);
     adapter = whisper_stream_adapter_load(ctx, options.adapter.c_str(), &rc);
     if (!adapter) {
@@ -149,7 +181,9 @@ int preview::allocate(whisper_context * ctx, const char *& step) {
     }
     log_step("allocated", step);
 
-    step = "stream";
+    if (!next("stream")) {
+        return WHISPER_STREAM_ERR_ABORTED;
+    }
     log_step("allocating", step);
     whisper_stream_params sp = whisper_stream_default_params();
     sp.n_threads           = options.threads;
@@ -157,13 +191,21 @@ int preview::allocate(whisper_context * ctx, const char *& step) {
     sp.language            = options.language.c_str();
     sp.abort_callback      = abort_step;
     sp.abort_callback_data = this;
+#ifdef WHISPERNIB_ENGINE_TESTING
+    if (std::getenv("WHISPERNIB_ENGINE_TEST_DUMP_PARAMS")) {      // the suite's params case: the stream's own members
+        log_line("params stream n_threads=%d decode=%d cut_after=%.9g decode_pad=%d decode_empty=%d auto_cut=%d",
+                 sp.n_threads, sp.decode, sp.cut_after, sp.decode_pad, sp.decode_empty, sp.auto_cut);
+    }
+#endif
     stream = whisper_stream_init(ctx, sp, &rc);
     if (!stream) {
         return rc;
     }
     log_step("allocated", step);
 
-    step = "buffers";       // the compute buffer grows for the adapter
+    if (!next("buffers")) {
+        return WHISPER_STREAM_ERR_ABORTED;
+    }
     log_step("allocating", step);
     rc = whisper_stream_set_adapter(stream, adapter);
     if (rc != WHISPER_STREAM_OK) {
@@ -173,7 +215,9 @@ int preview::allocate(whisper_context * ctx, const char *& step) {
     log_step("allocated", step);
 
     // the first step is slow on some drivers (shader compilation): it is done on silence
-    step = "warmup";
+    if (!next("warmup")) {
+        return WHISPER_STREAM_ERR_ABORTED;
+    }
     log_step("allocating", step);
     const std::vector<float> silence(5 * WHISPER_SAMPLE_RATE, 0.0f);
     rc = whisper_stream_feed(stream, silence.data(), (int) silence.size());
@@ -260,7 +304,8 @@ json preview::cancel(std::int64_t wanted) {
 // asked before every decoder pass, on the thread that runs the feed
 bool preview::abort_step(void * data) {
     const auto * self = static_cast<const preview *>(data);
-    return self->is_cancelled(self->take.load()) || (self->feeding && (*self->feeding)());
+    return self->is_cancelled(self->take.load()) || (self->feeding && (*self->feeding)()) ||
+           (self->starting && (*self->starting)());
 }
 
 json preview::feed(std::int64_t wanted, const std::vector<float> & pcm, const std::function<bool()> & gone,

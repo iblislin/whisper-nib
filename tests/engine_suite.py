@@ -12,7 +12,7 @@
 --char-probs-test  whispernib-engine-char-probs-test of the same build (case char_probs_rule)
 --slow        factor on the waits, for a sanitizer build
 --sanitizer   tsan: leave out what only compares texts (TSAN_SKIP) and run a sample of the refused headers; the
-              thread sanitizer finds races, not wrong texts, and ASan and the release build run all of it (#465 step 3:
+              thread sanitizer finds races, not wrong texts, and the ASan job runs all of it (#465 step 3:
               the thread job took 52 of its 60 minutes on GitHub)
 
 Exit 0 only if every check passed. tools/native-sanitizers.sh runs it on builds with -fsanitize=address,undefined and
@@ -48,7 +48,7 @@ from whispernib import whispercpp_tokens  # noqa: E402
 TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json')
 MAX_HEADER = 1 << 20
 MAX_SAMPLES = 24 * 3600 * SAMPLE_RATE
-K = 4                                                   # engine.h CONNECTIONS
+K = 8                                                   # engine.h CONNECTIONS
 EXIT = {'ok': 0, 'second': 1, 'usage': 2, 'model': 3, 'inference': 4, 'folder': 5, 'path': 6, 'taken': 7, 'lifeline': 8}
 # the request as the program sends a dictation (whispercpp_backend.build_request_fields), without the sound's length
 PROGRAM = {'op': 'transcribe', 'format': 'text', 'language': 'zh', 'temperature': 0.0, 'temperature_inc': 0.2,
@@ -66,7 +66,7 @@ START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocate
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE                             # engine.h MAX_FEED_SAMPLES
 # Left out under ThreadSanitizer: they compare texts and token counts on the decode path that queue, threads and two
-# already run on several threads; ASan and the release build run them (the second reader's proposal, #465 step 2)
+# already run on several threads; the ASan job runs them (the second reader's proposal, #465 step 2)
 TSAN_SKIP = ('same_text', 'tokens', 'start_prompt', 'fields')
 
 
@@ -733,6 +733,12 @@ class Suite:
                 wrong = {k: (got.get(k), v) for k, v in expected.items() if v is not None and got.get(k) != v}
                 c.same(wrong, {}, f'{name}: every member as the table says')
                 c.same(got.get('sample0'), '0.5', f'{name}: a sample of 16384 is 0.5 (the scale 2^-15)')
+        # the stream's own parameters (whisper-server's stream-routes.h: -t threads, decode on, the rest the library's)
+        with self.engine('params-stream', adapter=self.a.adapter, env={'WHISPERNIB_ENGINE_TEST_DUMP_PARAMS': '1'}) as e:
+            m = re.search(r'params stream (.*)', e.log())
+            got = dict(kv.split('=', 1) for kv in m.group(1).split()) if m else {}
+            c.same(got, {'n_threads': '2', 'decode': '1', 'cut_after': '24', 'decode_pad': '50', 'decode_empty': '1',
+                         'auto_cut': '1'}, 'the stream\'s parameters')
         # an English-only model is told English, whatever the request says
         en = os.path.join(self.tmp, 'english-only.bin')
         vocabulary = tiny_model.read_vocabulary(os.path.join(os.path.dirname(self.a.vad), 'for-tests-ggml-tiny.en.bin'))
@@ -1414,6 +1420,7 @@ class Suite:
                             'format': 's16le', 'max_feed_bytes': 2 * MAX_FEED}, 'info: the preview, as /stream/info')
             c.same(info.get('operations'), ['info', 'transcribe', 'begin', 'reset', 'feed', 'cancel'], 'info: the operations')
             rest = self.threads_of(e)
+            self.rest_rss = self.rss_kb(e.proc.pid)
 
             # before the first begin
             c.same(e.feed(clip[:10]).get('code'), 'no_take', 'feed before begin')
@@ -1448,6 +1455,10 @@ class Suite:
             self.preview_leaving(e, clip, long, steps)
             self.preview_concurrent(e, long, rest)
             self.preview_begins_at_once(e, clip)
+            self.preview_places(e, clip)
+            self.preview_sixty(e, clip)
+            self.preview_events(long)
+            self.preview_end_while_starting()
             self.preview_cancel_after_steps(clip)
 
             # the end with a feed running: SIGTERM ends the engine in order, the feed is told `stopping`
@@ -1488,6 +1499,8 @@ class Suite:
             got = answer_of(e.raw(frame(header, pcm)))
             c.same((got or {}).get('code'), want, f'feed: {what}' if header['op'] == 'feed' else what)
         self.refused(e, frame({'op': 'feed', 'take': take, 'samples': 10}, np.zeros(20)), '', 'feed: more sound than said')
+        for op in ({'op': 'begin'}, {'op': 'reset'}, {'op': 'cancel', 'take': take + 1}):
+            self.refused(e, frame(op) + b'\0\0', '', f'{op["op"]}: bytes after the header')
         r = answer_of(e.raw(frame({'op': 'feed', 'take': take, 'samples': 100}, np.zeros(50)), wait=30))
         c.same((r or {}).get('code'), 'timeout', 'feed: less sound than said')
         r = e.feed(clip[:0])
@@ -1525,6 +1538,10 @@ class Suite:
 
     def preview_cancelling(self, e, clip, long, steps):
         c = self.check
+        e.op('begin')
+        t0 = time.monotonic()
+        c.same(e.feed(long).get('status'), 'ok', 'a long feed alone (the measure of the cancel below)')
+        whole = time.monotonic() - t0
         take = e.op('begin')['take']
         t = self.running(e, long)
         c.same(self.quick(e, {'op': 'info'}, 'info').get('status'), 'ok', 'info during a feed')
@@ -1534,6 +1551,10 @@ class Suite:
         t.join(60 * self.a.slow)
         c.same((t.box.get('reply') or {}).get('code'), 'cancelled', 'the running feed says it was cancelled')
         self.cancel_ms = round(1000 * (t.box.get('end', done) - done))
+        # the running feed stops at its next decoder pass, not after all its steps: far below what the feed needs
+        # alone. Both times come from the same engine on the same runner, so a slow runner moves both
+        c(whole > 3 * 0.3 * self.a.slow and self.cancel_ms < 1000 * whole / 3,
+          'the cancel ends the feed within a third of what it needs alone', (self.cancel_ms, round(1000 * whole)))
         c.same(e.feed(clip[:10]).get('code'), 'cancelled', 'feed after cancel')
         c.same(e.cancel(), {'status': 'ok', 'cancelled': True}, 'cancel twice')
         c.same(e.op('begin').get('status'), 'ok', 'begin after cancel')
@@ -1621,10 +1642,98 @@ class Suite:
         c.same(r, self.plain_text(), 'the recognition gives the answer of an engine without a preview')
         time.sleep(0.2 * self.a.slow)
         after = self.threads_of(e)
-        self.threads = {'at rest': rest, 'feed beside a recognition': busy, 'after': after}
+        self.threads = {'at rest': rest, 'feed beside a recognition': busy, 'after': after,
+                        'rss_kb_at_rest': self.rest_rss}
         print(f'threads: {self.threads}', flush=True)
         c(busy > rest, 'a feed computes on threads of its own (control)', self.threads)
         c.same(after, rest, 'the threads of a feed and of a recognition go when they end')
+
+    def preview_places(self, e, clip):
+        """Four recognitions hold four connections (one computes, three wait for it): a cancel is answered at once
+        (engine.h CONNECTIONS; with 4 places it waited as the fifth caller, the second reader measured 16.7 s)."""
+        c, slow = self.check, self.a.slow
+        long = np.resize(self.clip, 60 * SAMPLE_RATE)
+        take = e.op('begin')['take']
+        held = []
+        for _ in range(4):
+            k = e.connect(600)
+            k.sendall(frame({**PROGRAM, 'samples': len(long), 'beam_size': 5}, long))
+            held.append(k)
+        time.sleep(0.3 * slow)
+        r = self.quick(e, {'op': 'cancel', 'take': take}, 'a cancel beside four recognitions')
+        c.same(r, {'status': 'ok', 'cancelled': True}, 'a cancel beside four recognitions')
+        for k in held:
+            k.close()
+        c.same(e.op('info').get('status'), 'ok', 'the engine goes on after the recognitions left')
+
+    def preview_sixty(self, e, clip):
+        """A feed of exactly 60 s is taken (whisper-server's max_feed_bytes is the largest body it keeps); the
+        program may send that much after a stall (whisper_stream_wcpp.MAX_FEED)."""
+        e.op('begin')
+        try:
+            r = e.feed(np.resize(clip, MAX_FEED))
+        except OSError as x:            # a refusal before the sound is read breaks the send
+            r = {'status': type(x).__name__}
+        self.check.same((r.get('status'), len(r.get('steps', [])) > 0), ('ok', True), 'a feed of exactly 60 s')
+
+    def preview_events(self, long):
+        """The steps of a take of 58 s in 2 s feeds, with their cuts, against whisper-server's: event, piece, step,
+        committed and provisional after every feed (the program's _schedule moves its piece on `cut`). The times are not
+        compared; block_ms is block + look-ahead on both sides, read (preview.cpp, stream-routes.h)."""
+        c = self.check
+        if not self.a.server:
+            c(False, 'preview events: --server is needed')
+            return
+        if self.tsan:
+            c.skip('preview events against whisper-server', 'under tsan: it compares texts, and the asan job runs it')
+            return
+
+        def seen(r):
+            return [[x['event'], x['piece'], x['step']] for x in r.get('steps', [])], r.get('committed'), r.get('provisional')
+        log = os.path.join(self.tmp, 'events-server.log')
+        self.logs.append(log)
+        old = []
+        with Server(self.a.server, self.a.model, log, adapter=self.a.adapter, extra=['-t', '2', '-ng']) as s:
+            s.post('/stream/begin')
+            for at in range(0, len(long), 2 * SAMPLE_RATE):
+                status, r = s.post(f'/stream/feed?take={s.take}', long[at:at + 2 * SAMPLE_RATE].tobytes())
+                old.append(seen(r) if status == 200 else ('error', status))
+        new = []
+        with self.engine('events', adapter=self.a.adapter) as e:
+            e.op('begin')
+            for at in range(0, len(long), 2 * SAMPLE_RATE):
+                new.append(seen(e.feed(long[at:at + 2 * SAMPLE_RATE])))
+        new = [tuple(x) for x in new]
+        old = [tuple(x) if isinstance(x, list) else x for x in old]
+        c(any(st[0] == 'cut' for x in old if x[0] != 'error' for st in x[0]), 'whisper-server cut a piece (control)')
+        c.same(new, old, 'the steps, their events and texts after every feed, as whisper-server\'s')
+
+    def preview_end_while_starting(self):
+        """SIGTERM while the preview is being made ends the engine between its steps, not after all of them (the
+        second reader: 22 s with r7.1). A build for the tests pauses before each step."""
+        c, slow = self.check, self.a.slow
+        if not self.testing_build():
+            c.skip('the end while the preview starts', 'not a build for the tests')
+            return
+        env = {'WHISPERNIB_ENGINE_TEST_START_PAUSE_MS': str(int(2000 * slow))}
+        e = self.engine('api-start-end', adapter=self.a.adapter, env=env, wait=False)
+        end = time.monotonic() + 120 * slow
+        while 'test: a pause before the step adapter' not in e.log() and time.monotonic() < end and e.proc.poll() is None:
+            time.sleep(0.01)
+        t0 = time.monotonic()
+        e.proc.send_signal(signal.SIGTERM)
+        try:
+            code = e.proc.wait(60 * slow)
+        except subprocess.TimeoutExpired:
+            code = 'still there'
+        took = time.monotonic() - t0
+        e.stop()
+        log = e.log()
+        c('test: a pause before the step adapter' in log, 'the start paused before the adapter (control)')
+        c.same(code, EXIT['ok'], 'SIGTERM while the preview starts: exit 0')
+        c('allocating adapter' not in log and 'whispernib-engine: ready' not in log,
+          'no step after the signal', [x for x in log.splitlines() if 'whispernib-stream' in x][-2:])
+        c(took < 2 * 2.0 * slow, 'it ends at the next step, not after all of them', round(took, 2))
 
     def preview_begins_at_once(self, e, clip):
         """Begins on every connection at once, beside empty feeds: each take gets its own number, and the last one
@@ -1638,7 +1747,7 @@ class Suite:
                 r = e.op('begin')
                 (takes if r.get('status') == 'ok' else errors).append(r.get('take', r))
                 e.feed(clip[:0], r.get('take', 1))
-        threads = [threading.Thread(target=begins) for _ in range(K - 1)]
+        threads = [threading.Thread(target=begins) for _ in range(3)]
         for t in threads:
             t.start()
         for t in threads:
@@ -1851,7 +1960,7 @@ def main():
         s = Suite(a, tmp)
         for case in a.only or CASES:
             if s.tsan and case in TSAN_SKIP:
-                s.check.skip(case, 'under tsan: it compares texts, and asan and the release build run it')
+                s.check.skip(case, 'under tsan: it compares texts, and the asan job runs it')
                 continue
             n, t0 = s.check.n, time.monotonic()
             getattr(s, 'case_' + case)()

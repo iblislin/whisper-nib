@@ -14,8 +14,11 @@ constexpr const char * ENGINE_VERSION = "0.1.0";
 
 // How many connections are served at once. The rest wait in the socket's queue until one ends. Windows (step 5)
 // needs a fixed pool of pipe instances made before `ready` (#465 step 0, trial 6), so both transports serve a fixed
-// number from the start. One more than the preview's `feed` and `cancel` with a dictation beside them (step 3).
-constexpr int CONNECTIONS = 4;
+// number from the start. 8, whisper-server's smallest pool of caller threads: at the same time a transcript's pieces,
+// a dictation, a preview's feed, its cancel and an `info` must all get a place, and the cancel must not wait as the
+// fifth caller behind four recognitions (the second reader of step 3 measured 16.7 s with 4). Recognitions still
+// compute one after another (compute_queue); a waiting one holds a place and a thread, not memory for a second state.
+constexpr int CONNECTIONS = 8;
 
 // A connection that sends nothing for this long while a request is not whole is closed, and so is one whose
 // answer is not taken. The program writes a request from memory in one go and reads the answer at once: on this

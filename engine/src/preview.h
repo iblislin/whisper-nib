@@ -52,7 +52,9 @@ public:
     // TEXT", as whisper-server says them (the program reads them, whispercpp_preview.StartupLog). false only when the
     // context cannot transcribe at all (exit 4); a stream that cannot be made is not an error of the engine: `info`
     // says why, and every preview operation answers no_stream.
-    bool start(whisper_context * ctx, const preview_options & o);
+    // `stopping` is asked between the steps and by the library's abort callbacks: true ends the start at once,
+    // quietly (the engine is ending; main.cpp then exits 0).
+    bool start(whisper_context * ctx, const preview_options & o, const std::function<bool()> & stopping);
     // Ends the take and frees the stream; the context may be freed afterwards. No operation may run any more.
     void stop();
 
@@ -69,7 +71,7 @@ public:
     static void log_failed(int code, const char * step, const char * text);
 
 private:
-    int allocate(whisper_context * ctx, const char *& step);
+    int allocate(whisper_context * ctx, const char *& step, const std::function<bool()> & stopping);
     void release();                  // with stream_mutex held
     void set_info(const json & value);
     bool is_cancelled(std::int64_t t) const { return t > 0 && cancelled.load() >= t; }
@@ -85,6 +87,7 @@ private:
     whisper_stream_adapter * adapter = nullptr;
     std::int64_t n_takes = 0;                             // takes are never numbered twice
     const std::function<bool()> * feeding = nullptr;      // the `gone` of the feed that runs; under stream_mutex
+    const std::function<bool()> * starting = nullptr;     // `stopping` while start() runs, on its thread only
 
     std::atomic<std::int64_t> take{0};       // the current take; 0: none
     std::atomic<std::int64_t> cancelled{0};  // every take up to this one is cancelled

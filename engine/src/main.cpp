@@ -450,7 +450,8 @@ int main(int argc, char ** argv) {
     }
     // the preview, before the socket exists: `ready` says that it is ready or why it is not (as whisper-server opens
     // its port only after its stream)
-    if (!e.stop.is_set() && !e.stream.start(e.model.context(), cl.stream)) {
+    const std::function<bool()> stopping = [&e] { return e.stop.is_set(); };
+    if (!e.stop.is_set() && !e.stream.start(e.model.context(), cl.stream, stopping)) {
         log_line("error: the model cannot transcribe");
         std::_Exit(EXIT_INFERENCE);
     }
