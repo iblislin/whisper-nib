@@ -149,7 +149,8 @@ if [ -z "$control" ]; then      # #383: the program's engine on this server keep
     "$python" "$REPO/tests/local_engine_bridge.py" --server "$work/build/bin/whisper-server" --model "$work/model/model.bin" \
         --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --audio "$work/model/clip.wav" --device cpu \
         --logs "$work/logs" | tee "$work/contract.log" || status=1
-    grep -q '^features: start_prompt$' "$work/contract.log" || { echo 'the server does not name start_prompt'; status=1; }
+    grep -q '^features: char_probs, start_prompt$' "$work/contract.log" \
+        || { echo 'the server does not name char_probs and start_prompt'; status=1; }
 fi
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"
 [ -z "$reports" ] || printf 'reports:\n%s\n' "$reports"

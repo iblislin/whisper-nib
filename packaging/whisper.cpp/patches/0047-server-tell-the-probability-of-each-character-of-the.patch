@@ -1,0 +1,392 @@
+From efc58e8ed192cde2d5d94feec11b4b5b1022d728 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 1 Jan 2027 13:45:22 +0800
+Subject: [PATCH] server : tell the probability of each character of the text
+
+A program that changes a word of the text afterwards can use how sure the
+decoder was at that place. With the request field char_probs=true, the
+json and verbose_json answers have "char_probs": one number for each code
+point of "text", the lowest probability of the tokens that hold bytes of
+it, null where unknown (a line break, a speaker's name).
+
+- "text" is what response_format=text sends for the same request; where a
+  character is cut, the invalid bytes are one U+FFFD and text and list
+  have the same length
+- the mapping is in char-probs.h, which needs only the standard library;
+  tests/test-server-char-probs.cpp stands alone
+- /health lists the field under "features"
+
+Off by default; without it every answer is as before. It only reads what
+was decoded.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ examples/server/CMakeLists.txt   |   2 +-
+ examples/server/char-probs.h     | 113 +++++++++++++++++++++++++++++++
+ examples/server/server.cpp       |  40 ++++++++++-
+ tests/CMakeLists.txt             |   7 ++
+ tests/test-server-char-probs.cpp | 108 +++++++++++++++++++++++++++++
+ 5 files changed, 268 insertions(+), 2 deletions(-)
+ create mode 100644 examples/server/char-probs.h
+ create mode 100644 tests/test-server-char-probs.cpp
+
+diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
+index f84b5fa..8f62db5 100644
+--- a/examples/server/CMakeLists.txt
++++ b/examples/server/CMakeLists.txt
+@@ -2,7 +2,7 @@ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
+ set(TARGET whisper-server)
+-add_executable(${TARGET} server.cpp compute-pool.h httplib.h stream-routes.h)
++add_executable(${TARGET} server.cpp char-probs.h compute-pool.h httplib.h stream-routes.h)
+ 
+ include(DefaultTargetOptions)
+ 
+diff --git a/examples/server/char-probs.h b/examples/server/char-probs.h
+new file mode 100644
+index 0000000..e99580a
+--- /dev/null
++++ b/examples/server/char-probs.h
+@@ -0,0 +1,113 @@
++#pragma once
++
++// For each character of the text of an answer, the lowest probability of the tokens that hold bytes of it: the
++// field "char_probs" of /inference, on request (char_probs=true).
++//
++// A "character" is a Unicode code point of the text as it is sent. The bytes are the ones that
++// response_format=text sends: the segments, each with its line break. Where they are not valid UTF-8 (a character
++// cut at the end of a segment) the longest valid start of a sequence becomes one U+FFFD, as Unicode advises and as
++// common decoders do; the text is returned in that form, so that it and the list have the same length.
++//
++// Needs the standard library only.
++
++#include <cmath>
++#include <cstddef>
++#include <string>
++#include <vector>
++
++namespace char_probs {
++
++struct token {
++    std::string bytes;
++    float       p;
++};
++
++class builder {
++public:
++    // bytes of the text that no token wrote (a speaker's name, a line break)
++    void add_unknown(const std::string & bytes) {
++        text_ += bytes;
++        p_.insert(p_.end(), bytes.size(), NAN);
++    }
++
++    // a segment's text and its tokens, without the special ones. Nothing is known about a segment whose text is
++    // not its tokens' bytes one behind the other
++    void add_segment(const std::string & segment, const std::vector<token> & tokens) {
++        std::string joined;
++        std::vector<float> p;
++        for (const auto & t : tokens) {
++            joined += t.bytes;
++            p.insert(p.end(), t.bytes.size(), t.p);
++        }
++        if (joined != segment) {
++            add_unknown(segment);
++            return;
++        }
++        text_ += segment;
++        p_.insert(p_.end(), p.begin(), p.end());
++    }
++
++    // `text`: the text as valid UTF-8; `probs`: one value for each of its code points, NaN where unknown
++    // (nlohmann::json writes NaN as null)
++    void finish(std::string & text, std::vector<float> & probs) const {
++        text.clear();
++        probs.clear();
++        for (size_t i = 0; i < text_.size();) {
++            bool valid = false;
++            const size_t n = sequence(i, valid);
++            if (valid) {
++                text.append(text_, i, n);
++            } else {
++                text += "\xEF\xBF\xBD";
++            }
++            float lowest = NAN;
++            for (size_t k = i; k < i + n; ++k) {
++                if (!std::isnan(p_[k]) && !(lowest <= p_[k])) {
++                    lowest = p_[k];
++                }
++            }
++            probs.push_back(lowest);
++            i += n;
++        }
++    }
++
++private:
++    // the number of bytes of the character at `i`; when it is not valid, of the longest valid start (at least 1)
++    size_t sequence(size_t i, bool & valid) const {
++        const auto byte = [this](size_t k) { return static_cast<unsigned char>(text_[k]); };
++        const unsigned char first = byte(i);
++        size_t length = 0;
++        unsigned char low = 0x80, high = 0xBF;          // of the second byte
++        valid = first < 0x80;
++        if (valid) {
++            return 1;
++        }
++        if (first >= 0xC2 && first <= 0xDF) {
++            length = 2;
++        } else if (first >= 0xE0 && first <= 0xEF) {
++            length = 3;
++            low  = first == 0xE0 ? 0xA0 : low;          // overlong
++            high = first == 0xED ? 0x9F : high;         // a surrogate
++        } else if (first >= 0xF0 && first <= 0xF4) {
++            length = 4;
++            low  = first == 0xF0 ? 0x90 : low;
++            high = first == 0xF4 ? 0x8F : high;         // beyond U+10FFFF
++        } else {
++            return 1;
++        }
++        size_t n = 1;
++        for (; n < length && i + n < text_.size(); ++n) {
++            const unsigned char next = byte(i + n);
++            if (next < (n == 1 ? low : 0x80) || next > (n == 1 ? high : 0xBF)) {
++                break;
++            }
++        }
++        valid = n == length;
++        return n;
++    }
++
++    std::string        text_;
++    std::vector<float> p_;      // one for each byte of text_, NaN where unknown
++};
++
++} // namespace char_probs
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 3b60a54..164a1e1 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -2,6 +2,7 @@
+ #include "common-whisper.h"
+ 
+ #include "whisper.h"
++#include "char-probs.h"
+ #include "compute-pool.h"
+ #include "httplib.h"
+ #include "json.hpp"
+@@ -139,6 +140,7 @@ struct whisper_params {
+     bool no_context                = true;
+     bool no_language_probabilities = false;
+     bool carry_initial_prompt      = false;
++    bool char_probs                = false;
+ 
+     std::string language               = "en";
+     std::string prompt                 = "";
+@@ -510,6 +512,32 @@ std::string output_str(struct whisper_context * ctx, const whisper_params & para
+     return result.str();
+ }
+ 
++// "text" as output_str writes it, and "char_probs" for its characters (char-probs.h)
++static void add_char_probs(json & jres, struct whisper_context * ctx, const whisper_params & params, const std::vector<std::vector<float>> & pcmf32s) {
++    char_probs::builder builder;
++    const int n_segments = whisper_full_n_segments(ctx);
++    for (int i = 0; i < n_segments; ++i) {
++        if (params.diarize && pcmf32s.size() == 2) {
++            builder.add_unknown(estimate_diarization_speaker(pcmf32s, whisper_full_get_segment_t0(ctx, i),
++                                                             whisper_full_get_segment_t1(ctx, i)));
++        }
++        std::vector<char_probs::token> tokens;
++        for (int j = 0; j < whisper_full_n_tokens(ctx, i); ++j) {
++            const whisper_token_data data = whisper_full_get_token_data(ctx, i, j);
++            if (data.id < whisper_token_eot(ctx)) {
++                tokens.push_back({ whisper_full_get_token_text(ctx, i, j), data.p });
++            }
++        }
++        builder.add_segment(whisper_full_get_segment_text(ctx, i), tokens);
++        builder.add_unknown("\n");
++    }
++    std::string text;
++    std::vector<float> probs;
++    builder.finish(text, probs);
++    jres["text"]       = text;
++    jres["char_probs"] = probs;
++}
++
+ bool parse_str_to_bool(const std::string & s) {
+     if (s == "true" || s == "1" || s == "yes" || s == "y") {
+         return true;
+@@ -595,6 +623,10 @@ void get_req_parameters(const Request & req, whisper_params & params, int n_audi
+     get_number(req, "vad_speech_pad_ms",           params.vad_speech_pad_ms,           whole, 0, 60000);
+     get_number(req, "vad_samples_overlap",         params.vad_samples_overlap,         real,  0, 1);
+ 
++    if (req.has_file("char_probs"))
++    {
++        params.char_probs = parse_str_to_bool(req.get_file_value("char_probs").content);
++    }
+     if (req.has_file("translate"))
+     {
+         params.translate = parse_str_to_bool(req.get_file_value("translate").content);
+@@ -1198,6 +1230,9 @@ int main(int argc, char ** argv) {
+ 
+                 jres["segments"].push_back(segment);
+             }
++            if (params.char_probs) {
++                add_char_probs(jres, ctx, params, pcmf32s);
++            }
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+         }
+@@ -1211,6 +1246,9 @@ int main(int argc, char ** argv) {
+             if (params.detect_language) {
+                 jres["language"] = whisper_lang_str_or_unknown(whisper_full_lang_id(ctx));
+             }
++            if (params.char_probs) {
++                add_char_probs(jres, ctx, params, pcmf32s);
++            }
+             res.set_content(jres.dump(-1, ' ', false, json::error_handler_t::replace),
+                             "application/json");
+         }
+@@ -1226,7 +1264,7 @@ int main(int argc, char ** argv) {
+         if (current_state == SERVER_STATE_READY) {
+             // the optional form fields of /inference that this build has and the original has not: a
+             // server ignores a field that it does not know, so the client has to be told
+-            const std::string health_response = "{\"status\":\"ok\",\"features\":[\"start_prompt\"]}";
++            const std::string health_response = "{\"status\":\"ok\",\"features\":[\"start_prompt\",\"char_probs\"]}";
+             res.set_content(health_response, "application/json");
+         } else {
+             res.set_content("{\"status\":\"loading model\"}", "application/json");
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 3399c7f..7a92a77 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -113,6 +113,13 @@ target_link_libraries(${UTF8_TEST} PRIVATE common)
+ add_test(NAME ${UTF8_TEST} COMMAND ${UTF8_TEST})
+ set_tests_properties(${UTF8_TEST} PROPERTIES LABELS "unit")
+ 
++# whisper-server's "char_probs": the probability of each character of an answer
++set(CHAR_PROBS_TEST test-server-char-probs)
++add_executable(${CHAR_PROBS_TEST} ${CHAR_PROBS_TEST}.cpp)
++target_include_directories(${CHAR_PROBS_TEST} PRIVATE ../examples/server)
++add_test(NAME ${CHAR_PROBS_TEST} COMMAND ${CHAR_PROBS_TEST})
++set_tests_properties(${CHAR_PROBS_TEST} PROPERTIES LABELS "unit;gh")
++
+ set(BUFFER_LOADER_TEST test-whisper-buffer-loader)
+ add_executable(${BUFFER_LOADER_TEST} ${BUFFER_LOADER_TEST}.cpp)
+ target_include_directories(${BUFFER_LOADER_TEST} PRIVATE ../include ../ggml/include ../examples)
+diff --git a/tests/test-server-char-probs.cpp b/tests/test-server-char-probs.cpp
+new file mode 100644
+index 0000000..ea9716e
+--- /dev/null
++++ b/tests/test-server-char-probs.cpp
+@@ -0,0 +1,108 @@
++// examples/server/char-probs.h: the field "char_probs" of whisper-server. Made tokens, no model; stands alone:
++//   c++ -std=c++11 -I examples/server tests/test-server-char-probs.cpp -o t && ./t
++
++#include "char-probs.h"
++
++#include <cmath>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++static int failures = 0;
++
++static std::string show(const std::vector<float> & probs) {
++    std::string out;
++    for (float p : probs) {
++        out += std::isnan(p) ? std::string("null ") : std::to_string(p).substr(0, 4) + " ";
++    }
++    return out;
++}
++
++static void expect(const char * what, const char_probs::builder & b, const std::string & text,
++                   const std::vector<float> & probs) {
++    std::string got_text;
++    std::vector<float> got;
++    b.finish(got_text, got);
++    bool same = got_text == text && got.size() == probs.size();
++    for (size_t i = 0; same && i < got.size(); ++i) {
++        same = std::isnan(probs[i]) ? std::isnan(got[i]) : got[i] == probs[i];
++    }
++    if (!same) {
++        ++failures;
++        std::printf("FAIL %s: '%s' [%s], expected '%s' [%s]\n", what, got_text.c_str(), show(got).c_str(),
++                    text.c_str(), show(probs).c_str());
++    }
++}
++
++int main() {
++    const std::string zhong = "\xE4\xB8\xAD";           // U+4E2D, 3 bytes
++    const std::string astral = "\xF0\xA0\x80\x8B";      // U+2000B, 4 bytes
++    const std::string fffd = "\xEF\xBF\xBD";
++
++    {
++        char_probs::builder b;
++        expect("an empty answer", b, "", {});
++    }
++    {
++        char_probs::builder b;
++        const std::string text = zhong;
++        b.add_segment(text, {{text.substr(0, 1), 0.9f}, {text.substr(1), 0.2f}});
++        expect("a character over 2 tokens", b, text, {0.2f});
++    }
++    {
++        char_probs::builder b;
++        b.add_segment(astral, {{astral.substr(0, 2), 0.9f}, {astral.substr(2, 1), 0.3f}, {astral.substr(3), 0.8f}});
++        expect("a character over 3 tokens", b, astral, {0.3f});
++    }
++    {
++        char_probs::builder b;
++        b.add_segment(" to do", {{" to", 0.5f}, {" do", 0.25f}});
++        expect("Latin: the spaces of a token are its own", b, " to do", {0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 0.25f});
++    }
++    {
++        char_probs::builder b;
++        const std::string text = "a" + zhong + zhong + "b";
++        b.add_segment(text, {{"a" + zhong.substr(0, 2), 0.6f}, {zhong.substr(2) + zhong, 0.4f}, {"b", 0.7f}});
++        expect("mixed, a token that ends one character and begins another", b, text, {0.6f, 0.4f, 0.4f, 0.7f});
++    }
++    {
++        char_probs::builder b;
++        b.add_segment(zhong, {{zhong, 0.5f}});
++        b.add_unknown("\n");
++        b.add_unknown("(speaker 1)");
++        b.add_segment("x", {{"x", 0.1f}});
++        b.add_unknown("\n");
++        std::vector<float> probs = {0.5f, NAN};
++        probs.insert(probs.end(), 11, NAN);
++        probs.push_back(0.1f);
++        probs.push_back(NAN);
++        expect("two segments, line breaks and a speaker counted", b, zhong + "\n(speaker 1)x\n", probs);
++    }
++    {
++        char_probs::builder b;
++        b.add_segment(zhong.substr(0, 2), {{zhong.substr(0, 2), 0.5f}});
++        b.add_unknown("\n");
++        b.add_segment(zhong.substr(2), {{zhong.substr(2), 0.4f}});
++        b.add_unknown("\n");
++        expect("a character cut between two segments", b, fffd + "\n" + fffd + "\n", {0.5f, NAN, 0.4f, NAN});
++    }
++    {
++        char_probs::builder b;
++        const std::string bad = "\xE0\x80\xED\xA0\x80\xF4\x90\xC0\xFF";
++        b.add_unknown(bad);
++        std::string text;
++        for (int i = 0; i < 9; ++i) {
++            text += fffd;
++        }
++        expect("overlong, surrogate, beyond the last, bytes that never stand: one each", b, text,
++               std::vector<float>(9, NAN));
++    }
++    {
++        char_probs::builder b;
++        b.add_segment("abc", {{"ab", 0.5f}});
++        expect("a text that is not its tokens: nothing known", b, "abc", {NAN, NAN, NAN});
++    }
++
++    std::printf(failures ? "%d failed\n" : "all passed\n", failures);
++    return failures ? 1 : 0;
++}
+-- 
+2.56.1
+

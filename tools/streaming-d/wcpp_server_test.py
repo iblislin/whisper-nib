@@ -98,8 +98,8 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'program', 'files', 'fields', 'start_prompt', 'detection', 'windows', 'threads', 'signals',
-         'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'start_prompt', 'detection', 'windows', 'threads',
+         'signals', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -534,6 +534,51 @@ class Suite:
             log = s.log()
             c('neither PCM nor float' in log and 'below 8000 Hz' in log and 'WAV only' in log,
               f'{name}: the log says why each kind was refused')
+
+    def case_char_probs(self):
+        """The field char_probs (patch 0047, #568): one probability for each character of the text as it is sent. The
+        tiny model writes what it writes, cut characters included; tests/test-server-char-probs.cpp of the patched
+        tree pins the values for made tokens."""
+        c = self.check
+        sound = self.clip[:12 * SAMPLE_RATE]
+        base = [(k, v) for k, v in NO_VAD if k not in ('response_format', 'vad')]
+
+        def ask(s, response_format, pcm=sound, **more):
+            fields = dict([('response_format', response_format), ('vad', 'false'), *base], **more)
+            body, ctype = multipart(list(fields.items()), wav_bytes(pcm))
+            conn = s.connect()
+            try:
+                conn.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+                r = conn.getresponse()
+                raw = r.read()
+                c.same(r.status, 200, f'/inference, {response_format} {more}')
+                return raw
+            finally:
+                conn.close()
+
+        with self.server('char-probs') as s:
+            c.same(s.request('GET', '/health')[1].get('features'), ['start_prompt', 'char_probs'], '/health names the field')
+            plain = {form: ask(s, form) for form in ('text', 'json', 'verbose_json')}
+            for form, before in plain.items():
+                c.same(ask(s, form, char_probs='false'), before, f'{form}: char_probs=false is no field')
+            c.same(ask(s, 'text', char_probs='true'), plain['text'], 'the text format stays as it is')
+            text = plain['text'].decode('utf-8', 'replace')
+            c('\n' in text and len(text.strip()) > 0, 'the model wrote something (control)', len(text))
+            for form in ('json', 'verbose_json'):
+                without, asked = json.loads(plain[form].decode('utf-8')), json.loads(ask(s, form, char_probs='true'))
+                probs = asked.pop('char_probs', None)
+                c.same(asked, without, f'{form}: all else as without the field')
+                if form == 'json':      # verbose_json cuts the segments at 60 characters, as without the field
+                    c.same(asked['text'], text, f'{form}: the text of response_format=text')
+                written = asked['text']
+                c.same(len(probs or []), len(written), f'{form}: one value for each character')
+                c(all(p is None or 0 <= p <= 1 for p in probs or []), f'{form}: probabilities or null')
+                c(any(p is not None for p in probs or []), f'{form}: some are known (control)')
+                c(all(p is None for ch, p in zip(written, probs or []) if ch == '\n'), f'{form}: a line break has none')
+            if self.a.vad:
+                empty = json.loads(ask(s, 'json', np.zeros(3 * SAMPLE_RATE, dtype=sound.dtype), char_probs='true',
+                                       vad='true', vad_threshold='0.5'))
+                c.same((empty['text'], empty.get('char_probs')), ('', []), 'no speech: an empty text and an empty list')
 
     def case_fields(self):
         """Every number of a request has a range (patches 0035, 0036)."""
@@ -1078,8 +1123,9 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'start_prompt', 'detection', 'windows',
-                                     'threads', 'signals', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'start_prompt', 'detection',
+                                     'windows', 'threads', 'signals', 'kv_growth'),
+                   help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
     p.add_argument('--kv-min', type=int, default=50000000, metavar='BYTES')

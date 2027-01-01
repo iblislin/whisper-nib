@@ -56,8 +56,9 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0044-vad-up-to-4-threads-inside-whisper_full-again.patch` | `whisper_full` 裡的語音偵測最多用 4 個執行緒，也不超過呼叫的程式給的數量。取代 0018 的設定（#338） | `src/whisper.cpp` +4 / −1 |
 | `0045-server-a-second-signal-ends-it-at-once-the-first-one.patch` | 第二個結束訊號讓 server 馬上結束（#532）。以前它在 signal handler 裡呼叫 `exit(1)`，可能永遠卡住或崩潰。第一個訊號只寫一個位元組到 pipe，由另一個執行緒停止 server。作法來自 llama.cpp 的 `df636cd8`（MIT）。自我測試是 `signals` | `examples/server/server.cpp` +41 / −6 |
 | `0046-server-a-take-belongs-to-the-program-that-began-it.patch` | 預覽的一段錄音只屬於開始它的程式。`take` 的編號有 40 個隨機位元，只有 `begin` 和 `reset` 會說出來。`feed` 和 `cancel` 一定要帶編號。自我測試是 `api` | `examples/server/stream-routes.h` +42 / −23 |
+| `0047-server-tell-the-probability-of-each-character-of-the.patch` | 新的請求欄位 `char_probs`。`json` 與 `verbose_json` 的回答多一個同名的清單：`text` 的每個字一個數字，是寫出它的 token 裡最低的機率，不知道是 null。`text` 和 `response_format=text` 的相同。沒有這個欄位時逐位元組不變。`/health` 的 `features` 有它的名字。自我測試是 `tests/test-server-char-probs.cpp` 與 `char_probs`（#568） | `examples/server/char-probs.h` +113、`examples/server/server.cpp` +39 / −1、`tests/test-server-char-probs.cpp` +108、`tests/CMakeLists.txt` +7、`examples/server/CMakeLists.txt` ±1 |
 
-46 個 patch，合計 23 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+47 個 patch，合計 26 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0040 與 0041 改的是 ggml 的檔案，其他 patch 都沒有。** 換新版的 ggml 時，先看這兩個。
 
@@ -128,7 +129,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`a924119757ac9613663017dc73ac7ccf7a85493d`，46 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`4daddd3632e86916cc572879c7fae5b679aa3833`，47 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
