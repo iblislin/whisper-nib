@@ -119,21 +119,22 @@ class OwnServer:
             pause = min(2 * pause, LOOK_AGAIN_MAX_S)
 
     def end_children(self):
-        """Ask the processes to end that our server's process started."""
+        """Ask the processes to end that our server's process started, and return them (psutil.Process)."""
         import psutil
         # Once reaped, its pid may be another program's, whose children these would be; ours are then nobody's
         # children by that pid. (On Windows the Popen handle keeps the pid from being used again.)
         if psutil.POSIX and self._proc.poll() is not None:
-            return
+            return []
         try:
             children = psutil.Process(self._proc.pid).children(recursive=True)
         except psutil.Error:
-            return
+            return []
         for process in children:
             try:
                 process.terminate()
             except psutil.Error:
                 pass
+        return children
 
     def _listens(self, psutil, port):
         """Whether our server or a child of it listens on `port`; True too when the system does not say.
@@ -157,6 +158,20 @@ class OwnServer:
         except psutil.Error:
             pass
         return None
+
+
+def end_for_good(processes, wait_s, kill_wait_s):
+    """Kill those of `processes`, which were asked to end, that still run after `wait_s`, and return those
+    that run `kill_wait_s` later too. psutil compares the start time before it signals, so a pid that
+    another program has by then is left alone."""
+    import psutil
+    left = psutil.wait_procs(processes, timeout=wait_s)[1]
+    for process in left:
+        try:
+            process.kill()
+        except psutil.Error:
+            pass
+    return psutil.wait_procs(left, timeout=kill_wait_s)[1]
 
 
 def _is_end(connection, ends):

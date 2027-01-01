@@ -407,17 +407,63 @@ class AServerOfTheUser(ScriptCase):
         for _ in range(2):
             self.assertEqual(b.transcribe(SILENCE), TEXT)
 
-    def test_a_script_that_does_not_end_the_server_does_not_hold_the_program(self):
-        # the server goes on and holds the script's pipe, whose end nobody may wait for
-        b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'))
-        child = self.events()[0]['pid']
+    def started_and_forgotten(self):
+        """Lines of a script: a `sleep` that is nobody's child and holds the pipe of the script."""
+        pids = os.path.join(self.tmp.name, 'forgotten')
+
+        def end():
+            with contextlib.suppress(OSError), open(pids, encoding='utf-8') as f:
+                for line in f:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(int(line), signal.SIGKILL)
+        self.addCleanup(end)
+        return f'(setsid sleep 600 </dev/null & echo $! >> "{pids}")', pids
+
+    def test_what_holds_the_pipe_and_is_no_child_does_not_hold_the_program(self):
+        forget, pids = self.started_and_forgotten()
+        b = self.backend(self.script(forget, f'exec "{self.binary}" "$@"'))
         closing = threading.Thread(target=b.close, daemon=True)
         closing.start()
-        try:
-            assert_within(self, lambda: not closing.is_alive(), 'the engine to be closed', pump=sleep_pump)
-        finally:
-            os.kill(child, signal.SIGKILL)
-            closing.join()
+        assert_within(self, lambda: not closing.is_alive(), 'the engine to be closed', pump=sleep_pump)
+        # no child of the script: it is not ours to end
+        with open(pids, encoding='utf-8') as f:
+            self.assertTrue(running(int(f.read())))
+
+    def test_closing_ends_the_server_that_a_script_started(self):
+        # the script neither `exec`s it nor passes the signal on, as a .bat cannot
+        b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'))
+        child = self.events()[0]['pid']
+        self.assertNotEqual(child, b.server.proc.pid)
+        b.close()
+        self.assertFalse(running(child))
+
+    def test_a_restart_leaves_one_server(self):
+        b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'))
+        first = self.events()[0]['pid']
+        b.server.stop()
+        b._start()
+        second = [e['pid'] for e in self.events() if 'argv' in e][-1]
+        self.assertFalse(running(first))
+        self.assertTrue(running(second))
+        b.close()
+        self.assertFalse(running(second))
+
+    def test_a_server_that_ignores_the_request_to_end_is_killed(self):
+        with mock.patch.object(wcpp, 'STOP_WAIT_S', 0.5):
+            b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'), ignore_term=True)
+            child = self.events()[0]['pid']
+            b.close()
+        self.assertFalse(running(child))
+
+    def test_a_pid_that_another_program_has_by_now_is_not_signalled(self):
+        other = subprocess.Popen(['sleep', '600'])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        # stand-in for a used pid: the process that we remember started earlier than the one that has it
+        remembered = psutil.Process(other.pid)
+        remembered._ident = (other.pid, remembered.create_time() - 100.0)
+        own_server.end_for_good([remembered], 0.1, 0.1)
+        self.assertIsNone(other.poll())
 
     def test_a_server_that_loads_for_long_is_waited_for(self):
         b = self.backend(slow_load_with_fa_s=3.0)

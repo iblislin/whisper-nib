@@ -171,7 +171,8 @@ class ServerStart(unittest.TestCase):
         logs = []
         self.server_log = mock.Mock()
         server = wcpp.WhisperCppServer(opts, popen=mock.Mock(), spawn=spawn, server_log=self.server_log,
-                                       bind=mock.Mock(return_value=False), log=logs.append)
+                                       bind=mock.Mock(return_value=False), log=logs.append,
+                                       contain=mock.Mock(return_value=None), resume=mock.Mock())
         with mock.patch.object(wcpp.sys, 'platform', platform), \
                 mock.patch.object(wcpp, 'windows_short_path', short or short_of(SHORT)), \
                 mock.patch.object(wcpp, 'server_reads_utf8', mock.Mock(return_value=utf8)) as asked, \

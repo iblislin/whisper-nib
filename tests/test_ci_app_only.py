@@ -878,8 +878,8 @@ class Workflow(unittest.TestCase):
                 [a.file for a in models.ADAPTER_ASSETS] + ci.legacy_model_names():
             self.assertNotIn(name, self.text)
         self.assertNotIn('breeze', self.text)
-        # CPU, stream (#208) and lavapipe smoke
-        self.assertEqual(self.text.count('ci.py model-file --staged'), 3)
+        # CPU, script (#573), stream (#208) and lavapipe smoke
+        self.assertEqual(self.text.count('ci.py model-file --staged'), 4)
         self.assertIn('ci.py model-file --variant f16', self.run_of('Build the f16 MSI'))
 
     def test_the_legacy_models_release_is_checked_read_only(self):

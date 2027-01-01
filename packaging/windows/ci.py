@@ -1361,6 +1361,39 @@ def cmd_smoke_server(args):
                 print(line)
 
 
+def cmd_smoke_script_server(args):
+    """#573: a .bat as server_path. Stopping the engine ends the whisper-server.exe that the script
+    started, also when the script's cmd.exe has ended first. The app's own client (from the sources)
+    and the bundled server on the CPU; no request is sent."""
+    import psutil
+    from whispernib import whispercpp_backend as wcpp
+    server, model = os.path.abspath(args.server), os.path.abspath(args.model)
+    with tempfile.TemporaryDirectory() as folder:
+        script = os.path.join(folder, 'server.bat')
+        with open(script, 'w', encoding='mbcs', newline='\r\n') as f:
+            f.write(f'@echo off\n"{server}" %*\n')
+        opts = wcpp.parse_options({'whispercpp': {'server_path': script, 'model_path': model, 'device': 'cpu'},
+                                   'local': {}, 'common': {}})
+        for script_ends_first in (False, True):
+            engine = wcpp.WhisperCppServer(opts)
+            engine.start()
+            started = [p for p in psutil.Process(engine.proc.pid).children(recursive=True)
+                       if p.name().lower() == 'whisper-server.exe']
+            if len(started) != 1:
+                engine.stop()
+                fail(f'the script started {len(started)} whisper-server.exe, not one')
+            if script_ends_first:
+                engine.proc.kill()
+                engine.proc.wait(timeout=30)
+                if not started[0].is_running():
+                    fail('control: the server ended with its script, so this says nothing')
+            engine.stop()
+            if psutil.wait_procs(started, timeout=10)[1]:
+                started[0].kill()
+                fail(f'whisper-server.exe stayed after the engine stopped (script ended first: {script_ends_first})')
+            ok(f'whisper-server behind a .bat ended with the engine (script ended first: {script_ends_first})')
+
+
 def app_log_tail(n=60, environ=None):
     # both names (#540): the previous release writes the former one, and so does this one while it is held
     for path in (app_paths.former_app_log_path(environ), app_paths.app_log_path(environ)):
@@ -4440,6 +4473,11 @@ def main(argv=None):
                    help='stop once /health answers: the model loads, no transcription request (#12)')
     p.add_argument('--gpu', action='store_true', help='leave the GPU on (no -ng); for a software Vulkan run')
     p.set_defaults(func=cmd_smoke_server)
+
+    p = sub.add_parser('smoke-script-server', help='a server behind a .bat ends with the engine (#573)')
+    for name in ('--server', '--model'):
+        p.add_argument(name, required=True)
+    p.set_defaults(func=cmd_smoke_script_server)
 
     p = sub.add_parser('smoke-stream', help='one /stream take with the model and the preview adapter (#208)')
     for name in ('--server', '--model', '--adapter', '--wav'):

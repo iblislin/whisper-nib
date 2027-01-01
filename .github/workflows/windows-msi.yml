@@ -841,6 +841,14 @@ jobs:
           $staged = python packaging/windows/ci.py model-file --staged
           python packaging/windows/ci.py smoke-server --health-only --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav
 
+      # #573: with a .bat as server_path, stopping the engine also ends the server that the script
+      # started: a job object per server, on real Windows
+      - name: Smoke - a server behind a .bat ends with the engine
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $staged = python packaging/windows/ci.py model-file --staged
+          python packaging/windows/ci.py smoke-script-server --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged"
+
       # #208: the q8_0 packages carry the live preview's adapter; the fork's server must make its
       # stream from the two staged files and answer one take on /stream/* (on the CPU: the runner
       # has no GPU, so this says nothing about speed or Vulkan)
