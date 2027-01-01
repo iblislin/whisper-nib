@@ -448,6 +448,40 @@ class AServerOfTheUser(ScriptCase):
         b.close()
         self.assertFalse(running(second))
 
+    def test_a_child_of_the_script_gets_time_to_end_before_it_is_killed(self):
+        ready, done = (os.path.join(self.tmp.name, name) for name in ('ready', 'done'))
+        slow = os.path.join(self.tmp.name, 'slow.py')
+        with open(slow, 'w', encoding='utf-8') as f:
+            f.write('import signal, sys, time\n'
+                    'def end(*_):\n'
+                    '    time.sleep(0.3)\n'
+                    f'    open({done!r}, "w").close()\n'
+                    '    sys.exit()\n'
+                    'signal.signal(signal.SIGTERM, end)\n'
+                    f'open({ready!r}, "w").close()\n'
+                    'time.sleep(600)\n')
+        b = self.backend(self.script(f'"{sys.executable}" "{slow}" &', f'"{self.binary}" "$@"', 'exit $?'))
+        assert_within(self, lambda: os.path.exists(ready), 'the slow child to be ready', pump=sleep_pump)
+        b.close()
+        self.assertTrue(os.path.exists(done), 'it was killed before it had ended by itself')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'the lists under /proc')
+    def test_the_default_server_is_stopped_without_a_look_at_all_processes(self):
+        b = self.backend()
+        with mock.patch.object(psutil.Process, 'children') as looked:
+            b.server.stop()
+        looked.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'the lists under /proc')
+    def test_has_children(self):
+        self.assertTrue(own_server._has_children(os.getppid()))
+        alone = subprocess.Popen(['sleep', '600'])
+        self.addCleanup(alone.wait)
+        self.addCleanup(alone.kill)
+        self.assertFalse(own_server._has_children(alone.pid))
+        with mock.patch.object(own_server, 'open', side_effect=FileNotFoundError, create=True):
+            self.assertTrue(own_server._has_children(alone.pid), 'not known: look')
+
     def test_a_server_that_ignores_the_request_to_end_is_killed(self):
         with mock.patch.object(wcpp, 'STOP_WAIT_S', 0.5):
             b = self.backend(self.script(f'"{self.binary}" "$@"', 'exit $?'), ignore_term=True)

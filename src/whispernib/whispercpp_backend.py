@@ -1100,6 +1100,8 @@ class WhisperCppServer:
         self._contain = contain
         self._resume = resume
         self._job = None            # the ServerJob of `proc`, on Windows
+        # `proc` and `_job` change together: close() calls stop() while another thread starts the server
+        self._job_lock = threading.Lock()
         self.start_timeout = start_timeout
         self.stream_start_timeout = stream_start_timeout
         self.request_timeout = request_timeout
@@ -1240,14 +1242,24 @@ class WhisperCppServer:
         Windows: give the server that was just started a job of its own (#573, win_job.py), then let it
         run. Without the job, stop() can only ask the system for the children that it still knows.
         """
-        proc = self.proc
+        with self._job_lock:
+            proc = self.proc
         if proc is None:        # stopped meanwhile, on another thread
             return
+        job = None
         try:
-            self._job = self._contain(proc)
+            job = self._contain(proc)
         except OSError as e:
             self._log(f'whisper.cpp: could not give whisper-server a job of its own ({e}); '
                       'what a script started may stay when it is stopped.')
+        with self._job_lock:
+            stopped = self.proc is not proc
+            if not stopped:
+                self._job = job
+        if stopped:             # that stop() could not know the job, and it must not run without one
+            if job is not None:
+                job.end(STOP_WAIT_S)
+            return
         try:
             self._resume(proc)
         except OSError as e:
@@ -1370,13 +1382,16 @@ class WhisperCppServer:
 
     def stop(self):
         """End the server, and what a script of the user's started (#573)."""
-        proc, self.proc = self.proc, None
+        with self._job_lock:
+            proc, self.proc = self.proc, None
+            job, self._job = self._job, None
         if proc is None:
             return
-        job, self._job = self._job, None
         if self._own is not None:
             self._own.give_up()     # a connection that is just looked at: also for a server that nothing ends
-        children, until = [], time.monotonic() + STOP_WAIT_S
+        # one end time for all the waits: a polite one, and one more after the kill (#340: in a driver call)
+        children, now = [], time.monotonic()
+        until, last = now + STOP_WAIT_S, now + 2 * STOP_WAIT_S
         if proc.poll() is None:
             if job is None and self._own is not None:
                 children = self._own.end_children()     # asked while the started process leads to them
@@ -1391,10 +1406,11 @@ class WhisperCppServer:
                     # inside a call of a driver (#340): it goes when that returns; we go on without it
                     self._log(f'whisper.cpp: whisper-server (process {proc.pid}) could not be ended.')
         if job is not None:
-            if not job.end(STOP_WAIT_S):
+            if not job.end(max(0.0, last - time.monotonic())):
                 self._log('whisper.cpp: a process of whisper-server could not be ended.')
         elif children:
-            for process in own_server.end_for_good(children, max(0.0, until - time.monotonic()), STOP_WAIT_S):
+            now = time.monotonic()
+            for process in own_server.end_for_good(children, max(0.0, until - now), max(0.0, last - max(until, now))):
                 self._log(f'whisper.cpp: a process of whisper-server ({process.pid}) could not be ended.')
 
     # requests

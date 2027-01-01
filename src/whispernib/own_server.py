@@ -17,6 +17,7 @@ is waited for while our server listens on that port. When it does not, the conne
 the process of another user, or of a container, has no name there either.
 """
 import http.client
+import os
 import socket
 import time
 import urllib.request
@@ -125,6 +126,9 @@ class OwnServer:
         # children by that pid. (On Windows the Popen handle keeps the pid from being used again.)
         if psutil.POSIX and self._proc.poll() is not None:
             return []
+        # psutil reads every process to find children (45 ms on Linux); the default server has none
+        if psutil.LINUX and not _has_children(self._proc.pid):
+            return []
         try:
             children = psutil.Process(self._proc.pid).children(recursive=True)
         except psutil.Error:
@@ -158,6 +162,19 @@ class OwnServer:
         except psutil.Error:
             pass
         return None
+
+
+def _has_children(pid):
+    """Linux: whether process `pid` has a child now, by the lists of its own threads only. True too when the
+    system does not give them (a kernel without CONFIG_PROC_CHILDREN, a thread that ends meanwhile)."""
+    try:
+        for thread in os.listdir(f'/proc/{pid}/task'):
+            with open(f'/proc/{pid}/task/{thread}/children', 'rb') as f:
+                if f.read().strip():
+                    return True
+    except OSError:
+        return True
+    return False
 
 
 def end_for_good(processes, wait_s, kill_wait_s):
