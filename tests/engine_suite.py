@@ -1746,10 +1746,11 @@ class Suite:
         takes, errors = [], []
 
         def begins():
-            for _ in range(15):
+            # begins only, back to back: a feed between them takes the lock and puts them in a row again (with one
+            # after each begin, tsan reported the control in 2 of 3 runs on GitHub, 53206186584 not)
+            for _ in range(40):
                 r = e.op('begin')
                 (takes if r.get('status') == 'ok' else errors).append(r.get('take', r))
-                e.feed(clip[:0], r.get('take', 1))
         threads = [threading.Thread(target=begins) for _ in range(3)]
         for t in threads:
             t.start()
