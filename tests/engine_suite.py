@@ -1447,6 +1447,7 @@ class Suite:
             self.preview_cancelling(e, clip, long, steps)
             self.preview_leaving(e, clip, long, steps)
             self.preview_concurrent(e, long, rest)
+            self.preview_begins_at_once(e, clip)
             self.preview_cancel_after_steps(clip)
 
             # the end with a feed running: SIGTERM ends the engine in order, the feed is told `stopping`
@@ -1601,6 +1602,30 @@ class Suite:
         print(f'threads: {self.threads}', flush=True)
         c(busy > rest, 'a feed computes on threads of its own (control)', self.threads)
         c.same(after, rest, 'the threads of a feed and of a recognition go when they end')
+
+    def preview_begins_at_once(self, e, clip):
+        """Begins on every connection at once, beside empty feeds: each take gets its own number, and the last one
+        runs. This is also where ThreadSanitizer is to see a begin that takes no lock (native-sanitizers.sh's control):
+        with only the begin during one long feed, that control made the suite red but got no report on GitHub."""
+        c = self.check
+        takes, errors = [], []
+
+        def begins():
+            for _ in range(15):
+                r = e.op('begin')
+                (takes if r.get('status') == 'ok' else errors).append(r.get('take', r))
+                e.feed(clip[:0], r.get('take', 1))
+        threads = [threading.Thread(target=begins) for _ in range(K - 1)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(120 * self.a.slow)
+        c.same(errors, [], 'begins at once: every one is answered ok')
+        c.same(len(set(takes)), len(takes), 'begins at once: each take has its own number')
+        last = e.op('begin')['take']
+        c(last > max(takes, default=0), 'a later begin has a higher number', (last, max(takes, default=0)))
+        r = e.feed(clip[:5 * SAMPLE_RATE])
+        c.same((r.get('status'), len(r.get('steps', []))), ('ok', 1), 'after them a take runs its steps')
 
     def preview_cancel_after_steps(self, clip):
         """A cancel that comes after the last decoder pass of a feed, before its answer: the text is not wanted any more
