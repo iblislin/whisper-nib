@@ -42,6 +42,18 @@ constexpr std::size_t MAX_SAMPLES = (std::size_t) 24 * 3600 * SAMPLE_RATE;
 // 0037, 0039): the decoder takes at most n_text_ctx/2 of its last tokens, and they are in these bytes.
 constexpr std::size_t MAX_PROMPT_BYTES = 64 * 1024;
 
+// A build for the tests reads switches that the shipped one has not (CMake option WHISPERNIB_ENGINE_TESTING).
+#ifdef WHISPERNIB_ENGINE_TESTING
+constexpr bool TESTING_BUILD = true;
+#else
+constexpr bool TESTING_BUILD = false;
+#endif
+
+// The library's log line (whisper_log_internal, v1.9.6) uses its arguments twice when the line has 1,024 bytes or
+// more, and the engine dies. Nothing a caller sends reaches it (the language is looked up in the engine's own list,
+// protocol.cpp); the model paths of the command line are held below this length.
+constexpr std::size_t MAX_LOGGED_PATH = 900;
+
 // sun_path holds 108 bytes with the closing zero.
 constexpr std::size_t MAX_SOCKET_PATH = 107;
 

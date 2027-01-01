@@ -114,6 +114,10 @@ bool parse_args(int argc, char ** argv, command_line & c) {
         if (a == "-h" || a == "--help") {
             usage(stdout, argv[0]);
             std::exit(EXIT_OK);
+        } else if (a == "--version") {
+            printf("whispernib-engine %s protocol %d%s\n", ENGINE_VERSION, PROTOCOL_VERSION,
+                   TESTING_BUILD ? " (a build for the tests: it reads the test switches)" : "");
+            std::exit(EXIT_OK);
         } else if (a == "--socket") {
             if (!(v = value("a path"))) return false;
             c.socket = v;
@@ -152,6 +156,14 @@ bool parse_args(int argc, char ** argv, command_line & c) {
     if (c.socket.empty() || c.model.model.empty()) {
         fprintf(stderr, "error: --socket and --model are needed\n");
         return false;
+    }
+    // the library logs these paths, and whisper_log_internal of v1.9.6 reads its arguments a second time for a line
+    // of 1,024 bytes or more: a longer path would end the engine at its start
+    for (const std::string * path : {&c.model.model, &c.model.vad_model}) {
+        if (path->size() > MAX_LOGGED_PATH) {
+            fprintf(stderr, "error: a model's path has more than %zu bytes\n", MAX_LOGGED_PATH);
+            return false;
+        }
     }
     return true;
 }
@@ -221,10 +233,12 @@ void serve(engine_state & e, connection & c) {
     request q;
     refusal why;
     if (!parse_request(header, q, why)) {
-        log_line("refused: %s%s%s", why.field.c_str(), why.field.empty() ? "" : " ", why.why.c_str());
-        json body = error_answer("bad_request", why.field.empty() ? why.why : why.field + " " + why.why);
-        if (!why.field.empty()) {
-            body["field"] = why.field;
+        // a field's name is the caller's text: at most its first 64 bytes go into the log and the answer
+        const std::string field = why.field.substr(0, 64);
+        log_line("refused: %s%s%s", field.c_str(), field.empty() ? "" : " ", why.why.c_str());
+        json body = error_answer("bad_request", field.empty() ? why.why : field + " " + why.why);
+        if (!field.empty()) {
+            body["field"] = field;
         }
         return answer(c, body, e.io_limit_ms);
     }
@@ -353,12 +367,14 @@ int main(int argc, char ** argv) {
     }
     e.socket.store(sock);
 
-    // the user every caller must be. WHISPERNIB_ENGINE_TEST_PEER_UID is for the tests only: they run as one user, and
-    // this makes that user a stranger, so that the refusal can be seen.
+    // the user every caller must be: the engine's own. Only a build for the tests (WHISPERNIB_ENGINE_TESTING) reads a
+    // switch that makes this user a stranger, so that the tests, which run as one user, can see the refusal
     unsigned peer_uid = (unsigned) geteuid();
+#ifdef WHISPERNIB_ENGINE_TESTING
     if (const char * test_uid = std::getenv("WHISPERNIB_ENGINE_TEST_PEER_UID")) {
         peer_uid = (unsigned) strtoul(test_uid, nullptr, 10);
     }
+#endif
     auto callers = make_unix_listener(sock, e.stop, peer_uid, e.io_limit_ms);
 
     std::vector<std::thread> workers;

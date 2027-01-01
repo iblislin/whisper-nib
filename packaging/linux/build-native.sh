@@ -87,6 +87,14 @@ build_whispercpp() {
         -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$build" \
         -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
     cmake --build "$src/build-engine" --config Release -j "$JOBS" --target whispernib-engine
+    # the shipped engine has no test switch (WHISPERNIB_ENGINE_TESTING stays off): its name must not be in the
+    # program, and a string that is always there must be found, or this check reads nothing
+    # (grep -c reads to the end: with pipefail, grep -q could stop strings with SIGPIPE)
+    local engine_strings
+    engine_strings="$(strings "$src/build-engine/whispernib-engine")"
+    [ "$(grep -c 'ready pid=' <<< "$engine_strings")" -ge 1 ] || die 'strings reads nothing of the engine'
+    [ "$(grep -c 'WHISPERNIB_ENGINE_TEST' <<< "$engine_strings" || true)" = 0 ] \
+        || die 'the engine holds a test switch: it was built with WHISPERNIB_ENGINE_TESTING'
 
     rm -rf "$out"; mkdir -p "$out/samples"
     cp "$build/bin/whisper-server" "$src/build-engine/whispernib-engine" "$out/"

@@ -137,9 +137,12 @@ if [ -n "$control" ]; then
 fi
 cmake -S "$engine_src" -B "$work/engine-build" -G Ninja -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_CXX_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" \
-    -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$work/build" > "$work/engine-cmake.log" \
+    -DWHISPERNIB_ENGINE_TESTING=ON -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$work/build" > "$work/engine-cmake.log" \
     || { tail -n 30 "$work/engine-cmake.log" >&2; exit 1; }
 ninja -C "$work/engine-build" > "$work/engine-build.log" || { tail -n 60 "$work/engine-build.log" >&2; exit 1; }
+# a build for the tests (the suite needs its switch); build-native.sh checks that the shipped one has none
+[ "$(strings "$work/engine-build/whispernib-engine" | grep -c 'WHISPERNIB_ENGINE_TEST_PEER_UID' || true)" -ge 1 ] \
+    || die 'the test build has no test switch'
 
 step 'the products of q8_0 weights'
 g++ -std=c++17 -O1 -g1 -fno-omit-frame-pointer $flags -I "$src/ggml/include" "$REPO/tools/whispercpp-q8-tiles/q8_tiles.cpp" \

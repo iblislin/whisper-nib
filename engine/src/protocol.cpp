@@ -44,6 +44,23 @@ void keep_last_bytes(std::string & text, const char * name, std::atomic<bool> & 
 
 namespace {
 
+// whisper_lang_id() takes a short or a full name; the same set, made once from the library's tables
+bool known_language(const std::string & name) {
+    static const std::set<std::string> names = [] {
+        std::set<std::string> out;
+        for (int id = 0; id <= whisper_lang_max_id(); ++id) {
+            if (const char * s = whisper_lang_str(id)) {
+                out.insert(s);
+            }
+            if (const char * s = whisper_lang_str_full(id)) {
+                out.insert(s);
+            }
+        }
+        return out;
+    }();
+    return names.count(name) != 0;
+}
+
 // the checks of one field; each returns false with `err` filled
 struct fields {
     const json & j;
@@ -207,7 +224,9 @@ bool parse_request(const std::string & header, request & out, refusal & err) {
     if (!f.text("language", out.language)) {
         return false;
     }
-    if (out.language != "auto" && whisper_lang_id(out.language.c_str()) < 0) {
+    // Looked up in a list of the library's own names, never by whisper_lang_id(): that logs an unknown name, and the
+    // library's log line of 1,024 bytes or more ends the engine (whisper_log_internal of v1.9.6)
+    if (out.language != "auto" && !known_language(out.language)) {
         return f.fail("language", "is no language that the library knows");
     }
 

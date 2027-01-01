@@ -54,7 +54,7 @@ PROGRAM = {'op': 'transcribe', 'format': 'text', 'language': 'zh', 'temperature'
 VAD = {'vad': True, 'vad_threshold': 0.5, 'vad_min_speech_duration_ms': 0, 'vad_min_silence_duration_ms': 2000,
        'vad_speech_pad_ms': 400}
 _TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
-CASES = ('start', 'info', 'broken', 'cut', 'rights', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
+CASES = ('start', 'info', 'broken', 'fuzz', 'cut', 'rights', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
          'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'char_probs_rule', 'utf8',
          'same_text')
 
@@ -256,6 +256,16 @@ class Suite:
         c.same(start('start-taken', folder=ok, path=taken)[0], EXIT['taken'], 'something at the path')
         os.remove(taken)
         c.same(start('start-usage', extra=['--nothing'])[0], EXIT['usage'], 'an unknown option')
+        # a model path that the library would log in a line of 1,024 bytes or more: refused, the engine does not die
+        deep = base
+        while len(deep) < 950:
+            deep = os.path.join(deep, 'd' * 200)
+            os.makedirs(deep, exist_ok=True)
+        long_model = os.path.join(deep, 'model.bin')
+        os.symlink(self.a.model, long_model)
+        code, log = start('start-long-model', model=long_model)
+        c.same(code, EXIT['usage'], f'a model path of {len(long_model)} bytes')
+        c('more than 900 bytes' in log, 'the log says why', log[-200:])
         bad_model = os.path.join(base, 'bad.bin')
         with open(bad_model, 'wb') as f:
             f.write(b'not a model' * 100)
@@ -326,6 +336,17 @@ class Suite:
                     self.refused(e, frame({**PROGRAM, 'samples': 10, field: value}), field, f'{field}={value!r}')
                     c(f'refused: {field} ' in e.log()[before:], f'{field}={value!r}: the log names it')
             self.refused(e, frame({**PROGRAM, 'samples': 10, 'prompt': 'a\0b'}), 'prompt', 'a zero character in a prompt')
+            # a caller's text that would make a log line of 1,024 bytes or more (the library's whisper_log_internal of
+            # v1.9.6 uses its arguments twice then, and the engine died: the second reader's finding on b51dc0db)
+            for n in (1000, 1023, 1024, 1100, 5000, 100000):
+                self.refused(e, frame({**PROGRAM, 'samples': 10, 'language': 'x' * n}), 'language', f'a language of {n} bytes')
+                self.refused(e, frame({**PROGRAM, 'samples': 10, 'language': '語' * n}), 'language', f'a language of {n} characters')
+            r = self.refused(e, frame({**PROGRAM, 'samples': 10, 'y' * 5000: 1}), 'y' * 64, 'a field name of 5000 bytes')
+            c(r is not None and len(r.get('error', '')) < 200, 'its answer holds only the name\'s start', len((r or {}).get('error', '')))
+            for name in ('chinese', 'Chinese', 'zh', 'zh ', 'english'):
+                got = answer_of(e.raw(frame({**PROGRAM, 'samples': 10, 'language': name}, np.zeros(10))))
+                c.same((got or {}).get('status'), 'ok' if name in ('chinese', 'zh', 'english') else 'error',
+                       f'language {name!r}: as the library names it')
             taken = {'temperature': (0, 1, 0.5), 'temperature_inc': (0, 0.01, 1), 'beam_size': (-1, 0, 1, 8),
                      'best_of': (-1, 0, 8), 'max_context': (-1, 0, 1, 2, 224, 2**31 - 1), 'vad_threshold': (0, 1),
                      'vad_min_speech_duration_ms': (0, 60000), 'vad_speech_pad_ms': (0, 60000), 'language': ('auto', 'en', 'zh')}
@@ -418,15 +439,69 @@ class Suite:
             c(time.monotonic() - t0 < 3 * limit + 3 * self.a.slow, 'short pauses that add up: ended soon', round(time.monotonic() - t0, 2))
             self.alive(e, 'cuts')
 
+    def case_fuzz(self):
+        """Headers made at random from fixed seeds, above all long texts in every field: each gets an answer or a
+        closed connection, and the engine lives on (the second reader's fuzz ended b51dc0db after 65 requests)."""
+        c, slow = self.check, self.a.slow
+        names = [k for k in PROGRAM] + ['samples', 'format', 'start_prompt', 'vad_threshold', 'vad_min_speech_duration_ms',
+                                        'vad_min_silence_duration_ms', 'vad_speech_pad_ms', 'char_probs', 'x', 'language']
+        lengths = (0, 1, 3, 64, 1000, 1023, 1024, 1025, 4096, 70000)
+
+        def text(rnd):
+            alphabet = rnd.choice(('abc', 'zh語', '\x00\x01\n"\\', 'é😀\ufffd', '%s%n%d'))
+            return ''.join(rnd.choice(alphabet) for _ in range(rnd.choice(lengths)))
+
+        def value(rnd):
+            kind = rnd.randrange(8)
+            return [lambda: rnd.randrange(-2**40, 2**40), lambda: rnd.choice((-1, 0, 1, 8, 224, 2**31, 2**63)),
+                    lambda: rnd.uniform(-2, 2), lambda: text(rnd), lambda: rnd.choice((True, False, None)),
+                    lambda: [text(rnd)], lambda: {text(rnd)[:10]: 1}, lambda: 'auto'][kind]()
+
+        with self.engine('fuzz', extra=['--io-limit-ms', str(int(1000 * slow))]) as e:
+            sent = answered = 0
+            for seed in (1, 2, 3, 465):
+                rnd = random.Random(seed)
+                for _ in range(40):
+                    header = dict(PROGRAM)
+                    for _ in range(rnd.randrange(1, 4)):
+                        key = rnd.choice(names) if rnd.random() < 0.8 else text(rnd)
+                        header[key] = value(rnd)
+                    n = rnd.choice((0, 1, 160, 1600))
+                    header.setdefault('samples', n)
+                    pcm = np.zeros(max(0, min(n, 4000)), dtype=np.int16)
+                    got = e.raw(frame(header, pcm), wait=30)
+                    sent += 1
+                    answered += answer_of(got) is not None
+                    if e.proc.poll() is not None:
+                        break
+                if e.proc.poll() is not None:
+                    break
+            c.same(e.proc.poll(), None, f'the engine lives after {sent} random headers')
+            c(answered >= sent * 0.9, 'nearly all got an answer (the rest: a timeout of less sound than said)', (answered, sent))
+            if e.proc.poll() is None:
+                self.alive(e, 'fuzz')
+
     def case_rights(self):
+        """Every caller's uid is the engine's. The tests run as one user: only a build for the tests (CMake option
+        WHISPERNIB_ENGINE_TESTING, `info.testing`) reads the switch that makes this user a stranger; the shipped build
+        must ignore it."""
         c = self.check
+        with self.engine('rights-control') as e:
+            info = e.ask({'op': 'info'})
+            c.same(info.get('status'), 'ok', 'control: this user is answered')
+            c.same(oct(os.stat(e.folder).st_mode & 0o777), '0o700', 'control: the folder of the test is 0700')
+        testing = info.get('testing')
+        c(isinstance(testing, bool), 'info says whether it is a build for the tests', info.get('testing'))
+        version = subprocess.run([self.a.engine, '--version'], capture_output=True, text=True).stdout
+        c(version.startswith('whispernib-engine ') and (('for the tests' in version) == bool(testing)),
+          '--version says the same', version)
         with self.engine('rights', env={'WHISPERNIB_ENGINE_TEST_PEER_UID': str(os.getuid() + 1)}) as e:
             got = e.raw(frame({'op': 'info'}), wait=5)
-            c.same(got, b'', 'a caller of another user gets nothing')
-            c(f'refused a caller of another user (uid {os.getuid()})' in e.log(), 'the log says it')
-        with self.engine('rights-control') as e:
-            c.same(e.ask({'op': 'info'}).get('status'), 'ok', 'control: this user is answered')
-            c.same(oct(os.stat(e.folder).st_mode & 0o777), '0o700', 'control: the folder of the test is 0700')
+            if testing:
+                c.same(got, b'', 'a caller of another user gets nothing')
+                c(f'refused a caller of another user (uid {os.getuid()})' in e.log(), 'the log says it')
+            else:
+                c((answer_of(got) or {}).get('status') == 'ok', 'the shipped build ignores the test switch', got[:100])
 
     def case_connections(self):
         """K connections at once; the next one waits until one ends. A silent one ends after the pause limit."""

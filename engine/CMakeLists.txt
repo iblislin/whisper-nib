@@ -23,6 +23,10 @@ if (NOT EXISTS "${WHISPER_CPP_SOURCE}/include/whisper.h" OR NOT IS_DIRECTORY "${
     message(FATAL_ERROR "give -DWHISPER_CPP_SOURCE=<patched whisper.cpp> and -DWHISPER_CPP_BUILD=<its build>")
 endif()
 
+# A build for the tests only: it reads WHISPERNIB_ENGINE_TEST_PEER_UID, which changes whom the engine lets in. Off in
+# every build that ships; tools/native-sanitizers.sh turns it on, build-native.sh checks that the name is not there.
+option(WHISPERNIB_ENGINE_TESTING "build the engine for tests/engine_suite.py (reads the test switches)" OFF)
+
 find_package(Threads REQUIRED)
 
 set(WHISPER_INCLUDES "${WHISPER_CPP_SOURCE}/include" "${WHISPER_CPP_SOURCE}/ggml/include"
@@ -62,6 +66,9 @@ add_executable(whispernib-engine
 target_include_directories(whispernib-engine PRIVATE ${WHISPER_INCLUDES})
 target_link_libraries(whispernib-engine PRIVATE ${WHISPER_LIBS} Threads::Threads)
 target_compile_options(whispernib-engine PRIVATE -Wall -Wextra)
+if (WHISPERNIB_ENGINE_TESTING)
+    target_compile_definitions(whispernib-engine PRIVATE WHISPERNIB_ENGINE_TESTING)
+endif()
 # beside its libraries, whatever LD_LIBRARY_PATH the program passes on (as whisper-server)
 set_target_properties(whispernib-engine PROPERTIES BUILD_RPATH "${WHISPER_LIB_DIR}" INSTALL_RPATH "$ORIGIN")
 

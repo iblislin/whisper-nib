@@ -150,6 +150,7 @@ json recognizer::info() const {
         // client asks before it relies on one
         {"features", {"start_prompt", "char_probs"}},
         {"parallel", 1},
+        {"testing", TESTING_BUILD},     // a build for the tests, which reads the test switches
     };
 }
 

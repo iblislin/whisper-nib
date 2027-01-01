@@ -37,7 +37,8 @@ whispernib-engine --socket /run/user/1000/whispernib/123-abc/engine.sock -m mode
    answers. Not before.
 
 The options have the names of `whisper-server`. `WHISPER_ARG_DEVICE` works as there. `--io-limit-ms` changes the
-time limit below; only tests need it.
+time limit below; only tests need it. `--version` names the engine, its protocol, and whether it is a build for the
+tests. A model path longer than 900 bytes is refused (exit 2): the library would log it in a line that ends the engine.
 
 | Exit code | Meaning |
 |---|---|
@@ -52,7 +53,11 @@ time limit below; only tests need it.
 | 9 | the socket cannot be made for another reason |
 
 Every caller's user is compared with the engine's (`SO_PEERCRED`). A caller of another user is closed without a word.
-`WHISPERNIB_ENGINE_TEST_PEER_UID` changes the user that is expected; only the tests set it.
+
+A build for the tests (`-DWHISPERNIB_ENGINE_TESTING=ON`, off by default; `tools/native-sanitizers.sh` turns it on)
+also reads `WHISPERNIB_ENGINE_TEST_PEER_UID`, the user that is expected, so that the tests can see the refusal. Such a
+build says so in `info` (`"testing": true`) and in `--version`. The shipped build does not hold the name at all:
+`packaging/linux/build-native.sh` stops when `strings` finds it.
 
 ## Protocol
 
@@ -96,7 +101,7 @@ Header: `{"op": "info"}`, nothing else. Answer:
  "model": {"type": "large", "multilingual": true, "n_vocab": 51866, "ftype": 7},
  "vad_model": true,
  "device": {"use_gpu": true, "gpu_device": 0, "flash_attn": true, "name": "Vulkan0", "description": "..."},
- "features": ["start_prompt", "char_probs"], "parallel": 1}
+ "features": ["start_prompt", "char_probs"], "parallel": 1, "testing": false}
 ```
 
 - `features`: the optional fields of a request that whisper.cpp's own server has not (the rule of patch 0030).
@@ -108,7 +113,7 @@ Header: `{"op": "info"}`, nothing else. Answer:
 |---|---|---|
 | `samples` | whole, 1 to 1,382,400,000 | refused |
 | `format` | `"text"` or `"segments"` | `"text"` |
-| `language` | `"auto"` or a language of the library | `"en"` |
+| `language` | `"auto"` or a short or full name of the library's languages (from its own list, never passed to it unchecked) | `"en"` |
 | `temperature` | 0 to 1 | 0 |
 | `temperature_inc` | 0, or 0.01 to 1 | 0.2 |
 | `beam_size` | whole, -1 to 8 | -1 |
