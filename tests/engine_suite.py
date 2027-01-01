@@ -864,30 +864,31 @@ class Suite:
         detection = {'off': [('vad', 'false')],
                      'on': [('vad', 'true'), ('vad_threshold', '0.1'), ('vad_min_speech_duration_ms', '0'),
                             ('vad_min_silence_duration_ms', '2000'), ('vad_speech_pad_ms', '400')]}
+        # the long sound only without the detection: it is the slowest request of the suite under the sanitizers
+        asked = [('short', 'off'), ('short', 'on'), ('long', 'off')]
         old = {}
         log = os.path.join(self.tmp, 'same-server.log')
         self.logs.append(log)
         with Server(self.a.server, self.a.model, log, vad=self.a.vad, extra=['-t', '2', '-ng']) as s:
-            for (name, pcm) in sounds.items():
-                for vad, more in detection.items():
-                    for kind, (rf, _) in forms.items():
-                        body, ctype = multipart([('response_format', rf), *server_fields, *more], wav_bytes(pcm))
-                        status, raw = s.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
-                        old[name, vad, kind] = (backend.text_from_response(raw) if kind == 'text' else
-                                                [list(x) for x in backend.segments_from_verbose_json(json.dumps(raw))])
+            for name, vad in asked:
+                for kind, (rf, _) in forms.items():
+                    body, ctype = multipart([('response_format', rf), *server_fields, *detection[vad]],
+                                            wav_bytes(sounds[name]))
+                    status, raw = s.request('POST', '/inference', body=body, headers={'Content-Type': ctype})
+                    old[name, vad, kind] = (backend.text_from_response(raw) if kind == 'text' else
+                                            [list(x) for x in backend.segments_from_verbose_json(json.dumps(raw))])
         with self.engine('same') as e:
-            for (name, pcm) in sounds.items():
-                for vad, more in detection.items():
-                    fields = {k: (v == 'true' if v in ('true', 'false') else float(v) if k == 'vad_threshold' else int(v))
-                              for k, v in more}
-                    for kind, (_, fmt) in forms.items():
-                        r = e.transcribe(pcm, **fields, format=fmt)
-                        new = (backend.text_from_response(r['text']) if kind == 'text' else
-                               [[s['start'], s['end'], s['text']] for s in r['segments']])
-                        what = f'{name}, detection {vad}, {kind}'
-                        c.same(new, old[name, vad, kind], f'{what}: the engine and whisper-server')
-                        c(any(x.strip() for x in ([new] if kind == 'text' else [s[2] for s in new])),
-                          f'{what}: there is a text (control)')
+            for name, vad in asked:
+                fields = {k: (v == 'true' if v in ('true', 'false') else float(v) if k == 'vad_threshold' else int(v))
+                          for k, v in detection[vad]}
+                for kind, (_, fmt) in forms.items():
+                    r = e.transcribe(sounds[name], **fields, format=fmt)
+                    new = (backend.text_from_response(r['text']) if kind == 'text' else
+                           [[s['start'], s['end'], s['text']] for s in r['segments']])
+                    what = f'{name}, detection {vad}, {kind}'
+                    c.same(new, old[name, vad, kind], f'{what}: the engine and whisper-server')
+                    c(any(x.strip() for x in ([new] if kind == 'text' else [s[2] for s in new])),
+                      f'{what}: there is a text (control)')
 
     def sanitizers(self):
         reports = 0

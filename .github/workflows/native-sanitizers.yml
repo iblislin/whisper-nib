@@ -65,7 +65,8 @@ jobs:
   sanitizer:
     name: ${{ matrix.kind }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # the engine's test (#465) took 13 of 24 minutes of asan on 10 cores
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
