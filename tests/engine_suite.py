@@ -1563,11 +1563,18 @@ class Suite:
         r = e.feed(clip[:0])
         c.same((r.get('committed'), r.get('provisional')), (last['committed'], last['provisional']),
                'half of the sound feeds nothing')
-        e.op('begin')
-        with e.connect() as k:                          # gone while the steps run
-            k.sendall(frame({'op': 'feed', 'take': e.take, 'samples': len(long)}, long))
-            time.sleep(1.0 * self.a.slow)
+        # gone before its steps: its feed has its sound and waits for the lock behind a long one, then its caller
+        # leaves; the first decoder pass after it gets the lock sees that. (A caller that leaves after a fixed sleep
+        # during a long feed was found gone or not by the speed of the runner: asan on GitHub, run 53170750417.)
+        take = e.op('begin')['take']
+        t = self.running(e, long)
+        with e.connect() as k:
+            k.sendall(frame({'op': 'feed', 'take': take, 'samples': 5 * SAMPLE_RATE}, clip[:5 * SAMPLE_RATE]))
+            time.sleep(0.3 * self.a.slow)
+            c(t.is_alive(), 'the long feed still runs when the caller of the second one leaves (control)')
         t0 = time.monotonic()
+        t.join(120 * self.a.slow)
+        c.same((t.box.get('reply') or {}).get('status'), 'ok', 'the long feed itself is answered')
         end = time.monotonic() + 60 * self.a.slow
         while 'the caller left: its feed was given up' not in e.log() and time.monotonic() < end:
             time.sleep(0.02)
