@@ -56,7 +56,7 @@ from whispernib import resumable
 from whispernib import update_toast
 from whispernib import updater
 from whispernib.download_queue import DownloadQueue
-from whispernib.i18n import QT_TRANSLATE_NOOP, translate
+from whispernib.i18n import QT_TRANSLATE_NOOP, join_sentences, translate
 from whispernib.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whispernib.ui.widgets.worker_relay import WorkerRelay, reemit
 
@@ -367,6 +367,7 @@ class UpdateController(QObject):
         self._handover = None        # of the installation under way
         self._no_input = NoInput(self)
         self._outcome_told = False   # the previous update's result, once per run
+        self._success = ''           # what it said about one that succeeded, for tell_ready()
         self._loading = False        # it is told while the model is still loading (#250)
         self.cancel_event = None     # of the running worker; kept until it has really ended
         self._ready = None           # the verified file, until it is installed
@@ -546,6 +547,8 @@ class UpdateController(QObject):
 
     def _tell_outcome(self, ok, message):
         self._outcome_told = True
+        if ok:
+            self._success = message
         if ok and self._loading:
             message = translate(
                 'update_ui', '{result} The model is being loaded; you can dictate as soon as that is '
@@ -554,8 +557,10 @@ class UpdateController(QObject):
         return ok
 
     def tell_ready(self):
-        """After announce_outcome(): the model is loaded."""
-        self.notify(tr(DIALOG_TITLE), translate('update_ui', 'Ready: you can dictate now.'))
+        """After announce_outcome(): the model is loaded. It says the update again (#575): other
+        notices of the start follow the first one at once, and Windows shows one at a time."""
+        self.notify(tr(DIALOG_TITLE), join_sentences(
+            [self._success, translate('update_ui', 'Ready: you can dictate now.')]))
 
     def report_last_result(self):
         """Tell the user how the previous update ended; whether it succeeded, None without one."""

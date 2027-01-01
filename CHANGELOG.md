@@ -5,6 +5,14 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.6.0-rc.2
+
+### 修正
+
+- **更新之後看得到更新成功了**（#575）。
+  - 最後一則通知寫出版本：「已更新到 …。準備好了，可以開始口述。」
+  - 以前第一則通知馬上被後面的蓋掉。
+
 ## 0.6.0-rc.1
 
 ### 更新之後要做或決定的事

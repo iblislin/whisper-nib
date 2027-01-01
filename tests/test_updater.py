@@ -2484,7 +2484,7 @@ class Controller(unittest.TestCase):
             ctl.start()
             ctl.tell_ready()
         self.assertEqual(self.notes, ['已更新到 0.1.3。正在載入模型，載入完成後就可以口述。',
-                                      '準備好了，可以開始口述。'])
+                                      '已更新到 0.1.3。準備好了，可以開始口述。'])
         self.assertIn("previous update result 0 for '0.1.3'", out.getvalue())     # CI reads it
 
     def test_an_outcome_that_cannot_be_told_yet_is_left_to_the_start(self):

@@ -14,10 +14,13 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import json
 import os
 import sys
+import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +35,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from app_timer_support import stop_timers  # noqa: E402
 from idle_queue_support import no_waiting  # noqa: E402
 from test_window_lifecycle import drop_error_toaster  # noqa: E402
-from whispernib import main, single_instance  # noqa: E402
+from whispernib import main, single_instance, update_ui, updater  # noqa: E402
 from whispernib.utils import ConfigManager  # noqa: E402
 
 
@@ -441,6 +444,63 @@ class Wiring(Base):
         self.assertIs(window, self.window)
         self.window.set_runtime_provider.assert_not_called()
         self.assertIs(host._ensure_settings_window(), window)     # built once
+
+
+class TheFirstStartAfterAnUpdate(Base):
+    """#575: Windows shows one notification of a program at a time, and the start after an update sends
+    several at once: "updated to" was replaced before anybody could read it. So the last one of them,
+    "ready", says it again. The real update controller, the real start."""
+
+    VERSION = '0.6.0'
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+        def setup_updater(host):
+            upd = SimpleNamespace(installed=self.VERSION, check=lambda: (None, []))
+            host.update_controller = update_ui.UpdateController(
+                host.notify, lambda: None, auto_check=False, upd=upd, reason='', updates_dir=self.folder)
+            self.addCleanup(host.update_controller._relay.deleteLater)
+
+        patcher = mock.patch.object(main.WhisperWriterApp, 'setup_updater', setup_updater)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def notices(self, exit_code=0, use_api=False):
+        """The texts of all notices, as run() and the start send them."""
+        ConfigManager.set_config_value(use_api, 'model_options', 'use_api')
+        with open(os.path.join(self.folder, updater.RESULT_FILE), 'w', encoding='utf-8') as f:
+            json.dump({'version': self.VERSION, 'exit_code': exit_code}, f)
+        host = self.start(settle=False)
+        host.notify(main.TRAY_HINT_TITLE, 'the hint that run() gives at once')
+        self.assertTrue(pump(lambda: not host._engine_loading), 'the engine never arrived')
+        self.assertTrue(pump(lambda: host.correction_popup is not None))
+        return [call.args[1] for call in main.WhisperWriterApp.notify.call_args_list]
+
+    def told_last(self, notices):
+        hint = notices.index('the hint that run() gives at once')
+        later = notices[hint + 1:]
+        self.assertEqual(len(later), 1, notices)
+        return later[0]
+
+    def test_the_last_notice_says_the_version_and_that_one_can_dictate(self):
+        for use_api in (False, True):
+            with self.subTest(use_api=use_api):
+                main.WhisperWriterApp.notify.reset_mock()
+                last = self.told_last(self.notices(use_api=use_api))
+                self.assertIn('Updated to 0.6.0.', last)
+                self.assertIn('Ready: you can dictate now.', last)
+
+    def test_the_call_to_restart_windows_is_said_there_too(self):
+        last = self.told_last(self.notices(exit_code=3010))
+        self.assertIn('Restart Windows now', last)
+
+    def test_a_failed_update_is_not_followed_by_ready(self):
+        notices = self.notices(exit_code=1602)
+        self.assertEqual(notices[-1], 'the hint that run() gives at once', notices)
 
 
 if __name__ == '__main__':

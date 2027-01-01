@@ -929,14 +929,16 @@ def _offer_new_model(host):
 def _announce_update(host):
     """GUI thread, once the tray icon exists (#250): the first start after an update says that the
     update is done and that the model is still loading; `_engine_loaded` says when one can
-    dictate. The notification that stood there during the installation goes."""
+    dictate, and the update again (#575). The notification that stood there during the
+    installation goes."""
     controller = getattr(host, 'update_controller', None)
     if controller is None:
         return
     from whispernib import update_toast
     update_toast.clear_old()
     loading = not ConfigManager.get_config_value('model_options', 'use_api')
-    host._say_ready = controller.announce_outcome(loading=loading) and loading
+    # also with an API server: the notice of a moment ago does not survive the start (#575)
+    host._say_ready = controller.announce_outcome(loading=loading)
 
 
 def _show_wayland_notice(host):
