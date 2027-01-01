@@ -175,8 +175,9 @@ class ServerJob:
 
     def end(self, wait_s):
         """
-        End every process of the job and close it, once. Waits at most `wait_s` until they are gone:
-        a server that still holds its model would be beside the next one.
+        End every process of the job and close it, once. Waits at most `wait_s` until the job counts
+        none, so that a server that still holds its model is not beside the next one. (The system
+        takes a process off its list a few ms after that: 6 to 18 ms on Windows 11.)
 
         Returns:
             bool: False when one of them did not end in that time.
