@@ -9,6 +9,7 @@
 #include "json.hpp"
 
 #include <climits>
+#include <cstdint>
 #include <cmath>
 #include <set>
 #include <vector>
@@ -187,6 +188,45 @@ bool parse_request(const std::string & header, request & out, refusal & err) {
     }
     if (op == "info") {
         out.op = request::INFO;
+        return f.nothing_else();
+    }
+    if (op == "begin" || op == "reset") {
+        out.op = op == "begin" ? request::BEGIN : request::RESET;
+        return f.nothing_else();
+    }
+    if (op == "feed" || op == "cancel") {
+        out.op = op == "feed" ? request::FEED : request::CANCEL;
+        // a take's number (patch 0046): whisper-server's ?take=N has 1 to 18 digits and is not 0; here a JSON whole
+        // number from 1 to the largest int64, which every number that begin gives is below
+        const json * take = f.get("take");
+        if (take == nullptr) {
+            return f.fail("take", "is missing");
+        }
+        // json.hpp reads a number without a sign as unsigned, 0 too
+        if (!take->is_number_integer() ||
+            (take->is_number_unsigned() ? (take->get<unsigned long long>() < 1 ||
+                                           take->get<unsigned long long>() > (unsigned long long) INT64_MAX)
+                                        : take->get<long long>() < 1)) {
+            return f.fail("take", "is not a take number");
+        }
+        out.take = (std::int64_t) take->get<long long>();
+        if (out.op == request::CANCEL) {
+            return f.nothing_else();
+        }
+        const json * samples = f.get("samples");
+        if (samples == nullptr) {
+            return f.fail("samples", "is missing");
+        }
+        if (!samples->is_number_integer() || (!samples->is_number_unsigned() && samples->get<long long>() < 0)) {
+            return f.fail("samples", "is not a whole number of 0 or more");
+        }
+        // 0: only the text (as whisper-server's empty body); more than 60 s: too_large, as its 413
+        if (samples->get<unsigned long long>() > MAX_FEED_SAMPLES) {
+            f.fail("samples", "is more than 60 s of sound");
+            err.code = "too_large";
+            return false;
+        }
+        out.samples = (std::size_t) samples->get<unsigned long long>();
         return f.nothing_else();
     }
     if (op != "transcribe") {

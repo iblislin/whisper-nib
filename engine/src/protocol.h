@@ -15,9 +15,11 @@ namespace engine {
 // A transcribe request. An absent field has the value that whisper-server gives it (examples/server/server.cpp,
 // whisper_params), so the same request gives the same text. The program sends all of them.
 struct request {
-    enum kind { INFO, TRANSCRIBE } op = INFO;
+    // the preview's operations (#465 step 3) are whisper-server's /stream/begin, /reset, /feed, /cancel
+    enum kind { INFO, TRANSCRIBE, BEGIN, RESET, FEED, CANCEL } op = INFO;
 
-    std::size_t samples = 0;           // the sound after the header: samples of 16 bit
+    std::size_t samples = 0;           // the sound after the header: samples of 16 bit (transcribe, feed)
+    std::int64_t take = 0;             // feed, cancel: the number that begin or reset gave
     bool segments = false;             // "format": "segments" (start, end, text) or "text" (the default)
     std::string language = "en";
     float temperature     = 0.00f;
@@ -36,10 +38,12 @@ struct request {
     bool  char_probs = false;
 };
 
-// Why a request is refused: the field (empty for the message as a whole) and the reason.
+// Why a request is refused: the field (empty for the message as a whole), the reason, and the answer's code
+// (bad_request, or too_large for a feed of more than MAX_FEED_SAMPLES, as whisper-server's 413).
 struct refusal {
     std::string field;
     std::string why;
+    std::string code = "bad_request";
 };
 
 // Parses and checks the JSON header. false: `err` says why, and nothing may be computed.

@@ -59,6 +59,7 @@ endif()
 
 add_executable(whispernib-engine
     src/main.cpp
+    src/preview.cpp
     src/protocol.cpp
     src/recognizer.cpp
     src/transport_unix.cpp

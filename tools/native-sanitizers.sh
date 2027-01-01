@@ -12,9 +12,9 @@
 #   tsan          ThreadSanitizer
 #   --control     build a fork with one fault put back, and succeed only when the sanitizer reports it:
 #                 asan without patch 0014 (a use after free of stock v1.9.6) and with q8_0 tiles that write one
-#                 column too far, tsan with a `begin` route that takes no lock (a data race). And an engine with one
-#                 fault: asan reads each piece of sound into one sample less than it has (a heap buffer overflow), tsan puts
-#                 work into the compute queue without its lock (a data race)
+#                 column too far, tsan with a `begin` route that takes no lock (a data race). And engines with one
+#                 fault each: asan reads a piece of sound into one sample less (a heap buffer overflow), tsan puts work
+#                 into the compute queue without its lock, and lets the preview's begin take no lock (data races)
 #   --work DIR    the source, the build, the model and the logs. Default: a new temporary folder
 #   --source DIR  a whisper.cpp clone that has the pinned commit, instead of a download from GitHub. Not changed
 #   --jobs N      parallel compiler processes. Default: all cores
@@ -119,29 +119,42 @@ ninja -C "$work/build" -j "$jobs" whisper-server whisper-stream-encode whisper-s
     || { tail -n 60 "$work/build.log" >&2; exit 1; }
 echo "built in $((SECONDS - start)) s"
 
-# The engine, built on the same libraries. Its fault of --control goes into a copy of engine/, never the checkout.
+# The engine, built on the same libraries. The faults of --control go into copies of engine/, never the checkout:
+# one engine for each, with the cases that must see it and the file its report must name.
+engine_build() {    # engine_build SOURCE BUILD
+    cmake -S "$1" -B "$2" -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_CXX_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" \
+        -DWHISPERNIB_ENGINE_TESTING=ON -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$work/build" > "$2.cmake.log" \
+        || { tail -n 30 "$2.cmake.log" >&2; exit 1; }
+    ninja -C "$2" > "$2.build.log" || { tail -n 60 "$2.build.log" >&2; exit 1; }
+}
+engine_fault() {    # engine_fault NAME FILE SED: a copy of engine/ with the one change of SED in src/FILE
+    local copy="$work/engine-src-$1"
+    rm -rf "$copy"; cp -r "$REPO/engine" "$copy"
+    sed -i "$3" "$copy/src/$2"
+    [ "$(diff -r "$REPO/engine" "$copy" | grep -c '^[<>]')" = 2 ] || die "the engine's fault '$1' was not put in"
+    engine_build "$copy" "$work/engine-build-$1"
+}
 step 'whispernib-engine'
-engine_src="$REPO/engine"
-if [ -n "$control" ]; then
-    rm -rf "$work/engine-src"; cp -r "$REPO/engine" "$work/engine-src"; engine_src="$work/engine-src"
-    if [ "$kind" = asan ]; then
-        step 'control: the engine reads a piece of sound into one sample less'
-        sed -i 's|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t) - 1);|' "$engine_src/src/main.cpp"
-        engine_wanted='AddressSanitizer: heap-buffer-overflow'
-    else
-        step 'control: the compute queue takes work without its lock'
-        sed -i '/void compute_queue::run(/,/tasks.push_back/s/std::lock_guard<std::mutex> lock(mutex);/;/' "$engine_src/src/recognizer.cpp"
-        engine_wanted='ThreadSanitizer: data race'
-    fi
-    [ "$(diff -r "$REPO/engine" "$engine_src" | grep -c '^[<>]')" = 2 ] || die 'the fault of the engine was not put in'
+engine_faults=()    # NAME|FILE|CASES of the control's engines
+if [ -z "$control" ]; then
+    engine_build "$REPO/engine" "$work/engine-build"
+    engine_bin="$work/engine-build"
+elif [ "$kind" = asan ]; then
+    step 'control: the engine reads a piece of sound into one sample less'
+    engine_fault piece main.cpp 's|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));|piece(SOUND_PIECE_BYTES / sizeof(std::int16_t) - 1);|'
+    engine_faults=('piece|main.cpp|info queue same_text')
+    engine_wanted='AddressSanitizer: heap-buffer-overflow'
+else
+    step 'control: the compute queue takes work without its lock'
+    engine_fault queue recognizer.cpp '/void compute_queue::run(/,/tasks.push_back/s/std::lock_guard<std::mutex> lock(mutex);/;/'
+    step "control: the preview's begin takes no lock"
+    engine_fault begin preview.cpp '/json preview::begin(/,/lock_guard/s/std::lock_guard<std::mutex> lock(stream_mutex);/;/'
+    engine_faults=('queue|recognizer.cpp|info queue same_text' 'begin|preview.cpp|api')
+    engine_wanted='ThreadSanitizer: data race'
 fi
-cmake -S "$engine_src" -B "$work/engine-build" -G Ninja -DCMAKE_BUILD_TYPE=None \
-    -DCMAKE_CXX_FLAGS="-O1 -g1 -fno-omit-frame-pointer $flags" \
-    -DWHISPERNIB_ENGINE_TESTING=ON -DWHISPER_CPP_SOURCE="$src" -DWHISPER_CPP_BUILD="$work/build" > "$work/engine-cmake.log" \
-    || { tail -n 30 "$work/engine-cmake.log" >&2; exit 1; }
-ninja -C "$work/engine-build" > "$work/engine-build.log" || { tail -n 60 "$work/engine-build.log" >&2; exit 1; }
+[ -n "$control" ] && engine_bin="$work/engine-build-${engine_faults[0]%%|*}"
 # a build for the tests (the suite needs its switch); build-native.sh checks that the shipped one has none
-[ "$(strings "$work/engine-build/whispernib-engine" | grep -c 'WHISPERNIB_ENGINE_TEST_PEER_UID' || true)" -ge 1 ] \
+[ "$(strings "$engine_bin/whispernib-engine" | grep -c 'WHISPERNIB_ENGINE_TEST_PEER_UID' || true)" -ge 1 ] \
     || die 'the test build has no test switch'
 
 step 'the products of q8_0 weights'
@@ -181,32 +194,48 @@ fi
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"
 [ -z "$reports" ] || printf 'reports:\n%s\n' "$reports"
 
-# the engine's test (#465): the cases that its control needs, or all of them. Under tsan it leaves out the cases that
-# only compare texts and runs a sample of the refused headers (engine_suite.py --sanitizer), also for the control
+# the engine's test (#465): all cases, or for each fault of the control the cases that must see it. Under tsan it
+# leaves out the cases that only compare texts and runs a sample of the refused headers (engine_suite.py --sanitizer),
+# also for the control; under asan it also lets allocations fail (kv_growth, alloc_failures)
+engine_test() {     # engine_test BUILD LOGS [CASES...]
+    local build=$1 logs=$2; shift 2
+    local more=(--sanitizer "$kind")
+    [ "$kind" != asan ] || more+=(--alloc-failures)
+    [ $# -eq 0 ] || more+=(--only "$@")
+    rm -rf "$logs"
+    "$python" "$REPO/tests/engine_suite.py" --engine "$build/whispernib-engine" --model "$work/model/model.bin" \
+        --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --clip "$work/model/clip.wav" \
+        --adapter "$work/model/adapter.gguf" --wrong-adapter "$work/model/wrong.gguf" \
+        --server "$work/build/bin/whisper-server" --utf8-test "$build/whispernib-engine-utf8-test" \
+        --char-probs-test "$build/whispernib-engine-char-probs-test" --logs "$logs" --slow 10 "${more[@]}"
+}
 step 'the engine test'
-rm -rf "$work/logs/engine"; engine_status=0; start=$SECONDS
-engine_cases=(--sanitizer "$kind")
-[ -z "$control" ] || engine_cases+=(--only info queue same_text)
-"$python" "$REPO/tests/engine_suite.py" --engine "$work/engine-build/whispernib-engine" --model "$work/model/model.bin" \
-    --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --clip "$work/model/clip.wav" \
-    --server "$work/build/bin/whisper-server" --utf8-test "$work/engine-build/whispernib-engine-utf8-test" \
-    --char-probs-test "$work/engine-build/whispernib-engine-char-probs-test" \
-    --logs "$work/logs/engine" --slow 10 "${engine_cases[@]}" || engine_status=$?
-echo "engine test: exit $engine_status after $((SECONDS - start)) s"
-engine_reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/engine/*.log | sort | uniq -c || true)"
-[ -z "$engine_reports" ] || printf 'engine reports:\n%s\n' "$engine_reports"
-
 if [ -n "$control" ]; then
     grep -q "$wanted" <<< "$reports" || die "the control has no report of '$wanted'"
     [ "$status" != 0 ] || die 'the server test passed in spite of the report'
     echo 'control: the fault was reported'
-    grep -q "$engine_wanted" <<< "$engine_reports" || die "the engine's control has no report of '$engine_wanted'"
-    grep -qE '(main|recognizer)\.cpp' <(grep -h -A40 "$engine_wanted" "$work"/logs/engine/*.log) \
-        || die "the engine's report does not name the engine's code"
-    [ "$engine_status" != 0 ] || die 'the engine test passed in spite of the report'
-    echo "control: the engine's fault was reported"
+    for fault in "${engine_faults[@]}"; do
+        IFS='|' read -r name file cases <<< "$fault"
+        engine_status=0; start=$SECONDS
+        # shellcheck disable=SC2086
+        engine_test "$work/engine-build-$name" "$work/logs/engine-$name" $cases || engine_status=$?
+        echo "engine test, fault $name: exit $engine_status after $((SECONDS - start)) s"
+        engine_reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work/logs/engine-$name"/*.log | sort | uniq -c || true)"
+        [ -z "$engine_reports" ] || printf 'engine reports:\n%s\n' "$engine_reports"
+        grep -q "$engine_wanted" <<< "$engine_reports" || die "the engine's fault $name has no report of '$engine_wanted'"
+        grep -q "$file" <(grep -h -A40 "$engine_wanted" "$work/logs/engine-$name"/*.log) \
+            || die "the report of the engine's fault $name does not name $file"
+        [ "$engine_status" != 0 ] || die "the engine test passed in spite of the fault $name"
+        echo "control: the engine's fault $name was reported"
+    done
     exit 0
 fi
+engine_status=0; start=$SECONDS
+engine_test "$work/engine-build" "$work/logs/engine" || engine_status=$?
+echo "engine test: exit $engine_status after $((SECONDS - start)) s"
+engine_reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/engine/*.log | sort | uniq -c || true)"
+[ -z "$engine_reports" ] || printf 'engine reports:\n%s\n' "$engine_reports"
+
 [ "$engine_status" = 0 ] || status=1
 [ -z "$engine_reports" ] || { status=1; for log in "$work"/logs/engine/*.log; do grep -HE -m1 -A60 '==ERROR: |WARNING: ThreadSanitizer|runtime error: ' "$log" || true; done | head -n 200; }
 [ -z "$reports" ] || { status=1; for log in "$work"/logs/*.log; do grep -HE -m1 -A60 '==ERROR: |WARNING: ThreadSanitizer|runtime error: ' "$log" || true; done | head -n 200; }

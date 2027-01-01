@@ -169,14 +169,22 @@ class TheScript(unittest.TestCase):
         self.assertEqual(read(os.path.join(patches, tiles[0])).count('(char *)dst->data + ir0*nb1,'), 1)
 
     def test_the_engine_controls_still_fit_the_engine(self):
-        # asan: a piece of the sound is read into one sample less; tsan: the queue's lock in run() is taken out. Both seds must
-        # find exactly one place (the script also dies when the copy does not differ in one line)
+        # asan: a piece of the sound is read into one sample less; tsan: the queue's lock in run() is taken out, and the
+        # preview's begin takes no lock (#465 step 3). Each sed must find exactly one place (the script also dies when
+        # the copy does not differ in one line)
         main = read(os.path.join(REPO, 'engine', 'src', 'main.cpp'))
         self.assertEqual(main.count('piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));'), 1)
         queue = read(os.path.join(REPO, 'engine', 'src', 'recognizer.cpp'))
         run = queue[queue.index('void compute_queue::run('):]
         run = run[:run.index('tasks.push_back')]
         self.assertEqual(run.count('std::lock_guard<std::mutex> lock(mutex);'), 1)
+        preview = read(os.path.join(REPO, 'engine', 'src', 'preview.cpp'))
+        begin = preview[preview.index('json preview::begin('):]
+        begin = begin[:begin.index('lock_guard') + len('std::lock_guard<std::mutex> lock(stream_mutex);') + 20]
+        self.assertEqual(begin.count('std::lock_guard<std::mutex> lock(stream_mutex);'), 1)
+        script = read(SCRIPT)
+        for fault in ("engine_fault piece main.cpp", "engine_fault queue recognizer.cpp", "engine_fault begin preview.cpp"):
+            self.assertIn(fault, script)
 
     def test_the_tiles_are_built_in(self):
         # without the switch the products would be computed the old way, and the run would say nothing about the tiles

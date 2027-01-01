@@ -5,6 +5,7 @@
 // Unix socket that only this user can reach, and it lives as long as its standard input is open. README.md is the
 // protocol; `whispernib-engine --help` the command line.
 #include "engine.h"
+#include "preview.h"
 #include "protocol.h"
 #include "recognizer.h"
 #include "transport.h"
@@ -62,6 +63,7 @@ extern "C" void on_signal(int signal) {
 
 struct command_line {
     model_options model;
+    preview_options stream;
     std::string socket;
     int io_limit_ms = IO_LIMIT_MS;
 };
@@ -78,10 +80,13 @@ void usage(FILE * out, const char * name) {
         "  -dev, --device N       the N-th graphics device (default 0; also WHISPER_ARG_DEVICE)\n"
         "  -fa, --flash-attn      flash attention (the default)\n"
         "  -nfa, --no-flash-attn  no flash attention\n"
+        "  --stream-adapter FILE  the preview's encoder adapter (GGUF): turns the preview on (begin, reset, feed, cancel)\n"
+        "  --stream-language L    the preview's language (default zh)\n"
         "  --io-limit-ms N        the longest pause of a caller in the middle of a request (default %d)\n"
         "\n"
         "Standard input must stay open: its end ends the engine at once. `ready` on standard error says that the\n"
-        "socket answers. Exit codes: 0 after a signal, 1 a second signal, 2 usage, 3 model, 5 folder, 6 path,\n"
+        "socket answers. Exit codes: 0 after a signal, 1 a second signal, 2 usage, 3 model, 4 the model cannot\n"
+        "transcribe (with --stream-adapter), 5 folder, 6 path,\n"
         "7 the path is taken, 8 standard input ended, 9 the socket, 10 memory.\n",
         name, MAX_SOCKET_PATH, IO_LIMIT_MS);
 }
@@ -148,6 +153,12 @@ bool parse_args(int argc, char ** argv, command_line & c) {
             c.model.flash_attn = true;
         } else if (a == "-nfa" || a == "--no-flash-attn") {
             c.model.flash_attn = false;
+        } else if (a == "--stream-adapter") {
+            if (!(v = value("a file"))) return false;
+            c.stream.adapter = v;
+        } else if (a == "--stream-language") {
+            if (!(v = value("a language"))) return false;
+            c.stream.language = v;
         } else if (a == "--io-limit-ms") {
             if (!(v = value("a number")) || !whole(v, 1, 3600000, c.io_limit_ms)) {
                 fprintf(stderr, "error: --io-limit-ms takes a number from 1 to 3600000\n");
@@ -164,12 +175,18 @@ bool parse_args(int argc, char ** argv, command_line & c) {
     }
     // the library logs these paths, and whisper_log_internal of v1.9.6 reads its arguments a second time for a line
     // of 1,024 bytes or more: a longer path would end the engine at its start
-    for (const std::string * path : {&c.model.model, &c.model.vad_model}) {
+    for (const std::string * path : {&c.model.model, &c.model.vad_model, &c.stream.adapter}) {
         if (path->size() > MAX_LOGGED_PATH) {
             fprintf(stderr, "error: a model's path has more than %zu bytes\n", MAX_LOGGED_PATH);
             return false;
         }
     }
+    // the library looks it up with whisper_lang_id(), which logs an unknown one
+    if (c.stream.language.size() > MAX_STREAM_LANGUAGE) {
+        fprintf(stderr, "error: --stream-language has more than %zu bytes\n", MAX_STREAM_LANGUAGE);
+        return false;
+    }
+    c.stream.threads = c.model.threads;         // as whisper-server: the stream's encoder has -t threads
     return true;
 }
 
@@ -178,6 +195,7 @@ struct engine_state {
     stop_signal stop;
     recognizer model;
     compute_queue compute;
+    preview stream;             // its own compute queue: a feed never waits behind a recognition
     int io_limit_ms = IO_LIMIT_MS;
 };
 engine_state * the_engine = nullptr;
@@ -240,27 +258,39 @@ void serve_request(engine_state & e, connection & c) {
         // a field's name is the caller's text: at most its first 64 bytes go into the log and the answer
         const std::string field = why.field.substr(0, 64);
         log_line("refused: %s%s%s", field.c_str(), field.empty() ? "" : " ", why.why.c_str());
-        json body = error_answer("bad_request", field.empty() ? why.why : field + " " + why.why);
+        json body = error_answer(why.code.c_str(), field.empty() ? why.why : field + " " + why.why);
         if (!field.empty()) {
             body["field"] = field;
         }
         return answer(c, body, e.io_limit_ms);
     }
-    if (q.op == request::INFO) {
+    if (q.op != request::TRANSCRIBE && q.op != request::FEED) {
+        // no sound follows
         if (c.more_waiting()) {
             log_line("refused: more bytes than the header says");
             return answer(c, error_answer("bad_request", "more bytes came than the header says"), e.io_limit_ms);
         }
-        return answer(c, e.model.info(), e.io_limit_ms);
+        switch (q.op) {
+            case request::BEGIN:  return answer(c, e.stream.begin(false), e.io_limit_ms);
+            case request::RESET:  return answer(c, e.stream.begin(true), e.io_limit_ms);
+            case request::CANCEL: return answer(c, e.stream.cancel(q.take), e.io_limit_ms);
+            default: {
+                json body = e.model.info();
+                body["stream"] = e.stream.info();
+                return answer(c, body, e.io_limit_ms);
+            }
+        }
     }
-    if (q.vad && !e.model.has_vad()) {
+    if (q.op == request::TRANSCRIBE && q.vad && !e.model.has_vad()) {
         log_line("refused: vad without a voice detection model");
         json body = error_answer("bad_request", "vad needs the engine to be started with a voice detection model");
         body["field"] = "vad";
         return answer(c, body, e.io_limit_ms);
     }
     // The sound, read in pieces and kept as floats only (as whisper-server reads a 16 bit WAV: miniaudio's s16 to
-    // f32 is x * 2^-15, exact). Memory follows the bytes that really come, never what the header claims.
+    // f32 is x * 2^-15, exact; its preview divides by 32768, the same). Memory follows the bytes that really come,
+    // never what the header claims. A feed's sound is read whole before the preview is asked, as whisper-server reads
+    // a body: a caller that leaves while it sends feeds nothing.
     std::vector<float> pcm;
     std::vector<std::int16_t> piece(SOUND_PIECE_BYTES / sizeof(std::int16_t));
     const std::size_t bytes = q.samples * sizeof(std::int16_t);
@@ -298,13 +328,18 @@ void serve_request(engine_state & e, connection & c) {
     json result;
     bool aborted = false;
     const std::function<bool()> gone = [&] { return e.stop.is_set() || c.gone(); };
-    e.compute.run([&] { result = e.model.transcribe(q, pcm, gone, aborted); });
+    if (q.op == request::FEED) {
+        result = e.stream.feed(q.take, pcm, gone, aborted);
+    } else {
+        e.compute.run([&] { result = e.model.transcribe(q, pcm, gone, aborted); });
+    }
     if (aborted) {
+        const bool feed = q.op == request::FEED;
         if (e.stop.is_set()) {
-            log_line("a recognition was given up: the engine is ending");
+            log_line("%s was given up: the engine is ending", feed ? "a feed" : "a recognition");
             return answer(c, error_answer("stopping", "the engine is ending"), 100);
         }
-        log_line("the caller left: its recognition was given up");
+        log_line("the caller left: %s", feed ? "its feed was given up, the take is over" : "its recognition was given up");
         return;
     }
     answer(c, result, e.io_limit_ms);
@@ -393,6 +428,9 @@ int main(int argc, char ** argv) {
     }
 
     ggml_backend_load_all();
+    if (cl.stream.adapter.size()) {
+        preview::log_step("allocating", "model");       // whisper-server's start-up lines, which the program reads
+    }
     bool loaded = false;
     try {
         loaded = e.model.load(cl.model);
@@ -401,8 +439,20 @@ int main(int argc, char ** argv) {
         std::_Exit(EXIT_MEMORY);
     }
     if (!loaded) {
+        if (cl.stream.adapter.size()) {
+            preview::log_failed(-3, "model", "the model could not be loaded");     // WHISPER_STREAM_ERR_MODEL
+        }
         log_line("error: the model cannot be loaded");
         std::_Exit(EXIT_MODEL);
+    }
+    if (cl.stream.adapter.size()) {
+        preview::log_step("allocated", "model");
+    }
+    // the preview, before the socket exists: `ready` says that it is ready or why it is not (as whisper-server opens
+    // its port only after its stream)
+    if (!e.stop.is_set() && !e.stream.start(e.model.context(), cl.stream)) {
+        log_line("error: the model cannot transcribe");
+        std::_Exit(EXIT_INFERENCE);
     }
     if (e.stop.is_set()) {
         e.model.print_timings();
@@ -445,6 +495,7 @@ int main(int argc, char ** argv) {
     callers.reset();
     remove_socket(sock);
     e.model.print_timings();
+    e.stream.stop();            // before the context it was made on
     e.model.unload();
     log_line("ended");
     return EXIT_OK;     // exit(): the leak check of a sanitizer build runs here

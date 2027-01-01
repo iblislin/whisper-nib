@@ -73,6 +73,7 @@ public:
     void print_timings();
     void unload();
     bool has_vad() const { return !options.vad_model.empty(); }
+    whisper_context * context() const { return ctx; }     // the preview makes its stream on it
 
 private:
     // "char_probs" of the last recognition, and in `text` the text it belongs to (char-probs.h)

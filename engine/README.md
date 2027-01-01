@@ -6,8 +6,8 @@
 WhisperNib's own recognition server around the whisper.cpp library (#465). It replaces the patched example server
 `whisper-server` step by step. It has no HTTP and no open port: a Unix socket that only this user can reach.
 
-State: step 2 of #465. The program does not use it yet (step 4). Preview operations come in step 3, the Windows pipe
-in step 5. It is built beside `whisper-server` and is not in any package yet (step 5 puts it into the packages).
+State: step 3 of #465: recognition and the live preview. The program does not use it yet (step 4). The Windows pipe
+comes in step 5. It is built beside `whisper-server` and is not in any package yet (step 5 puts it into the packages).
 
 ## Build
 
@@ -26,7 +26,7 @@ cmake --build build-engine
 
 ```bash
 whispernib-engine --socket /run/user/1000/whispernib/123-abc/engine.sock -m model.bin [-vm silero.bin] \
-    [-t 4] [-ng] [-dev 0] [-fa | -nfa]
+    [-t 4] [-ng] [-dev 0] [-fa | -nfa] [--stream-adapter adapter.gguf [--stream-language zh]]
 ```
 
 1. The folder of the socket must exist, belong to this user, and have mode 0700. A link is not taken.
@@ -46,6 +46,7 @@ tests. A model path longer than 900 bytes is refused (exit 2): the library would
 | 1 | a second signal, or SIGQUIT: ended at once |
 | 2 | wrong command line |
 | 3 | the model cannot be loaded |
+| 4 | with `--stream-adapter`: the first recognition, which the preview's start makes, failed; the model cannot transcribe |
 | 5 | the folder: missing, not a folder, not ours, or not 0700 |
 | 6 | the path: too long or not absolute |
 | 7 | the path is taken: draw a new name |
@@ -92,8 +93,10 @@ An answer has `"status": "ok"`, or `"status": "error"` with `code`, `error` and,
 | code | When |
 |---|---|
 | `bad_request` | a length, a type or a range, an unknown operation or field, a key twice, more sound than said |
+| `too_large` | a `feed` of more than 60 s of sound |
+| `no_stream`, `no_take`, `stale_take`, `cancelled` | the preview's refusals: see "Preview" |
 | `timeout` | the caller paused too long in the middle of its request |
-| `failed` | the library could not recognise the sound (whisper-server's 500) |
+| `failed` | the library could not recognise the sound (whisper-server's 500); for a `feed` also `stream_code` |
 | `stopping` | the engine is ending |
 
 The engine goes on for the other callers after each of them.
@@ -107,6 +110,9 @@ The engine goes on for the other callers after each of them.
 | Whole request | the pause plus its bytes at 16 MiB/s | a caller that sends a byte every few seconds would hold a connection for ever |
 | Header | 1 MiB | fits two prompts of 64 KiB written as `\u` escapes |
 | Sound | 1 to 24 h of samples | the program's longest: a dictation of `recording_options.max_duration` (at most 1 h, or no limit when it is 0); transcripts send pieces of at most 10 s (`segmenter.MAX_SENTENCE_S`). 24 h is whisper-server's limit (patch 0037) and about two thirds of what whisper_full's int counts |
+| A preview's `feed` | 0 to 60 s of samples; more is `too_large` before a byte of sound is read | whisper-server's `max_feed_bytes`; the program sends what came since its last feed, about 2 s, and never more than 60 s (`whisper_stream_wcpp.MAX_FEED`) |
+| `take` | 1 to 2^63-1 | every number `begin` gives is below it |
+| `--stream-language` | 32 bytes | the longest name of the library has 16; the library logs an unknown one |
 | `prompt`, `start_prompt` | the last 64 KiB are used | the decoder takes only their last tokens (patches 0037, 0039). The log says it once for each field |
 
 Every length is checked before memory is taken for it. The sound is read in pieces of 1 MiB and kept as floats
@@ -122,11 +128,17 @@ Header: `{"op": "info"}`, nothing else. Answer:
  "model": {"type": "large", "multilingual": true, "n_vocab": 51866, "ftype": 7},
  "vad_model": true,
  "device": {"use_gpu": true, "gpu_device": 0, "flash_attn": true, "name": "Vulkan0", "description": "..."},
- "features": ["start_prompt", "char_probs"], "parallel": 1, "testing": false}
+ "features": ["start_prompt", "char_probs"],
+ "operations": ["info", "transcribe", "begin", "reset", "feed", "cancel"], "parallel": 1, "testing": false,
+ "stream": {"status": "ready", "api": 3, "adapter": true, "ftype": 7, "language": "zh", "sample_rate": 16000,
+            "format": "s16le", "max_feed_bytes": 1920000}}
 ```
 
 - `features`: the optional fields of a request that whisper.cpp's own server has not (the rule of patch 0030).
 - `device.name`: the device that the library takes for these options. Whether it could start it, its log says.
+- `operations`: what the engine can be asked.
+- `stream`: the preview's state, whisper-server's `/stream/info` answer word for word: `ready`; `off` without
+  `--stream-adapter`; `failed` with `code` (enum `whisper_stream_status`), `step` and `error` when it could not be made.
 
 ### `transcribe`
 
@@ -169,6 +181,69 @@ line breaks. This is whisper-server's field of patch 0047 (#568), by the same fi
 
 Logs go to standard error, as the program reads them: the library's lines, and the progress line of whisper-server's
 `-pp` (`whisper_print_progress_callback: progress =  40%`). Never the text or the sound.
+
+### Preview: `begin`, `reset`, `feed`, `cancel`
+
+The live preview of a recording (#208): a block-causal stream of the same model with an encoder adapter. The engine
+has it when it was started with `--stream-adapter` (and `--stream-language`, default `zh`), the options of
+whisper-server. Its rules are whisper-server's `/stream/*` routes (patches 0015, 0032, 0046), one operation for each:
+
+| Operation | Header | Sound | Answer |
+|---|---|---|---|
+| `begin` | `{"op": "begin"}` | - | `{"status": "ok", "take": N}`: a new take; the one before ends |
+| `reset` | `{"op": "reset"}` | - | the same, but `no_take` before the first `begin` |
+| `feed` | `{"op": "feed", "take": N, "samples": S}` | S samples, 0 to 960,000 (60 s) | `{"status": "ok", "take": N, "committed": "...", "provisional": "...", "steps": [...]}` |
+| `cancel` | `{"op": "cancel", "take": N}` | - | `{"status": "ok", "cancelled": true}` when N is the current take, which has ended now; `false` for any other number |
+
+- **`feed`** runs every step that is due on the sound it brings and answers when they are done. `steps` holds one
+  `{"event": "block" \| "cut", "piece": P, "step": K, "block_ms": x, "decoder_ms": y, "passes": n}` for each.
+  `samples: 0` only asks for the text. `committed` only grows; `provisional` may still change.
+- **`take`** is a JSON whole number from 1 to 2^63-1. Only `begin` and `reset` say it (patch 0046): how many takes
+  there were, shifted by 40 bits, and 40 random bits. A later take has a higher number.
+- **Refusals**, besides those of every request: `no_stream` (no preview: `stream` in the answer says why, as `info`),
+  `no_take` (no take was begun), `stale_take` (not the current take; no text, no number), `cancelled` (the take was
+  cancelled or ended; `begin` or `reset` starts the next), `too_large` (more than 60 s), `failed` with `stream_code`
+  (a step failed; the take is over).
+- The sound is s16le as for `transcribe`; divided by 32768, as whisper-server does.
+
+whisper-server's HTTP answers, for step 4: 200 is `ok`; 400 `bad_request`; 409 `no_take`, `stale_take`,
+`cancelled`; 413 `too_large`; 500 `failed` (its `code` is here `stream_code`); 503 `no_stream` (its body is here
+`stream`). 403 has no counterpart: the socket takes only this user.
+
+**Threads and locks.** The preview has a compute queue of its own, as whisper-server's stream has its own compute
+pool (patch 0032): a `feed` never waits behind a `transcribe`, and neither behind the other. Each feed computes on a
+thread that ends with it. `begin`, `reset` and `feed` hold the preview's lock while they work, so two feeds run one
+after the other; `cancel` and `info` never wait for it. `transcribe` never takes it: it uses the context's own state,
+which the stream never touches. Measured (tiny model, `-t 2`, release build): 10 threads at rest, 12 with a feed
+beside a recognition, 10 again after. A connection is one of the 4 places: a feed, its cancel, a dictation and an
+`info` fit at once.
+
+**Ends.**
+
+| What | whisper-server | Engine |
+|---|---|---|
+| The caller leaves while it sends the sound | the body is read first, without the lock: nothing is fed | the same |
+| The caller leaves during the steps | the next decoder pass stops, the take is over (409 to nobody) | the same; log `the caller left: its feed was given up, the take is over` |
+| A take that is never ended | stays, with its stream, until the next `begin` or the end | the same: the stream is made once at the start and reused; a take holds no more memory |
+| `begin` during a feed | the feed stops at its next decoder pass (`cancelled`), then the new take begins | the same |
+| SIGTERM during a feed | the running request is finished and answered, then the server ends | the feed stops at its next decoder pass and is told `stopping`; the take is over. As for `transcribe`: the program kills 1 s after SIGTERM |
+| The end | the take is cancelled, the stream freed before the model | the same |
+
+**Start-up.** With `--stream-adapter` the engine writes whisper-server's lines on standard error, which the program
+reads (`whispercpp_preview.StartupLog`): `whispernib-stream: allocating STEP` and `allocated STEP` for `model`,
+`inference` (a recognition with a beam of 5 on silence, which makes room before the stream takes memory), `adapter`,
+`stream`, `buffers`, `warmup`; then `whispernib-stream: ready`, or `whispernib-stream: failed CODE STEP: TEXT`. Only
+then comes `whispernib-engine: ready`. A stream that cannot be made leaves the engine running without a preview;
+a failed `model` is exit 3, a failed `inference` exit 4.
+
+**Differences from whisper-server**, each on purpose:
+
+- SIGTERM gives a running feed up (see above) instead of finishing it.
+- A feed header that says more than 60 s is refused before its sound is read (whisper-server read the body to its
+  end, then answered 413). The client reads the answer after a failed send, as for every refusal.
+- The take is a JSON number, not a query parameter of 1 to 18 digits.
+- `--stream-language` longer than 32 bytes, and an adapter path longer than 900, are a wrong command line (exit 2):
+  the library logs them, and its log line of 1,024 bytes or more ends the process.
 
 ## Parameters of whisper_full
 

@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.join(REPO, 'tools', 'streaming-d'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 import tiny_model  # noqa: E402
 from wcpp_server import SAMPLE_RATE, Server, multipart, read_audio, wav_bytes  # noqa: E402
-from wcpp_server_test import TOKENIZER, model_with_the_vocabulary  # noqa: E402
+from wcpp_server_test import SHIM, TOKENIZER, model_with_the_vocabulary  # noqa: E402
 
 from whispernib import whispercpp_tokens  # noqa: E402
 
@@ -49,7 +49,7 @@ TOKEN_TABLE = os.path.join(REPO, 'tests', 'fixtures', 'whispercpp_token_ids.json
 MAX_HEADER = 1 << 20
 MAX_SAMPLES = 24 * 3600 * SAMPLE_RATE
 K = 4                                                   # engine.h CONNECTIONS
-EXIT = {'ok': 0, 'second': 1, 'usage': 2, 'model': 3, 'folder': 5, 'path': 6, 'taken': 7, 'lifeline': 8}
+EXIT = {'ok': 0, 'second': 1, 'usage': 2, 'model': 3, 'inference': 4, 'folder': 5, 'path': 6, 'taken': 7, 'lifeline': 8}
 # the request as the program sends a dictation (whispercpp_backend.build_request_fields), without the sound's length
 PROGRAM = {'op': 'transcribe', 'format': 'text', 'language': 'zh', 'temperature': 0.0, 'temperature_inc': 0.2,
            'beam_size': 5, 'best_of': 5, 'suppress_nst': True, 'max_context': 224,
@@ -59,7 +59,12 @@ VAD = {'vad': True, 'vad_threshold': 0.5, 'vad_min_speech_duration_ms': 0, 'vad_
 _TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 CASES = ('start', 'info', 'broken', 'fuzz', 'cut', 'rights', 'rules_of_test_builds', 'memory', 'ending', 'params', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
          'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'char_probs_rule', 'utf8',
-         'same_text')
+         'same_text', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+# the preview's start-up lines, whisper-server's (wcpp_server_test.START), and its codes
+STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
+START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
+ERR_MEMORY, ERR_ADAPTER = -4, -7
+MAX_FEED = 60 * SAMPLE_RATE                             # engine.h MAX_FEED_SAMPLES
 # Left out under ThreadSanitizer: they compare texts and token counts on the decode path that queue, threads and two
 # already run on several threads; ASan and the release build run them (the second reader's proposal, #465 step 2)
 TSAN_SKIP = ('same_text', 'tokens', 'start_prompt', 'fields')
@@ -85,8 +90,9 @@ class Engine:
     """One engine: its own 0700 folder, standard input a pipe, the log in a file."""
 
     def __init__(self, suite, name, model=None, vad='default', extra=(), env=None, folder=None, path=None,
-                 wait=True, engine=None, preexec=None):
+                 wait=True, engine=None, preexec=None, adapter=None):
         self.suite = suite
+        self.take = 1           # the number that the last begin or reset gave; 1 is never one
         self.folder = folder or tempfile.mkdtemp(prefix='eng-', dir=suite.sockets)
         if folder is None:
             os.chmod(self.folder, 0o700)
@@ -98,6 +104,8 @@ class Engine:
         vad = suite.a.vad if vad == 'default' else vad
         if vad:
             cmd += ['-vm', vad]
+        if adapter:
+            cmd += ['--stream-adapter', adapter]
         self.proc = subprocess.Popen(cmd + list(extra), stdin=subprocess.PIPE, stdout=self._log,
                                      stderr=subprocess.STDOUT, env={**os.environ, **(env or {})}, preexec_fn=preexec)
         self.up = self.wait_ready() if wait else None
@@ -127,6 +135,24 @@ class Engine:
 
     def transcribe(self, pcm, **fields):
         return self.ask({**PROGRAM, **fields, 'samples': len(pcm)}, pcm)
+
+    # the preview (#465 step 3)
+    def op(self, name, **fields):
+        r = self.ask({'op': name, **fields})
+        if name in ('begin', 'reset') and isinstance(r, dict) and r.get('status') == 'ok':
+            self.take = r['take']
+        return r
+
+    def feed(self, pcm, take=None, timeout=600):
+        return self.ask({'op': 'feed', 'take': take or self.take, 'samples': len(pcm)}, pcm, timeout=timeout)
+
+    def cancel(self, take=None):
+        return self.op('cancel', take=take or self.take)
+
+    def stream_lines(self):
+        """whispernib-stream's start-up lines (whisper-server's words), without their prefix."""
+        head = 'whispernib-stream: '
+        return [line[len(head):] for line in self.log().splitlines() if line.startswith(head)]
 
     def raw(self, data, wait=2):
         """What comes back for the bytes `data`, until the engine closes or `wait` s are over."""
@@ -202,6 +228,8 @@ class Suite:
         self.clip = read_audio(a.clip)
         self.short = self.clip[:3 * SAMPLE_RATE]
         self.tsan = getattr(a, 'sanitizer', None) == 'tsan'
+        self.cancel_ms = self.leave_ms = self.threads = None       # the preview's figures, in the last line
+        self.alloc = {}
 
     def sample(self, items, keep, what):
         """Under ThreadSanitizer only the items at the places `keep` of the list `items`, and a line that says how
@@ -756,6 +784,46 @@ class Suite:
             c(answered >= sent * 0.9, 'nearly all got an answer (the rest: a timeout of less sound than said)', (answered, sent))
             if e.proc.poll() is None:
                 self.alive(e, 'fuzz')
+        if not self.a.adapter:
+            c(False, 'fuzz: --adapter is needed for the preview\'s operations')
+            return
+        # the preview's operations (#465 step 3): each of them with 1 to 3 fields replaced, on an engine whose take is
+        # real, so that a right number also comes now and then
+        ops = ('begin', 'reset', 'cancel', 'feed', 'info', 'transcribe', 'load', '')
+        with self.engine('fuzz-preview', adapter=self.a.adapter, extra=['--io-limit-ms', str(int(1000 * slow))]) as e:
+            sent = answered = 0
+            e.op('begin')
+            for seed in (11, 12, 13, 466):
+                rnd = random.Random(seed)
+                for _ in range(40):
+                    n = rnd.choice((0, 1, 160, 1600, MAX_FEED, MAX_FEED + 1))
+                    header = rnd.choice(({'op': 'begin'}, {'op': 'reset'}, {'op': 'cancel', 'take': e.take},
+                                         {'op': 'feed', 'take': e.take, 'samples': n}))
+                    header = dict(header)
+                    for _ in range(rnd.randrange(1, 4)):
+                        kind = rnd.random()
+                        key = rnd.choice(('op', 'take', 'samples')) if kind < 0.7 else rnd.choice(names) if kind < 0.9 else text(rnd)
+                        header[key] = rnd.choice(ops) if key == 'op' and rnd.random() < 0.5 else (
+                            rnd.choice((e.take, e.take - 1, e.take + 1, 0, 2**63 - 1, 2**63, -e.take))
+                            if key == 'take' and rnd.random() < 0.5 else value(rnd))
+                    said = header.get('samples')
+                    pcm = np.zeros(said if type(said) is int and 0 <= said <= 4000 else 0, dtype=np.int16)
+                    got = e.raw(frame(header, pcm), wait=30)
+                    r = answer_of(got)
+                    sent += 1
+                    answered += r is not None
+                    if isinstance(r, dict) and 'take' in r and r.get('status') == 'ok' and header.get('op') in ('begin', 'reset'):
+                        e.take = r['take']
+                    if e.proc.poll() is not None:
+                        break
+                if e.proc.poll() is not None:
+                    break
+            c.same(e.proc.poll(), None, f'the engine lives after {sent} random preview headers')
+            c(answered >= sent * 0.9, 'nearly all got an answer (preview)', (answered, sent))
+            if e.proc.poll() is None:
+                e.op('begin')
+                r = e.feed(self.clip[:5 * SAMPLE_RATE])
+                c.same((r.get('status'), len(r.get('steps', []))), ('ok', 1), 'after that a take runs its steps')
 
     def case_rights(self):
         """Every caller's uid is the engine's. The tests run as one user: only a build for the tests (CMake option
@@ -1270,6 +1338,413 @@ class Suite:
                     c(any(x.strip() for x in ([new] if kind == 'text' else [s[2] for s in new])),
                       f'{what}: there is a text (control)')
 
+    # -- the preview (#465 step 3): wcpp_server_test's cases api, bad_adapter, kv_growth, alloc_failures --------------
+
+    def preview_clips(self):
+        clip = self.clip[:28 * SAMPLE_RATE]
+        return clip, np.tile(clip, 5)[:58 * SAMPLE_RATE]        # the long one keeps a feed running for many steps
+
+    def plain_text(self):
+        """What the recognition of 8 s of the clip answers on an engine without a preview: the answer a recognition
+        beside the preview, or on an engine whose preview failed, must give too."""
+        if not hasattr(self, '_plain'):
+            with self.engine('preview-plain') as e:
+                self._plain = e.transcribe(self.clip[:8 * SAMPLE_RATE], format='segments', prompt='')
+        return self._plain
+
+    def threads_of(self, e):
+        return len(os.listdir(f'/proc/{e.proc.pid}/task'))
+
+    def running(self, e, pcm):
+        """A thread that feeds `pcm` to the current take, once it is surely running a step."""
+        box, take = {}, e.take
+
+        def go():
+            try:
+                box['reply'] = e.feed(pcm, take)
+            except OSError as x:
+                box['reply'] = type(x).__name__
+            box['end'] = time.monotonic()
+        t = threading.Thread(target=go)
+        t.box = box
+        t.start()
+        time.sleep(0.3 * self.a.slow)
+        self.check(t.is_alive(), 'the long feed is still running (else the case proves nothing)')
+        return t
+
+    def quick(self, e, header, what, limit=0.5):
+        t0 = time.monotonic()
+        r = e.ask(header)
+        took = time.monotonic() - t0
+        self.check(took < limit * self.a.slow, f'{what} answers at once while a feed runs', round(took, 3))
+        return r
+
+    def play(self, e, pcm, chunk=SAMPLE_RATE // 2, spoken=None):
+        """The whole clip in chunks: [(committed, provisional)] after every feed that ran a step, and the last
+        answer."""
+        out, r = [], {}
+        for at in range(0, len(pcm), chunk):
+            r = e.feed(pcm[at:at + chunk])
+            if not isinstance(r, dict) or r.get('status') != 'ok':
+                return out, r
+            if r['steps']:
+                out.append((r['committed'], r['provisional']))
+                if spoken is not None:
+                    spoken.add(r['committed'] + r['provisional'])
+        return out, r
+
+    def case_api(self):
+        """The preview's operations as whisper-server's /stream routes (wcpp_server_test's case api)."""
+        c, slow = self.check, self.a.slow
+        if not self.a.adapter:
+            c(False, 'api: --adapter is needed')
+            return
+        clip, long = self.preview_clips()
+        spoken = set()
+        with self.engine('api', adapter=self.a.adapter) as e:
+            c(e.up, 'the engine starts with the adapter')
+            c.same(e.stream_lines(), START, 'the start-up lines, in order (whisper-server\'s)')
+            log = e.log()
+            c(log.find('whispernib-stream: ready') < log.find('whispernib-engine: ready'), '`ready` after the preview')
+            c('block cache' in log, 'the log names the block cache (control of the check without an adapter)')
+            info = e.op('info')
+            stream = dict(info.get('stream', {}))
+            c(isinstance(stream.pop('ftype', None), int), 'info names the preview\'s ftype')
+            c.same(stream, {'status': 'ready', 'api': 3, 'adapter': True, 'language': 'zh', 'sample_rate': 16000,
+                            'format': 's16le', 'max_feed_bytes': 2 * MAX_FEED}, 'info: the preview, as /stream/info')
+            c.same(info.get('operations'), ['info', 'transcribe', 'begin', 'reset', 'feed', 'cancel'], 'info: the operations')
+            rest = self.threads_of(e)
+
+            # before the first begin
+            c.same(e.feed(clip[:10]).get('code'), 'no_take', 'feed before begin')
+            c.same(e.op('reset').get('code'), 'no_take', 'reset before begin')
+            c.same(e.cancel(1), {'status': 'ok', 'cancelled': False}, 'cancel with no take')
+
+            # a take
+            r = e.op('begin')
+            c.same(r, {'status': 'ok', 'take': e.take}, 'begin')
+            c(isinstance(e.take, int) and e.take > 1, 'a take has a number', e.take)
+            c.same(e.feed(clip[:0]), {'status': 'ok', 'take': e.take, 'committed': '', 'provisional': '', 'steps': []},
+                   'an empty feed')
+            steps, last = self.play(e, clip, spoken=spoken)
+            n_want = sum(2 * k + 2.03 <= len(clip) / SAMPLE_RATE for k in range(1, 12))
+            c(len(steps) >= n_want, 'every due step ran', (len(steps), n_want))
+            c(all(b[0].startswith(x[0]) for x, b in zip(steps, steps[1:])), 'the committed text only grows')
+            c(len(last.get('committed', '')) > 5, 'the take has committed text', len(last.get('committed', '')))
+            self.preview_refused(e, clip, last)
+            self.preview_guessed(e, last)
+
+            # reset: a new take, no text; the same sound gives the same text
+            before = e.take
+            c.same(e.op('reset').get('status'), 'ok', 'reset')
+            c(e.take > before, 'reset gives a later number')
+            c.same(e.feed(clip[:0]).get('committed'), '', 'reset drops the text')
+            r = e.feed(clip)
+            c(len(r.get('steps', [])) >= n_want and all(x['event'] in ('block', 'cut') and x['block_ms'] > 0 and x['decoder_ms'] > 0
+                                                       for x in r['steps']), 'one feed runs all its steps, with their times')
+            c.same((r.get('committed'), r.get('provisional')), steps[-1], 'one feed gives the text of many small ones')
+
+            self.preview_cancelling(e, clip, long, steps)
+            self.preview_leaving(e, clip, long, steps)
+            self.preview_concurrent(e, long, rest)
+
+            # the end with a feed running: SIGTERM ends the engine in order, the feed is told `stopping`
+            e.op('begin')
+            t = self.running(e, long)
+            t0 = time.monotonic()
+            c.same(e.stop(), EXIT['ok'], 'exit code after SIGTERM with a feed running')
+            took = time.monotonic() - t0
+            t.join(30 * slow)
+            reply = t.box.get('reply')
+            c(isinstance(reply, dict) and reply.get('code') == 'stopping', 'the running feed is told', reply)
+            c(took < 5 * slow, 'the end does not wait for the feed', round(took, 2))
+            c('a feed was given up: the engine is ending' in e.log(), 'the log says it')
+            log = e.log()
+            c(len(spoken) > 0 and not any(x in log for text in spoken if text for x in (text, text[:12])),
+              'the log holds none of the text')
+
+    def preview_refused(self, e, clip, last):
+        """Requests that are refused leave the take as it was. whisper-server's HTTP-only refusals (half a sample,
+        an odd number of bytes, a form, chunked, a web page) have no counterpart: the header counts samples, and there
+        is no HTTP."""
+        c, take = self.check, e.take
+        for header, pcm, want, what in [
+                ({'op': 'feed', 'take': take, 'samples': MAX_FEED + 1}, None, 'too_large', 'more than 60 s'),
+                ({'op': 'feed', 'take': 'x', 'samples': 1}, [0], 'bad_request', 'take "x"'),
+                ({'op': 'feed', 'take': str(take), 'samples': 1}, [0], 'bad_request', 'take as a string'),
+                ({'op': 'feed', 'take': 0, 'samples': 1}, [0], 'bad_request', 'take 0'),
+                ({'op': 'feed', 'take': -1, 'samples': 1}, [0], 'bad_request', 'take -1'),
+                ({'op': 'feed', 'take': 2**63, 'samples': 1}, [0], 'bad_request', 'take 2^63'),
+                ({'op': 'feed', 'take': 1.5, 'samples': 1}, [0], 'bad_request', 'take 1.5'),
+                ({'op': 'feed', 'take': 99, 'samples': 1}, [0], 'stale_take', 'a take that is not the current one'),
+                ({'op': 'feed', 'take': take}, None, 'bad_request', 'no samples'),
+                ({'op': 'feed', 'take': take, 'samples': -1}, None, 'bad_request', 'samples -1'),
+                ({'op': 'feed', 'take': take, 'samples': 1, 'language': 'en'}, [0], 'bad_request', 'a field of another op'),
+                ({'op': 'cancel', 'take': take, 'samples': 0}, None, 'bad_request', 'cancel with samples'),
+                ({'op': 'begin', 'take': take}, None, 'bad_request', 'begin with a take'),
+                ({'op': 'reset', 'x': 1}, None, 'bad_request', 'reset with a field')]:
+            got = answer_of(e.raw(frame(header, pcm)))
+            c.same((got or {}).get('code'), want, f'feed: {what}' if header['op'] == 'feed' else what)
+        self.refused(e, frame({'op': 'feed', 'take': take, 'samples': 10}, np.zeros(20)), '', 'feed: more sound than said')
+        r = answer_of(e.raw(frame({'op': 'feed', 'take': take, 'samples': 100}, np.zeros(50)), wait=30))
+        c.same((r or {}).get('code'), 'timeout', 'feed: less sound than said')
+        r = e.feed(clip[:0])
+        c.same((r.get('status'), r.get('committed'), r.get('provisional'), r.get('take')),
+               ('ok', last['committed'], last['provisional'], take), 'the refused feeds changed nothing')
+
+    def preview_guessed(self, e, last):
+        """A take belongs to whoever began it (patch 0046): a wrong number gets no text and no number, and changes
+        nothing."""
+        c, take = self.check, e.take
+        far = 2**63 - 1
+        for op, header, want in [('feed', {'op': 'feed', 'samples': 0}, 'bad_request'),
+                                 ('cancel', {'op': 'cancel'}, 'bad_request'),
+                                 ('feed', {'op': 'feed', 'take': 1, 'samples': 0}, 'stale_take'),
+                                 ('cancel', {'op': 'cancel', 'take': 1}, None),
+                                 ('feed', {'op': 'feed', 'take': far, 'samples': 0}, 'stale_take'),
+                                 ('cancel', {'op': 'cancel', 'take': far}, None),
+                                 ('feed', {'op': 'feed', 'take': take - 1, 'samples': 0}, 'stale_take'),
+                                 ('cancel', {'op': 'cancel', 'take': take + 1}, None)]:
+            r = e.ask(header)
+            what = f'{op} {header.get("take", "without a number")}'
+            if want:
+                c.same(r.get('code'), want, what)
+            else:
+                c.same(r, {'status': 'ok', 'cancelled': False}, f'{what}: a late or wrong cancel ends nothing')
+            c(not {'take', 'committed', 'provisional'} & r.keys(), f'{what}: no text, no number', r)
+        r = e.feed(np.zeros(0, dtype=np.int16))
+        c.same((r.get('status'), r.get('committed')), ('ok', last['committed']), 'the take goes on, with its text (control)')
+        with self.engine('api-other', adapter=self.a.adapter) as other:
+            takes = [other.op('begin')['take'] for _ in range(8)]
+        c(all(a < b for a, b in zip(takes, takes[1:])), 'a later take has a higher number')
+        low = [n % 2**40 for n in takes]
+        c(len(set(low)) == 8 and max(low) > 2**33 and take not in takes and len({b - a for a, b in zip(low, low[1:])}) == 7,
+          'the numbers cannot be told from the ones before, or from another start of the engine')
+
+    def preview_cancelling(self, e, clip, long, steps):
+        c = self.check
+        take = e.op('begin')['take']
+        t = self.running(e, long)
+        c.same(self.quick(e, {'op': 'info'}, 'info').get('status'), 'ok', 'info during a feed')
+        r = self.quick(e, {'op': 'cancel', 'take': take}, 'cancel')
+        done = time.monotonic()
+        c.same(r, {'status': 'ok', 'cancelled': True}, 'cancel during a feed')
+        t.join(60 * self.a.slow)
+        c.same((t.box.get('reply') or {}).get('code'), 'cancelled', 'the running feed says it was cancelled')
+        self.cancel_ms = round(1000 * (t.box.get('end', done) - done))
+        c.same(e.feed(clip[:10]).get('code'), 'cancelled', 'feed after cancel')
+        c.same(e.cancel(), {'status': 'ok', 'cancelled': True}, 'cancel twice')
+        c.same(e.op('begin').get('status'), 'ok', 'begin after cancel')
+        c.same(e.cancel(take).get('cancelled'), False, 'a late cancel of the take before')
+        c.same(self.play(e, clip)[0], steps, 'the text after a cancelled take')
+        e.cancel()
+        c.same(e.op('reset').get('status'), 'ok', 'reset after cancel')
+        c.same(e.feed(clip[:10]).get('status'), 'ok', 'feed after cancel and reset')
+        # begin twice, then once more while the second take's feed runs
+        a, b = e.op('begin')['take'], e.op('begin')['take']
+        c(b > a, 'a double begin gives a new take')
+        t = self.running(e, long)
+        c.same(e.op('begin').get('status'), 'ok', 'begin during a feed')
+        t.join(60 * self.a.slow)
+        c.same((t.box.get('reply') or {}).get('code'), 'cancelled', 'begin ends the feed of the take before')
+        c.same(e.feed(clip[:10], b).get('code'), 'stale_take', 'feed for the take before')
+        c.same(self.play(e, clip)[0], steps, 'the text of the take after')
+
+    def preview_leaving(self, e, clip, long, steps):
+        """Callers that go away."""
+        c = self.check
+        e.op('begin')
+        last = self.play(e, clip)[1]
+        with e.connect() as k:                          # half of its sound
+            k.sendall(frame({'op': 'feed', 'take': e.take, 'samples': 160000}, np.ones(50000, dtype=np.int16)))
+        time.sleep(0.3 * self.a.slow)
+        r = e.feed(clip[:0])
+        c.same((r.get('committed'), r.get('provisional')), (last['committed'], last['provisional']),
+               'half of the sound feeds nothing')
+        e.op('begin')
+        with e.connect() as k:                          # gone while the steps run
+            k.sendall(frame({'op': 'feed', 'take': e.take, 'samples': len(long)}, long))
+            time.sleep(1.0 * self.a.slow)
+        t0 = time.monotonic()
+        end = time.monotonic() + 60 * self.a.slow
+        while 'the caller left: its feed was given up' not in e.log() and time.monotonic() < end:
+            time.sleep(0.02)
+        r = e.feed(clip[:0])
+        c.same(r.get('code'), 'cancelled', 'a caller that leaves during its feed ends the take')
+        self.leave_ms = round(1000 * (time.monotonic() - t0))
+        c('the caller left: its feed was given up, the take is over' in e.log(), 'the log says it')
+        c.same(e.op('begin').get('status'), 'ok', 'begin after a caller left')
+        c.same(self.play(e, clip)[0], steps, 'the text after a caller left')
+
+    def preview_concurrent(self, e, long, rest):
+        """A recognition beside a feed: neither waits for the other (they have a compute queue each, patch 0032), and
+        the recognition's text is the one of an engine without a preview."""
+        c = self.check
+        e.op('begin')
+        t = self.running(e, long)
+        busy = self.threads_of(e)
+        t0 = time.monotonic()
+        r = e.transcribe(self.clip[:8 * SAMPLE_RATE], format='segments', prompt='')
+        took = time.monotonic() - t0
+        c.same(r.get('status'), 'ok', 'a recognition during a feed')
+        c(t.is_alive(), 'the recognition ended before the feed that ran when it came (they do not wait for each other)',
+          round(took, 2))
+        t.join(120 * self.a.slow)
+        c.same((t.box.get('reply') or {}).get('status'), 'ok', 'the feed that ran beside the recognition')
+        c.same(r, e.transcribe(self.clip[:8 * SAMPLE_RATE], format='segments', prompt=''),
+               'the recognition gives the same answer beside a feed')
+        c.same(r, self.plain_text(), 'the recognition gives the answer of an engine without a preview')
+        time.sleep(0.2 * self.a.slow)
+        after = self.threads_of(e)
+        self.threads = {'at rest': rest, 'feed beside a recognition': busy, 'after': after}
+        print(f'threads: {self.threads}', flush=True)
+        c(busy > rest, 'a feed computes on threads of its own (control)', self.threads)
+        c.same(after, rest, 'the threads of a feed and of a recognition go when they end')
+
+    def case_bad_adapter(self):
+        """An adapter that cannot be loaded: the engine starts and transcribes, the preview says why and every preview
+        operation answers no_stream (wcpp_server_test's case bad_adapter)."""
+        c = self.check
+        if not (self.a.adapter and self.a.wrong_adapter):
+            c(False, 'bad_adapter: --adapter and --wrong-adapter are needed')
+            return
+        want = self.plain_text()
+        for name, path, message in [('wrong', self.a.wrong_adapter, 'made for another base model'),
+                                    ('missing', os.path.join(self.tmp, 'no-such.gguf'), None)]:
+            with self.engine('adapter-' + name, adapter=path) as e:
+                c(e.up, f'{name} adapter: the engine starts')
+                lines = e.stream_lines()
+                c.same(lines[:-1], START[:5], f'{name} adapter: the start-up lines')
+                c(bool(lines) and lines[-1].startswith(f'failed {ERR_ADAPTER} adapter: '), f'{name} adapter: the failure line', lines[-1:])
+                if message:
+                    c(message in e.log(), f"{name} adapter: the library's own message")
+                s = e.op('info').get('stream', {})
+                c.same((s.get('status'), s.get('code'), s.get('step')), ('failed', ERR_ADAPTER, 'adapter'), f'{name} adapter: info')
+                for header in ({'op': 'begin'}, {'op': 'reset'}, {'op': 'cancel', 'take': 5},
+                               {'op': 'feed', 'take': 5, 'samples': 1}):
+                    r = answer_of(e.raw(frame(header, [0] if header['op'] == 'feed' else None)))
+                    c.same(((r or {}).get('code'), (r or {}).get('stream', {}).get('status')), ('no_stream', 'failed'),
+                           f'{name} adapter: {header["op"]}')
+                c.same(e.transcribe(self.clip[:8 * SAMPLE_RATE], format='segments', prompt=''), want,
+                       f'{name} adapter: a recognition')
+        with self.engine('language', adapter=self.a.adapter, extra=['--stream-language', 'xx']) as e:
+            c.same(e.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
+        with self.engine('off') as e:
+            s = e.op('info').get('stream', {})
+            c.same(s.get('status'), 'off', 'without --stream-adapter: info says off')
+            c.same(e.op('begin').get('code'), 'no_stream', 'without --stream-adapter: begin')
+            c('block cache' not in e.log() and not e.stream_lines(), 'without --stream-adapter nothing of it is made')
+        # command-line texts that the library would log in a line of 1,024 bytes or more
+        for extra, what in ((['--stream-language', 'x' * 33], 'a --stream-language of 33 bytes'),
+                            (['--stream-adapter', '/' + 'a' * 900], 'an adapter path of 901 bytes')):
+            e = self.engine('long-option', extra=extra, wait=False)
+            try:
+                code = e.proc.wait(60 * self.a.slow)
+            except subprocess.TimeoutExpired:
+                code = 'still running'
+            e.stop()
+            c.same(code, EXIT['usage'], what)
+
+    def library(self, name, source):
+        """The path of the LD_PRELOAD library made from `source` (wcpp_server_test's)."""
+        src, lib = (os.path.join(self.tmp, name + end) for end in ('.c', '.so'))
+        if not os.path.exists(lib):
+            with open(src, 'w') as f:
+                f.write(source)
+            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        return lib
+
+    def failing(self, name, adapter, at, times=0, at_least=None, wait=True):
+        """An engine whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),
+        and a function that says how many it has made."""
+        lib, count = self.library('fail', SHIM), os.path.join(self.tmp, name + '.count')
+        open(count, 'w').close()
+
+        def made():
+            with open(count) as f:
+                return len(f.readlines())
+        env = {'LD_PRELOAD': lib, 'FAIL_AT': str(at), 'FAIL_FOR': str(times), 'FAIL_LOG': count,
+               'FAIL_MIN': str(at_least or self.a.alloc_min)}
+        return self.engine(name, adapter=adapter, env=env, wait=wait), made
+
+    def case_kv_growth(self):
+        """Patch 0014 through the engine: whisper_full cannot enlarge its KV cache for the beam; the answer is
+        `failed`, and the state stays usable (wcpp_server_test's case kv_growth)."""
+        c = self.check
+        if not self.a.alloc_failures:
+            c.skip('kv_growth', 'needs --alloc-failures (asan only: tsan\'s runtime needs the allocations)')
+            return
+        sound = self.clip[:8 * SAMPLE_RATE]
+        fields = dict(format='segments', prompt='')
+        e, made = self.failing('kv-count', None, 0, at_least=self.a.kv_min)
+        before = made()
+        want = e.transcribe(sound, **fields)
+        c.same(made() - before, 1, 'the first request with a beam makes one large allocation (control)')
+        c(len(want.get('segments', [])) > 0, 'the clip has speech (control)', want)
+        e.stop()
+        e, made = self.failing('kv-fail', None, before + 1, times=2, at_least=self.a.kv_min)
+        for more, what in (({}, 'the KV cache cannot grow'), ({'language': 'auto'}, 'the same again, after language detection')):
+            r = e.transcribe(sound, **fields, **more)
+            c.same((r.get('status'), r.get('code')), ('error', 'failed'), f'a recognition: {what}')
+        c.same(made() - before, 2, 'both requests tried the allocation')
+        c.same(e.transcribe(sound, **fields), want, 'a recognition when there is memory again')
+        c(e.log().count('whisper_kv_cache_init() failed for self-attention cache') == 2, "whisper_full's own message, twice")
+        c.same(e.stop(), EXIT['ok'], 'exit code after SIGTERM (the state is freed once)')
+
+    def case_alloc_failures(self):
+        """Memory that runs out at each large allocation of the start in turn (wcpp_server_test's case
+        alloc_failures): the model or the first recognition end the engine with exit 3 or 4, a later step leaves it
+        running without a preview, and the failure line names its step."""
+        c = self.check
+        if not self.a.alloc_failures:
+            c.skip('alloc_failures', 'needs --alloc-failures (asan only)')
+            return
+        if not self.a.adapter:
+            c(False, 'alloc_failures: --adapter is needed')
+            return
+        want = self.plain_text()
+        e, made = self.failing('fail-0', self.a.adapter, 0)
+        total = made()
+        c(e.up and e.stream_lines() == START, 'the counting library changes nothing (control)', e.stream_lines()[-2:])
+        e.stop()
+        c(total > 5, 'the start-up makes large allocations (control)', total)
+        seen = {}
+        for n in range(1, total + 1):
+            e, _ = self.failing(f'fail-{n}', self.a.adapter, n, wait=False)
+            end = time.monotonic() + 120 * self.a.slow
+            while time.monotonic() < end and e.proc.poll() is None and 'whispernib-engine: ready' not in e.log():
+                time.sleep(0.02)
+            up = 'whispernib-engine: ready' in e.log()
+            lines, code = e.stream_lines(), e.proc.poll()
+            if lines == START[:1] and code is not None and code < 0:
+                # whisper.cpp itself aborts in whisper_model_load when the weights do not fit
+                seen['model (aborted)'] = seen.get('model (aborted)', 0) + 1
+                e.stop()
+                continue
+            c(code is None or code >= 0, f'allocation {n} fails: no signal', (code, lines[-1:]))
+            m = re.match(r'failed (-?\d+) (\w+): ', lines[-1]) if lines else None
+            c(bool(m) and len(lines) >= 2 and lines[-2] == f'allocating {m.group(2)}',
+              f'allocation {n} fails: the failure line names its step', lines[-2:])
+            if not m:
+                e.stop()
+                continue
+            step = m.group(2)
+            seen[step] = seen.get(step, 0) + 1
+            if step in ('model', 'inference'):
+                c.same((up, code), (False, EXIT[step]), f'allocation {n} ({step}): exit code')
+            else:
+                c(up, f'allocation {n} ({step}): the engine runs')
+                c.same(int(m.group(1)), ERR_MEMORY, f'allocation {n} ({step}): code')
+                c.same(e.op('info').get('stream', {}).get('status'), 'failed', f'allocation {n} ({step}): info')
+                c.same(e.op('begin').get('code'), 'no_stream', f'allocation {n} ({step}): begin')
+                c.same(e.transcribe(self.clip[:8 * SAMPLE_RATE], format='segments', prompt=''), want,
+                       f'allocation {n} ({step}): a recognition')
+                c.same(e.stop(), EXIT['ok'], f'allocation {n} ({step}): exit code')
+            e.stop()
+        self.alloc = {'allocations': total, 'failed_at': seen}
+        print(f'alloc_failures: {self.alloc}', flush=True)
+        c({'model', 'inference', 'adapter', 'stream', 'buffers'} <= seen.keys(), 'a failure in every allocating step was seen', seen)
+
     def sanitizers(self):
         reports = 0
         for path in self.logs:
@@ -1290,6 +1765,12 @@ def main():
     p.add_argument('--slow', type=float, default=1.0)
     p.add_argument('--logs')
     p.add_argument('--sanitizer', choices=('asan', 'tsan'))
+    p.add_argument('--adapter', help="tiny_model.py's adapter.gguf: the preview's cases")
+    p.add_argument('--wrong-adapter', help="tiny_model.py's wrong.gguf (case bad_adapter)")
+    p.add_argument('--alloc-failures', action='store_true',
+                   help='also the cases kv_growth and alloc_failures (an LD_PRELOAD library, needs cc; not with tsan)')
+    p.add_argument('--kv-min', type=int, default=3000000, metavar='BYTES', help='as wcpp_server_test, for the tiny model')
+    p.add_argument('--alloc-min', type=int, default=200000, metavar='BYTES')
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         if a.logs:
@@ -1304,7 +1785,9 @@ def main():
             getattr(s, 'case_' + case)()
             print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
         s.sanitizers()
-        print(json.dumps({'engine_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed}))
+        print(json.dumps({'engine_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed,
+                          'feed_ended_after_cancel_ms': s.cancel_ms, 'feed_ended_after_disconnect_ms': s.leave_ms,
+                          'threads': s.threads, **s.alloc}))
         return 1 if s.check.failed else 0
 
 

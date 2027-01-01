@@ -46,6 +46,16 @@ constexpr std::size_t MAX_HEADER_BYTES = 1u << 20;
 constexpr std::size_t SAMPLE_RATE = 16000;
 constexpr std::size_t MAX_SAMPLES = (std::size_t) 24 * 3600 * SAMPLE_RATE;
 
+// A preview's feed carries at most 60 s of sound, whisper-server's max_feed_bytes (patch 0015): the program sends
+// what came since its last feed, about 2 s, and never more than this (whisper_stream_wcpp.MAX_FEED). A header that
+// says more is answered too_large before a byte of sound is read.
+constexpr std::size_t MAX_FEED_SAMPLES = 60 * SAMPLE_RATE;
+
+// The preview's language (--stream-language) goes to whisper_lang_id(), which logs an unknown one; a short name or
+// the longest full name of the library has 16 bytes. Longer is a wrong command line (exit 2), never a log line of
+// 1,024 bytes or more (see MAX_LOGGED_PATH).
+constexpr std::size_t MAX_STREAM_LANGUAGE = 32;
+
 // A prompt or start_prompt longer than this keeps its last 64 KiB, cut at the start of a UTF-8 character (patches
 // 0037, 0039): the decoder takes at most n_text_ctx/2 of its last tokens, and they are in these bytes.
 constexpr std::size_t MAX_PROMPT_BYTES = 64 * 1024;
@@ -71,6 +81,8 @@ enum exit_code : int {
     EXIT_SECOND_SIGNAL = 1,   // a second SIGTERM or SIGINT: at once (patch 0045)
     EXIT_USAGE         = 2,   // a wrong command line
     EXIT_MODEL         = 3,   // the model cannot be loaded (as whisper-server)
+    EXIT_INFERENCE     = 4,   // with --stream-adapter: the first recognition, which makes room for a beam before the
+                              // preview takes memory, failed; the model cannot transcribe (as whisper-server)
     EXIT_FOLDER        = 5,   // the socket's folder is missing, not a folder, not ours or not 0700
     EXIT_PATH          = 6,   // the socket's path is longer than MAX_SOCKET_PATH or not absolute
     EXIT_TAKEN         = 7,   // something is at the socket's path already

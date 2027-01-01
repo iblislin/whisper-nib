@@ -195,6 +195,8 @@ json recognizer::info() const {
         // the optional fields of a request that whisper.cpp's own server has not (the rule of patch 0030): a
         // client asks before it relies on one
         {"features", {"start_prompt", "char_probs"}},
+        // what this engine can be asked; the preview's operations answer no_stream unless `stream.status` is ready
+        {"operations", {"info", "transcribe", "begin", "reset", "feed", "cancel"}},
         {"parallel", 1},
         {"testing", TESTING_BUILD},     // a build for the tests, which reads the test switches
     };
