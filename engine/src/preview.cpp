@@ -11,9 +11,12 @@
 #include "whisper.h"
 #include "whisper-stream.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <new>
 #include <random>
+#include <thread>
 
 namespace engine {
 
@@ -286,6 +289,15 @@ json preview::feed(std::int64_t wanted, const std::vector<float> & pcm, const st
     json steps = json::array();
     int rc = WHISPER_STREAM_OK;
     compute.run([&] { take_steps(pcm, current, steps, rc); });
+#ifdef WHISPERNIB_ENGINE_TESTING
+    // a build for the tests: a pause after the last step, in which a test cancels the take (case api)
+    if (const char * pause = std::getenv("WHISPERNIB_ENGINE_TEST_AFTER_STEPS_MS")) {
+        if (!steps.empty()) {
+            log_line("test: a pause after the steps");
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(pause)));
+        }
+    }
+#endif
     if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
         rc = WHISPER_STREAM_ERR_ABORTED;    // during the last step: its text is not wanted any more
     }

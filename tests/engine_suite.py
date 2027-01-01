@@ -1447,6 +1447,7 @@ class Suite:
             self.preview_cancelling(e, clip, long, steps)
             self.preview_leaving(e, clip, long, steps)
             self.preview_concurrent(e, long, rest)
+            self.preview_cancel_after_steps(clip)
 
             # the end with a feed running: SIGTERM ends the engine in order, the feed is told `stopping`
             e.op('begin')
@@ -1600,6 +1601,29 @@ class Suite:
         print(f'threads: {self.threads}', flush=True)
         c(busy > rest, 'a feed computes on threads of its own (control)', self.threads)
         c.same(after, rest, 'the threads of a feed and of a recognition go when they end')
+
+    def preview_cancel_after_steps(self, clip):
+        """A cancel that comes after the last decoder pass of a feed, before its answer: the text is not wanted any more
+        and the feed answers cancelled (whisper-server's check after the steps). Only a build for the tests can hold
+        the feed in that moment."""
+        c, slow = self.check, self.a.slow
+        if not self.testing_build():
+            c.skip('a cancel after the last step', 'not a build for the tests')
+            return
+        env = {'WHISPERNIB_ENGINE_TEST_AFTER_STEPS_MS': str(int(2000 * slow))}
+        with self.engine('api-after-steps', adapter=self.a.adapter, env=env) as e:
+            take = e.op('begin')['take']
+            box = {}
+            t = threading.Thread(target=lambda: box.update(r=e.feed(clip[:5 * SAMPLE_RATE], take)))
+            t.start()
+            end = time.monotonic() + 60 * slow
+            while 'test: a pause after the steps' not in e.log() and time.monotonic() < end and t.is_alive():
+                time.sleep(0.01)
+            c('test: a pause after the steps' in e.log(), 'the feed ran its step and waits (control)')
+            c.same(e.cancel(take), {'status': 'ok', 'cancelled': True}, 'a cancel after the last step')
+            t.join(30 * slow)
+            c.same(box.get('r', {}).get('code'), 'cancelled', 'the feed answers cancelled, without its text')
+            c.same(e.feed(clip[:10], take).get('code'), 'cancelled', 'and the take is over')
 
     def case_bad_adapter(self):
         """An adapter that cannot be loaded: the engine starts and transcribes, the preview says why and every preview
