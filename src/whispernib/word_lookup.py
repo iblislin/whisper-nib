@@ -6,7 +6,8 @@ The words of the person's own list, looked up by their sound after the recogniti
 A place of the text is exchanged for a listed word when all of this holds:
 - it has as many syllables, each with the same sound (Taiwan-accent mergers of #62) AND the same tone, and it
   is written otherwise;
-- the lowest probability among the tokens that touch it is at most `LIMIT`. No probability, no exchange;
+- the lowest probability among the tokens that touch it is at most `LIMIT`. Every character of the place
+  must have one;
 - the listed word has no very common twin (`same_sound.common_twin`), which is always asked;
 - no other listed word fits the same place, and no listed word that stands in the text overlaps it.
 Of two places that overlap, the one with the lower probability is taken.
@@ -21,6 +22,7 @@ of all others stay. Punctuation and spaces are looked over: a place can go acros
 
 No Qt, no ConfigManager. Not for the GUI thread: making a `Lookup` reads the dictionary.
 """
+import difflib
 import unicodedata
 from collections import namedtuple
 
@@ -57,6 +59,55 @@ def _sounds(lexicon, run):
             for reading in lexicon.readings_of(ch):
                 if len(reading.syllables) == 1:
                     out[i].add((accent_key(reading.syllables[0]), reading.tones[0]))
+    return out
+
+
+def char_map(raw, text):
+    """For each character of `text` the (first, last + 1) characters of `raw` that it came from; an empty
+    range for one that came from none. Where a stretch was written in another length, each of its characters
+    has the whole stretch."""
+    out = [(0, 0)] * len(text)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, raw, text, autojunk=False).get_opcodes():
+        for k, j in enumerate(range(j1, j2)):
+            if tag == 'equal' or (tag == 'replace' and i2 - i1 == j2 - j1):
+                out[j] = (i1 + k, i1 + k + 1)
+            elif tag == 'replace':
+                out[j] = (i1, i2)
+            else:
+                out[j] = (i1, i1)
+    return out
+
+
+def carry(raw, probabilities, text, before_rules=None):
+    """The probabilities of the characters of `raw` (the recogniser's own text; None where unknown) carried to
+    the characters of `text`, what the content steps made of it: for each the lowest of those that it came
+    from, else None. As in the measured program `raw` is compared with `text` in the characters of Taiwan, in
+    NFKC and in lower case.
+
+    `before_rules`: the text just before the replacement rules (「取代」), when there are any. What the rules
+    changed then has none, so that a rule's output is never exchanged."""
+    if len(probabilities) != len(raw):
+        raise ValueError('one probability for each character')
+    if before_rules is not None:
+        between = carry(raw, probabilities, before_rules)
+        out = [None] * len(text)
+        matcher = difflib.SequenceMatcher(None, before_rules, text, autojunk=False)
+        for i, j, size in matcher.get_matching_blocks():
+            out[j:j + size] = between[i:i + size]
+        return out
+    converted = _s2tw(text)
+    if len(converted) != len(text):
+        return [None] * len(text)
+    plain, at = [], []          # the compared characters, and the position in `text` of each
+    for i, ch in enumerate(converted):
+        for c in unicodedata.normalize('NFKC', ch).lower():
+            plain.append(c)
+            at.append(i)
+    out = [None] * len(text)
+    for i, (first, end) in zip(at, char_map(raw, ''.join(plain))):
+        known = [p for p in probabilities[first:end] if p is not None]
+        if known:
+            out[i] = min(known) if out[i] is None else min(out[i], *known)
     return out
 
 
@@ -131,25 +182,23 @@ class Lookup:
                         places.append((first + i, got[0]))
         return [(i, word) for i, word in places if stands.isdisjoint(range(i, i + len(word)))]
 
-    def apply(self, text, stretches, limit=LIMIT):
-        """(the new text, [Exchange] in the order of the text). `stretches`: (start, end, p) for the parts of
-        `text`, p the lowest token probability there or None. They may overlap and leave gaps."""
+    def apply(self, text, probabilities, limit=LIMIT):
+        """(the new text, [Exchange] in the order of the text). `probabilities`: for each character of `text`
+        the lowest probability of the tokens there, or None (`carry` gives them). A place of which one
+        character has none is not exchanged."""
+        if len(probabilities) != len(text):
+            raise ValueError('one probability for each character')
         if not self._written:
             return text, []
         units = _units(text)
         places = self._places(units)
         if not places:
             return text, []
-        lowest = {}
-        for start, end, p in stretches:
-            if p is not None:
-                for at in range(max(start, 0), min(end, len(text))):
-                    lowest[at] = min(p, lowest.get(at, p))
         passing = []
         for i, word in places:
-            p = min((lowest[at] for _, at in units[i:i + len(word)] if at in lowest), default=None)
-            if p is not None and p <= limit:
-                passing.append((p, i, -len(word), word))
+            of_place = [probabilities[at] for _, at in units[i:i + len(word)]]
+            if None not in of_place and min(of_place) <= limit:
+                passing.append((min(of_place), i, -len(word), word))
         new, taken, done = list(text), set(), []
         for p, i, _, word in sorted(passing):
             span = range(i, i + len(word))
