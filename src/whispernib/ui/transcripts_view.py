@@ -1536,6 +1536,8 @@ class TranscriptsView(QWidget):
         self.toolbox.set_audio_busy(False)
         if job is not None:
             job.deleteLater()
+        if self.keeper is not None:
+            self.keeper.reader_done(tid)    # #574: its FFmpeg had the WAV open
         if outcome.kind == audio_export_job.DONE:
             print(f'transcripts: export: wrote {count} audio file(s) ({fmt}) to '
                   f'{os.path.dirname(outcome.files[-1]) if outcome.files else ""}')

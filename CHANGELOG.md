@@ -5,6 +5,15 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依各版的 release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 0.6.0-rc.2
+
+### 修正
+
+- **匯出音訊時，錄音也會壓成 FLAC**（#574）。
+  - 以前在 Windows 上會放棄，WAV 留著。
+  - 現在匯出結束後會再試一次。
+  - 以前留下的 WAV：下次啟動後，打開「逐字稿」頁就會壓縮。
+
 ## 0.6.0-rc.1
 
 ### 更新之後要做或決定的事

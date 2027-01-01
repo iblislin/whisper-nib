@@ -39,6 +39,7 @@ NOT_STORED = {
     'deleted': 'there is no transcript to keep it',
     'flac': 'a conversion that failed leaves the WAV, and no error (recording_files.FlacKeeper)',
     'differs': 'likewise',
+    'in_use': 'likewise, and it is tried again (#574)',
 }
 
 

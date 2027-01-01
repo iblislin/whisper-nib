@@ -2628,6 +2628,43 @@ class AudioExportOfARecording(Case):
                 written = [name for _folder, _folders, names in os.walk(folder) for name in names]
                 self.assertEqual(len([name for name in written if name.endswith('.wav')]), lines)
 
+    def test_a_wav_that_the_export_holds_becomes_a_flac_when_it_ends(self):
+        """#574: on Windows the keeper cannot remove a WAV that the export's FFmpeg has open."""
+        tid = self.failed_recording()
+        window = self.window(None)
+        window.keeper = self.keeper             # as main.py makes the view
+        window.open_transcript(tid)
+        folder = tempfile.mkdtemp(dir=self.tmp)
+        wav =os.path.join(self.store.folder(tid), 'audio.wav')
+        held, taken = threading.Event(), []
+        held.set()
+        real_remove, real_cut = os.remove, tw.media.cut_clip
+
+        def remove(path, *args, **kwargs):
+            if path == wav and held.is_set():
+                raise PermissionError(13, 'Permission denied', path)
+            return real_remove(path, *args, **kwargs)
+
+        def cut_clip(path, *args):
+            thread.join(20)                     # the keeper's try ends while the export reads
+            taken.append(os.path.basename(path))
+            result = real_cut(path, *args)
+            if len(taken) == 2:
+                held.clear()                    # the export has read its last clip
+            return result
+
+        # no try of its own comes in time: only the end of the export can do it
+        with mock.patch.object(recording_files, 'RETRY_S', (3600,), create=True), \
+                mock.patch.object(os, 'remove', remove), \
+                mock.patch.object(tw.media, 'cut_clip', cut_clip), \
+                mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=folder):
+            self.keeper.keep(tid)
+            thread = self.keeper._current.thread
+            self.assertIsNotNone(window.export_audio())
+            wait_until(lambda: not window.audio_exporting(), what='the audio export')
+            wait_until(lambda: self.store.head(tid).audio == 'audio.flac', what='the FLAC')
+        self.assertEqual(sorted(os.listdir(self.store.folder(tid))), ['audio.flac', 'transcript.json'])
+
 
 class Themed(Case):
     def test_every_widget_of_the_window_with_its_drop_zone_and_toolbox_is_themed(self):

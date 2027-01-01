@@ -813,7 +813,7 @@ class Flac(Folder):
                 raise PermissionError(errno.EACCES, 'in use', path)
             remove(path)
         with mock.patch.object(sa.os, 'remove', refuse):
-            self.refused('io')
+            self.refused('in_use')          # its own kind: it is tried again (#574)
         self.assert_only_the_wav()
 
     def test_a_rename_that_fails_keeps_the_wav(self):

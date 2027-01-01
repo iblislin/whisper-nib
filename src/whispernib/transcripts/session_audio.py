@@ -542,7 +542,8 @@ def to_flac(wav_path, *, cancelled=lambda: False):
     The WAV is removed last, after the FLAC was decoded and compared with it sample for sample and
     is on the disk. On any failure, or when `cancelled()` turns true, the WAV is the only one of the
     two that is left, and SessionAudioError is raised. When the program dies on the way, the WAV is
-    whole or the FLAC is: do it again while there is a WAV."""
+    whole or the FLAC is: do it again while there is a WAV. The kind `in_use` says that all went well
+    but the WAV cannot be removed now: Windows removes no file that a reader has open (#574)."""
     flac_path = os.path.splitext(wav_path)[0] + '.flac'
     part = flac_path + _PART
     sound = _Frames(wav_path)
@@ -560,6 +561,9 @@ def to_flac(wav_path, *, cancelled=lambda: False):
             last_sync.join()                # it has the WAV open: Windows would not remove it
         try:
             os.remove(wav_path)
+        except PermissionError as error:
+            _remove(flac_path)
+            raise SessionAudioError('in_use', error.strerror or type(error).__name__) from error
         except OSError:
             _remove(flac_path)
             raise

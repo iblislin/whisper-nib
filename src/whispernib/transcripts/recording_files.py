@@ -20,8 +20,9 @@ A log line carries a transcript id and an error code, never a path or a name.
 import collections
 import os
 import threading
+import time
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from whispernib import audio_clip, gui_thread
 from whispernib.transcripts import priority, session_audio
@@ -32,6 +33,9 @@ WAV, FLAC = 'audio.wav', 'audio.flac'
 NO_AUDIO = 'no_audio'           # the error of a recording without any sound, as media.MediaError's
 BAD_FILE = 'bad_file'           # as session_audio.SessionAudioError's
 STOP_WAIT_S = 2.0              # a cancelled conversion ends within one block, unless the disk hangs
+# How long after each try that could not remove the WAV (`in_use`, #574) the next one begins; after the
+# last, only `reader_done`, `keep` or the next start try again. Each try makes the whole FLAC anew.
+RETRY_S = (5.0, 30.0, 120.0)
 _TEXT_END_S = 0.001             # text up to this close to the end of the sound is all of it
 
 # No job reads the sound of a recording in one of these. `queue.resume` can start one for a FAILED
@@ -153,14 +157,17 @@ class _Conversion:
         self.cancel = threading.Event()
         self.error = None               # a code, once it is over and there is no FLAC
         self.thread = None
+        self.reader_left = False        # a reader of the WAV ended while this ran (GUI thread only)
 
 
 class FlacKeeper(QObject):
     """Replaces the WAV of a finished recording by a FLAC, one at a time, on a thread of low
     priority. Call `stop()` before the keeper goes away.
 
-    Every `keep` is answered by one `kept`, also when there is nothing to do. A failure leaves the WAV
-    in use; it is not tried again until somebody calls `keep` again (`unkept` at the next start)."""
+    Every try is answered by one `kept`, also when there is nothing to do. A failure leaves the WAV
+    in use; it is not tried again until somebody calls `keep` again (`unkept` at the next start).
+    Except a WAV that a reader holds (`in_use`): that is tried again after each of RETRY_S, and when
+    `reader_done` says that a reader has ended. No thread waits meanwhile."""
 
     kept = Signal(str, bool)            # transcript id, whether it is a FLAC now
 
@@ -170,6 +177,12 @@ class FlacKeeper(QObject):
         self._waiting = collections.deque()
         self._current = None
         self._stopped = False
+        self._held = set()              # ids whose WAV could not be removed because a reader had it
+        self._tries = {}                # id -> how many of RETRY_S it has used
+        self._due = {}                  # id -> time.monotonic() of its next try
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._retry)
         self._relay = WorkerRelay()     # no parent: the worker emits on it (pyside-pitfalls rule 3)
         self._relay.ready.connect(self._on_worker)
         store.listChanged.connect(self._drop_deleted)
@@ -179,9 +192,16 @@ class FlacKeeper(QObject):
         """Convert the sound of `tid`. Only a recording that is DONE, FAILED or CANCELLED: in every
         other status a job may read the WAV, or start to, and the answer is False."""
         gui_thread.assert_gui_thread('FlacKeeper.keep')
-        if tid not in self._waiting and (self._current is None or self._current.tid != tid):
-            self._waiting.append(tid)
-            self._pump()
+        self._forget(tid)
+        self._enqueue(tid)
+
+    def reader_done(self, tid):
+        """A reader of the sound of `tid` has ended (an export): what waits for it is tried now."""
+        gui_thread.assert_gui_thread('FlacKeeper.reader_done')
+        if self._current is not None and self._current.tid == tid:
+            self._current.reader_left = True
+        elif tid in self._held:
+            self.keep(tid)
 
     def busy(self):
         return self._current is not None or bool(self._waiting)
@@ -195,12 +215,16 @@ class FlacKeeper(QObject):
             self.kept.emit(tid, False)
         elif self._current is not None and self._current.tid == tid:
             self._end_current()
+        self._forget(tid)
 
     def stop(self):
         """The program is exiting: cancel, and wait at most STOP_WAIT_S. A conversion that got to its
         end is still recorded; if the disk hangs, recover() finds what it left."""
         gui_thread.assert_gui_thread('FlacKeeper.stop')
         self._stopped = True
+        self._timer.stop()
+        self._held.clear()
+        self._due.clear()
         waiting = list(self._waiting)
         self._waiting.clear()
         if self._current is not None:
@@ -214,6 +238,47 @@ class FlacKeeper(QObject):
         conversion.thread.join(STOP_WAIT_S)
         if not conversion.thread.is_alive():
             self._on_worker(conversion)         # its own report, still queued, is then ignored
+
+    def _enqueue(self, tid):
+        if tid not in self._waiting and (self._current is None or self._current.tid != tid):
+            self._waiting.append(tid)
+            self._pump()
+
+    def _forget(self, tid):
+        """What is known of `tid` from the tries that found it held."""
+        self._held.discard(tid)
+        self._tries.pop(tid, None)
+        self._due.pop(tid, None)
+
+    def _try_later(self, conversion):
+        tid = conversion.tid
+        if self._stopped or conversion.cancel.is_set():
+            return
+        if conversion.reader_left:      # it ended while this try ran: nothing else may ever say so
+            self._forget(tid)
+            self._waiting.append(tid)
+            return
+        self._held.add(tid)
+        tried = self._tries.get(tid, 0)
+        if tried < len(RETRY_S):
+            self._tries[tid] = tried + 1
+            self._due[tid] = time.monotonic() + RETRY_S[tried]
+            self._arm()
+
+    def _arm(self):
+        if self._due:
+            self._timer.start(max(0, int((min(self._due.values()) - time.monotonic()) * 1000)))
+
+    @Slot()
+    def _retry(self):
+        if not self._due:
+            return
+        # a coarse timer can fire a little early: the earliest is due in any case
+        now = max(time.monotonic(), min(self._due.values()))
+        for tid in [tid for tid, due in self._due.items() if due <= now]:
+            del self._due[tid]
+            self._enqueue(tid)
+        self._arm()
 
     def _pump(self):
         while self._current is None and self._waiting:
@@ -258,6 +323,10 @@ class FlacKeeper(QObject):
             done = False
             if conversion.error != 'cancelled':
                 _log(conversion.tid, 'flac', conversion.error)
+        if conversion.error == 'in_use':
+            self._try_later(conversion)
+        else:
+            self._forget(conversion.tid)
         self.kept.emit(conversion.tid, done)
         self._pump()
 

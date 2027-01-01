@@ -25,7 +25,7 @@ from unittest import mock
 import numpy as np
 
 from test_transcript_store import REPO, StoreCase, TranscriptCue, store
-from wait_support import LIMIT_S, assert_within
+from wait_support import LIMIT_S, assert_within, wait_out_timers
 from whispernib import audio_clip, gui_thread
 from whispernib.transcripts import folders
 from whispernib.transcripts import recording_files as rf
@@ -553,9 +553,16 @@ class Keeper(KeeperCase):
         self.assertEqual(len(calls), 1, 'not in a loop')
         self.assertSound(held, 'audio.wav')
         self.assertEqual(self.files(held), ['audio.wav', 'transcript.json'])
-        self.assertEqual(self.log.getvalue(), f'transcripts: flac {held}: io\n')
+        self.assertEqual(self.log.getvalue(), f'transcripts: flac {held}: in_use\n')
+        # what 0.6.0-rc.1 left behind is the same: the next start tries again, and then it is a FLAC
         self.assertEqual(self.restart(), [])
-        self.assertEqual(rf.unkept(self.store), [held], 'the next start tries again')
+        self.assertEqual(rf.unkept(self.store), [held])
+        self.new_keeper()
+        self.keep(*rf.unkept(self.store))
+        self.wait()
+        self.assertEqual(self.answers, [(held, True)])
+        self.assertSound(held, 'audio.flac')
+        self.assertEqual(self.files(held), ['audio.flac', 'transcript.json'])
 
     def test_a_fault_in_the_worker_is_an_answer(self):
         tid = self.finished()
@@ -718,6 +725,106 @@ class Keeper(KeeperCase):
         thread.join(LIMIT_S)
         self.assertEqual(self.restart(), [])        # its report never came
         self.assertSound(tid, 'audio.flac')
+
+
+class AReaderHoldsTheWav(KeeperCase):
+    """#574: Windows removes no file that another process has open, and an export's FFmpeg has the WAV
+    open. Here `os.remove` fails for it while `self.held`."""
+
+    def setUp(self):
+        super().setUp()
+        self.held, self.tries = True, 0
+        self.tid = self.finished()
+        wav, real = self.path(self.tid, 'audio.wav'), os.remove
+
+        def remove(path, *args, **kwargs):
+            if path == wav:
+                self.tries += 1
+                if self.held:
+                    raise PermissionError(13, 'Permission denied', path)
+            return real(path, *args, **kwargs)
+
+        for patcher in (mock.patch.object(os, 'remove', remove),
+                        contextlib.redirect_stdout(self.log)):
+            patcher.__enter__()
+            self.addCleanup(patcher.__exit__, None, None, None)
+
+    def retry_after(self, *delays):
+        patcher = mock.patch.object(rf, 'RETRY_S', delays, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def flac(self):
+        assert_within(self, lambda: (self.tid, True) in self.answers, 'the FLAC')
+        self.assertSound(self.tid, 'audio.flac')
+        self.assertEqual(self.files(self.tid), ['audio.flac', 'transcript.json'])
+
+    def refused(self, times):
+        assert_within(self, lambda: self.answers == [(self.tid, False)] * times, f'{times} refusals')
+        self.assertSound(self.tid, 'audio.wav')
+        self.assertEqual(self.files(self.tid), ['audio.wav', 'transcript.json'])
+
+    def test_it_is_tried_again_and_the_wav_becomes_a_flac(self):
+        self.retry_after(0.05, 0.05, 30)
+        self.keep(self.tid)
+        self.refused(2)
+        self.held = False
+        self.flac()
+
+    def test_the_tries_are_bounded(self):
+        self.retry_after(0.01, 0.01)
+        self.keep(self.tid)
+        self.refused(3)
+        wait_out_timers(self, 10)
+        self.wait()
+        self.assertEqual((self.tries, self.keeper._due), (3, {}))
+        self.refused(3)
+
+    def test_the_end_of_a_reader_tries_again(self):
+        """Also after the last try of its own."""
+        self.retry_after()
+        self.keep(self.tid)
+        self.refused(1)
+        self.held = False
+        self.keeper.reader_done(self.tid)
+        self.flac()
+
+    def test_a_reader_that_ends_before_the_report(self):
+        self.retry_after()
+        self.keep(self.tid)
+        self.keeper._current.thread.join(LIMIT_S)   # refused, and its report is still queued
+        self.held = False
+        self.keeper.reader_done(self.tid)
+        self.flac()
+
+    def test_the_end_of_a_reader_starts_nothing_else(self):
+        other = self.finished()
+        self.keeper.reader_done(other)
+        self.assertFalse(self.keeper.busy())
+        self.assertEqual(self.answers, [])
+
+    def test_the_program_ends_while_it_waits(self):
+        self.retry_after(0.05)
+        self.keep(self.tid)
+        self.refused(1)
+        self.keeper.stop()
+        self.held = False
+        wait_out_timers(self, 50)
+        self.keeper.reader_done(self.tid)
+        self.assertFalse(self.keeper.busy())
+        self.assertEqual(self.tries, 1)
+        self.refused(1)
+
+    def test_a_released_one_is_not_tried_again(self):
+        self.retry_after(0.05)
+        self.keep(self.tid)
+        self.refused(1)
+        self.keeper.release(self.tid)           # before the store deletes, or a job reads it
+        self.held = False
+        wait_out_timers(self, 50)
+        self.keeper.reader_done(self.tid)
+        self.assertFalse(self.keeper.busy())
+        self.assertEqual(self.tries, 1)
 
 
 @unittest.skipUnless(hasattr(os, 'fork') and hasattr(os, 'sched_setaffinity'), 'needs Linux')
