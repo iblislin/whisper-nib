@@ -181,11 +181,12 @@ fi
 reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/*.log | sort | uniq -c || true)"
 [ -z "$reports" ] || printf 'reports:\n%s\n' "$reports"
 
-# the engine's test (#465): the cases that its control needs, or all of them
+# the engine's test (#465): the cases that its control needs, or all of them. Under tsan it leaves out the cases that
+# only compare texts and runs a sample of the refused headers (engine_suite.py --sanitizer), also for the control
 step 'the engine test'
 rm -rf "$work/logs/engine"; engine_status=0; start=$SECONDS
-engine_cases=()
-[ -z "$control" ] || engine_cases=(--only info queue same_text)
+engine_cases=(--sanitizer "$kind")
+[ -z "$control" ] || engine_cases+=(--only info queue same_text)
 "$python" "$REPO/tests/engine_suite.py" --engine "$work/engine-build/whispernib-engine" --model "$work/model/model.bin" \
     --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --clip "$work/model/clip.wav" \
     --server "$work/build/bin/whisper-server" --utf8-test "$work/engine-build/whispernib-engine-utf8-test" \

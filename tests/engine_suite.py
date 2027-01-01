@@ -3,7 +3,7 @@
 """The test of whispernib-engine (engine/, #465 step 2) against the real program, with a tiny synthetic model.
 
   engine_suite.py --engine BIN --model model.bin --vad silero.bin --clip clip.wav [--server whisper-server]
-                  [--utf8-test BIN] [--char-probs-test BIN] [--only CASE ...] [--logs DIR] [--slow F]
+                  [--utf8-test BIN] [--char-probs-test BIN] [--only CASE ...] [--logs DIR] [--slow F] [--sanitizer tsan]
 
 --engine      engine/'s build, in a folder with its libraries (ggml loads its CPU code from the program's folder)
 --model       tools/streaming-d/tiny_model.py's model.bin; --clip its clip.wav; --vad whisper.cpp's test Silero model
@@ -11,6 +11,9 @@
 --utf8-test   whispernib-engine-utf8-test of the same build (case utf8)
 --char-probs-test  whispernib-engine-char-probs-test of the same build (case char_probs_rule)
 --slow        factor on the waits, for a sanitizer build
+--sanitizer   tsan: leave out what only compares texts (TSAN_SKIP) and run a sample of the refused headers; the
+              thread sanitizer finds races, not wrong texts, and ASan and the release build run all of it (#465 step 3:
+              the thread job took 52 of its 60 minutes on GitHub)
 
 Exit 0 only if every check passed. tools/native-sanitizers.sh runs it on builds with -fsanitize=address,undefined and
 thread; their reports go to the engine's log, which the last check reads. The client below is the tests' own; the
@@ -57,6 +60,9 @@ _TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 CASES = ('start', 'info', 'broken', 'fuzz', 'cut', 'rights', 'rules_of_test_builds', 'memory', 'ending', 'params', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
          'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'char_probs_rule', 'utf8',
          'same_text')
+# Left out under ThreadSanitizer: they compare texts and token counts on the decode path that queue, threads and two
+# already run on several threads; ASan and the release build run them (the second reader's proposal, #465 step 2)
+TSAN_SKIP = ('same_text', 'tokens', 'start_prompt', 'fields')
 
 
 def frame(header, pcm=None):
@@ -195,6 +201,18 @@ class Suite:
         self.sockets = tempfile.mkdtemp(prefix='wne-')
         self.clip = read_audio(a.clip)
         self.short = self.clip[:3 * SAMPLE_RATE]
+        self.tsan = getattr(a, 'sanitizer', None) == 'tsan'
+
+    def sample(self, items, keep, what):
+        """Under ThreadSanitizer only the items at the places `keep` of the list `items`, and a line that says how
+        many were left out; else all of them."""
+        items = list(items)
+        if not self.tsan:
+            return items
+        kept = [items[i] for i in keep if -len(items) <= i < len(items)]
+        self.check.skip(f'{what}: {len(items) - len(kept)} of {len(items)}', 'under tsan a sample is enough: they never '
+                        'reach the computation, and asan runs all of them')
+        return kept
 
     def engine(self, name, **kw):
         return Engine(self, name, **kw)
@@ -325,7 +343,7 @@ class Suite:
                      'best_of': '5', 'suppress_nst': 'true', 'max_context': 2.0, 'prompt': 5, 'start_prompt': None,
                      'vad': 1, 'vad_threshold': [], 'vad_min_speech_duration_ms': 1.5, 'vad_min_silence_duration_ms': {},
                      'vad_speech_pad_ms': False, 'char_probs': 0}
-            for field, value in types.items():
+            for field, value in self.sample(types.items(), (0, 3, 8, -1), 'wrong types'):
                 self.refused(e, frame({**PROGRAM, 'samples': 10, field: value}), field, f'{field} of a wrong type')
             ranges = {
                 'format': ('json', 'verbose_json', ''), 'language': ('xx', '', 'AUTO'),
@@ -334,15 +352,22 @@ class Suite:
                 'vad_threshold': (-0.1, 1.1, -1e300), 'vad_min_speech_duration_ms': (-1, 60001),
                 'vad_min_silence_duration_ms': (-1, 60001), 'vad_speech_pad_ms': (-1, 60001, 2**31 - 1),
             }
+            fields_kept = ('format', 'temperature', 'beam_size', 'max_context', 'vad_speech_pad_ms')
             for field, values in ranges.items():
-                for value in values:
+                if self.tsan and field not in fields_kept:
+                    continue
+                for value in (values if not self.tsan else (values[0], values[-1])):
                     before = len(e.log())
                     self.refused(e, frame({**PROGRAM, 'samples': 10, field: value}), field, f'{field}={value!r}')
                     c(f'refused: {field} ' in e.log()[before:], f'{field}={value!r}: the log names it')
             self.refused(e, frame({**PROGRAM, 'samples': 10, 'prompt': 'a\0b'}), 'prompt', 'a zero character in a prompt')
             # a caller's text that would make a log line of 1,024 bytes or more (the library's whisper_log_internal of
             # v1.9.6 uses its arguments twice then, and the engine died: the second reader's finding on b51dc0db)
-            for n in (1000, 1023, 1024, 1100, 5000, 100000):
+            if self.tsan:
+                left_out = sum(len(v) - (2 if k in fields_kept else 0) for k, v in ranges.items())
+                self.check.skip(f'ranges: {left_out} values', f'under tsan both ends of {len(fields_kept)} fields only; '
+                                'asan runs all of them')
+            for n in self.sample((1000, 1023, 1024, 1100, 5000, 100000), (2, -1), 'long languages'):
                 self.refused(e, frame({**PROGRAM, 'samples': 10, 'language': 'x' * n}), 'language', f'a language of {n} bytes')
                 self.refused(e, frame({**PROGRAM, 'samples': 10, 'language': '語' * n}), 'language', f'a language of {n} characters')
             r = self.refused(e, frame({**PROGRAM, 'samples': 10, 'y' * 5000: 1}), 'y' * 64, 'a field name of 5000 bytes')
@@ -354,7 +379,7 @@ class Suite:
             taken = {'temperature': (0, 1, 0.5), 'temperature_inc': (0, 0.01, 1), 'beam_size': (-1, 0, 1, 8),
                      'best_of': (-1, 0, 8), 'max_context': (-1, 0, 1, 2, 224, 2**31 - 1), 'vad_threshold': (0, 1),
                      'vad_min_speech_duration_ms': (0, 60000), 'vad_speech_pad_ms': (0, 60000), 'language': ('auto', 'en', 'zh')}
-            for field, values in taken.items():
+            for field, values in self.sample(taken.items(), (0, -1), 'fields that are taken'):
                 for value in values:
                     r = e.transcribe(self.short[:SAMPLE_RATE // 2], **{field: value})
                     c.same(r.get('status') if isinstance(r, dict) else r, 'ok', f'{field}={value!r} is taken')
@@ -371,8 +396,8 @@ class Suite:
             c.same(e.log().count('transcribe:'), before, 'more sound than said: nothing was computed')
             # garbage: whatever it is, an answer or a closed connection, and the engine goes on
             rnd = random.Random(465)
-            for i in range(30):
-                data = bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 200)))
+            garbage = [bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 200))) for _ in range(30)]
+            for i, data in enumerate(self.sample(garbage, range(5), 'garbage')):
                 got = e.raw(data, wait=3)
                 c(not got.endswith(b'(still open)'), f'garbage {i}: the connection ends', got[:100])
             self.alive(e, 'garbage')
@@ -513,21 +538,26 @@ class Suite:
         c, slow = self.check, self.a.slow
         testing = self.testing_build()
         long = np.resize(self.clip, 120 * SAMPLE_RATE)
-        big = {**PROGRAM, 'char_probs': True, 'beam_size': 1, 'best_of': 1, 'samples': len(long)}
+        # under tsan a clip of 40 s (two windows of the tiny model, an answer of 7 kB) and the smallest send buffer,
+        # which the kernel makes 4.6 kB: the answer is still larger than what the socket holds. 20 s makes one window
+        # and 2.9 kB, which fits and proves nothing (measured for #465 step 3)
+        answer_sound = np.resize(self.clip, 40 * SAMPLE_RATE) if self.tsan else long
+        sndbuf, larger = ('1024', 6000) if self.tsan else ('4096', 12000)
+        big = {**PROGRAM, 'char_probs': True, 'beam_size': 1, 'best_of': 1, 'samples': len(answer_sound)}
         if not testing:
             c.skip('a caller that does not read', 'not a build for the tests (needs a small send buffer)')
         else:
-            env = {'WHISPERNIB_ENGINE_TEST_SNDBUF': '4096'}
+            env = {'WHISPERNIB_ENGINE_TEST_SNDBUF': sndbuf}
             for when in ('SIGTERM', 'write limit'):
                 limit = 30.0 if when == 'SIGTERM' else 1.0 * slow
                 with self.engine('ending-' + when.replace(' ', '-'), env=env,
                                  extra=['--io-limit-ms', str(int(1000 * limit))]) as e:
                     t0 = time.monotonic()
-                    size = len(json.dumps(e.ask(big, long, timeout=300)))
+                    size = len(json.dumps(e.ask(big, answer_sound, timeout=300)))
                     took = time.monotonic() - t0
-                    c(size > 12000, f'{when}: the answer is larger than the send buffer (control)', size)
+                    c(size > larger, f'{when}: the answer is larger than the send buffer (control)', size)
                     k = e.connect(600)
-                    k.sendall(frame(big, long))
+                    k.sendall(frame(big, answer_sound))
                     time.sleep(2 * took + 1.0 * slow)      # the recognition is over, the answer waits for us
                     if when == 'SIGTERM':
                         t0 = time.monotonic()
@@ -1259,6 +1289,7 @@ def main():
     p.add_argument('--only', nargs='+', choices=CASES)
     p.add_argument('--slow', type=float, default=1.0)
     p.add_argument('--logs')
+    p.add_argument('--sanitizer', choices=('asan', 'tsan'))
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         if a.logs:
@@ -1266,6 +1297,9 @@ def main():
             tmp = a.logs
         s = Suite(a, tmp)
         for case in a.only or CASES:
+            if s.tsan and case in TSAN_SKIP:
+                s.check.skip(case, 'under tsan: it compares texts, and asan and the release build run it')
+                continue
             n, t0 = s.check.n, time.monotonic()
             getattr(s, 'case_' + case)()
             print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
