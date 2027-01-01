@@ -1553,8 +1553,11 @@ class Suite:
         self.cancel_ms = round(1000 * (t.box.get('end', done) - done))
         # the running feed stops at its next decoder pass, not after all its steps: far below what the feed needs
         # alone. Both times come from the same engine on the same runner, so a slow runner moves both
-        c(whole > 3 * 0.3 * self.a.slow and self.cancel_ms < 1000 * whole / 3,
-          'the cancel ends the feed within a third of what it needs alone', (self.cancel_ms, round(1000 * whole)))
+        # (asan on GitHub, run 53201806230: the feed alone 8.8 s, the cancel after 3 s, it ended 0.3 s later)
+        c(whole > 1.5 * 0.3 * self.a.slow, 'the cancel came in the first part of the feed (control)',
+          (round(1000 * whole), round(300 * self.a.slow)))
+        c(self.cancel_ms < 1000 * whole / 3, 'the cancel ends the feed within a third of what it needs alone',
+          (self.cancel_ms, round(1000 * whole)))
         c.same(e.feed(clip[:10]).get('code'), 'cancelled', 'feed after cancel')
         c.same(e.cancel(), {'status': 'ok', 'cancelled': True}, 'cancel twice')
         c.same(e.op('begin').get('status'), 'ok', 'begin after cancel')
