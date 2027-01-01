@@ -11,6 +11,7 @@ A place of the text is exchanged for a listed word when all of this holds:
 - the listed word has no very common twin (`same_sound.common_twin`), which is always asked;
 - no other listed word fits the same place, and no listed word that stands in the text overlaps it.
 Of two places that overlap, the one with the lower probability is taken.
+A listed word of one character takes no part: no judged list had one, and the guard does not ask about it.
 
 This is the program that was measured for #568 (the arm "same sound, probability at most p"), and it must
 stay that: the gain and the damage of it are known, those of a wider or narrower rule are not. The sound rule
@@ -148,7 +149,7 @@ class Lookup:
         self._index = {}            # (length, merged key or character of the first place) -> words
         for word in with_rests(words):
             norm = ''.join(mer_tokens(word, _s2tw))
-            if not norm or norm in self._written or not all(map(is_han, norm)):
+            if len(norm) < 2 or norm in self._written or not all(map(is_han, norm)):
                 continue
             if common_twin(word, lexicon) is not None:
                 continue

@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whispernib import homophone_candidates as hc  # noqa: E402
 from whispernib.own_terms import fit_of  # noqa: E402
+from whispernib.postprocess import content_steps  # noqa: E402
 from whispernib.word_lookup import LIMIT, Exchange, Lookup, carry, char_map, put_back  # noqa: E402
 
 
@@ -65,8 +66,13 @@ class Sound(unittest.TestCase):
         self.assertEqual(new_text('我需要資願', ['資源']), '我需要資願')
 
     def test_a_character_is_read_from_the_words_around_it(self):
-        self.assertEqual(new_text('他很行', ['型']), '他很型')
-        self.assertEqual(new_text('他們在銀行', ['型']), '他們在銀行')      # there 行 is hang, not xing
+        self.assertEqual(new_text('他很行', ['很型']), '他很型')
+        self.assertEqual(new_text('他們在銀行', ['銀型']), '他們在銀行')    # there 行 is hang, not xing
+
+    def test_a_listed_word_of_one_character_takes_no_part(self):
+        self.assertEqual(new_text('他很行', ['型']), '他很行')
+        self.assertEqual(new_text('他很行', ['型。']), '他很行')      # one character, whatever stands beside it
+        self.assertEqual(new_text('他很行', ['型', '很型']), '他很型')
 
     def test_another_number_of_syllables_is_no_place(self):
         self.assertEqual(new_text('支', ['資源']), '支')
@@ -149,6 +155,38 @@ class Carried(unittest.TestCase):
         final = '我需要支援，謝謝'
         new, found = Lookup(['資源'], LEXICON).apply(final, carry(raw, [0.2] * len(raw), final))
         self.assertEqual((new, [e.probability for e in found]), ('我需要資源，謝謝', [0.2]))
+
+    def steps(self, raw, **options):
+        """(the text after the content steps, the one just before the rules)."""
+        rules = options.pop('replacements', [])
+        options = dict({'opencc_config': 's2tw', 'numerals_to_digits': True, 'fullwidth_comma': True}, **options)
+        return content_steps(raw, dict(options, replacements=rules)), content_steps(raw, options)
+
+    def test_the_content_steps_opencc_one_for_one(self):
+        raw = '台湾支援'
+        final, _ = self.steps(raw)
+        self.assertEqual(final, '臺灣支援')
+        self.assertEqual(carry(raw, [0.9, 0.8, 0.2, 0.3], final), [0.9, 0.8, 0.2, 0.3])
+        self.assertEqual(Lookup(['資源'], LEXICON).apply(final, carry(raw, [0.2] * 4, final))[0], '臺灣資源')
+
+    def test_the_content_steps_numbers(self):
+        raw = '二十五个支援'
+        final, _ = self.steps(raw)
+        self.assertEqual(final, '25個支援')
+        known = carry(raw, [0.9, 0.8, 0.7, 0.6, 0.2, 0.3], final)
+        self.assertEqual(known[2:], [0.6, 0.2, 0.3])        # behind the number, which is shorter
+        self.assertEqual(Lookup(['資源'], LEXICON).apply(final, known)[0], '25個資源')
+
+    def test_the_content_steps_a_rule(self):
+        raw = '請支持我'
+        final, before = self.steps(raw, replacements=['支持=>支援'])
+        self.assertEqual((before, final), ('請支持我', '請支援我'))
+        known = carry(raw, [0.2] * 4, final, before_rules=before)
+        self.assertEqual(known, [0.2, 0.2, None, 0.2])
+        self.assertEqual(Lookup(['資源'], LEXICON).apply(final, known), (final, []))
+
+    def test_a_conversion_of_another_length(self):
+        self.assertEqual(carry('甲乙丙', [0.9, 0.2, 0.8], '甲丁戊丙'), [0.9, 0.2, 0.2, 0.8])
 
     def test_one_for_each_character_of_the_raw_text(self):
         with self.assertRaises(ValueError):
