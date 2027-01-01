@@ -6,17 +6,15 @@
 // parameter, whisper-server's value and ours, is in README.md ("Parameters of whisper_full").
 #include "recognizer.h"
 
+#include "char-probs.h"
 #include "engine.h"
 #include "utf8.h"
 
 #include "ggml-backend.h"
 #include "whisper.h"
 
-#include <algorithm>
 #include <cfloat>
-#include <cstring>
 #include <cstdio>
-#include <limits>
 #include <system_error>
 
 namespace engine {
@@ -155,27 +153,26 @@ json recognizer::info() const {
     };
 }
 
-json recognizer::char_probs_of(const std::string & text, const std::vector<int> & owners,
-                               const std::vector<float> & probs) const {
-    // one number for each code point of the text as it is sent: the lowest probability of the tokens that hold
-    // bytes of it; null where no token does (the line breaks of the text format)
-    std::vector<code_point> points;
-    valid_utf8(text, &points);
-    json out = json::array();
-    for (const code_point & cp : points) {
-        float lowest = std::numeric_limits<float>::infinity();
-        for (size_t b = cp.first; b < cp.first + cp.count; ++b) {
-            if (owners[b] >= 0 && probs[owners[b]] < lowest) {
-                lowest = probs[owners[b]];
+json recognizer::char_probs_answer(std::string & text) const {
+    // char-probs.h, whisper-server's rule (patch 0047): the segments' texts, each with a line break, as the text
+    // format sends them; one number for each code point, the lowest probability of the tokens that hold bytes of
+    // it; null (NaN) where no token does
+    char_probs::builder builder;
+    const whisper_token eot = whisper_token_eot(ctx);
+    for (int i = 0; i < whisper_full_n_segments(ctx); ++i) {
+        std::vector<char_probs::token> tokens;
+        for (int j = 0; j < whisper_full_n_tokens(ctx, i); ++j) {
+            const whisper_token_data data = whisper_full_get_token_data(ctx, i, j);
+            if (data.id < eot) {        // what whisper_full leaves out of the text
+                tokens.push_back({whisper_full_get_token_text(ctx, i, j), data.p});
             }
         }
-        if (lowest == std::numeric_limits<float>::infinity()) {
-            out.push_back(nullptr);
-        } else {
-            out.push_back(lowest);
-        }
+        builder.add_segment(whisper_full_get_segment_text(ctx, i), tokens);
+        builder.add_unknown("\n");
     }
-    return out;
+    std::vector<float> probs;
+    builder.finish(text, probs);
+    return probs;       // json.hpp writes NaN as null
 }
 
 json recognizer::transcribe(const request & r, const std::vector<float> & pcm, const std::function<bool()> & gone,
@@ -254,58 +251,25 @@ json recognizer::transcribe(const request & r, const std::vector<float> & pcm, c
         return {{"status", "error"}, {"code", "failed"}, {"error", "failed to process audio"}};
     }
 
-    const whisper_token eot = whisper_token_eot(ctx);
     const int n_segments = whisper_full_n_segments(ctx);
-    // the bytes of a segment's text, each with the index of its token in `probs` (-1: none)
-    auto tokens_of = [&](int i, std::string & bytes, std::vector<int> & owners, std::vector<float> & probs) {
-        for (int j = 0; j < whisper_full_n_tokens(ctx, i); ++j) {
-            const whisper_token id = whisper_full_get_token_id(ctx, i, j);
-            if (id >= eot) {
-                continue;       // what whisper_full leaves out of the text
-            }
-            const char * piece = whisper_full_get_token_text(ctx, i, j);
-            const size_t n = strlen(piece);
-            bytes.append(piece, n);
-            owners.insert(owners.end(), n, (int) probs.size());
-            probs.push_back(whisper_full_get_token_p(ctx, i, j));
-        }
-    };
-    // the tokens make the text, or no probability is given
-    auto matched = [&](int i, const std::string & bytes, std::vector<int> & owners, size_t from) {
-        if (bytes.compare(from, std::string::npos, whisper_full_get_segment_text(ctx, i)) == 0) {
-            return true;
-        }
-        log_line("warning: the tokens of segment %d are not its text: no char_probs for it", i);
-        std::fill(owners.begin() + from, owners.end(), -1);
-        return false;
-    };
-
     json answer = {{"status", "ok"}};
-    if (!r.segments) {
-        // whisper-server's text answer: each segment's text and a line break. The program decodes it with "replace"
-        // as a whole, so a character split between two segments becomes U+FFFD there; here too.
+    // With char_probs both formats carry "text" and "char_probs" as whisper-server's json and verbose_json do
+    // (patch 0047): the text of the text format, and its numbers.
+    if (r.char_probs) {
         std::string text;
-        std::vector<int> owners;
-        std::vector<float> probs;
-        for (int i = 0; i < n_segments; ++i) {
-            const size_t from = text.size();
-            if (r.char_probs) {
-                tokens_of(i, text, owners, probs);
-                if (!matched(i, text, owners, from)) {
-                    text.resize(from);
-                    owners.resize(from);
-                    text += whisper_full_get_segment_text(ctx, i);
-                    owners.resize(text.size(), -1);
-                }
-            } else {
+        answer["char_probs"] = char_probs_answer(text);
+        answer["text"] = text;
+    }
+    if (!r.segments) {
+        if (!r.char_probs) {
+            // whisper-server's text answer: each segment's text and a line break. The program decodes it with
+            // "replace" as a whole, so a character split between two segments becomes U+FFFD there; here too.
+            std::string text;
+            for (int i = 0; i < n_segments; ++i) {
                 text += whisper_full_get_segment_text(ctx, i);
+                text += '\n';
             }
-            text += '\n';
-            owners.resize(text.size(), -1);
-        }
-        answer["text"] = valid_utf8(text);
-        if (r.char_probs) {
-            answer["char_probs"] = char_probs_of(text, owners, probs);
+            answer["text"] = valid_utf8(text);
         }
         return answer;
     }
@@ -313,24 +277,11 @@ json recognizer::transcribe(const request & r, const std::vector<float> & pcm, c
     // centiseconds * 0.01, and the text
     json rows = json::array();
     for (int i = 0; i < n_segments; ++i) {
-        const std::string text = whisper_full_get_segment_text(ctx, i);
-        json row = {
+        rows.push_back({
             {"start", whisper_full_get_segment_t0(ctx, i) * 0.01},
             {"end", whisper_full_get_segment_t1(ctx, i) * 0.01},
-            {"text", valid_utf8(text)},
-        };
-        if (r.char_probs) {
-            std::string bytes;
-            std::vector<int> owners;
-            std::vector<float> probs;
-            tokens_of(i, bytes, owners, probs);
-            if (!matched(i, bytes, owners, 0)) {
-                bytes = text;
-                owners.assign(text.size(), -1);
-            }
-            row["char_probs"] = char_probs_of(bytes, owners, probs);
-        }
-        rows.push_back(std::move(row));
+            {"text", valid_utf8(whisper_full_get_segment_text(ctx, i))},
+        });
     }
     answer["segments"] = std::move(rows);
     return answer;

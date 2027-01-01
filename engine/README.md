@@ -135,9 +135,11 @@ break. Bytes that are no UTF-8 become U+FFFD, as the program's decoding of whisp
 **Answer of `segments`:** `{"status": "ok", "segments": [{"start": 0.0, "end": 6.64, "text": " ..."}]}`. Seconds,
 written as centiseconds times 0.01 like whisper-server's `verbose_json`. The library cuts a segment at 60 characters.
 
-**`char_probs`:** with `"char_probs": true` the answer has `char_probs` beside each text: one number for each Unicode
-code point of the text as it is sent. It is the lowest probability of all tokens that hold bytes of that character:
-a character is often split over 2 or 3 tokens. `null` where no token holds it: the line breaks of `text`.
+**`char_probs`:** with `"char_probs": true` the answer of both formats has `text`, the text of the `text` format, and
+`char_probs`: one number for each Unicode code point of that `text`. It is the lowest probability of all tokens that
+hold bytes of that character: a character is often split over 2 or 3 tokens. `null` where no token holds it: the
+line breaks. This is whisper-server's field of patch 0047 (#568), by the same file, `src/char-probs.h`; its test is
+`test/char-probs-test.cpp`. The segments stay as without the field.
 
 Logs go to standard error, as the program reads them: the library's lines, and the progress line of whisper-server's
 `-pp` (`whisper_print_progress_callback: progress =  40%`). Never the text or the sound.

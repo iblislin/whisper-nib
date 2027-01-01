@@ -75,7 +75,8 @@ public:
     bool has_vad() const { return !options.vad_model.empty(); }
 
 private:
-    json char_probs_of(const std::string & text, const std::vector<int> & owners, const std::vector<float> & probs) const;
+    // "char_probs" of the last recognition, and in `text` the text it belongs to (char-probs.h)
+    json char_probs_answer(std::string & text) const;
 
     whisper_context * ctx = nullptr;
     model_options options;

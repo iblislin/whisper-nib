@@ -186,6 +186,7 @@ engine_cases=()
 "$python" "$REPO/tests/engine_suite.py" --engine "$work/engine-build/whispernib-engine" --model "$work/model/model.bin" \
     --vad "$src/models/for-tests-silero-v6.2.0-ggml.bin" --clip "$work/model/clip.wav" \
     --server "$work/build/bin/whisper-server" --utf8-test "$work/engine-build/whispernib-engine-utf8-test" \
+    --char-probs-test "$work/engine-build/whispernib-engine-char-probs-test" \
     --logs "$work/logs/engine" --slow 10 "${engine_cases[@]}" || engine_status=$?
 echo "engine test: exit $engine_status after $((SECONDS - start)) s"
 engine_reports="$(grep -hE 'SUMMARY: |runtime error: ' "$work"/logs/engine/*.log | sort | uniq -c || true)"

@@ -3,12 +3,13 @@
 """The test of whispernib-engine (engine/, #465 step 2) against the real program, with a tiny synthetic model.
 
   engine_suite.py --engine BIN --model model.bin --vad silero.bin --clip clip.wav [--server whisper-server]
-                  [--utf8-test BIN] [--only CASE ...] [--logs DIR] [--slow F]
+                  [--utf8-test BIN] [--char-probs-test BIN] [--only CASE ...] [--logs DIR] [--slow F]
 
 --engine      engine/'s build, in a folder with its libraries (ggml loads its CPU code from the program's folder)
 --model       tools/streaming-d/tiny_model.py's model.bin; --clip its clip.wav; --vad whisper.cpp's test Silero model
 --server      whisper-server of the same tree: the cases that compare the engine with it (char_probs, same_text)
 --utf8-test   whispernib-engine-utf8-test of the same build (case utf8)
+--char-probs-test  whispernib-engine-char-probs-test of the same build (case char_probs_rule)
 --slow        factor on the waits, for a sanitizer build
 
 Exit 0 only if every check passed. tools/native-sanitizers.sh runs it on builds with -fsanitize=address,undefined and
@@ -54,7 +55,8 @@ VAD = {'vad': True, 'vad_threshold': 0.5, 'vad_min_speech_duration_ms': 0, 'vad_
        'vad_speech_pad_ms': 400}
 _TOO_LONG = re.compile(r'initial prompt is too long \((\d+) tokens\)')
 CASES = ('start', 'info', 'broken', 'cut', 'rights', 'connections', 'lifeline', 'signals', 'two', 'queue', 'threads',
-         'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'utf8', 'same_text')
+         'fields', 'tokens', 'start_prompt', 'detection', 'windows', 'char_probs', 'char_probs_rule', 'utf8',
+         'same_text')
 
 
 def frame(header, pcm=None):
@@ -785,17 +787,17 @@ class Suite:
                 text = e.ask({**fields, 'format': 'text', 'samples': len(self.short)}, self.short)
                 plain = e.ask({**{k: v for k, v in fields.items() if k != 'char_probs'}, 'format': 'text',
                                'samples': len(self.short)}, self.short)
-            rows = seg.get('segments', [])
-            c(rows and rows[0]['text'].startswith('A你b'), f'{name}: the text holds the split character (control)',
-              [r['text'] for r in rows])
-            for r in rows:
-                c.same(len(r['char_probs']), len(r['text']), f'{name}: one number for each code point of a segment')
-            c.same(len(text.get('char_probs', [])), len(text.get('text', '')), f'{name}: text: one for each code point')
-            c(all(p is None for ch, p in zip(text['text'], text['char_probs']) if ch == '\n'), f'{name}: text: null at a line break')
-            c(all(p is not None for ch, p in zip(text['text'], text['char_probs']) if ch != '\n'), f'{name}: text: a number elsewhere')
+            # both formats carry the text of the text format and its numbers, as whisper-server with patch 0047
+            c(seg.get('text', '').startswith('A你b'), f'{name}: the text holds the split character (control)', seg.get('text'))
+            c.same((seg.get('text'), seg.get('char_probs')), (text.get('text'), text.get('char_probs')),
+                   f'{name}: segments and text give the same text and numbers')
+            c(bool(seg.get('segments')) and 'char_probs' not in seg['segments'][0], f'{name}: the segments as without it')
+            c.same(len(text.get('char_probs', [])), len(text.get('text', '')), f'{name}: one number for each code point')
+            c(all(p is None for ch, p in zip(text['text'], text['char_probs']) if ch == '\n'), f'{name}: null at a line break')
+            c(all(p is not None for ch, p in zip(text['text'], text['char_probs']) if ch != '\n'), f'{name}: a number elsewhere')
             c.same(plain.get('text'), text.get('text'), f'{name}: char_probs does not change the text')
             c('char_probs' not in plain, f'{name}: not there unless asked')
-            results[name] = rows[0]['char_probs'][:3] if rows else None
+            results[name] = text.get('char_probs', [])[:3]
             if self.a.server:
                 log = os.path.join(self.tmp, f'probs-{name}-server.log')
                 self.logs.append(log)
@@ -806,7 +808,7 @@ class Suite:
                 words = v['segments'][0]['words']
                 c.same([w['word'] for w in words[:3]], ['A', '你', 'b'], f'{name}: whisper-server joins the split character')
                 p_a, p_first, p_b = (w['probability'] for w in words[:3])
-                got = rows[0]['char_probs'][:3]
+                got = text['char_probs'][:3]
                 c.same((got[0], got[2]), (p_a, p_b), f'{name}: a character of one token has its probability')
                 if name == 'first':
                     c.same(got[1], p_first, 'first: the lowest of the three is the first token\'s')
@@ -814,6 +816,16 @@ class Suite:
                     c(got[1] < p_first, 'middle: the lowest is below the first token\'s (not simply the first)', (got[1], p_first))
         c(results.get('first') and results.get('middle') and results['first'][1] != results['middle'][1],
           'the two models differ in the split character (control)', results)
+
+    def case_char_probs_rule(self):
+        """char-probs.h with its own test (patch 0047's tests/test-server-char-probs.cpp): split characters over 2 and
+        3 tokens, a token over two characters, a cut character, lines and unknown bytes."""
+        c = self.check
+        if not self.a.char_probs_test:
+            c(False, 'char_probs_rule: --char-probs-test is needed')
+            return
+        done = subprocess.run([self.a.char_probs_test], capture_output=True, text=True)
+        c.same((done.returncode, done.stdout.strip()), (0, 'all passed'), "char-probs.h's own test")
 
     def case_utf8(self):
         """utf8.cpp against the program's decoding (Python's "replace") and json.hpp's replacement."""
@@ -905,6 +917,7 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--server')
     p.add_argument('--utf8-test')
+    p.add_argument('--char-probs-test')
     p.add_argument('--only', nargs='+', choices=CASES)
     p.add_argument('--slow', type=float, default=1.0)
     p.add_argument('--logs')

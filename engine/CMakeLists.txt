@@ -65,6 +65,11 @@ target_compile_options(whispernib-engine PRIVATE -Wall -Wextra)
 # beside its libraries, whatever LD_LIBRARY_PATH the program passes on (as whisper-server)
 set_target_properties(whispernib-engine PROPERTIES BUILD_RPATH "${WHISPER_LIB_DIR}" INSTALL_RPATH "$ORIGIN")
 
+# char-probs.h's own test, the one of whisper.cpp patch 0047 (tests/engine_suite.py runs it); never shipped
+add_executable(whispernib-engine-char-probs-test test/char-probs-test.cpp)
+target_include_directories(whispernib-engine-char-probs-test PRIVATE src)
+target_compile_options(whispernib-engine-char-probs-test PRIVATE -Wall -Wextra)
+
 # the test of utf8.cpp against the program's decoding and json.hpp's (tests/engine_suite.py); never shipped
 add_executable(whispernib-engine-utf8-test src/utf8_test.cpp src/utf8.cpp)
 target_include_directories(whispernib-engine-utf8-test PRIVATE ${WHISPER_INCLUDES})
