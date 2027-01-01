@@ -57,8 +57,9 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0045-server-a-second-signal-ends-it-at-once-the-first-one.patch` | 第二個結束訊號讓 server 馬上結束（#532）。以前它在 signal handler 裡呼叫 `exit(1)`，可能永遠卡住或崩潰。第一個訊號只寫一個位元組到 pipe，由另一個執行緒停止 server。作法來自 llama.cpp 的 `df636cd8`（MIT）。自我測試是 `signals` | `examples/server/server.cpp` +41 / −6 |
 | `0046-server-a-take-belongs-to-the-program-that-began-it.patch` | 預覽的一段錄音只屬於開始它的程式。`take` 的編號有 40 個隨機位元，只有 `begin` 和 `reset` 會說出來。`feed` 和 `cancel` 一定要帶編號。自我測試是 `api` | `examples/server/stream-routes.h` +42 / −23 |
 | `0047-server-tell-the-probability-of-each-character-of-the.patch` | 新的請求欄位 `char_probs`。`json` 與 `verbose_json` 的回答多一個同名的清單：`text` 的每個字一個數字，是寫出它的 token 裡最低的機率，不知道是 null。`text` 和 `response_format=text` 的相同。沒有這個欄位時逐位元組不變。`/health` 的 `features` 有它的名字。自我測試是 `tests/test-server-char-probs.cpp` 與 `char_probs`（#568） | `examples/server/char-probs.h` +113、`examples/server/server.cpp` +39 / −1、`tests/test-server-char-probs.cpp` +108、`tests/CMakeLists.txt` +7、`examples/server/CMakeLists.txt` ±1 |
+| `0048-whisper-copy-the-va_list-of-a-log-message-before-its.patch` | 函式庫的 log 訊息有 1024 個位元組以上時，第二次格式化改用 `va_copy` 複製的參數，和 ggml 的 log 相同。以前用的是第一次已經讀過的參數，process 會崩潰（SIGSEGV）。請求的 `language` 有 987 個位元組以上，或模型路徑有 957 個位元組以上，就會走到這裡。較短的訊息不變。自我測試是 `tests/test-whisper-log-long.cpp` 與 `long_log` | `src/whisper.cpp` +4 / −1、`tests/test-whisper-log-long.cpp` +84、`tests/CMakeLists.txt` +8 |
 
-47 個 patch，合計 26 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
+48 個 patch，合計 27 個檔。`include/whisper.h` 只多了 `whisper_full_params` 的一個欄位（0017）。
 
 **0040 與 0041 改的是 ggml 的檔案，其他 patch 都沒有。** 換新版的 ggml 時，先看這兩個。
 
@@ -129,7 +130,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`4daddd3632e86916cc572879c7fae5b679aa3833`，47 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`7d4bfcdb00cdad4dbd62133b24524ac3b288c8a0`，48 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 

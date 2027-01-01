@@ -1,0 +1,165 @@
+From da9bffac8fc9ddc0da2fe4cc85713f8b1e20ebf4 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Fri, 1 Jan 2027 23:29:29 +0800
+Subject: [PATCH] whisper : copy the va_list of a log message before its first
+ use
+
+A message of 1024 bytes or more was formatted a second time with the
+va_list that the first vsnprintf had used. That is undefined; on x86-64
+Linux it read the arguments from wrong places and the process ended with
+SIGSEGV. A request whose "language" has 987 bytes or more reached
+it in whisper-server (whisper_lang_id logs the unknown name), and so did a
+model path of 957 bytes or more at the start.
+
+The second call now gets a copy made with va_copy, as ggml_log_internal_v
+does. Messages below 1024 bytes are as before.
+
+- tests/test-whisper-log-long.cpp: messages of 1022 to 1025, 2048 and
+  70000 bytes, the whole text that the log callback receives; no model
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper.cpp                 |  5 +-
+ tests/CMakeLists.txt            |  8 ++++
+ tests/test-whisper-log-long.cpp | 84 +++++++++++++++++++++++++++++++++
+ 3 files changed, 96 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test-whisper-log-long.cpp
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 5d9c216..689464f 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -11029,17 +11029,20 @@ __attribute__((visibility("hidden")))
+ void whisper_log_internal(ggml_log_level level, const char * format, ...) {
+     va_list args;
+     va_start(args, format);
++    va_list args_copy;
++    va_copy(args_copy, args);
+     char buffer[1024];
+     int len = vsnprintf(buffer, 1024, format, args);
+     if (len < 1024) {
+         g_state.log_callback(level, buffer, g_state.log_callback_user_data);
+     } else {
+         char* buffer2 = new char[len+1];
+-        vsnprintf(buffer2, len+1, format, args);
++        vsnprintf(buffer2, len+1, format, args_copy);
+         buffer2[len] = 0;
+         g_state.log_callback(level, buffer2, g_state.log_callback_user_data);
+         delete[] buffer2;
+     }
++    va_end(args_copy);
+     va_end(args);
+ }
+ 
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 7a92a77..9c174e5 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -120,6 +120,14 @@ target_include_directories(${CHAR_PROBS_TEST} PRIVATE ../examples/server)
+ add_test(NAME ${CHAR_PROBS_TEST} COMMAND ${CHAR_PROBS_TEST})
+ set_tests_properties(${CHAR_PROBS_TEST} PROPERTIES LABELS "unit;gh")
+ 
++# the library's logger with a message longer than its buffer
++set(LOG_LONG_TEST test-whisper-log-long)
++add_executable(${LOG_LONG_TEST} ${LOG_LONG_TEST}.cpp)
++target_include_directories(${LOG_LONG_TEST} PRIVATE ../include ../ggml/include)
++target_link_libraries(${LOG_LONG_TEST} PRIVATE whisper)
++add_test(NAME ${LOG_LONG_TEST} COMMAND ${LOG_LONG_TEST})
++set_tests_properties(${LOG_LONG_TEST} PROPERTIES LABELS "unit;gh")
++
+ set(BUFFER_LOADER_TEST test-whisper-buffer-loader)
+ add_executable(${BUFFER_LOADER_TEST} ${BUFFER_LOADER_TEST}.cpp)
+ target_include_directories(${BUFFER_LOADER_TEST} PRIVATE ../include ../ggml/include ../examples)
+diff --git a/tests/test-whisper-log-long.cpp b/tests/test-whisper-log-long.cpp
+new file mode 100644
+index 0000000..0a0de5b
+--- /dev/null
++++ b/tests/test-whisper-log-long.cpp
+@@ -0,0 +1,84 @@
++// The library's logger with a message longer than its buffer of 1024 bytes: the log callback receives the whole
++// text. No model. Before the repair the second vsnprintf read a va_list that the first one had used: the process
++// crashed or the text was wrong.
++
++#include "whisper.h"
++
++#include <cstdio>
++#include <string>
++#include <vector>
++
++static std::vector<std::string> messages;
++
++static void keep(enum ggml_log_level level, const char * text, void * user_data) {
++    (void) level;
++    (void) user_data;
++    messages.push_back(text);
++}
++
++static int failures = 0;
++
++static void expect(const char * what, const std::string & wanted) {
++    for (const auto & m : messages) {
++        if (m == wanted) {
++            return;
++        }
++    }
++    ++failures;
++    std::printf("FAIL %s: no message of %zu bytes is the expected one; received %zu messages of", what, wanted.size(),
++                messages.size());
++    for (const auto & m : messages) {
++        std::printf(" %zu", m.size());
++    }
++    std::printf(" bytes\n");
++}
++
++// `size` bytes of text after `before` and before `after`
++static std::string filler(size_t size, const std::string & before, const std::string & after) {
++    std::string text = before;
++    for (size_t i = 0; text.size() < size - after.size(); ++i) {
++        text += static_cast<char>('a' + i % 26);
++    }
++    return text + after;
++}
++
++int main() {
++    whisper_log_set(keep, nullptr);
++
++    // what a request's "language" reaches in whisper-server, and what a model's path reaches at its start;
++    // 1023 bytes are the longest message that fits
++    const std::vector<size_t> sizes = {1022, 1023, 1024, 1025, 2048, 70000};
++    for (size_t size : sizes) {
++        const std::string head = "whisper_lang_id: unknown language '";
++        const std::string lang = filler(size, head, "'\n").substr(head.size());
++        const std::string lang_only = lang.substr(0, lang.size() - 2);
++
++        messages.clear();
++        if (whisper_lang_id(lang_only.c_str()) != -1) {
++            ++failures;
++            std::printf("FAIL a language of %zu bytes is known\n", lang_only.size());
++        }
++        const std::string what = "unknown language, " + std::to_string(size) + " bytes";
++        expect(what.c_str(), head + lang);
++    }
++    for (size_t size : sizes) {
++        const std::string func = "whisper_init_from_file_with_params_no_state";
++        const std::string head = func + ": loading model from '";
++        const std::string path = filler(size, head + "/nonexistent-0048/", "'\n").substr(head.size());
++        const std::string path_only = path.substr(0, path.size() - 2);
++
++        messages.clear();
++        struct whisper_context_params cparams = whisper_context_default_params();
++        cparams.use_gpu = false;
++        if (whisper_init_from_file_with_params_no_state(path_only.c_str(), cparams) != nullptr) {
++            ++failures;
++            std::printf("FAIL a model of a path of %zu bytes was loaded\n", path_only.size());
++        }
++        const std::string what = "model path, " + std::to_string(size) + " bytes";
++        expect(what.c_str(), head + path);
++        expect((what + ", failed to open").c_str(), func + ": failed to open '" + path);
++    }
++
++    std::printf(failures ? "%d failed\n" : "all passed\n", failures);
++    return failures ? 1 : 0;
++}
+-- 
+2.56.1
+

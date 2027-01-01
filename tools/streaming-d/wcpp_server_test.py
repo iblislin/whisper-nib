@@ -98,8 +98,8 @@ STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
 START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
 ERR_MEMORY, ERR_ADAPTER = -4, -7
 MAX_FEED = 60 * SAMPLE_RATE * 2
-CASES = ('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'start_prompt', 'detection', 'windows', 'threads',
-         'signals', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+CASES = ('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'long_log', 'start_prompt', 'detection', 'windows',
+         'threads', 'signals', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
 # From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
@@ -579,6 +579,28 @@ class Suite:
                 empty = json.loads(ask(s, 'json', np.zeros(3 * SAMPLE_RATE, dtype=sound.dtype), char_probs='true',
                                        vad='true', vad_threshold='0.5'))
                 c.same((empty['text'], empty.get('char_probs')), ('', []), 'no speech: an empty text and an empty list')
+
+    def case_long_log(self):
+        """A log line longer than the library's buffer of 1024 bytes (patch 0048): a request's language that no model
+        knows is written into the log whole, and the server goes on. Without the patch one such request ended it
+        (SIGSEGV). tests/test-whisper-log-long.cpp of the patched tree compares the texts at the border."""
+        c = self.check
+        sound = self.clip[:3 * SAMPLE_RATE]
+        head = "whisper_lang_id: unknown language '"
+
+        def status_of(s, fields):
+            try:
+                return s.infer(sound, fields, timeout=60 + 60 * self.a.slow)[0]
+            except OSError as e:
+                return type(e).__name__
+        with self.server('long-log') as s:
+            for size in (1023, 1024, 70000):        # the whole line, its line break included; 1023 is the last that fits
+                language = ('x' * size)[:size - len(head) - 2]
+                before = len(s.log())
+                status = status_of(s, [*dict(NO_VAD, language=language).items()])
+                c(isinstance(status, int), f'a language of {len(language)} bytes: the server answers', status)
+                c(f"{head}{language}'\n" in s.log()[before:], f'a line of {size} bytes: the log has it whole')
+                c.same(status_of(s, NO_VAD), 200, f'after a line of {size} bytes: the request as the program sends it')
 
     def case_fields(self):
         """Every number of a request has a range (patches 0035, 0036)."""
@@ -1123,8 +1145,8 @@ def main():
         p.add_argument(k, required=True)
     p.add_argument('--vad')
     p.add_argument('--alloc-failures', action='store_true')
-    p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'start_prompt', 'detection',
-                                     'windows', 'threads', 'signals', 'kv_growth'),
+    p.add_argument('--only', choices=('off', 'tokens', 'program', 'files', 'fields', 'char_probs', 'long_log', 'start_prompt',
+                                     'detection', 'windows', 'threads', 'signals', 'kv_growth'),
                    help='one case that needs no other case before it')
     p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
     p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
