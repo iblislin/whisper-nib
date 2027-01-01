@@ -1,0 +1,68 @@
+// Copyright 2027 Iblis Lin <iblis@apache.org>
+// SPDX-License-Identifier: Apache-2.0
+//
+// The constants of the engine, its exit codes and its log. README.md beside src/ is the protocol.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace engine {
+
+constexpr int PROTOCOL_VERSION = 1;
+constexpr const char * ENGINE_VERSION = "0.1.0";
+
+// How many connections are served at once. The rest wait in the socket's queue until one ends. Windows (step 5)
+// needs a fixed pool of pipe instances made before `ready` (#465 step 0, trial 6), so both transports serve a fixed
+// number from the start. One more than the preview's `feed` and `cancel` with a dictation beside them (step 3).
+constexpr int CONNECTIONS = 4;
+
+// A connection that sends nothing for this long while a request is not whole is closed, and so is one whose
+// answer is not taken. The program writes a request from memory in one go and reads the answer at once: on this
+// computer seconds of silence mean a caller that stands still or that holds a connection on purpose. 10 s leaves
+// room for a machine that stalls (swap, a suspended laptop that wakes up). The time of the recognition itself is
+// not counted: the limit runs only while the engine waits for the caller.
+constexpr int IO_LIMIT_MS = 10000;
+// Beside the pause between two bytes, the whole request has a limit, or a caller that sends one byte every few
+// seconds would hold a connection for ever: the pause plus the time of its bytes at 16 MiB/s, a rate that a socket
+// on this computer passes many times over (24 h of sound, 2.6 GiB, then gets 175 s).
+constexpr std::size_t MIN_BYTES_PER_S = 16u << 20;
+
+// The JSON header of a request. Its longest fields are prompt and start_prompt, of which only the last 64 KiB are
+// used (MAX_PROMPT_BYTES); written as \u escapes they are at most 6 times as long. So 1 MiB holds every request
+// whose prompts are cut, and a longer header is refused before it is read.
+constexpr std::size_t MAX_HEADER_BYTES = 1u << 20;
+
+// The sound: 16 kHz mono signed 16 bit little endian. 24 h is the limit of whisper-server (patch 0037): about two
+// thirds of the samples that an int counts, and whisper_full takes an int.
+constexpr std::size_t SAMPLE_RATE = 16000;
+constexpr std::size_t MAX_SAMPLES = (std::size_t) 24 * 3600 * SAMPLE_RATE;
+
+// A prompt or start_prompt longer than this keeps its last 64 KiB, cut at the start of a UTF-8 character (patches
+// 0037, 0039): the decoder takes at most n_text_ctx/2 of its last tokens, and they are in these bytes.
+constexpr std::size_t MAX_PROMPT_BYTES = 64 * 1024;
+
+// sun_path holds 108 bytes with the closing zero.
+constexpr std::size_t MAX_SOCKET_PATH = 107;
+
+// Exit codes. The program tells them apart: 7 makes it draw a new name.
+enum exit_code : int {
+    EXIT_OK            = 0,   // the end after a signal
+    EXIT_SECOND_SIGNAL = 1,   // a second SIGTERM or SIGINT: at once (patch 0045)
+    EXIT_USAGE         = 2,   // a wrong command line
+    EXIT_MODEL         = 3,   // the model cannot be loaded (as whisper-server)
+    EXIT_FOLDER        = 5,   // the socket's folder is missing, not a folder, not ours or not 0700
+    EXIT_PATH          = 6,   // the socket's path is longer than MAX_SOCKET_PATH or not absolute
+    EXIT_TAKEN         = 7,   // something is at the socket's path already
+    EXIT_LIFELINE      = 8,   // standard input ended: the program is gone
+    EXIT_SOCKET        = 9,   // the socket cannot be made for another reason
+};
+
+// One line on stderr, "whispernib-engine: ...". Never the text or the sound of a request.
+void log_line(const char * fmt, ...)
+#if defined(__GNUC__)
+    __attribute__((format(printf, 1, 2)))
+#endif
+    ;
+
+}  // namespace engine
