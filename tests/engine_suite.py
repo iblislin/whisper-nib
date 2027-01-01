@@ -405,13 +405,15 @@ class Suite:
             r = answer_of(got)
             c(r is not None and r.get('code') == 'timeout' and 0.9 * limit <= took < limit + 3 * self.a.slow,
               'a connection that says nothing is told and closed after the limit', (got[:100], took))
-            # a request whose recognition takes longer than the limit is answered
-            long = np.resize(self.clip, 40 * SAMPLE_RATE)
-            t0 = time.monotonic()
-            r = e.transcribe(long, beam_size=5)
-            took = time.monotonic() - t0
+            # a request whose recognition takes longer than the limit is answered: an engine of its own with a fixed
+            # short limit, so that the recognition is surely the longer one also on a slow sanitizer build
+            with self.engine('cut-long', extra=['--io-limit-ms', '500']) as short_limit:
+                long = np.resize(self.clip, 40 * SAMPLE_RATE)
+                t0 = time.monotonic()
+                r = short_limit.transcribe(long, beam_size=5)
+                took = time.monotonic() - t0
             c.same(r.get('status') if isinstance(r, dict) else r, 'ok', 'a recognition longer than the pause limit')
-            c(took > limit, 'it did take longer than the limit (else this proves nothing)', round(took, 2))
+            c(took > 0.5, 'it did take longer than the limit (else this proves nothing)', round(took, 2))
             # pauses shorter than the limit between the parts are waited out
             with e.connect() as k:
                 for part in (whole[:4], whole[4:4 + n], whole[4 + n:]):
