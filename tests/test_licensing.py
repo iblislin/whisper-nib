@@ -12,13 +12,24 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import hashlib
+import datetime
 import os
+import re
 import subprocess
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 HEADER = ('Copyright 2026 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifier: Apache-2.0')
+# A file keeps the year in which it was written (the copyright policy: only NOTICE gets a range), so a file
+# of 2027 says 2027. Any year from 2026 to this one; the rest of the header is HEADER's.
+_COPYRIGHT = re.compile(r'Copyright (\d{4}) Iblis Lin <iblis@apache\.org>')
+
+
+def is_header(lines):
+    """Whether header_lines() of a file are the header, with the year the file was written."""
+    m = _COPYRIGHT.fullmatch(lines[0] or '') if len(lines) == 2 else None
+    return bool(m) and 2026 <= int(m[1]) <= datetime.date.today().year and lines[1] == HEADER[1]
 
 # What counts as a source file that must carry the header: by extension, by name, or by living
 # in a folder of executables (bin/ and libexec/ have no extension).
@@ -71,7 +82,7 @@ class Headers(unittest.TestCase):
                   if any(line.startswith(('# SPDX', '// SPDX', '<!-- SPDX')) for line in text.split('\n'))]
         self.assertGreater(len(tagged), 50, 'control: the sweep finds the tagged files')
         for rel, text in tagged:
-            self.assertEqual(header_lines(text), HEADER, rel)
+            self.assertTrue(is_header(header_lines(text)), (rel, header_lines(text)))
 
     def test_shebang_stays_the_first_line(self):
         with open(os.path.join(REPO, 'bin', 'whispernib'), encoding='utf-8') as f:
@@ -91,7 +102,7 @@ class Headers(unittest.TestCase):
         untagged = []
         for rel in sources:
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
-                if header_lines(f.read()) != HEADER:
+                if not is_header(header_lines(f.read())):
                     untagged.append(rel)
         self.assertEqual(untagged, [])
 
@@ -117,6 +128,17 @@ class Headers(unittest.TestCase):
                     'tests/test_windows_default_config.py', 'packaging/windows/whisperwriter.spec'):
             with open(os.path.join(REPO, rel), encoding='utf-8') as f:
                 self.assertEqual(header_lines(f.read()), HEADER, rel)
+
+    def test_a_header_has_the_year_of_its_file(self):
+        self.assertTrue(is_header(HEADER))
+        self.assertTrue(is_header(('Copyright 2027 Iblis Lin <iblis@apache.org>', HEADER[1])))
+        for wrong in (('Copyright 2025 Iblis Lin <iblis@apache.org>', HEADER[1]),
+                      (f'Copyright {datetime.date.today().year + 1} Iblis Lin <iblis@apache.org>', HEADER[1]),
+                      ('Copyright 2026-2027 Iblis Lin <iblis@apache.org>', HEADER[1]),
+                      ('Copyright 2027 Somebody <x@example.com>', HEADER[1]),
+                      ('Copyright 2027 Iblis Lin <iblis@apache.org>', 'SPDX-License-Identifier: MIT'),
+                      (HEADER[0], None), (None, None)):
+            self.assertFalse(is_header(wrong), wrong)
 
 
 class Texts(unittest.TestCase):
